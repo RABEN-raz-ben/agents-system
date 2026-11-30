@@ -171,6 +171,8 @@ class ConversationStore:
         data = decoded(self._run_row(project, conversation, run_id), "plan", "result", "error", "usage")
         data.pop("sequence")
         data["project"] = project
+        if self._db.execute("SELECT 1 FROM engineering_conversation_runs WHERE run_id=?", (run_id,)).fetchone():
+            data["strategy"] = "engineering"
         data["resumable"] = self._resumable(data, self._latest(conversation)["id"])
         data["steps"] = {row["node_id"]: decoded(row, "checkpoint") for row in self._db.execute(
             "SELECT node_id, attempts, checkpoint FROM conversation_run_steps WHERE run_id=?", (run_id,))}
@@ -201,11 +203,14 @@ class ConversationStore:
             latest = self._latest(conversation)
             data["runs"] = []
             for row in self._db.execute(f"""
-                SELECT id,status,mode,error,dispatches,created_at,updated_at
-                FROM conversation_runs WHERE conversation=? AND id IN ({placeholders})
+                SELECT id,status,mode,error,dispatches,created_at,updated_at,
+                    EXISTS(SELECT 1 FROM engineering_conversation_runs WHERE run_id=r.id) AS engineering
+                FROM conversation_runs AS r WHERE conversation=? AND id IN ({placeholders})
                 ORDER BY sequence
             """, (conversation, *ids)):
                 info = decoded(row, "error")
+                if info.pop("engineering"):
+                    info["strategy"] = "engineering"
                 info["resumable"] = self._resumable(info, latest["id"])
                 data["runs"].append(info)
             return data
@@ -251,7 +256,7 @@ class ConversationStore:
             "UPDATE projects SET updated_at=? WHERE id=(SELECT project FROM conversations WHERE id=?)",
             (timestamp, conversation))
 
-    def create_run(self, project, conversation, prompt, mode, max_tokens, *, actor):
+    def create_run(self, project, conversation, prompt, mode, max_tokens, *, actor, engineering=False):
         prompt = text_field(prompt, "prompt", 64_000)
         if mode not in MODES:
             raise ValueError("Unknown execution mode")
@@ -266,13 +271,16 @@ class ConversationStore:
                 INSERT INTO conversation_runs(id,conversation,mode,status,usage,max_tokens,dispatches,
                     created_at,updated_at) VALUES(?,?,?,'queued','{}',?,1,?,?)
             """, (run_id, conversation, mode, max_tokens, timestamp, timestamp))
+            if engineering:
+                self._db.execute("INSERT INTO engineering_conversation_runs VALUES(?)", (run_id,))
             self._db.execute("""
                 INSERT INTO conversation_messages(conversation,run_id,role,content,created_at)
                 VALUES(?,?,'user',?,?)
             """, (conversation, run_id, prompt, timestamp))
             self._touch(conversation, timestamp)
             self._event(run_id, "run.status", {"status": "queued"})
-            self._store._audit(actor, "conversation.submit", {"project": project, "conversation": conversation, "id": run_id})
+            action = "engineering.submit" if engineering else "conversation.submit"
+            self._store._audit(actor, action, {"project": project, "conversation": conversation, "id": run_id})
             return self._run(project, conversation, run_id)
 
     def run_prompt(self, conversation, run_id):

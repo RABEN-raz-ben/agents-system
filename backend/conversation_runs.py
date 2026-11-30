@@ -7,6 +7,7 @@ import logging
 from dataclasses import dataclass
 from decimal import Decimal
 
+from execution.protocol import ExecutionError
 from memory.conversations import ACTIVE, INTERRUPTED, MAX_NODE_ATTEMPTS, AttemptLimit, ConversationConflict
 from models import BudgetExceeded, ModelError, ProviderUnavailable, RunBudget
 from orchestration.capacity import EngineUnavailable, JobCapacity
@@ -69,6 +70,9 @@ def _failure(error):
         # TaskGroup can interrupt siblings on a hard failure. Prefer the hard cause if present.
         details = [_failure(item) for item in error.exceptions]
         return next((item for item in details if not item["retryable"]), details[0])
+    if isinstance(error, ExecutionError):
+        return {"code": error.code, "message": str(error),
+                "retryable": error.code in {"broker_unavailable", "sandbox_unavailable", "sandbox_timeout", "review_expired"}}
     failures = (
         (ProviderUnavailable, "model_unavailable", "Requested model route is unavailable", True),
         (BudgetExceeded, "budget_exhausted", "Run reached its model budget or deadline", False),
@@ -86,9 +90,10 @@ def _failure(error):
 
 
 class ConversationRuns:
-    def __init__(self, store, orchestrator, limits, capacity=None):
+    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None):
         self.store = store.conversations
         self.orchestrator = orchestrator
+        self.engineering = engineering
         self.limits = limits
         self.capacity = capacity or JobCapacity(limits)
         self._jobs = {}
@@ -139,11 +144,18 @@ class ConversationRuns:
     async def submit(self, project, conversation, prompt, *, mode="auto", actor):
         if not isinstance(prompt, str) or len(prompt) > self.limits.max_prompt_chars:
             raise InvalidTask("Task text is invalid or too long")
+        engineering = mode == "engineering"
+        if engineering and self.engineering is None:
+            raise ExecutionError("broker_unavailable", "Software engineering requires the local execution broker")
         self._admit()
         return self._dispatch(self.store.create_run(
-            project, conversation, prompt, mode, self.limits.max_tokens, actor=actor))
+            project, conversation, prompt, "workflow" if engineering else mode, self.limits.max_tokens,
+            actor=actor, engineering=engineering))
 
     async def resume(self, project, conversation, run_id, *, actor):
+        record = self.store.run(project, conversation, run_id)
+        if record.get("strategy") == "engineering" and self.engineering is None:
+            raise ExecutionError("broker_unavailable", "Software engineering requires the local execution broker")
         self._admit()
         return self._dispatch(self.store.resume(project, conversation, run_id, actor=actor))
 
@@ -199,6 +211,13 @@ class ConversationRuns:
         run_id, conversation = record["id"], record["conversation"]
         goal = self.store.run_prompt(conversation, run_id)
         context = self.store.context(conversation, run_id)
+        engineering = record.get("strategy") == "engineering"
+        runner = self.engineering if engineering else self.orchestrator
+        if runner is None:
+            raise ExecutionError("broker_unavailable", "Software engineering requires the local execution broker")
+
+        def parse_plan(raw):
+            return runner.parse_plan(raw) if engineering else GoalPlan.from_data(raw, runner.registry, self.limits)
 
         def emit(kind, detail):
             self.store.event(run_id, kind, detail)
@@ -206,12 +225,12 @@ class ConversationRuns:
         emit("run.stage", {"stage": "understand"})
         if record["plan"] is None:
             emit("run.stage", {"stage": "plan"})
-            proposed = await self.orchestrator.prepare(goal, context, record["mode"], budget, emit)
+            proposed = await runner.prepare(goal, context, record["mode"], budget, emit)
             raw_plan = proposed.as_data()
-            plan = GoalPlan.from_data(raw_plan, self.orchestrator.registry, self.limits)
+            plan = parse_plan(raw_plan)
             self.store.set_plan(run_id, raw_plan)
         else:
-            plan = GoalPlan.from_data(record["plan"], self.orchestrator.registry, self.limits)
+            plan = parse_plan(record["plan"])
         emit("run.stage", {"stage": "act"})
         checkpoints = {node: data["checkpoint"] for node, data in record["steps"].items()
                        if data["checkpoint"] is not None}
@@ -222,14 +241,14 @@ class ConversationRuns:
                 raise InvalidTask("No actionable step in the saved execution plan")
             async with asyncio.TaskGroup() as group:
                 for step in ready:
-                    group.create_task(self._execute_node(record, plan, step, goal, context, budget, checkpoints, emit))
+                    group.create_task(self._execute_node(runner, record, plan, step, goal, context, budget, checkpoints, emit))
             pending = [step for step in pending if step.id not in checkpoints]
         result = checkpoints[plan.nodes[-1].id]
         if not isinstance(result.get("answer"), str) or not result["answer"].strip():
             raise InvalidReport("Final step did not provide a verified answer")
         return result
 
-    async def _execute_node(self, record, plan, step, goal, context, budget, checkpoints, emit):
+    async def _execute_node(self, runner, record, plan, step, goal, context, budget, checkpoints, emit):
         run_id = record["id"]
         meta = {"node_id": step.id, "agent": step.agent}
         prior = {key: checkpoints[key] for key in step.dependencies}
@@ -237,7 +256,7 @@ class ConversationRuns:
             for retry in range(self.limits.max_retries + 1):
                 attempt = self.store.begin_node(run_id, step.id, step.agent)
                 try:
-                    result = await self.orchestrator.execute_step(
+                    result = await runner.execute_step(
                         step, plan=plan, goal=goal, context=context, prior=prior, budget=budget,
                         project=record["project"], run_id=run_id, emit=emit)
                     if type(result) is not dict or (step.id == plan.nodes[-1].id and (

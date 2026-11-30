@@ -104,7 +104,7 @@ for name, payload in source.items():
         output.write(value)
 """
 _BACKEND_LAUNCH = r"""
-import os, subprocess, sys
+import os, shutil, subprocess, sys
 from pathlib import Path
 
 root, logfile, limit, kind, name, uid = sys.argv[1:]
@@ -114,13 +114,16 @@ scratch = Path(root)
 os.umask(0o077)
 scratch.mkdir(mode=0o700)
 os.environ.update(HOST="127.0.0.1", PORT="4173", HOME=str(scratch), TMPDIR=str(scratch), PYTHONUNBUFFERED="1")
-entry = str(Path("/workspace", name))
+project = scratch / "project"
+# Relative runtime writes stay in the backend's private copy of the staged source.
+shutil.copytree("/workspace", project, ignore=shutil.ignore_patterns(".relay-wheels", ".relay-deps"))
+entry = str(project / name)
 program = ("python3", "-B", entry) if kind == "python" else ("node", entry)
 maximum = int(limit)
 truncated = b"[Earlier backend output discarded]\n"
 with (scratch / logfile).open("xb", buffering=0) as logs:
     try:
-        backend = subprocess.Popen(program, cwd="/workspace", stdin=subprocess.DEVNULL,
+        backend = subprocess.Popen(program, cwd=project, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     except OSError as error:
         logs.write(str(error).encode("utf-8", errors="replace")[:maximum])

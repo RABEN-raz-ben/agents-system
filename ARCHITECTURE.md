@@ -33,6 +33,25 @@ Single-tenant roles share one personal workspace. Projects separate context with
 5. Each accepted step output becomes a durable checkpoint. Run detail includes the plan, checkpoints, error and final result. The authenticated event stream relays stored events in ID order and can reconnect from a cursor. Cancellation and restart preserve finished work. An operator can resume the eligible latest run with its existing plan and the remaining cumulative token budget. Each dispatch has a time limit. Unfinished steps can be replayed, so model-call accounting is conservative and tools are replay-safe reads.
 6. Local routing can use a host catalog of capabilities, context capacity, quality, latency, availability and memory ceilings. Runtime errors can temporarily remove a candidate. The default Mock route is explicitly simulated. Conversations use local or Mock adapters. Operator-approved external handoff remains a separate host command.
 
+## Software engineering strategy
+
+The conversation scheduler records the selected engineering strategy in SQLite v3. Phase 1 runs retain their plan shapes and controls. A deterministic stage graph includes technical design, source proposal, verification and delivery. The model sees a bounded source manifest, excerpts, symbol matches and dependency manifests. Its JSON source proposals are validated against the source revision. An immutable browser plan remains in force during the bounded correction attempt.
+
+```mermaid
+flowchart LR
+    Operator[Software engineering conversation] --> Run[Shared scheduler]
+    Run --> Model[Private model gateway]
+    Run --> Client[Unix socket client]
+    Client --> Broker[Trusted native broker]
+    Broker --> Source[Managed source and local Git]
+    Broker --> OCI[Disposable OCI sandboxes]
+    OCI --> Browser[Chromium and separate backend UID]
+    Broker --> Delivery[Separate loopback preview and ZIP]
+    Run --> DB[(Run checkpoints and receipts)]
+```
+
+The broker copies candidate source as bytes over a bounded channel. The sandbox uses temporary storage and prohibits network egress. Engine inspection and in-container checks confirm resource and privilege boundaries before staging. A failed check produces evidence for correction; only a successful verification ticket can deliver the exact tested snapshot. Transient broker outages can be retried by resuming the run. A lost verification ticket requires fresh verification. [Runtime setup](docs/ENGINEERING.md)
+
 ## Existing task desk and recipes
 
 1. The API authenticates a personal role key and validates the project and task. The engine checks queue capacity before committing a new task.

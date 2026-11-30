@@ -1,5 +1,16 @@
 # Task ledger
 
+## Phase 2 · Secure software engineering
+
+- [x] Add opt-in Unix broker, managed project source with revision-bound edits, code indexing, local Git and separate worktrees.
+- [x] Enforce disposable OCI isolation, CPU, memory, process, disk, time and output limits and fixed command profiles.
+- [x] Add explicit owner-approved pinned wheel download, local-only dependency installation and deny-path tests.
+- [x] Add model-driven design, implementation, correction, command and browser checks, and verified ZIP and screenshot delivery.
+- [x] Pass the real-model static acceptance, offline npm build, two-width Chromium checks and native Chrome preview.
+- [ ] Pass the model-generated SQLite acceptance under the existing runtime limits. The authored fixture passes; generated handler errors and repair regressions blocked delivery. [Evidence](STATUS.md)
+- [ ] Validate rootless Linux on the target host, independently review image advisories and rehearse combined broker/Relay backups.
+- [ ] Add approved revision-bound adoption of candidate changes and selective remote dependency or publication integrations.
+
 ## Phase 1 · Personal orchestration
 
 - [x] Persist projects, conversations, instructions, plan versions, checkpoints, event cursors and cumulative model usage. Exercise cancel, restart, explicit resume and scoped follow-ups.

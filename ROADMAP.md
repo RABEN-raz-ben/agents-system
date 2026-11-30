@@ -3,8 +3,8 @@
 | Phase | Scope and exit gate |
 |---|---|
 | 1 · Personal orchestration | Durable projects and conversations, adaptive planning and execution, scoped typed tools, checkpoint recovery, auditable model routing and a bilingual console. Exercise failure paths and compare direct and delegated model quality on the same fixtures. |
-| 2 · Quality and operator control | Build an owner-scored Hebrew/English corpus with frozen references. Add explicit plan review where effects are possible, improve grounded synthesis and use observed latency and usage to tune routing. Rehearse upgrades and recovery on the target hardware. |
-| 3 · Scoped work integrations | Introduce individually authorized repository, research and infrastructure read paths. Qualify isolation, project binding, budgets, provenance, approval policies and deny paths before enabling effectful operations. |
+| 2 · Secure software engineering | Verify the private broker, managed source and Git, disposable command and browser jobs, reviewed dependency input, structured engineering and artifact delivery. Compare simulated infrastructure tests with real local model acceptance. |
+| 3 · Quality, review and scoped integrations | Build an owner-scored Hebrew/English corpus, qualify Linux rootless runtime and recovery on target equipment, and add approval-bound adoption of verified source. Introduce reviewed repository, research and infrastructure integrations one at a time. |
 | 4 · Scheduled and resumable workflows | Add durable triggers with run deduplication, notifications, retention controls and owner review. Keep an execution record that supports replay and recovery on the target host. |
 | 5 · Controlled improvement | Evaluate candidate models, prompts and strategies offline against stable gates. Require operator review and versioned rollback for changes to the live system. |
 

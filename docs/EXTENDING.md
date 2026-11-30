@@ -44,6 +44,8 @@ The registry provides eight specialists alongside the manager. Their actions are
 
 The accepted model tool call is a JSON object with `version`, `id`, `name` and `arguments`. For `memory.search`, the only model argument is a bounded `query`. Application code independently supplies the agent, project and granted capabilities. A receipt carries the protocol version, receipt ID, call ID, tool, status, result or a typed error. An event records the safe receipt metadata. Add a schema, output projection, budget and denial tests before registering a capability. Writes require an explicit approval and replay contract before they can enter a resumable strategy.
 
+The engineering strategy uses a separate versioned Unix broker contract. Models propose source and browser expectations. Trusted code attaches revision digests, validates requests and selects the sandbox command profile. The broker owns managed Git, artifact tickets and wheel approvals. [Operation and extension boundaries](ENGINEERING.md)
+
 ## API entry points
 
 The authenticated OpenAPI schema lives at /api/schema and uses the role key as a Bearer token. Use the same JSON API as the console. This sample reads the operator key locally and submits a project task.

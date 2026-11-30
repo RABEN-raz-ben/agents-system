@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 
 from .retrieval import index_terms, rank
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MAX_NOTES = 256
 # Project/actor identifiers are portable URL and directory components.
 SLUG = re.compile(r"[\w][\w.-]{0,63}", re.UNICODE)
@@ -24,6 +24,7 @@ TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
 VISIBLE = "n.kind IN ('note','document') AND n.project=? AND (?='user' OR n.scope='shared' OR (n.scope='agent' AND n.owner=?))"
 SCHEMA = Path(__file__).with_name("schema.sql")
 CONVERSATION_SCHEMA = Path(__file__).with_name("conversations.sql")
+ENGINEERING_SCHEMA = Path(__file__).with_name("engineering.sql")
 
 class ActiveTaskError(ValueError):
     """The run must reach a terminal state before deletion."""
@@ -90,14 +91,16 @@ def _check_sidecars(path):
 
 def check_schema(connection):
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in {1, SCHEMA_VERSION}:
+    if not 1 <= version <= SCHEMA_VERSION:
         raise ValueError(f"Unsupported database schema version {version}")
     query = """SELECT type,name,tbl_name,sql FROM sqlite_master
                WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"""
     with closing(sqlite3.connect(":memory:")) as expected:
         expected.executescript(SCHEMA.read_text())
-        if version == SCHEMA_VERSION:
+        if version >= 2:
             expected.executescript(CONVERSATION_SCHEMA.read_text())
+        if version >= 3:
+            expected.executescript(ENGINEERING_SCHEMA.read_text())
         if [tuple(row) for row in connection.execute(query)] != expected.execute(query).fetchall():
             raise ValueError("Database schema does not match the application release")
     return version
@@ -166,12 +169,15 @@ class Store:
                     _create_schema(self._db, SCHEMA)
                     self._db.execute("PRAGMA user_version=1")
                     version = 1
-                if version == 1:
+                if version in {1, 2}:
                     check_schema(self._db)
                     if not fresh and not allow_schema_upgrade:
                         raise ValueError("Start the current workbench to upgrade this database first")
+                if version == 1:
                     _create_schema(self._db, CONVERSATION_SCHEMA)
                     seed_projects(self._db)
+                if version in {1, 2}:
+                    _create_schema(self._db, ENGINEERING_SCHEMA)
                     self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 check_schema(self._db)
             self._db.execute("PRAGMA journal_mode=WAL")

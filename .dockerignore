@@ -8,6 +8,8 @@
 !memory/*.py
 !memory/schema.sql
 !memory/conversations.sql
+!memory/engineering.sql
+!execution/*.py
 !models/*.py
 !monitoring/*.py
 !orchestration/*.py

@@ -1,0 +1,248 @@
+"""Phase 2 offline infrastructure checks. Real inference is exercised by scripts.accept_engineering."""
+
+from contextlib import asynccontextmanager, closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
+import json
+import os
+import sqlite3
+import unittest
+
+import httpx
+
+from agents import AgentRegistry
+from backend.app import create_app
+from execution.broker import Broker
+from execution.dependencies import ApprovedDependencies
+from execution.protocol import ExecutionError, digest, fingerprint
+from memory.store import CONVERSATION_SCHEMA, SCHEMA, SCHEMA_VERSION, Store
+from models import RunBudget
+from orchestration.engineering import EngineeringRun
+
+
+BROWSER = {"server": "static", "entry": ".", "actions": [
+    {"type": "expect_text", "selector": "h1", "text": "Verified"},
+]}
+HTML = {"path": "index.html", "content": "<h1>Verified</h1>", "expected_sha256": None}
+
+
+class BrokerTests(unittest.TestCase):
+    def setUp(self):
+        storage = TemporaryDirectory()
+        self.addCleanup(storage.cleanup)
+        self.root = Path(storage.name)
+        self.browser_passes = True
+        self.calls = []
+        self.delivery = SimpleNamespace(publish=self.publish)
+        sandbox = SimpleNamespace(run=self.command)
+        self.broker = Broker(self.root, sandbox, self.delivery, browser=self.browser)
+
+    def command(self, snapshot, argv, **kwargs):
+        self.calls.append(argv)
+        return SimpleNamespace(exit_code=0, stdout="", stderr="", duration_ms=1,
+                               artifacts={name: snapshot[name.removeprefix("dist/")] for name in kwargs["artifacts"]})
+
+    def browser(self, sandbox, snapshot, browser, **kwargs):
+        self.calls.append(tuple(snapshot))
+        return {"passed": self.browser_passes, "viewports": [], "error": None}, None
+
+    def publish(self, project, files, *, entry="index.html", screenshot=None):
+        return {"artifact_id": "synthetic", "files": len(files)}
+
+    def test_verified_ticket_is_bound_to_project_and_candidate_never_edits_source(self):
+        base = self.broker.dispatch("one", "engineering.inspect", {})["base"]
+        args = {"base": base, "edits": [HTML], "browser": BROWSER}
+        self.browser_passes = False
+        failed = self.broker.dispatch("one", "engineering.verify", args)
+        self.assertFalse(failed["ok"])
+        self.assertNotIn("ticket", failed)
+        self.browser_passes = True
+        verified = self.broker.dispatch("one", "engineering.verify", args)
+        with self.assertRaises(ExecutionError) as context:
+            self.broker.dispatch("two", "engineering.deliver", {"ticket": verified["ticket"]})
+        self.assertEqual(context.exception.code, "review_expired")
+        delivered = self.broker.dispatch("one", "engineering.deliver", {"ticket": verified["ticket"]})
+        self.assertEqual(delivered["source_sha256"], fingerprint({"index.html": HTML["content"].encode()}))
+        self.assertEqual(self.broker.dispatch("one", "engineering.inspect", {})["files"], [])
+        self.broker.dispatch("one", "files.write", dict(HTML, content="User change"))
+        with self.assertRaisesRegex(ExecutionError, "changed"):
+            self.broker.dispatch("one", "engineering.verify", args)
+
+    def test_nominal_build_returns_exact_dist_bytes_and_denies_overwrite(self):
+        base = self.broker.dispatch("one", "engineering.inspect", {})["base"]
+        files = [HTML, {"path": "package.json", "expected_sha256": None, "content": '{"scripts":{"build":"fixture"}}'}]
+        args = {"base": base, "browser": dict(BROWSER, entry="dist"), "edits": files,
+                "build_outputs": ["dist/index.html"]}
+        result = self.broker.dispatch("one", "engineering.verify", args)
+        self.assertEqual(result["commands"][0]["argv"], ["npm", "run", "build"])
+        self.assertEqual(result["commands"][0]["outputs"]["dist/index.html"], digest(HTML["content"].encode()))
+        self.assertIn("dist/index.html", self.calls[-1])
+        with self.assertRaises(ExecutionError) as context:
+            self.broker.dispatch("one", "engineering.verify", dict(args, build_outputs=["index.html"]))
+        self.assertEqual(context.exception.code, "invalid_artifacts")
+        for action, values in (("terminal.run", {"argv": ["browser", "{}"]}), ("network.proxy", {})):
+            with self.assertRaises(ExecutionError) as context:
+                self.broker.dispatch("one", action, values)
+            self.assertEqual(context.exception.code, "capability_denied")
+
+    def test_approved_download_denies_egress_before_dispatch_and_checks_digest(self):
+        body = b"synthetic transport fixture"
+        url = "https://files.pythonhosted.org/packages/aa/bb/cc/sample-1.0-py3-none-any.whl"
+        seen = []
+
+        def transport(request):
+            seen.append(str(request.url))
+            return httpx.Response(200, stream=httpx.ByteStream(body))
+
+        cache = ApprovedDependencies(self.root / "cache", transport=httpx.MockTransport(transport))
+        expected = digest(body)
+        token = lambda path, sha: digest((path + "\n" + sha).encode())
+        with self.assertRaises(ExecutionError):
+            cache.fetch(url, expected, "unapproved")
+        with self.assertRaises(ExecutionError):
+            cache.fetch("https://localhost/cache/sample.whl", expected,
+                        token("https://localhost/cache/sample.whl", expected))
+        self.assertEqual(seen, [])
+        with self.assertRaisesRegex(ExecutionError, "differ"):
+            cache.fetch(url, "0" * 64, token(url, "0" * 64))
+        self.assertFalse(cache.wheels())
+        first = cache.fetch(url, expected, token(url, expected))
+        repeat = cache.fetch(url, expected, token(url, expected))
+        self.assertFalse(first["cached"])
+        self.assertTrue(repeat["cached"])
+        self.assertEqual(seen, [url, url])
+
+
+class StrategyTests(unittest.IsolatedAsyncioTestCase):
+    def test_explicit_browser_flow_is_preserved_when_proposal_omits_interactions(self):
+        design = {"browser": BROWSER, "single_file": False, "build_outputs": []}
+        goal = 'Fill #new with "proof", click #submit, and expect "proof" in #output. Then navigate to / and expect "proof" in #output.'
+        plan = EngineeringRun._check_design(design, goal)
+        self.assertEqual([item["type"] for item in plan["browser"]["actions"]],
+                         ["fill", "click", "expect_text", "navigate", "expect_text"])
+        self.assertEqual(plan["browser"]["actions"][0], {"type": "fill", "selector": "#new", "text": "proof"})
+
+    async def test_single_file_sources_are_bound_to_the_declared_entry(self):
+        async def generate(**kwargs):
+            self.assertFalse(kwargs["json_object"])
+            return SimpleNamespace(text="Source follows.\n```python\nprint('source')\n```\nEnd.", provider="local", model="fixture",
+                                   simulated=False, input_tokens=1, output_tokens=1, cost_usd=0, latency_ms=1)
+
+        adapter = EngineeringRun(None, SimpleNamespace(generate=generate), AgentRegistry.load())
+        plan = await adapter.prepare("Single-file server", [], "workflow", RunBudget(), lambda *_: None)
+        code = await adapter._implementation(
+            plan.nodes[1], "Single-file server", {"single_file": True, "browser": {"server": "python", "entry": "app.py"}},
+            {"files": [{"path": "app.py", "sha256": "a" * 64, "bytes": 5}], "wheels": []},
+            RunBudget(), lambda *_: None,
+        )
+        self.assertEqual(code, [{"path": "app.py", "content": "print('source')\n", "expected_sha256": "a" * 64}])
+
+    async def test_debug_uses_observed_failure_and_keeps_frozen_browser_checks(self):
+        messages = []
+        calls = []
+        material = {"base": "f" * 64, "files": [], "wheels": []}
+        design = {"summary": "Fixture", "design": "Local HTML", "steps": ["Build", "Test"], "browser": BROWSER}
+        proposal = {"path": "index.html", "content": HTML["content"]}
+        broken = dict(proposal, path="./index.html", content="<h1>Wrong</h1>")
+        replies = [design, {"edits": [dict(proposal, path="../index.html")]},
+                   {"edits": [broken]}, {"edits": [broken]}, {"edits": [proposal]}]
+
+        async def generate(**kwargs):
+            self.assertFalse(kwargs["allow_external"])
+            messages.append(json.loads(kwargs["prompt"]))
+            return SimpleNamespace(text=json.dumps(replies.pop(0)), provider="local", model="transport-fixture",
+                                   simulated=False, input_tokens=1, output_tokens=1, cost_usd=0, latency_ms=1)
+
+        async def send(project, operation, arguments=None):
+            args = arguments or {}
+            if operation == "engineering.inspect":
+                return material
+            if operation == "engineering.verify":
+                calls.append(args)
+                if len(calls) == 1:
+                    return {"ok": False, "commands": [], "browser": {"error": "browser_assertion_failed"}}
+                return {"ok": True, "commands": [], "browser": {"passed": True}, "ticket": "fixture",
+                        "source_sha256": "a" * 64}
+            return {"source_sha256": "a" * 64}
+
+        adapter = EngineeringRun(SimpleNamespace(call=send), SimpleNamespace(generate=generate), AgentRegistry.load())
+        budget = RunBudget()
+        emit = lambda *_: None
+        plan = await adapter.prepare("Build a local app", [], "workflow", budget, emit)
+        completed = {}
+        for step in plan.nodes:
+            completed[step.id] = await adapter.execute_step(
+                step, plan=plan, goal="Build a local app", context=[], budget=budget, project="one",
+                prior={key: completed[key] for key in step.dependencies}, run_id="fixture", emit=emit,
+            )
+        self.assertIn("browser_assertion_failed", messages[-1]["failure_evidence"])
+        self.assertEqual(calls[0]["browser"], calls[1]["browser"])
+        self.assertEqual(calls[0]["edits"][0]["path"], "index.html")
+        self.assertEqual(completed["delivery"]["verification"]["status"], "passed")
+
+
+class EngineeringApiTests(unittest.IsolatedAsyncioTestCase):
+    @asynccontextmanager
+    async def start(self, data_dir, broker=False):
+        env = {"DATA_DIR": str(data_dir), "OPERATOR_TOKEN": "o" * 40, "ADMIN_TOKEN": "a" * 40,
+               "VIEWER_TOKEN": "v" * 40}
+        if broker:
+            env["RELAY_EXECUTION_SOCKET"] = "/tmp/unused-fixture.sock"
+        app = create_app(env)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tests") as client:
+                yield app, client
+
+    async def test_optional_runtime_and_admin_exact_approval(self):
+        author = {"Authorization": "Bearer " + "o" * 40}
+        admin = {"Authorization": "Bearer " + "a" * 40}
+        with TemporaryDirectory() as tmp:
+            async with self.start(tmp) as (app, client):
+                chat = (await client.post("/api/projects/default/conversations", headers=author,
+                                          json={"title": "Denied"})).json()
+                path = f"/api/projects/default/conversations/{chat['id']}"
+                denied = await client.post(path + "/messages", headers=author,
+                                           json={"mode": "engineering", "prompt": "Build this"})
+                self.assertEqual(denied.status_code, 503)
+                self.assertEqual((await client.get(path, headers=author)).json()["messages"], [])
+            async with self.start(tmp, broker=True) as (app, client):
+                path = "/api/projects/default/engineering"
+                action = {"operation": "git.commit", "arguments": {"message": "Reviewed change"}}
+                issued = (await client.post(path + "/approval", headers=admin, json=action)).json()
+                action["approval"] = issued["approval"]
+                with patch.object(app.state.execution_broker, "call", return_value={"commit": "fixture"}) as call:
+                    response = await client.post(path + "/actions", headers=author, json=action)
+                    self.assertEqual(response.status_code, 403)
+                    changed = dict(action, arguments={"message": "Different change"})
+                    response = await client.post(path + "/actions", headers=admin, json=changed)
+                    self.assertEqual(response.status_code, 403)
+                    call.assert_not_called()
+                    response = await client.post(path + "/actions", headers=admin, json=action)
+                    self.assertEqual(response.status_code, 200)
+                    call.assert_awaited_once_with("default", "git.commit", {"message": "Reviewed change"})
+
+    def test_v2_conversation_rows_upgrade_without_reclassifying_legacy_work(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "v2.db"
+            with sqlite3.connect(path) as db:
+                db.executescript(SCHEMA.read_text() + CONVERSATION_SCHEMA.read_text())
+                db.execute("PRAGMA user_version=2")
+                db.execute("INSERT INTO projects VALUES('default','Default','before','before')")
+                db.execute("INSERT INTO conversations VALUES('chat','default','Existing','before','before')")
+                db.execute("""INSERT INTO conversation_runs(id,conversation,mode,status,usage,max_tokens,
+                    dispatches,created_at,updated_at) VALUES('legacy','chat','direct','completed','{}',24000,1,'before','before')""")
+                db.execute("INSERT INTO conversation_messages(conversation,run_id,role,content,created_at) "
+                           "VALUES('chat','legacy','user','Existing prompt','before')")
+            os.chmod(path, 0o600)
+            with closing(Store(path)) as store:
+                legacy = store.conversations.run("default", "chat", "legacy")
+                self.assertNotIn("strategy", legacy)
+                self.assertEqual(store.conversations.conversation("default", "chat")["messages"][0]["content"], "Existing prompt")
+                engineering = store.conversations.create_run("default", "chat", "Build", "workflow", 24000,
+                                                             actor="operator", engineering=True)
+                self.assertEqual(engineering["strategy"], "engineering")
+                self.assertEqual(store._db.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
+            with closing(Store(path)) as reopened:
+                self.assertEqual(reopened.conversations.run("default", "chat", engineering["id"])["strategy"], "engineering")

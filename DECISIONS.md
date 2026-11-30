@@ -1,5 +1,7 @@
 # Decision record
 
+- **Engineering execution broker.** Keep engine access in a host-side service behind a bounded owner-only Unix socket. Stage model edits as disposable source snapshots, keep managed source separate, and publish only against a verified snapshot ticket. Use separate backend and browser UIDs for dynamic browser tests. [Security boundary](SECURITY.md) · [Runtime](docs/ENGINEERING.md)
+
 - **Adaptive conversations.** Preserve the task desk and add a conversation runtime over the same admission pool and SQLite volume. Use direct responses for ordinary self-contained goals. Let a local model propose objectives for complex requests while code owns the graph and grants. Preserve verbatim evidence and expose verification separately from execution status. [Architecture](ARCHITECTURE.md) · [Model comparison](BENCHMARK_GUIDE.md)
 
 - **Checkpoint replay.** Persist the plan, step outputs and model reservations. Require the operator to resume interrupted work and replay only unfinished steps. Keep model-dispatched tools read-only until an extension can demonstrate approval, idempotency and recovery. Upgrade a copied v1 volume and retain the original for rollback. [Security](SECURITY.md) · [Migration](MIGRATION_GUIDE.md)

@@ -325,9 +325,9 @@ export function conversationsPage(
     const mode = el(
       "select",
       {},
-      Object.entries(modeLabels()).map(([value, label]) =>
-        el("option", { value }, label),
-      ),
+      Object.entries(modeLabels())
+        .filter(([value]) => value !== "engineering" || session.features?.engineering)
+        .map(([value, label]) => el("option", { value }, label)),
     );
     const send = submitButton("Send message", "שליחת הודעה");
     const runPicker = el("select", {

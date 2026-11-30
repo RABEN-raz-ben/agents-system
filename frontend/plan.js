@@ -1,9 +1,17 @@
 import { el } from "./dom.js";
 import { t } from "./app.js";
 import { agentName } from "./activity.js";
+import { engineeringDelivery, engineeringFailure } from "./engineering.js";
 
 // These strings are emitted by the planner and verifier. Free-form text remains verbatim.
 const builtInText = new Map([
+  ["Design, build, verify and deliver in a private sandbox.", "תכנון, בנייה, אימות ומסירה בסביבה מבודדת."],
+  ["Analyze the project and design the application.", "ניתוח הפרויקט ותכנון היישום."],
+  ["Propose revision-bound source changes.", "הצעת שינויים לפי גרסת קובצי המקור."],
+  ["Build, run and test the candidate in isolated environments.", "בנייה, הרצה ובדיקה בסביבות מבודדות."],
+  ["Publish verified source and a local preview when available.", "מסירת הקוד המאומת ותצוגה מקומית כשהיא זמינה."],
+  ["The broker records successful supported commands and browser checks.", "מתווך הביצוע מתעד פקודות ובדיקות דפדפן שהצליחו."],
+  ["Deliver the exact source snapshot verified by the broker.", "מסירת אותו עותק קוד שאומת על ידי מתווך הביצוע."],
   [
     "One response handles this goal within the available resources.",
     "אפשר לענות לבקשה בתשובה אחת במסגרת המשאבים הזמינים.",
@@ -83,7 +91,7 @@ function criterionText(row) {
       t(prefix, "שמור על הטקסט המדויק: "),
       el("bdi", {}, row.description.slice(prefix.length)),
     ];
-  if (["arithmetic", "synthesis-anchors"].includes(row.id))
+  if (["arithmetic", "synthesis-anchors", "sandbox", "delivery"].includes(row.id))
     return localizeBuiltIn(row.description);
   return row.description;
 }
@@ -94,6 +102,7 @@ export const modeLabels = () => ({
   specialist: t("Single specialist", "סוכן מומחה יחיד"),
   multi_agent: t("Multi-agent", "שיתוף פעולה בין סוכנים"),
   workflow: t("Multi-stage workflow", "תהליך רב־שלבי"),
+  engineering: t("Software engineering", "הנדסת תוכנה"),
 });
 
 const stageLabels = () => ({
@@ -323,6 +332,8 @@ export function executionPlan(run, events, agents, evidenceOpen) {
       }),
     ),
     checks(plan, run.result?.verification),
+    engineeringFailure(events),
+    engineeringDelivery(run.result),
     evidence(run.result?.sources, evidenceOpen),
   );
 }

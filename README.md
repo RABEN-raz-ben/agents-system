@@ -2,6 +2,8 @@
 
 A private, single-operator workbench for continuing project conversations and running bounded plans with local models. The default Mock provider runs on CPU and labels simulated responses.
 
+The optional software engineering mode creates a design, source candidate and browser test plan from a natural-language request. A separate host broker builds and verifies the candidate in disposable network-disabled sandboxes. Completed runs expose the project ZIP, screenshot and a local preview for static sites. [Engineering setup and workflows](docs/ENGINEERING.md)
+
 The original audit verified the task lifecycle, Chrome console and Docker restore. The latest status tracks the Phase 1 verification, model quality results and remaining deployment gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md)
 
 ## Install on a private server
@@ -29,6 +31,8 @@ The task desk still supports explicit worker selection, the live execution tree 
 
 [Legacy task desk screenshot](docs/workbench-he.png)
 
+[Field Notes generated and tested by Relay in Phase 2](docs/field-notes-phase2.png)
+
 The default CPU path needs no model files, GPU or paid credentials. A real local Qwen run and a separate comparison of task quality are documented in [the hardware and benchmark report](HARDWARE_REQUIREMENTS.md). To use local weights, set MODEL_PROVIDER=local and MODEL_LOCAL_NAME to an installed model, start a trusted loopback inference server and restart Relay. The administrator can choose weights per role via MODEL_LOCAL_MODELS.
 
 ## Repository map
@@ -38,6 +42,8 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | backend/conversations.py, backend/conversation_runs.py | Project/conversation API, live progress and checkpoint scheduler |
 | backend, security | Legacy API, lifecycle, roles and ingress limits |
 | orchestration, agents | Goal planning, verification, shared admission, legacy task engine and role definitions |
+| orchestration/engineering.py, backend/engineering.py | Engineering strategy, project actions and administrator approval |
+| execution | Unix broker, managed source and Git, constrained OCI, Chromium and delivery |
 | models | Capability routing, adapters and model-call budget |
 | memory/conversations.py, memory | Projects, messages and checkpoints in SQLite, legacy tasks and retrieval |
 | tools | Typed model-call receipts, scoped files and approvals |

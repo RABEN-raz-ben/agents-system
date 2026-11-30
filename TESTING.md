@@ -1,5 +1,9 @@
 # Verification
 
+## Phase 2 engineering acceptance
+
+The offline tests use sandbox, browser or model transport fixtures for deny cases and reproducible failures. The live harness uses an actual local model, the Unix broker, the immutable runtime image, Chromium and a disposable authenticated Relay process. It verifies delivery by re-running independent browser assertions against the downloaded ZIP. The static scenario requires an actual npm build and a working separate-origin preview. The Python scenario checks persistence after a fresh navigation inside the isolated backend. [Commands](docs/ENGINEERING.md) · [Observed results](STATUS.md)
+
 ## Offline regression
 
 Run from the release checkout after setup.

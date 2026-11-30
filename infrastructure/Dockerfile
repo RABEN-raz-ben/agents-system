@@ -27,6 +27,7 @@ COPY monitoring monitoring
 COPY scripts scripts
 COPY agents agents
 COPY orchestration orchestration
+COPY execution execution
 COPY models models
 COPY memory memory
 COPY tools tools

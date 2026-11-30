@@ -61,4 +61,4 @@ class ConversationCreate(Input):
 
 class ConversationMessage(Input):
     prompt: Annotated[str, Field(min_length=1, max_length=4000)]
-    mode: Literal["auto", "direct", "specialist", "multi_agent", "workflow"] = "auto"
+    mode: Literal["auto", "direct", "specialist", "multi_agent", "workflow", "engineering"] = "auto"

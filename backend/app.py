@@ -12,11 +12,14 @@ from fastapi.staticfiles import StaticFiles
 from agents import AgentRegistry
 from backend.conversation_runs import ConversationRuns
 from backend.conversations import router as conversations
+from backend.engineering import router as engineering_api
 from backend.extensions import extension_catalog
 from backend.history import router as history
 from backend.knowledge import router as knowledge
 from backend.runtime import InstanceLock
 from backend.schemas import Followup, Job, Project
+from execution.client import BrokerClient
+from execution.protocol import ExecutionError
 from integrations.recipes import router as recipes
 from memory.conversations import ConversationConflict
 from memory.store import Store
@@ -37,6 +40,8 @@ def create_app(env=None):
     access = Access(env)
     data = Path(env.get("DATA_DIR", ".data")).resolve()
     gateway = Gateway.from_env(env)
+    socket_path = env.get("RELAY_EXECUTION_SOCKET")
+    broker = BrokerClient(socket_path) if socket_path else None
     limits = EngineLimits(
         max_active=int(env.get("TASK_ACTIVE", 2)),
         max_queued=int(env.get("TASK_QUEUED", 8)),
@@ -53,8 +58,14 @@ def create_app(env=None):
                 registry = AgentRegistry.load(env.get("WORKBENCH_AGENT_PROFILES"))
                 capacity = JobCapacity(limits)
                 engine = Engine(store, gateway, tools, limits=limits, registry=registry, capacity=capacity)
+                engineering = None
+                if broker is not None:
+                    from orchestration.engineering import EngineeringRun
+                    engineering = EngineeringRun(broker, gateway, registry)
+                app.state.execution_broker = broker
                 app.state.conversation_runs = ConversationRuns(
-                    store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity)
+                    store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity,
+                    engineering=engineering)
                 app.state.progress_streams = set()
                 app.state.engine, app.state.store, app.state.tools = (
                     engine,
@@ -106,6 +117,12 @@ def create_app(env=None):
     app.add_exception_handler(EngineUnavailable, handler(503, "Scheduler unavailable"))
     app.add_exception_handler(sqlite3.Error, handler(503, "State database unavailable"))
 
+    @app.exception_handler(ExecutionError)
+    async def execution_error(request, error):
+        status = {"broker_unavailable": 503, "sandbox_unavailable": 503, "capability_denied": 403,
+                  "approval_required": 403, "destination_denied": 403, "conflict": 409}.get(error.code, 422)
+        return JSONResponse({"detail": str(error), "code": error.code}, status)
+
     @app.get("/healthz")
     def health():
         return {"status": "ok"}
@@ -130,7 +147,7 @@ def create_app(env=None):
             "role": request.state.role,
             "models": gateway.describe(),
             "limits": asdict(limits),
-            "features": {"conversations": True},
+            "features": {"conversations": True, "engineering": broker is not None},
         }
 
     @app.get("/api/agents")
@@ -139,7 +156,7 @@ def create_app(env=None):
 
     @app.get("/api/extensions")
     def extensions():
-        return extension_catalog(app.state.tools)
+        return extension_catalog(app.state.tools, engineering=broker is not None)
 
     @app.get("/api/tasks")
     def tasks(
@@ -199,5 +216,6 @@ def create_app(env=None):
     app.include_router(knowledge)
     app.include_router(recipes)
     app.include_router(conversations)
+    app.include_router(engineering_api)
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="console")
     return app

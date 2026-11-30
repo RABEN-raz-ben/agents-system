@@ -56,7 +56,9 @@ class Gateway:
 
     async def generate(self, *, agent: str, system: str, prompt: str, budget: RunBudget,
                        allow_external: bool = False, max_output_tokens: int = 256,
-                       requirements: RouteRequest | None = None) -> Generation:
+                       requirements: RouteRequest | None = None, json_object: bool = False) -> Generation:
+        if type(json_object) is not bool or json_object and (allow_external or requirements is None):
+            raise ModelError("Structured JSON output requires a local capability route")
         if type(max_output_tokens) is not int or not 1 <= max_output_tokens <= 8192:
             raise ModelError("Invalid model output limit")
         if not isinstance(agent, str) or not 1 <= len(agent) <= 100:
@@ -73,7 +75,7 @@ class Gateway:
         provider = cfg.routes.get(agent, cfg.provider)
         if requirements is not None:
             return await self._generate_adaptive(
-                agent, system, prompt, input_bytes, max_output_tokens, budget, requirements, allow_external,
+                agent, system, prompt, input_bytes, max_output_tokens, budget, requirements, allow_external, json_object,
             )
         providers = [provider]
         if cfg.fallback and cfg.fallback != provider:
@@ -120,7 +122,7 @@ class Gateway:
         return bool(self._adaptive_routes(agent, requirements, input_bytes, max_output, budget))
 
     async def _generate_adaptive(self, agent, system, prompt, input_bytes, max_output, budget,
-                                 requirements, allow_external):
+                                 requirements, allow_external, json_object):
         routes = self._adaptive_routes(agent, requirements, input_bytes, max_output, budget, allow_external)
         if not routes:
             raise ProviderUnavailable("No approved model route fits the requested capability and limits")
@@ -133,7 +135,8 @@ class Gateway:
                     continue
                 raise BudgetExceeded("Task model token limit reached")
             try:
-                return await self._attempt(provider, agent, system, prompt, input_bytes, output, budget, model)
+                return await self._attempt(provider, agent, system, prompt, input_bytes, output, budget, model,
+                                           json_object=json_object)
             except ProviderUnavailable:
                 if provider == "local" and self.settings.local_catalog:
                     self._unavailable_until[model] = time.monotonic() + 20
@@ -155,7 +158,8 @@ class Gateway:
             return 16 + (input_bytes + 3) // 4
         return 64 + input_bytes
 
-    async def _attempt(self, provider, agent, system, prompt, input_bytes, max_output, budget, model_name=None):
+    async def _attempt(self, provider, agent, system, prompt, input_bytes, max_output, budget, model_name=None,
+                       *, json_object=False):
         cfg = self.settings
         input_estimate = self._input_estimate(provider, input_bytes)
         estimate = self._usage(provider, input_estimate, max_output)
@@ -175,7 +179,7 @@ class Gateway:
                         url=cfg.external_url if external else cfg.local_url, model=model,
                         key=cfg.external_key if external else None, system=system, prompt=prompt,
                         input_estimate=input_estimate, max_output=max_output, timeout=timeout,
-                        transport=self._transport, external=external,
+                        transport=self._transport, external=external, json_object=json_object,
                     )
             actual = self._usage(provider, reply.input_tokens, reply.output_tokens)
             if reply.input_tokens > input_estimate or reply.output_tokens > max_output:

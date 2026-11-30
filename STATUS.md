@@ -1,5 +1,17 @@
 # Status
 
+## Phase 2 · Secure software engineering · 2026-12-01
+
+| Area | Observed evidence |
+|---|---|
+| Real model, static delivery | Qwen 2.5 7B generated Field Notes from a natural-language requirement. Relay observed a real npm failure because the draft lacked `package.json`, used its stderr for correction, and completed the offline build. It verified two JavaScript files, ran the built project in Chromium at 390 and 1280 pixels, and independently re-tested the downloaded ZIP. Native Chrome also entered a note in the actual published opaque-iframe preview. The run used five model calls, 7,320 tokens, 67.71 s of execution and $0 provider cost. The browser assertions covered note entry and layout. Secondary copy and UI behavior still need review. |
+| Real OCI, synthetic source | Docker Desktop running Linux ARM64 verified network denial, nonroot UID, no engine socket, read-only root and bounded CPU, memory, PIDs, scratch, output and time. Actual Python and Node commands, unittest/compilation profiles, npm build/test/offline install, ESLint, TypeScript and offline pip wheel installation were exercised in the disposable runtime. Rootless Linux remains a target-host gate. |
+| Real browser, synthetic backends | Chromium exercised static, Python/SQLite and Node fixtures at both widths. The dynamic server ran as UID 65533 and the browser as UID 65532. The source was read-only to the backend, which could write its own scratch database and was denied the browser's private evidence. A failing backend produced a bounded untrusted traceback while the browser withheld a success receipt. |
+| Real model, SQLite gate open | The final Qwen 7B attempt compiled and started a generated Python app. Chromium reached both widths, but note persistence failed with a generated handler error. The corrections switched to the wrong port and then used a threaded server that exhausted the sandbox process limit. Relay blocked delivery. Earlier 7B and 14B attempts exposed additional source and runtime errors. The independently authored SQLite runtime fixture passed. |
+| Compatibility | Native Git tests exercised import, symbol search, revision checks, commits and isolated worktrees. The Chrome regression passed the existing Hebrew and English task and conversation workflows using Mock inference. V2 conversation rows remain readable after the additive v3 migration. |
+
+The native offline suite passed 180 tests. JavaScript syntax, dependency consistency and Compose configuration validation passed. The patched Linux ARM64 execution image was tested as `sha256:1016fa748bf10ec359ea21a73748ec358ec3cadd51890d876246f07fccbae25f`. The OCI process list contained zero remaining Relay sandboxes after the runs. The broker is opt-in and uses an independently backed-up private source store. Verified source downloads and static previews are scoped to local delivery. Owner-approved network fetching is currently limited to pinned Python wheels and was exercised with an injected HTTP transport. Open field gates include live rootless Linux acceptance, target image advisory review, broker recovery and approval-bound candidate adoption. [Setup and command reference](docs/ENGINEERING.md) · [Roadmap](ROADMAP.md)
+
 ## Phase 1 · Personal orchestration · 2026-12-01
 
 | Area | Evidence |

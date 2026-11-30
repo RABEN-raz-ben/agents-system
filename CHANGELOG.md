@@ -1,5 +1,9 @@
 # Changelog
 
+## Secure software engineering · 2026-12-01
+
+Added an optional host execution broker, managed project source and Git, local dependency approval, disposable command and browser execution, and a bilingual engineering conversation mode with verified project delivery. SQLite v3 identifies engineering runs. Phase 1 data and existing task execution remain readable. [Operation guide](docs/ENGINEERING.md)
+
 ## Personal orchestration · 2026-12-01
 
 Added durable project conversations, adaptive execution modes, checkpoint resume, live bilingual plans, typed shared-note calls and local model capability routing. The task desk and recipes continue to use the existing execution path and share total admission limits with conversations. SQLite v2 adds the conversation state, and archive verification accepts exact v1 snapshots. [Phase 1 evidence](STATUS.md) · [Implementation roadmap](ROADMAP.md)

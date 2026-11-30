@@ -2,6 +2,8 @@
 
 The unit of recovery is a consistent SQLite database **and** its project workspace. A snapshot includes jobs, conversation messages, plans and checkpoints, events, knowledge, recipes, approvals and the audit trail. Credentials, the model inventory, custom role definitions, inference weights and OS configuration need separate protected copies. Backups contain plaintext prompts and files. Mount an encrypted, owner-only destination and keep a second, offline copy. Verify the actual mount before writing so a disconnected backup disk cannot silently fill the root filesystem.
 
+The optional execution broker has its own private host data root. Shut down both services before backing up that root separately. Preserve the broker root's absolute path when restoring its managed Git worktrees, since Git's metadata contains absolute paths. Verify the project source and repository before enabling jobs after recovery. Save delivered ZIPs independently of expiring previews. [Broker setup and boundaries](docs/ENGINEERING.md)
+
 ## Take a snapshot
 
 Finish or cancel active work and wait for terminal status. Finish interactive provider requests. Stop the application for the whole copy. The helper refuses live apps and occupied output paths. Run from the installed checkout with access to its Docker daemon. On a root-owned installation use a trusted administrator shell. Set the actual project name and mounted backup directory first.
