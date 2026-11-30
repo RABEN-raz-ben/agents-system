@@ -1,0 +1,97 @@
+"""Text-only providers. No tool calls or model-supplied destinations are dispatched."""
+
+import asyncio
+import hashlib
+import json
+from dataclasses import dataclass
+
+import httpx
+
+from .budget import ModelError
+
+
+class ProviderUnavailable(ModelError):
+    """The configured provider failed; an explicitly permitted fallback may run."""
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    input_tokens: int
+    output_tokens: int
+    estimated: bool = False
+
+
+def _trim_utf8(text: str, size: int):
+    return text.encode("utf-8")[:size].decode("utf-8", errors="ignore")
+
+
+async def mock_reply(agent, system, prompt, max_output, input_estimate, delay):
+    await asyncio.sleep(delay)
+    prompt_sample = prompt
+    try:
+        envelope = json.loads(prompt)
+        if isinstance(envelope, dict):
+            for key in ("task", "objective", "request", "prompt", "instruction"):
+                if isinstance(envelope.get(key), str):
+                    prompt_sample = envelope[key]
+                    break
+    except (ValueError, RecursionError):
+        pass
+    excerpt = " ".join(prompt_sample.split())[:120]
+    digest = hashlib.sha256(prompt.encode()).hexdigest()[:12]
+    if "Response schema: agent-report-v1" in system:
+        text = json.dumps({
+            "summary": f"Simulated {agent} report.",
+            "findings": [f"Input sample: {excerpt}", f"Input fingerprint: {digest}"],
+            "limitations": ["Deterministic offline fixture; no inference performed."],
+        }, ensure_ascii=False)
+    else:
+        text = f"[Mock · {agent}] {excerpt} ({digest})"
+    # Mock tokenizer defines one unit per four bytes, rounded up, reproducibly.
+    text = _trim_utf8(text, max_output * 4)
+    return Reply(text, input_estimate, (len(text.encode("utf-8")) + 3) // 4, True)
+
+
+def _token_value(value):
+    if type(value) is not int or not 0 <= value <= 100_000_000:
+        raise ValueError("Invalid usage")
+    return value
+
+
+async def chat_reply(*, url, model, key, system, prompt, max_output, input_estimate,
+                     timeout, transport, external):
+    headers = {"Accept-Encoding": "identity"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    payload = {
+        "model": model, "stream": False,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        ("max_completion_tokens" if external else "max_tokens"): max_output,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False,
+                                     transport=transport) as client:
+            async with client.stream("POST", url + "/chat/completions", headers=headers, json=payload) as response:
+                if response.status_code != 200:
+                    raise ProviderUnavailable(f"Model provider returned HTTP {response.status_code}")
+                if response.headers.get("content-encoding", "identity").lower() != "identity":
+                    raise ProviderUnavailable("Unexpected model response encoding")
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(body) + len(chunk) > 512 * 1024:
+                        raise ProviderUnavailable("Model response exceeded the byte limit")
+                    body.extend(chunk)
+        data = json.loads(body)
+        text = data["choices"][0]["message"]["content"]
+        if not isinstance(text, str) or not text.strip() or len(text.encode()) > 128 * max_output:
+            raise ValueError("Invalid response text")
+        usage = data.get("usage")
+        if usage is None:
+            # Charge the entire reservation if a compatible server omits usage.
+            return Reply(text, input_estimate, max_output, True)
+        return Reply(text, _token_value(usage["prompt_tokens"]), _token_value(usage["completion_tokens"]))
+    except httpx.HTTPError:
+        raise ProviderUnavailable("Model provider connection failed") from None
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, RecursionError):
+        raise ProviderUnavailable("Model provider returned an invalid response") from None

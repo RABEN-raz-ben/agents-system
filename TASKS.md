@@ -2,7 +2,7 @@
 
 - [x] Phase 0 · Inventory and architecture decisions.
 - [x] Phase 1 · Runtime and setup.
-- [ ] Phase 2 · Gateway.
+- [x] Phase 2 · Gateway.
 - [ ] Phase 3 · Delegation.
 - [ ] Phase 4 · Durable tasks and knowledge.
 - [ ] Phase 5 · Tool controls.

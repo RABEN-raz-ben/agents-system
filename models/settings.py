@@ -1,0 +1,103 @@
+"""Administrator-owned routing and endpoint configuration."""
+
+import ipaddress
+import json
+import math
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+import httpx
+
+from .budget import usd
+
+PROVIDERS = {"mock", "local", "external"}
+
+
+def _endpoint(raw: str, *, local: bool, service: str = "") -> str:
+    # Reject URL constructs with different meanings across URL/HTTP parsers.
+    if re.search(r"[\s\\?#@\x00-\x1f\x7f]", raw):
+        raise ValueError("Invalid provider URL")
+    try:
+        url = httpx.URL(raw)
+    except httpx.InvalidURL:
+        raise ValueError("Invalid provider URL") from None
+    if not url.host or url.scheme not in ({"http", "https"} if local else {"https"}):
+        raise ValueError("Invalid provider URL scheme or host")
+    if not re.fullmatch(r"(?:/[a-zA-Z0-9_-]+)*/v1/?", url.path):
+        raise ValueError("Provider URL must be an API base ending in /v1")
+    if local:
+        if url.host == "localhost":
+            url = url.copy_with(host="127.0.0.1")
+        try:
+            loopback = ipaddress.ip_address(url.host).is_loopback
+        except ValueError:
+            loopback = False
+        if not loopback and not (service in {"ollama", "vllm"} and url.host == service):
+            raise ValueError("Local provider requires loopback or an explicitly trusted Compose service")
+    return str(url).rstrip("/")
+
+
+def _bounded_number(value, minimum, maximum):
+    number = float(value)
+    if not math.isfinite(number) or not minimum <= number <= maximum:
+        raise ValueError("Invalid model timing limit")
+    return number
+
+
+def _model(value: str):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", value):
+        raise ValueError("Invalid model identifier")
+    return value
+
+
+@dataclass(frozen=True)
+class Settings:
+    provider: str
+    routes: dict[str, str]
+    fallback: str | None
+    local_url: str
+    local_model: str
+    external_url: str
+    external_model: str
+    external_key: str = field(repr=False)
+    input_price: Decimal
+    output_price: Decimal
+    timeout: float
+    mock_delay: float
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None):
+        env = os.environ if env is None else env
+        provider = env.get("MODEL_PROVIDER", "mock")
+        fallback = env.get("MODEL_FALLBACK") or None
+        routes = json.loads(env.get("MODEL_ROUTES") or "{}")
+        if not isinstance(routes, dict) or not all(isinstance(v, str) and v in PROVIDERS for v in routes.values()):
+            raise ValueError("Invalid agent-to-provider routes")
+        if provider not in PROVIDERS or (fallback is not None and fallback not in PROVIDERS):
+            raise ValueError("Unknown model provider")
+        local_url = _endpoint(env.get("MODEL_LOCAL_URL") or "http://127.0.0.1:11434/v1",
+                              local=True, service=env.get("MODEL_LOCAL_SERVICE", ""))
+        local_model = _model(env.get("MODEL_LOCAL_NAME") or "qwen2.5:3b")
+        if re.search(r"(?:^|[-:/])cloud(?:$|[-:/])", local_model, re.IGNORECASE):
+            raise ValueError("Cloud models require the external provider")
+        external_url = env.get("MODEL_EXTERNAL_URL", "")
+        if external_url:
+            external_url = _endpoint(external_url, local=False)
+        external_model = env.get("MODEL_EXTERNAL_NAME", "")
+        if external_model:
+            _model(external_model)
+        external_key = env.get("MODEL_EXTERNAL_KEY", "")
+        if external_key and not re.fullmatch(r"[!-~]{1,4096}", external_key):
+            raise ValueError("Invalid external provider credential")
+        input_price = usd(env.get("MODEL_EXTERNAL_INPUT_USD_PER_MTOK") or 0)
+        output_price = usd(env.get("MODEL_EXTERNAL_OUTPUT_USD_PER_MTOK") or 0)
+        if "external" in {provider, fallback, *routes.values()}:
+            if not all((external_url, external_model, external_key, input_price, output_price)):
+                raise ValueError("External provider requires an HTTPS endpoint, model, key and positive token prices")
+        timeout = _bounded_number(env.get("MODEL_TIMEOUT_SECONDS", 45), 0.01, 3600)
+        delay = _bounded_number(env.get("MODEL_MOCK_DELAY_MS", 0), 0, 60_000) / 1_000
+        return cls(provider, routes, fallback, local_url, local_model,
+                   external_url, external_model, external_key, input_price, output_price, timeout, delay)

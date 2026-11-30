@@ -1,0 +1,199 @@
+import asyncio
+import json
+import unittest
+
+import httpx
+
+from models import BudgetExceeded, Gateway, ModelError, ProviderUnavailable, RunBudget
+
+
+EXTERNAL = {
+    "MODEL_EXTERNAL_URL": "https://text.example.invalid/v1", "MODEL_EXTERNAL_NAME": "text-a",
+    "MODEL_EXTERNAL_KEY": "synthetic-test-value",
+    "MODEL_EXTERNAL_INPUT_USD_PER_MTOK": "2", "MODEL_EXTERNAL_OUTPUT_USD_PER_MTOK": "4",
+}
+
+
+def response(text="receipt"):
+    return httpx.Response(200, json={
+        "choices": [{"message": {"content": text}}],
+        "usage": {"prompt_tokens": 4, "completion_tokens": 2},
+    })
+
+
+def generate(gateway, budget=None, **kwargs):
+    return gateway.generate(agent="research", system="Respond briefly.", prompt="שלום",
+                            budget=budget or RunBudget(), **kwargs)
+
+
+class ModelTests(unittest.IsolatedAsyncioTestCase):
+    async def test_mock_is_deterministic_and_unicode_preserving(self):
+        gateway = Gateway.from_env({})
+        budget = RunBudget()
+        first = await generate(gateway, budget)
+        second = await generate(gateway, budget)
+        self.assertEqual(first.text, second.text)
+        self.assertIn("שלום", first.text)
+        self.assertTrue(first.simulated)
+        self.assertTrue(first.estimated)
+        self.assertEqual(budget.snapshot()["calls"], 2)
+        self.assertEqual(budget.snapshot()["cost_usd"], 0)
+        bounded = await generate(gateway, max_output_tokens=1)
+        self.assertLessEqual(bounded.output_tokens, 1)
+
+    async def test_agent_report_fixture_is_valid_without_llm(self):
+        result = await Gateway.from_env({}).generate(
+            agent="manager", system="Response schema: agent-report-v1",
+            prompt=json.dumps({"task": "משימה"}), budget=RunBudget())
+        report = json.loads(result.text)
+        self.assertEqual(set(report), {"summary", "findings", "limitations"})
+        self.assertIn("משימה", report["findings"][0])
+
+    async def test_local_route_and_response_usage(self):
+        def server(request):
+            self.assertEqual(str(request.url), "http://127.0.0.1:11434/v1/chat/completions")
+            self.assertNotIn("authorization", request.headers)
+            body = json.loads(request.content)
+            self.assertEqual(body["messages"][1], {"role": "user", "content": "שלום"})
+            self.assertEqual(body["max_tokens"], 256)
+            return response()
+
+        gateway = Gateway.from_env({"MODEL_ROUTES": '{"research":"local"}', **EXTERNAL},
+                                   transport=httpx.MockTransport(server))
+        result = await generate(gateway)
+        self.assertEqual((result.text, result.provider, result.input_tokens, result.output_tokens),
+                         ("receipt", "local", 4, 2))
+        self.assertFalse(result.simulated)
+        self.assertFalse(result.estimated)
+
+    async def test_external_approval_and_cost_before_dispatch(self):
+        requests = []
+
+        def server(request):
+            requests.append(request)
+            return response()
+
+        gateway = Gateway.from_env({**EXTERNAL, "MODEL_PROVIDER": "external"},
+                                   transport=httpx.MockTransport(server))
+        with self.assertRaisesRegex(ModelError, "approval"):
+            await generate(gateway, RunBudget(max_cost_usd=1))
+        with self.assertRaises(BudgetExceeded):
+            await generate(gateway, RunBudget(), allow_external=True)
+        self.assertEqual(requests, [])
+        budget = RunBudget(max_cost_usd=1)
+        result = await generate(gateway, budget, allow_external=True)
+        self.assertEqual(result.cost_usd, 0.000016)
+        self.assertEqual(budget.snapshot()["cost_usd"], result.cost_usd)
+        self.assertEqual(requests[0].headers["authorization"], "Bearer synthetic-test-value")
+        self.assertEqual(json.loads(requests[0].content)["max_completion_tokens"], 256)
+        self.assertNotIn(EXTERNAL["MODEL_EXTERNAL_KEY"], json.dumps(gateway.describe()))
+        self.assertNotIn(EXTERNAL["MODEL_EXTERNAL_KEY"], repr(gateway.settings))
+
+    async def test_redirect_does_not_forward_prompt_or_key(self):
+        seen = []
+
+        def server(request):
+            seen.append(request.url.host)
+            return httpx.Response(307, headers={"Location": "https://other.invalid/v1/chat/completions"})
+
+        gateway = Gateway.from_env({**EXTERNAL, "MODEL_PROVIDER": "external"},
+                                   transport=httpx.MockTransport(server))
+        with self.assertRaisesRegex(ProviderUnavailable, "307"):
+            await generate(gateway, RunBudget(max_cost_usd=1), allow_external=True)
+        self.assertEqual(seen, ["text.example.invalid"])
+
+    async def test_fallback_never_inherits_remote_approval(self):
+        calls = []
+
+        def unavailable(request):
+            calls.append(request.url.host)
+            return httpx.Response(503)
+
+        gateway = Gateway.from_env({**EXTERNAL, "MODEL_PROVIDER": "local", "MODEL_FALLBACK": "external"},
+                                   transport=httpx.MockTransport(unavailable))
+        with self.assertRaisesRegex(ModelError, "approval"):
+            await generate(gateway)
+        self.assertEqual(calls, ["127.0.0.1"])
+
+    async def test_explicit_fallback_and_failed_attempts_accounted(self):
+        fail = httpx.MockTransport(lambda request: httpx.Response(503))
+        budget = RunBudget()
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local", "MODEL_FALLBACK": "mock"}, transport=fail)
+        result = await generate(gateway, budget)
+        self.assertEqual(result.provider, "mock")
+        self.assertEqual(budget.snapshot()["calls"], 2)
+        self.assertEqual(budget.snapshot()["uncertain_calls"], 1)
+        with self.assertRaises(ProviderUnavailable):
+            await generate(Gateway.from_env({"MODEL_PROVIDER": "local"}, transport=fail))
+
+    async def test_concurrent_reservations_and_cancellation(self):
+        entered = asyncio.Event()
+
+        async def blocked(request):
+            entered.set()
+            await asyncio.Event().wait()
+
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local"}, transport=httpx.MockTransport(blocked))
+        budget = RunBudget(max_tokens=350)
+        active = asyncio.create_task(generate(gateway, budget))
+        await asyncio.wait_for(entered.wait(), timeout=1)
+        self.assertGreater(budget.snapshot()["reserved_tokens"], 0)
+        with self.assertRaises(BudgetExceeded):
+            await generate(gateway, budget)
+        active.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await active
+        snapshot = budget.snapshot()
+        self.assertEqual(snapshot["calls"], 1)
+        self.assertEqual(snapshot["reserved_tokens"], 0)
+        self.assertEqual(snapshot["uncertain_calls"], 1)
+        self.assertGreater(snapshot["total_tokens"], 0)
+
+    async def test_timeouts_and_task_deadline(self):
+        gateway = Gateway.from_env({"MODEL_MOCK_DELAY_MS": "500", "MODEL_TIMEOUT_SECONDS": "0.01"})
+        with self.assertRaisesRegex(ProviderUnavailable, "timed out"):
+            await generate(gateway)
+        with self.assertRaisesRegex(BudgetExceeded, "deadline"):
+            await generate(gateway, RunBudget(timeout_seconds=0.002))
+
+    async def test_provider_overrun_is_charged_and_does_not_fallback(self):
+        def server(request):
+            return httpx.Response(200, json={
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 1500, "completion_tokens": 1},
+            })
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local", "MODEL_FALLBACK": "mock"},
+                                   transport=httpx.MockTransport(server))
+        budget = RunBudget()
+        with self.assertRaisesRegex(BudgetExceeded, "reserved"):
+            await generate(gateway, budget)
+        self.assertEqual(budget.snapshot()["input_tokens"], 1500)
+        self.assertEqual(budget.snapshot()["calls"], 1)
+
+    async def test_oversized_response_and_invalid_input(self):
+        server = httpx.MockTransport(lambda req: httpx.Response(200, content=b"x" * 524_289))
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local"}, transport=server)
+        with self.assertRaisesRegex(ProviderUnavailable, "byte limit"):
+            await generate(gateway)
+        with self.assertRaisesRegex(ModelError, "output limit"):
+            await generate(gateway, max_output_tokens=9000)
+        with self.assertRaisesRegex(ModelError, "encoding"):
+            await gateway.generate(agent="qa", system="", prompt="\ud800", budget=RunBudget())
+
+    def test_configuration_restrictions(self):
+        for env in [
+            {"MODEL_LOCAL_URL": "http://example.invalid/v1"},
+            {"MODEL_LOCAL_URL": "http://ollama:11434/v1"},
+            {"MODEL_LOCAL_URL": "http://example.invalid/v1", "MODEL_LOCAL_SERVICE": "example.invalid"},
+            {"MODEL_LOCAL_URL": "http://127.0.0.1/v1?secret=yes"},
+            {"MODEL_LOCAL_URL": "http://user:pwd@127.0.0.1/v1"},
+            {"MODEL_PROVIDER": "external"},
+            {**EXTERNAL, "MODEL_EXTERNAL_URL": "http://example.invalid/v1"},
+            {**EXTERNAL, "MODEL_PROVIDER": "external", "MODEL_EXTERNAL_INPUT_USD_PER_MTOK": "NaN"},
+            {"MODEL_LOCAL_NAME": "a:cloud"}, {"MODEL_ROUTES": '{"qa":"unknown"}'},
+        ]:
+            with self.subTest(env=list(env)), self.assertRaises(ValueError):
+                Gateway.from_env(env)
+        Gateway.from_env({"MODEL_LOCAL_URL": "http://ollama:11434/v1", "MODEL_LOCAL_SERVICE": "ollama"})
+        self.assertEqual(Gateway.from_env({"MODEL_LOCAL_URL": "http://localhost:11434/v1/"}).settings.local_url,
+                         "http://127.0.0.1:11434/v1")

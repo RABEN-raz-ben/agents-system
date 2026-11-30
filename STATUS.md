@@ -3,3 +3,5 @@
 Phase 0 complete. This checkout began empty on an unborn main branch with no remote. Development branch codex/private-ai-foundation. Apple Silicon, Python 3.12, Chrome, Ollama model files and Docker Compose are available. The Docker daemon was stopped at initial inspection. No server hardware is present.
 
 Phase 1 verified with a fresh Python 3.12 venv, pip check, idempotent dependency installation and mode 0600 local credentials. Docker Desktop 29.5.3 is available for a deployment drill.
+
+Phase 2. 12 offline gateway tests passed. A loopback Qwen call returned the expected word (31 tokens).
