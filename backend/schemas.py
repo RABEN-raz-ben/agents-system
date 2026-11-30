@@ -45,3 +45,20 @@ class Confirm(Input):
 
 class Followup(Input):
     prompt: Annotated[str, Field(min_length=1, max_length=1800)]
+
+
+ConversationTitle = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class ProjectCreate(Input):
+    id: Project
+    title: ConversationTitle
+
+
+class ConversationCreate(Input):
+    title: ConversationTitle
+
+
+class ConversationMessage(Input):
+    prompt: Annotated[str, Field(min_length=1, max_length=4000)]
+    mode: Literal["auto", "direct", "specialist", "multi_agent", "workflow"] = "auto"

@@ -2,6 +2,7 @@ import { el, field, panel, actions, button, facts } from "./dom.js";
 import { executionTree } from "./activity.js";
 import { recipesPage } from "./recipes.js";
 import { knowledgePage, operationsPage } from "./resources.js";
+import { conversationsPage } from "./conversations.js";
 
 let language = localStorage.getItem("relay-language") || "he";
 let token = "",
@@ -12,16 +13,29 @@ let token = "",
   selected = null,
   timer,
   generation = 0,
-  noticeTimer;
+  noticeTimer,
+  disposePage;
+const conversationState = new Map();
 const main = document.querySelector("#app");
 export const t = (en, he) => (language === "he" ? he : en);
 const pages = () => ({
   tasks: t("Task desk", "שולחן המשימות"),
+  ...(session.features?.conversations && {
+    conversations: t("Conversations", "שיחות"),
+  }),
   agents: t("Agents", "סוכנים"),
   knowledge: t("Knowledge", "מאגר הידע"),
   recipes: t("Automations", "אוטומציות"),
   operations: t("Operations", "תפעול"),
 });
+const navSymbols = {
+  tasks: "▦",
+  conversations: "▱",
+  agents: "◇",
+  knowledge: "▤",
+  recipes: "↻",
+  operations: "≋",
+};
 export function notify(message) {
   document.querySelector("#notice").textContent = message;
   clearTimeout(noticeTimer);
@@ -30,7 +44,7 @@ export function notify(message) {
     6500,
   );
 }
-export async function api(path, method = "GET", body) {
+export async function apiResponse(path, method = "GET", body, signal) {
   const activeToken = token;
   const response = await fetch("/api/" + path, {
     method,
@@ -39,20 +53,27 @@ export async function api(path, method = "GET", body) {
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
-  const data = await response.json();
   if (!response.ok) {
     if (response.status === 401 && token === activeToken && session) logout();
-    throw new Error(data.detail || String(response.status));
+    const data = await response.json().catch(() => null);
+    const error = new Error(data?.detail || String(response.status));
+    error.status = response.status;
+    throw error;
   }
-  return data;
+  return response;
+}
+export async function api(path, method = "GET", body, signal) {
+  const response = await apiResponse(path, method, body, signal);
+  return response.json();
 }
 export const safe = (fn) => async (event) => {
   event?.preventDefault();
   try {
     await fn(event);
   } catch (error) {
-    notify(error.message);
+    if (error.name !== "AbortError") notify(error.message);
   }
 };
 function langButton() {
@@ -79,6 +100,7 @@ function logout() {
   session = null;
   selected = null;
   agents = [];
+  conversationState.clear();
   project = "default";
   page = "tasks";
   render();
@@ -167,7 +189,15 @@ function choose(next) {
   page = next;
   render();
 }
+function chooseProject(next) {
+  if (next === project) return;
+  project = next;
+  selected = null;
+  render();
+}
 function render() {
+  disposePage?.();
+  disposePage = null;
   clearTimeout(timer);
   generation++;
   document.documentElement.lang = language;
@@ -186,17 +216,13 @@ function render() {
     "aria-label": t("Project", "פרויקט"),
   });
   const changeProject = () => {
-    if (workspace.reportValidity() && workspace.value !== project) {
-      project = workspace.value;
-      selected = null;
-      render();
-    }
+    if (workspace.reportValidity()) chooseProject(workspace.value);
   };
   workspace.addEventListener("change", changeProject);
   const nav = el(
     "nav",
     { class: "nav", "aria-label": t("Sections", "אזורים") },
-    Object.entries(titles).map(([k, v], i) =>
+    Object.entries(titles).map(([k, v]) =>
       el(
         "button",
         {
@@ -207,7 +233,7 @@ function render() {
         el(
           "span",
           { class: "nav-symbol", "aria-hidden": "true" },
-          ["▦", "◇", "▤", "↻", "≋"][i],
+          navSymbols[k],
         ),
         v,
       ),
@@ -249,6 +275,14 @@ function render() {
   view.append(el("h1", { class: "title" }, titles[page]));
   const state = { session, agents, project, redraw: render };
   if (page === "tasks") taskPage(view);
+  if (page === "conversations") {
+    if (!conversationState.has(project)) conversationState.set(project, {});
+    disposePage = conversationsPage(view, {
+      ...state,
+      chooseProject,
+      saved: conversationState.get(project),
+    });
+  }
   if (page === "agents")
     view.append(
       el(
@@ -272,7 +306,7 @@ function render() {
   if (page === "recipes") safe(() => recipesPage(view, state))();
   if (page === "operations") safe(() => operationsPage(view, state))();
 }
-const stateName = (s) =>
+export const stateName = (s) =>
   language === "en"
     ? s
     : {
@@ -283,7 +317,7 @@ const stateName = (s) =>
         interrupted: "נקטעה",
         failed: "נכשלה",
       }[s] || s;
-const badge = (s) => el("span", { class: "badge " + s }, stateName(s));
+export const badge = (s) => el("span", { class: "badge " + s }, stateName(s));
 function taskPage(view) {
   const historyBase = "projects/" + encodeURIComponent(project) + "/history";
   const cursors = [null];

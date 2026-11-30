@@ -16,13 +16,14 @@ from tempfile import NamedTemporaryFile
 
 from .retrieval import index_terms, rank
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_NOTES = 256
 # Project/actor identifiers are portable URL and directory components.
 SLUG = re.compile(r"[\w][\w.-]{0,63}", re.UNICODE)
 TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
 VISIBLE = "n.kind IN ('note','document') AND n.project=? AND (?='user' OR n.scope='shared' OR (n.scope='agent' AND n.owner=?))"
 SCHEMA = Path(__file__).with_name("schema.sql")
+CONVERSATION_SCHEMA = Path(__file__).with_name("conversations.sql")
 
 class ActiveTaskError(ValueError):
     """The run must reach a terminal state before deletion."""
@@ -69,12 +70,6 @@ def decoded(row, *fields):
     return data
 
 
-def check_version(connection):
-    version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version != SCHEMA_VERSION:
-        raise ValueError(f"Unsupported database schema version {version}")
-
-
 def _regular_db_file(info):
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise ValueError("Database files must be regular files with a single link")
@@ -94,13 +89,30 @@ def _check_sidecars(path):
 
 
 def check_schema(connection):
-    check_version(connection)
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version not in {1, SCHEMA_VERSION}:
+        raise ValueError(f"Unsupported database schema version {version}")
     query = """SELECT type,name,tbl_name,sql FROM sqlite_master
                WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"""
     with closing(sqlite3.connect(":memory:")) as expected:
         expected.executescript(SCHEMA.read_text())
+        if version == SCHEMA_VERSION:
+            expected.executescript(CONVERSATION_SCHEMA.read_text())
         if [tuple(row) for row in connection.execute(query)] != expected.execute(query).fetchall():
             raise ValueError("Database schema does not match the application release")
+    return version
+
+
+def _create_schema(connection, sql_path):
+    # executescript would implicitly commit the writer reservation.
+    statement = ""
+    for line in sql_path.read_text().splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            connection.execute(statement)
+            statement = ""
+    if statement.strip():
+        raise ValueError("Incomplete release schema")
 
 
 def copy_snapshot(source, destination):
@@ -128,7 +140,9 @@ def copy_snapshot(source, destination):
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, *, allow_schema_upgrade=True):
+        from .conversations import ConversationStore, seed_projects
+
         self.path = str(path)
         if self.path != ":memory:":
             file = Path(path)
@@ -147,20 +161,21 @@ class Store:
             self._db.execute("PRAGMA trusted_schema=OFF")
             with self._write():
                 version = self._db.execute("PRAGMA user_version").fetchone()[0]
-                if not version and not self._db.execute("SELECT 1 FROM sqlite_master").fetchone():
-                    # executescript implicitly commits an open transaction. Execute complete
-                    # statements inside this reservation so concurrent first opens share it.
-                    statement = ""
-                    for line in SCHEMA.read_text().splitlines(keepends=True):
-                        statement += line
-                        if sqlite3.complete_statement(statement):
-                            self._db.execute(statement)
-                            statement = ""
-                    if statement.strip():
-                        raise ValueError("Incomplete release schema")
+                fresh = not version and not self._db.execute("SELECT 1 FROM sqlite_master").fetchone()
+                if fresh:
+                    _create_schema(self._db, SCHEMA)
+                    self._db.execute("PRAGMA user_version=1")
+                    version = 1
+                if version == 1:
+                    check_schema(self._db)
+                    if not fresh and not allow_schema_upgrade:
+                        raise ValueError("Start the current workbench to upgrade this database first")
+                    _create_schema(self._db, CONVERSATION_SCHEMA)
+                    seed_projects(self._db)
                     self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 check_schema(self._db)
             self._db.execute("PRAGMA journal_mode=WAL")
+            self.conversations = ConversationStore(self)
         except BaseException:
             self._db.close()
             raise
@@ -221,6 +236,7 @@ class Store:
                     "SELECT project, status FROM tasks WHERE id=?", (previous_task_id,)).fetchone()
                 if previous is None or previous["project"] != project or previous["status"] != "completed":
                     raise ValueError("Follow-up requires a completed task in the same project")
+            self.conversations.register_legacy_project(project, timestamp)
             self._add_event(task_id, "status", {"status": "queued"})
             if previous_task_id is not None:
                 self._add_event(task_id, "followup", {"previous_task": previous_task_id})
@@ -399,6 +415,7 @@ class Store:
                 raise ValueError("Project knowledge quota reached")
             self._db.execute("INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?)",
                              (note_id, project, scope, owner, title, content, kind, timestamp, timestamp))
+            self.conversations.register_legacy_project(project, timestamp)
             self._index(note_id, title, content)
             self._audit("user", "knowledge.create", {"id": note_id, "project": project})
             return self.note(note_id, project, "user")
@@ -480,6 +497,7 @@ class Store:
                 self._db.execute("INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?)",
                                  (recipe_id, project, "private", "user", title, packed(content, 24_000),
                                   "automation", timestamp, timestamp))
+                self.conversations.register_legacy_project(project, timestamp)
                 action = "recipe.create"
             else:
                 self.recipe(project, recipe_id)

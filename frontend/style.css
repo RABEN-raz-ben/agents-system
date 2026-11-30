@@ -591,3 +591,166 @@ textarea {
 .panel details + details {
   margin-top: 10px;
 }
+
+.conversation-layout {
+  display: grid;
+  grid-template-columns: minmax(185px, 0.36fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.conversation-sidebar,
+.conversation-thread {
+  min-width: 0;
+  align-items: start;
+}
+.conversation-list {
+  max-height: 18rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.conversation-create {
+  margin-top: 14px;
+}
+.conversation-create > summary {
+  cursor: pointer;
+  color: var(--sea);
+  font-weight: 600;
+}
+.conversation-create > .form {
+  margin-top: 10px;
+}
+.transcript {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.message {
+  min-width: 0;
+  padding: 12px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.message strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.82rem;
+}
+.message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.user-message {
+  background: #e4eedf;
+  border-color: #cbdac5;
+  margin-inline-start: clamp(0px, 3vw, 28px);
+}
+.assistant-message {
+  background: #fff;
+  margin-inline-end: clamp(0px, 3vw, 28px);
+}
+.conversation-composer {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.conversation-composer .actions {
+  align-items: end;
+  justify-content: space-between;
+}
+.run-status,
+.run-controls:has(button:not([hidden])) {
+  margin-block: 12px;
+}
+.run-error {
+  padding: 8px 12px;
+  border-inline-start: 3px solid #b65b48;
+  background: #f7e1d8;
+  overflow-wrap: anywhere;
+}
+.plan-mode {
+  font-weight: 650;
+}
+.plan-progress,
+.plan-step-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.plan-progress progress {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--sea);
+}
+.plan-steps,
+.plan-criteria ul {
+  padding-inline-start: 1.5rem;
+}
+.plan-steps > li {
+  background: #f4f7f0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  margin-bottom: 8px;
+  padding: 9px 11px;
+  overflow-wrap: anywhere;
+}
+.plan-steps > li::marker {
+  color: var(--sea);
+  font-weight: 650;
+}
+.plan-steps p {
+  margin: 4px 0;
+}
+.plan-capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  list-style: none;
+  padding: 0;
+  margin-top: 5px;
+}
+.plan-capabilities li {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #e1e9df;
+  font: 0.73rem/1.5 var(--mono);
+}
+.plan-criteria li + li {
+  margin-top: 7px;
+}
+.plan-criteria li small {
+  display: block;
+}
+.plan-evidence > summary {
+  cursor: pointer;
+  color: var(--sea);
+  font-weight: 650;
+}
+.plan-source {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+.plan-source h4 {
+  margin: 0;
+}
+@media (min-width: 1450px) {
+  .conversation-layout {
+    grid-template-columns: minmax(180px, 0.23fr) minmax(0, 1fr);
+  }
+  .conversation-thread {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+  .conversation-thread > :only-child,
+  .conversation-thread:has(> [hidden]) > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 830px) {
+  .conversation-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

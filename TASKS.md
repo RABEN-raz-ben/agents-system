@@ -1,5 +1,15 @@
 # Task ledger
 
+## Phase 1 · Personal orchestration
+
+- [x] Persist projects, conversations, instructions, plan versions, checkpoints, event cursors and cumulative model usage. Exercise cancel, restart, explicit resume and scoped follow-ups.
+- [x] Expose direct, single-specialist, parallel multi-agent and sequential workflow execution. Bound assignments, dependencies, retries and tool dispatch and share scheduler limits across new and legacy endpoints.
+- [x] Keep worker findings attributed during synthesis. Test exact-text checks, bounded arithmetic, numeric and reference preservation, unknown verdicts and correction.
+- [x] Add the private capability-based model catalog, typed tool receipts, versioned extension catalog and Hebrew/English plan console. Exercise denied grants and cross-project access.
+- [x] Verify Chrome against isolated HTTP and SQLite, exercise hard process death and restore, and compare direct and multi-agent local inference on the same fixtures. [Results](STATUS.md) · [Benchmark](BENCHMARK_GUIDE.md)
+- [ ] Score representative Hebrew and English work with the owner, add independent reference checks and identify when delegation earns its added latency and token use. H3 remains open.
+- [ ] Rehearse the schema migration on the target deployment and qualify approved local runtime profiles and operating limits. Close the applicable M9 and physical acceptance gates below.
+
 ## Current development cycle
 
 - **TESTED** · Apply API authentication after ASGI mount prefix processing and redact the external provider endpoint path from session metadata and settings diagnostics.

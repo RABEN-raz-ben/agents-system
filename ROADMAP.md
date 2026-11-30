@@ -1,4 +1,16 @@
-# Delivery order
+# Implementation roadmap
+
+| Phase | Scope and exit gate |
+|---|---|
+| 1 · Personal orchestration | Durable projects and conversations, adaptive planning and execution, scoped typed tools, checkpoint recovery, auditable model routing and a bilingual console. Exercise failure paths and compare direct and delegated model quality on the same fixtures. |
+| 2 · Quality and operator control | Build an owner-scored Hebrew/English corpus with frozen references. Add explicit plan review where effects are possible, improve grounded synthesis and use observed latency and usage to tune routing. Rehearse upgrades and recovery on the target hardware. |
+| 3 · Scoped work integrations | Introduce individually authorized repository, research and infrastructure read paths. Qualify isolation, project binding, budgets, provenance, approval policies and deny paths before enabling effectful operations. |
+| 4 · Scheduled and resumable workflows | Add durable triggers with run deduplication, notifications, retention controls and owner review. Keep an execution record that supports replay and recovery on the target host. |
+| 5 · Controlled improvement | Evaluate candidate models, prompts and strategies offline against stable gates. Require operator review and versioned rollback for changes to the live system. |
+
+Continue measuring real workloads before adopting a distributed queue, vector database or additional infrastructure. [Current acceptance ledger](TASKS.md)
+
+## Foundation milestones
 
 | Phase | Exit gate |
 |---|---|
@@ -14,4 +26,4 @@
 | 9 · Verification | Offline regression suite and live browser/API acceptance |
 | 10 · Server handover | Compose profiles, migration drill, quality and load benchmark |
 
-After deployment, measure real workloads before adding a persistent worker queue, PostgreSQL/pgvector, scheduling or execution sandboxes. See STATUS.md for evidence and field validation.
+See [status](STATUS.md) for the foundation audit and field validation evidence.

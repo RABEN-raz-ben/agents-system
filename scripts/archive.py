@@ -17,7 +17,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend.runtime import InstanceLock
-from memory.store import SCHEMA_VERSION, Store, check_schema
+from memory.store import Store, check_schema
 
 DATABASE = "workbench.sqlite3"
 MANIFEST = "manifest.json"
@@ -146,11 +146,12 @@ def _validate_db(path):
     """Accept the exact release schema and validate SQLite pages and references."""
     with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
-        check_schema(db)
+        version = check_schema(db)
         if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("Database integrity check failed")
         if db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Database contains invalid references")
+        return version
 
 
 def _inspect(archive, target=None):
@@ -164,14 +165,18 @@ def _inspect(archive, target=None):
             if len(raw) > 32 * CHUNK:
                 raise ValueError("Snapshot manifest exceeds size limit")
             expected = json.loads(raw)
-        snapshot = {"format": 1, "schema": SCHEMA_VERSION,
+        version = expected.get("schema") if isinstance(expected, dict) else None
+        if type(version) is not int:
+            raise ValueError("Archive manifest mismatch")
+        snapshot = {"format": 1, "schema": version,
                     "database": _file(fd, DATABASE, target / DATABASE if target else None),
                     "workspace": _workspace(archive / "workspace", target / "workspace" if target else None)}
     finally:
         os.close(fd)
     if snapshot != expected:
         raise ValueError("Archive manifest mismatch")
-    _validate_db((target or archive) / DATABASE)
+    if _validate_db((target or archive) / DATABASE) != version:
+        raise ValueError("Archive manifest schema mismatch")
     return snapshot
 
 
@@ -189,6 +194,8 @@ def backup(data_dir, archive, *, allow_missing_workspace=False):
                 _regular(path.lstat())
         with InstanceLock(root):
             Store.restore(root / DATABASE, staged / DATABASE)
+            with closing(sqlite3.connect(staged / DATABASE)) as db:
+                version = db.execute("PRAGMA user_version").fetchone()[0]
             workspace = root / "workspace"
             if allow_missing_workspace and not os.path.lexists(workspace):
                 # A native owner CLI can create its audit database before any app workspace.
@@ -198,7 +205,7 @@ def backup(data_dir, archive, *, allow_missing_workspace=False):
                 inventory = _workspace(workspace, staged / "workspace")
             fd = os.open(staged, DIR)
             try:
-                snapshot = {"format": 1, "schema": SCHEMA_VERSION, "database": _file(fd, DATABASE),
+                snapshot = {"format": 1, "schema": version, "database": _file(fd, DATABASE),
                             "workspace": inventory}
             finally:
                 os.close(fd)

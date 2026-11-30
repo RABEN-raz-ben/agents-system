@@ -1,23 +1,39 @@
 # Architecture
 
-A single ASGI process owns the task queue. A same-origin browser console and API reach the same authorization layer. The engine constructs a bounded task graph from registered role definitions, calls the gateway and stores results and events in SQLite. The registry runs named, typed capabilities. The model cannot execute a tool or enlarge its permissions by returning text.
+A single ASGI process owns admission and execution capacity for both the conversation scheduler and the existing task engine. The same-origin console reaches both through the same authorization layer. The runtime constructs a bounded graph from registered roles and stores results and events in SQLite. The registry validates and executes named capabilities using grants from trusted application code.
 
 ```mermaid
 flowchart LR
     UI[Operator console] --> API[FastAPI and RBAC]
-    API --> Engine[Manager and bounded workers]
-    Engine --> GW[Model gateway]
-    Engine --> Registry[Scoped tool registry]
-    Engine --> DB[(SQLite)]
+    API --> Admission[Shared bounded admission]
+    Admission --> Chat[Conversation scheduler and planner]
+    Admission --> Engine[Task desk and recipe engine]
+    Chat --> GW[Model gateway]
+    Chat --> Registry[Scoped tool registry]
+    Chat --> DB[(SQLite)]
+    Engine --> GW
+    Engine --> Registry
+    Engine --> DB
     Registry --> DB
     Registry --> Files[Dedicated project workspace]
     GW --> Mock[Deterministic mock]
     GW --> Local[Local model server]
+    DB --> Progress[Authenticated progress stream]
+    Progress --> UI
 ```
 
 Single-tenant roles share one personal workspace. Projects separate context within that workspace. The database and dedicated file tree must travel together during migration. Model weights and credentials have independent lifecycles. Multiple server processes require a different job lease and cancellation design.
 
-## Data flow and failure boundaries
+## Conversational execution
+
+1. An operator creates or chooses a saved project and conversation. Sending a message commits the user turn, queued run, first event and audit record in one transaction. One run per conversation may be active. The same project ID scopes project tools, legacy jobs and recipes.
+2. The planner reads a bounded excerpt of the preceding turns. Auto selects a direct answer for ordinary self-contained questions and considers delegation for more complex goals. The operator can request direct, single-specialist, multi-agent or staged workflow execution. A local model can suggest work and criteria. Application code chooses allowable roles, constructs edges, allocates capabilities and can reduce delegation to fit available execution capacity.
+3. Independent steps can run concurrently. Dependent steps consume persisted results from their prerequisites. Only the registry can dispatch the typed shared-note call, using the step's project and role. Tool outcomes have receipt IDs and bounded data. Model usage is reserved before a request and recorded with progress and checkpoints.
+4. Verification records the available checks and their limits. The runtime checks requested exact strings, recomputes supported literal arithmetic and compares numeric and reference anchors against available evidence. The model can review proposed criteria and attempt a correction. Run completion records a saved answer. The overall verdict requires review when the checks include model judgment or anchor comparison. Worker text remains attributed and available alongside manager synthesis.
+5. Each accepted step output becomes a durable checkpoint. Run detail includes the plan, checkpoints, error and final result. The authenticated event stream relays stored events in ID order and can reconnect from a cursor. Cancellation and restart preserve finished work. An operator can resume the eligible latest run with its existing plan and the remaining cumulative token budget. Each dispatch has a time limit. Unfinished steps can be replayed, so model-call accounting is conservative and tools are replay-safe reads.
+6. Local routing can use a host catalog of capabilities, context capacity, quality, latency, availability and memory ceilings. Runtime errors can temporarily remove a candidate. The default Mock route is explicitly simulated. Conversations use local or Mock adapters. Operator-approved external handoff remains a separate host command.
+
+## Existing task desk and recipes
 
 1. The API authenticates a personal role key and validates the project and task. The engine checks queue capacity before committing a new task.
 2. A deterministic planner assigns explicit numbered/bulleted objectives by role affinity or fans an unstructured request across complementary roles. Workers may delegate to trusted roles within the node and depth caps. The engine rejects unrecognized workers.
@@ -26,7 +42,7 @@ Single-tenant roles share one personal workspace. Projects separate context with
 5. A conversation follow-up creates a new task with a durable parent reference and a bounded prior-message excerpt explicitly identified as untrusted context. Deleting one job removes its events. Other completed jobs, snapshots and exports can still contain information derived from it.
 6. The user can edit or export private, shared and agent-scoped knowledge. The local retriever ranks lexical matches and expands terms by within-project document co-occurrence using visible records only. Forwarded worker evidence is restricted to shared notes. This method depends on the corpus and has no pretrained multilingual embedding model.
 
-The default caps are two active tasks, eight queued, three primary workers, six total nodes, depth two, 24,000 tokens and 90 seconds per running task. The local-only graph authorizes zero external spending. See [extension and API guide](docs/EXTENDING.md) for role registration, model overrides and resources.
+The default caps are two active runs, eight queued, three primary workers, six total nodes, depth two, 24,000 tokens and 90 seconds per running dispatch. The two entry points share active and queued capacity. Both regular paths authorize zero external spending. See the [extension and API guide](docs/EXTENDING.md) for role registration, model overrides and resources.
 
 SQLite reserves the writer before mutations that depend on current state. Task admission and its audit/lineage commit before execution can start. For a running task the first stop request determines the terminal state. The engine drains outstanding reads and settles model usage before reporting it. Scoped retrieval runs in a thread. SQLite event writes still run synchronously and queue wait precedes the execution deadline. [Audit evidence](AUDIT_REPORT.md)
 

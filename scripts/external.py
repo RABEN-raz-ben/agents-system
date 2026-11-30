@@ -129,7 +129,9 @@ def main(argv=None):
             raise ValueError("Use the owner CLI interactively in a terminal")
         load_env()
         path = Path(os.environ.get("DATA_DIR", ".data")).resolve() / "workbench.sqlite3"
-        with closing(Store(path)) as store:
+        # The owner tool can be run alongside the workbench. Schema upgrades belong
+        # to the app startup holding the exclusive instance lock.
+        with closing(Store(path, allow_schema_upgrade=False)) as store:
             return asyncio.run(review(os.environ, store, sys.stdin, sys.stdout,
                                       cap=args.max_usd, max_output=args.max_output_tokens,
                                       task_id=args.local_task, port=args.port))

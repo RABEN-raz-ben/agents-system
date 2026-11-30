@@ -61,6 +61,68 @@ class APITests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(spec["paths"]["/healthz"]["get"]["security"], [])
 
+    async def new_conversation(self, client, project="lab"):
+        response = await client.post("/api/projects", json={"id": project, "title": "מעבדה"}, headers=self.auth())
+        self.assertEqual(response.status_code, 201, response.text)
+        prefix = f"/api/projects/{project}/conversations"
+        response = await client.post(prefix, json={"title": "סיכום שבועי"}, headers=self.auth())
+        self.assertEqual(response.status_code, 201, response.text)
+        return prefix + "/" + response.json()["id"]
+
+    async def test_conversation_stream_with_project_scope_followup_and_restart(self):
+        async with self.server() as client:
+            self.assertEqual((await client.get("/api/projects")).status_code, 401)
+            self.assertEqual((await client.get("/api/projects", headers=self.auth("viewer"))).status_code, 403)
+            advertised = (await client.get("/api/session", headers=self.auth())).json()["features"]
+            self.assertTrue(advertised["conversations"])
+            self.assertEqual((await client.get("/api/extensions", headers=self.auth())).json()["version"], 1)
+            path = await self.new_conversation(client)
+            self.assertEqual((await client.get(path.replace("/lab/", "/default/"), headers=self.auth())).status_code, 404)
+            for prompt in ("סכם את מטרות הפרויקט", "המשך עם דוגמה"):
+                sent = await client.post(path + "/messages", headers=self.auth(), json={"prompt": prompt, "mode": "direct"})
+                self.assertEqual(sent.status_code, 202, sent.text)
+                run_path = path + "/runs/" + sent.json()["id"]
+                self.assertEqual((await client.get(run_path + "/stream")).status_code, 401)
+                async with asyncio.timeout(5):
+                    response = await client.get(run_path + "/stream", headers=self.auth())
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+                batch = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+                self.assertGreater(len(batch), 1)
+                self.assertEqual([e["id"] for e in batch], sorted({e["id"] for e in batch}))
+                cursor = batch[0]["id"]
+                replay = await client.get(run_path + f"/events?after={cursor}", headers=self.auth())
+                self.assertEqual(replay.json(), batch[1:])
+                run = (await client.get(run_path, headers=self.auth())).json()
+                self.assertEqual((run["status"], run["plan"]["mode"]), ("completed", "direct"), run)
+                self.assertTrue(run["result"]["simulated"])
+            conversation = (await client.get(path, headers=self.auth())).json()
+            self.assertEqual([m["role"] for m in conversation["messages"]], ["user", "assistant", "user", "assistant"])
+        async with self.server() as client:
+            self.assertEqual((await client.get(path, headers=self.auth())).json(), conversation)
+
+    async def test_legacy_and_conversation_routes_share_admission_and_readiness(self):
+        self.env.update(TASK_ACTIVE="1", TASK_QUEUED="0", MODEL_MOCK_DELAY_MS="1500")
+        async with self.server() as client:
+            path = await self.new_conversation(client)
+            legacy = await client.post("/api/tasks", headers=self.auth(), json={"prompt": "Legacy task"})
+            self.assertEqual(legacy.status_code, 202)
+            message = {"prompt": "A private conversational task", "mode": "direct"}
+            rejected = await client.post(path + "/messages", headers=self.auth(), json=message)
+            self.assertEqual(rejected.status_code, 429)
+            self.assertEqual((await client.get(path, headers=self.auth())).json()["messages"], [])
+            self.assertEqual((await client.post(f"/api/tasks/{legacy.json()['id']}/cancel", headers=self.auth())).status_code, 200)
+            admitted = await client.post(path + "/messages", headers=self.auth(), json=message)
+            self.assertEqual(admitted.status_code, 202, admitted.text)
+            blocked = await client.post("/api/tasks", headers=self.auth(), json={"prompt": "Wait for conversation"})
+            self.assertEqual(blocked.status_code, 429)
+            readiness = (await client.get("/api/readiness", headers=self.auth())).json()["scheduler"]
+            self.assertEqual(readiness["running"] + readiness["queued"], 1)
+            run_path = path + "/runs/" + admitted.json()["id"]
+            cancelled = await client.post(run_path + "/cancel", headers=self.auth())
+            self.assertEqual(cancelled.status_code, 200)
+            self.assertEqual((await client.get(run_path, headers=self.auth())).json()["status"], "cancelled")
+
     async def test_private_task_tree_followup_and_restart(self):
         async with self.server() as c:
             self.assertEqual((await c.get("/api/tasks")).status_code, 401)

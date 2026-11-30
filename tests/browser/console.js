@@ -10,6 +10,19 @@ async (page) => {
   const ensure = (ok, detail) => {
     if (!ok) throw Error(detail);
   };
+  await page.route("**/api/session", async (route) => {
+    const response = await route.fetch();
+    const legacySession = await response.json();
+    delete legacySession.features;
+    await route.fulfill({ response, json: legacySession });
+  });
+  await input("מפתח גישה").fill(FIXTURE_ROLE_KEY);
+  await button("כניסה לסביבת העבודה").click();
+  await page.getByRole("heading", { name: "שולחן המשימות" }).waitFor();
+  ensure((await button("שיחות").count()) === 0, "Legacy session advertised unsupported conversations");
+  await button("יציאה").click();
+  await page.unroute("**/api/session");
+
   await input("מפתח גישה").fill(FIXTURE_ROLE_KEY);
   await button("כניסה לסביבת העבודה").click();
   await page.getByRole("heading", { name: "שולחן המשימות" }).waitFor();
@@ -112,11 +125,109 @@ async (page) => {
     "A task from the previous project appeared",
   );
 
+  await button("שיחות").click();
+  await input("מזהה פרויקט").fill("conversation-lab");
+  await input("שם הפרויקט").fill("פרויקט שיחות");
+  await button("יצירת פרויקט").click();
+  await input("שם השיחה").fill("בדיקת המשכיות");
+  await button("יצירת שיחה").click();
+  await page.getByRole("heading", { name: "בדיקת המשכיות" }).waitFor();
+  const message = input("הודעה ל־Relay");
+  const mode = page.getByRole("combobox", { name: "מצב ביצוע" });
+  const run = page.getByRole("combobox", { name: "הרצה", exact: true });
+  await message.fill("1. סקור את משימות הפיתוח\n2. בדוק את סדר הביצוע");
+  await mode.selectOption("workflow");
+  const progressResponse = page.waitForResponse(
+    (r) => /\/runs\/.*\/stream\?after=/.test(r.url()) && r.status() === 200,
+  );
+  await button("שליחת הודעה").click();
+  ensure(
+    (await progressResponse)
+      .headers()
+      ["content-type"].startsWith("text/event-stream"),
+    "Live plan did not connect to the SSE endpoint",
+  );
+  await page.getByRole("progressbar", { name: "התקדמות התוכנית" }).waitFor();
+  await page
+    .getByText(
+      "הסוכנים המומחים עובדים לפי סדר השלבים, ואז המנהל מסכם את הממצאים.",
+      { exact: true },
+    )
+    .waitFor();
+  await page
+    .getByText("סכם את ממצאי הסוכנים המומחים וציין את מקורם.", { exact: true })
+    .waitFor();
+  await page
+    .locator(".plan-steps")
+    .getByText("סקור את משימות הפיתוח", { exact: true })
+    .waitFor();
+  await page
+    .getByText(/תלוי בשלבים/)
+    .first()
+    .waitFor();
+  const originalRun = await run.inputValue();
+  await button("עצירת הרצה").click();
+  await button("המשך הרצה").click();
+  await page.locator(".assistant-message").first().waitFor();
+  ensure(
+    (await run.inputValue()) === originalRun,
+    "Resume started a different run",
+  );
+  ensure(
+    (await page.locator(".user-message").count()) === 1,
+    "Resume duplicated the original message",
+  );
+  await page.getByText("אימות מדומה (Mock)", { exact: true }).waitFor();
+  const evidence = page.locator(".plan-evidence");
+  await evidence.locator("summary").click();
+  await evidence.locator("pre").first().waitFor();
+  ensure(
+    (await evidence.locator("pre").count()) >= 2,
+    "The run did not disclose recorded specialist findings",
+  );
+  await evidence.locator("summary").click();
+  ensure(
+    !(await page.locator("#notice").textContent()),
+    "Conversation UI reported an unexpected error",
+  );
+  const screenshot = FIXTURE_SCREENSHOT_PATH;
+  if (screenshot) {
+    await page.setViewportSize({ width: 1480, height: 1100 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: screenshot, fullPage: true });
+  }
+
+  await message.fill('ועכשיו סכם לי את התוצאה. כלול בדיוק "RELAY-QA-31"');
+  await mode.selectOption("direct");
+  await button("שליחת הודעה").click();
+  await page.locator(".assistant-message").nth(1).waitFor();
+  await page
+    .locator(".plan-criteria")
+    .getByText("שמור על הטקסט המדויק: RELAY-QA-31", { exact: true })
+    .waitFor();
+  await button("יציאה").click();
+  await input("מפתח גישה").fill(FIXTURE_ROLE_KEY);
+  await button("כניסה לסביבת העבודה").click();
+  await button("שיחות").click();
+  await page
+    .getByRole("combobox", { name: "פרויקטים שמורים" })
+    .selectOption("conversation-lab");
+  await page.locator(".assistant-message").nth(1).waitFor();
+  ensure(
+    (await page.locator(".user-message").count()) === 2,
+    "Persisted conversation lost its turns",
+  );
+  await project.fill("empty-project");
+  await project.press("Tab");
+
   await button("אוטומציות").click();
   await input("שם").fill("בדיקה");
   await input("משימה לסוכן המנהל").fill("משימת מעבדה שמורה.");
   await button("שמירת תבנית").click();
-  await page.locator("summary").filter({ hasText: /^בדיקה$/ }).click();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^בדיקה$/ })
+    .click();
   await button("הפעלת משימה").click();
   await page.getByText(/נשלחה לשולחן המשימות/).waitFor();
   await button("תפעול").click();
@@ -139,6 +250,23 @@ async (page) => {
     ),
     "Mobile English layout overflow",
   );
+  await button("Conversations").click();
+  await page
+    .getByRole("combobox", { name: "Saved projects" })
+    .selectOption("conversation-lab");
+  await page.getByRole("heading", { name: "Execution plan" }).waitFor();
+  await page
+    .getByText("Answer the current request.", { exact: true })
+    .waitFor();
+  ensure(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth === window.innerWidth,
+    ),
+    "Mobile conversations layout overflow",
+  );
+  const englishProject = input("Project");
+  await englishProject.fill("empty-project");
+  await englishProject.press("Tab");
   await button("Operations").click();
   await button("Approve deletion").waitFor();
   ensure(errors.length === 0, "Console errors: " + errors.join(" | "));

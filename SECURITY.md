@@ -5,7 +5,7 @@ Relay is a private, single-owner workbench. An administrator controls the OS, en
 | Credential | Access |
 |---|---|
 | Viewer | Read job prompts, output, events, agents, configuration summaries and process metrics across this personal workspace |
-| Operator | Viewer capabilities plus tasks, full task exports, follow-ups, cancellation, knowledge and files, recipe execution and requests for deletion |
+| Operator | Viewer capabilities plus tasks, full task exports, project conversations, progress streams, cancellation and resume, knowledge and files, recipe execution and requests for deletion |
 | Admin | Operator capabilities plus audit review, approval decisions, confirmed terminal task, knowledge and recipe deletion |
 
 The operator and admin act for the same owner. Projects organize that owner's work and retrieval context. Use separate installations and OS accounts for different people or data owners. A viewer can read shared knowledge that appears in a task result. Private and agent-scoped notes stay out of the shared team synthesis.
@@ -22,7 +22,9 @@ API authentication uses the same route-relative path as Starlette, including ASG
 
 ## Tools and inference
 
-A model returns validated text reports. Its output cannot specify a shell command, file path, HTTP destination, recipient, graph edge or tool invocation. The engine grants shared-project search to configured roles. Workspace file operations are human-operated, bound to a project root, and refuse traversal, links, special files and overwrite. Approvals bind to an exact file identity and digest, expire after ten minutes and can be consumed once. The host administrator controls the workspace directory. Verify restored files and request a fresh deletion approval after moving a database to another machine.
+Model output is untrusted. The conversation model may propose a versioned tool call to search shared notes. The runtime supplies the project, role and grant separately. The registry rejects unknown tools, malformed arguments, additional fields and denied capabilities. A model cannot add graph edges or change approval policy. The search returns at most five excerpts, each with at most 640 content characters, and excludes private, agent-scoped and other-project notes. Receipts link to audit metadata without recording query arguments or response bodies in the audit table. Checkpoints can contain excerpts. Only replay-safe reads are eligible for model dispatch.
+
+Workspace file operations are human-operated, bound to a project root, and refuse traversal, links, special files and overwrite. Approvals bind to an exact file identity and digest, expire after ten minutes and can be consumed once. The host administrator controls the workspace directory. Verify restored files and request a fresh deletion approval after moving a database to another machine.
 
 Untrusted documents and prior replies can still influence factual answers. Always review consequential conclusions. An agent's proposed infrastructure change has no execution capability. External inference requires a separate interactive owner command, the displayed exact payload, an explicit spending ceiling and one-time confirmation. Regular tasks authorize zero external spend and zero external transfers. Unknown usage and interrupted requests consume their conservative reservation. A client-side estimate depends on server tokenization and configured prices. Use provider-side billing limits if enabling this optional command.
 
@@ -30,7 +32,7 @@ Trust only locally controlled model services. For Ollama set OLLAMA_NO_CLOUD=1, 
 
 ## Persistence and audit
 
-The database contains prompts, replies, document text, timestamps, usage, approvals and audit events. Model keys live in the environment. Tool audits retain action metadata; knowledge and file operations commonly use the personal principal user. The audit table is local and can be modified by a database administrator. Data, model output, backup bundles and exported JSON are plaintext. Use FileVault or LUKS and encrypt removable or off-site backups. Keep the configuration and secrets in a separately protected backup. Limit storage at the volume/OS level for long-running use. Retention and tamper-evident logging are future work.
+The database contains prompts, replies, document text, timestamps, plans, checkpoints, usage, approvals and audit events. Model keys live in the environment. Conversation routes require an operator or admin key and bind conversation and run IDs to the requested project. Progress streams use an Authorization header, a bounded connection count and event cursors. The audit table is local and can be modified by a database administrator. Data, model output, backup bundles and exported JSON are plaintext. Use FileVault or LUKS and encrypt removable or off-site backups. Keep the configuration and secrets in a separately protected backup. Limit storage at the volume/OS level for long-running use. Retention and tamper-evident logging are future work.
 
 Confirmed task deletion is logical removal from the live database. Derived reports in other tasks, ID-only audit/lineage records, SQLite pages, backups and prior exports can survive it.
 

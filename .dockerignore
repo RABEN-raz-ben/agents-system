@@ -7,6 +7,7 @@
 !integrations/*.py
 !memory/*.py
 !memory/schema.sql
+!memory/conversations.sql
 !models/*.py
 !monitoring/*.py
 !orchestration/*.py

@@ -1,4 +1,4 @@
-"""Policy and accounting around a single fixed-route model request."""
+"""Policy, capability routing and accounting for bounded model requests."""
 
 import asyncio
 import time
@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from .budget import BudgetExceeded, ModelError, RunBudget, Usage
 from .providers import ProviderUnavailable, chat_reply, mock_reply
+from .routing import MODEL_CATALOG_VERSION, RouteRequest
 from .settings import Settings
 
 
@@ -28,6 +29,7 @@ class Gateway:
     def __init__(self, settings: Settings, *, transport=None):
         self.settings = settings
         self._transport = transport
+        self._unavailable_until: dict[str, float] = {}
 
     @classmethod
     def from_env(cls, env=None, *, transport=None):
@@ -40,12 +42,21 @@ class Gateway:
             "provider": cfg.provider, "routes": dict(cfg.routes), "fallback": cfg.fallback,
             "models": {"mock": "deterministic-v1", "local": cfg.local_model, "external": cfg.external_model},
             "local_models": dict(cfg.local_models),
+            "local_catalog_version": MODEL_CATALOG_VERSION if cfg.local_catalog else None,
+            "local_catalog": [
+                {"name": profile.name, "capabilities": sorted(profile.capabilities),
+                 "context_tokens": profile.context_tokens, "quality": profile.quality,
+                 "latency_ms": profile.latency_ms, "memory_mib": profile.memory_mib,
+                 "available": profile.available}
+                for profile in cfg.local_catalog
+            ],
             "external_url": f"{endpoint.scheme}://{endpoint.netloc}" if endpoint.netloc else "",
             "timeout_seconds": cfg.timeout,
         }
 
     async def generate(self, *, agent: str, system: str, prompt: str, budget: RunBudget,
-                       allow_external: bool = False, max_output_tokens: int = 256) -> Generation:
+                       allow_external: bool = False, max_output_tokens: int = 256,
+                       requirements: RouteRequest | None = None) -> Generation:
         if type(max_output_tokens) is not int or not 1 <= max_output_tokens <= 8192:
             raise ModelError("Invalid model output limit")
         if not isinstance(agent, str) or not 1 <= len(agent) <= 100:
@@ -60,6 +71,10 @@ class Gateway:
             raise ModelError("Model input exceeded the byte limit")
         cfg = self.settings
         provider = cfg.routes.get(agent, cfg.provider)
+        if requirements is not None:
+            return await self._generate_adaptive(
+                agent, system, prompt, input_bytes, max_output_tokens, budget, requirements, allow_external,
+            )
         providers = [provider]
         if cfg.fallback and cfg.fallback != provider:
             providers.append(cfg.fallback)
@@ -73,6 +88,59 @@ class Gateway:
                     raise
         raise AssertionError("At least one provider is required")
 
+    def _adaptive_routes(self, agent, requirements, input_bytes, max_output, budget, allow_external=False):
+        cfg = self.settings
+        primary = cfg.routes.get(agent, cfg.provider)
+        now = time.monotonic()
+        remaining_ms = (budget.deadline - now) * 1_000
+        candidates = []
+        for provider in dict.fromkeys((primary, cfg.fallback)):
+            if provider == "external" and allow_external is True:
+                candidates.append((provider, cfg.external_model))
+            elif provider == "mock":
+                candidates.append((provider, "deterministic-v1"))
+            elif provider == "local":
+                preferred = cfg.local_models.get(agent, cfg.local_model)
+                if not cfg.local_catalog:
+                    candidates.append((provider, preferred))  # Fixed configured route, unknown capabilities.
+                    continue
+                eligible = [profile for profile in cfg.local_catalog
+                            if profile.available and requirements.capability in profile.capabilities
+                            and profile.context_tokens >= 64 + input_bytes + max_output
+                            and profile.memory_mib <= cfg.local_memory_mib and profile.latency_ms <= remaining_ms
+                            and self._unavailable_until.get(profile.name, 0) <= now]
+                if requirements.prefer_quality:
+                    eligible.sort(key=lambda p: (-p.quality, p.name != preferred, p.latency_ms, p.memory_mib))
+                else:
+                    eligible.sort(key=lambda p: (p.latency_ms, p.memory_mib, p.name != preferred, -p.quality))
+                candidates.extend((provider, profile.name) for profile in eligible[:2])
+        return candidates
+
+    def local_route_available(self, agent, requirements, input_bytes, max_output, budget):
+        return bool(self._adaptive_routes(agent, requirements, input_bytes, max_output, budget))
+
+    async def _generate_adaptive(self, agent, system, prompt, input_bytes, max_output, budget,
+                                 requirements, allow_external):
+        routes = self._adaptive_routes(agent, requirements, input_bytes, max_output, budget, allow_external)
+        if not routes:
+            raise ProviderUnavailable("No approved model route fits the requested capability and limits")
+        for index, (provider, model) in enumerate(routes):
+            remaining = budget.max_tokens - budget.input_tokens - budget.output_tokens - budget.reserved_tokens
+            input_estimate = self._input_estimate(provider, input_bytes)
+            output = min(max_output, remaining - input_estimate)
+            if output < min(64, max_output):
+                if index < len(routes) - 1:
+                    continue
+                raise BudgetExceeded("Task model token limit reached")
+            try:
+                return await self._attempt(provider, agent, system, prompt, input_bytes, output, budget, model)
+            except ProviderUnavailable:
+                if provider == "local" and self.settings.local_catalog:
+                    self._unavailable_until[model] = time.monotonic() + 20
+                if index == len(routes) - 1:
+                    raise
+        raise AssertionError("At least one model route is required")
+
     def _usage(self, provider, input_tokens, output_tokens):
         cost = Decimal(0)
         if provider == "external":
@@ -80,13 +148,16 @@ class Gateway:
                     self.settings.output_price * output_tokens) / 1_000_000
         return Usage(input_tokens, output_tokens, cost)
 
-    async def _attempt(self, provider, agent, system, prompt, input_bytes, max_output, budget):
-        cfg = self.settings
-        # A byte per token plus chat framing is conservative for typical byte-level text tokenizers.
-        # An operator-provided chat template or atypical tokenizer may use more; retain actual overruns.
-        input_estimate = 64 + input_bytes
+    @staticmethod
+    def _input_estimate(provider, input_bytes):
+        # Chat framing and one byte per token is conservative for typical tokenizers.
         if provider == "mock":
-            input_estimate = 16 + (input_bytes + 3) // 4
+            return 16 + (input_bytes + 3) // 4
+        return 64 + input_bytes
+
+    async def _attempt(self, provider, agent, system, prompt, input_bytes, max_output, budget, model_name=None):
+        cfg = self.settings
+        input_estimate = self._input_estimate(provider, input_bytes)
         estimate = self._usage(provider, input_estimate, max_output)
         budget.reserve(estimate)
         actual = None
@@ -99,7 +170,7 @@ class Gateway:
                     reply = await mock_reply(agent, system, prompt, max_output, input_estimate, cfg.mock_delay)
                 else:
                     external = provider == "external"
-                    model = cfg.external_model if external else cfg.local_models.get(agent, cfg.local_model)
+                    model = model_name or (cfg.external_model if external else cfg.local_models.get(agent, cfg.local_model))
                     reply = await chat_reply(
                         url=cfg.external_url if external else cfg.local_url, model=model,
                         key=cfg.external_key if external else None, system=system, prompt=prompt,

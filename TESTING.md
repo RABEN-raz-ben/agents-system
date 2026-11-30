@@ -22,6 +22,9 @@ The suite uses temporary data and injected HTTP transports. It requires no netwo
 | Manifest/SQLite validation, stopped service, fresh target, UTF-8 workspace and failed restores | test_archive |
 | Model quality scoring, parallel loads, local-only endpoints and unavailable telemetry | test_benchmark |
 | Private configuration, origin checks, duplicate credentials and error headers | test_setup, test_ingress |
+| Adaptive modes, route selection and models with malformed or conflicting output | test_adaptive, test_models |
+| Conversation API, event replay, shared admission, restart and checkpoint recovery | test_api, test_conversation_runs |
+| Versioned extension and tool dispatch denials | test_extensions, test_tools |
 
 ## Repeatable Chrome E2E
 
@@ -31,7 +34,13 @@ With Google Chrome and the Playwright CLI installed, run the following from the 
 .venv/bin/python tests/browser/run.py
 ```
 
-The runner starts a disposable loopback server, creates ephemeral credentials and storage, and cleans up its own browser session and process. It checks Hebrew RTL sign-in, knowledge creation and pagination, the four-node graph, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API.
+The runner starts a disposable loopback server with Mock inference, creates ephemeral credentials and storage, and cleans up its own browser session and process. An injected legacy session response checks that serving the new assets from an older process keeps the existing task desk available. The remaining flow uses the actual API. It checks Hebrew RTL sign-in, knowledge creation and pagination, the four-node graph, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API. The conversation scenario creates a saved project and thread, checks live progress through SSE, stops and resumes the same run, views verification and evidence, and reopens the thread to send a follow-up. Pass `--screenshot docs/conversations-he.png` to refresh the synthetic README image.
+
+## Phase 1 model comparison
+
+Use only a trusted private endpoint with the selected weights already installed. The evaluator runs the same six bundled Hebrew/English cases in direct and multi-agent modes. Review its per-case anchors, worker text, usage and verification verdicts separately from operational completion. Mock runs exercise the plumbing and leave quality scores empty. [Measurements and commands](BENCHMARK_GUIDE.md)
+
+A separate native HTTP check used existing Qwen 2.5 7B weights against disposable SQLite. It tested the capability catalog's memory filter, literal arithmetic, typed shared-note retrieval beside a same-title private note, and transcript storage. The crash and storage upgrade rehearsals used Mock and local subprocesses. [Observed results](STATUS.md)
 
 ## Installed-service smoke
 

@@ -1,0 +1,26 @@
+"""Describe the contracts implemented by this reviewed host installation."""
+
+from agents import PROFILE_VERSION
+from integrations.recipes import RECIPE_PAYLOAD_VERSION
+from models.routing import MODEL_CATALOG_VERSION
+from orchestration.goals import MODES, PLAN_VERSION
+
+
+def extension_catalog(tools):
+    return {
+        "version": 1,
+        "agent_profiles": {"version": PROFILE_VERSION, "source": "host_manifest"},
+        "tools": tools.describe(),
+        "local_model_catalog": {"version": MODEL_CATALOG_VERSION, "source": "host_manifest"},
+        "model_adapters": [
+            {"id": "mock", "version": 1, "scope": "simulated"},
+            {"id": "local", "version": 1, "scope": "private_openai_compatible"},
+            {"id": "external", "version": 1, "scope": "owner_approved_handoff"},
+        ],
+        "integrations": [{"id": "project_recipes", "version": RECIPE_PAYLOAD_VERSION, "scope": "owner_scheduled"}],
+        "execution_strategies": [
+            {"id": "task_graph", "version": 1, "endpoint": "/api/tasks"},
+            {"id": "conversation_plan", "version": PLAN_VERSION, "endpoint": "/api/projects/{project}/conversations",
+             "modes": list(MODES)},
+        ],
+    }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Personal orchestration · 2026-12-01
+
+Added durable project conversations, adaptive execution modes, checkpoint resume, live bilingual plans, typed shared-note calls and local model capability routing. The task desk and recipes continue to use the existing execution path and share total admission limits with conversations. SQLite v2 adds the conversation state, and archive verification accepts exact v1 snapshots. [Phase 1 evidence](STATUS.md) · [Implementation roadmap](ROADMAP.md)
+
 ## Development hardening · 2026-11-30
 
 The report parser accepts common fenced JSON formats and rejects duplicate fields. Two local synthesis trials exposed model-specific regressions. [Quality results](BENCHMARK_GUIDE.md)

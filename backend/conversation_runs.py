@@ -1,0 +1,263 @@
+"""Shared-capacity scheduling, bounded retries and durable DAG checkpoints."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from decimal import Decimal
+
+from memory.conversations import ACTIVE, INTERRUPTED, MAX_NODE_ATTEMPTS, AttemptLimit, ConversationConflict
+from models import BudgetExceeded, ModelError, ProviderUnavailable, RunBudget
+from orchestration.capacity import EngineUnavailable, JobCapacity
+from orchestration.goals import GoalPlan
+from orchestration.planning import InvalidTask
+from orchestration.reports import InvalidReport
+
+
+logger = logging.getLogger(__name__)
+
+
+class DurableBudget(RunBudget):
+    """Save reservations before dispatch so even a lost response consumes its allowance."""
+
+    def __init__(self, record, limits, persist):
+        super().__init__(max_tokens=min(record["max_tokens"], limits.max_tokens), max_cost_usd=0,
+                         timeout_seconds=limits.timeout_seconds)
+        usage = record["usage"]
+        self.calls = usage.get("calls", 0)
+        self.uncertain_calls = usage.get("uncertain_calls", 0)
+        self.input_tokens = usage.get("input_tokens", 0)
+        self.output_tokens = usage.get("output_tokens", 0)
+        self.cost = Decimal(str(usage.get("cost_usd", 0)))
+        self.previous_elapsed_ms = usage.get("elapsed_ms", 0)
+        self.pending_calls = self.reserved_input_tokens = self.reserved_output_tokens = 0
+        self.persist = persist
+
+    def reserve(self, estimate):
+        super().reserve(estimate)
+        self.pending_calls += 1
+        self.reserved_input_tokens += estimate.input_tokens
+        self.reserved_output_tokens += estimate.output_tokens
+        self.persist(self.snapshot())
+
+    def settle(self, estimate, actual):
+        super().settle(estimate, actual)
+        self.pending_calls -= 1
+        self.reserved_input_tokens -= estimate.input_tokens
+        self.reserved_output_tokens -= estimate.output_tokens
+        self.persist(self.snapshot())
+
+    def snapshot(self):
+        result = super().snapshot()
+        result["elapsed_ms"] += self.previous_elapsed_ms
+        return {**result, "pending_calls": self.pending_calls,
+                "reserved_input_tokens": self.reserved_input_tokens,
+                "reserved_output_tokens": self.reserved_output_tokens}
+
+
+@dataclass
+class _Dispatch:
+    task: asyncio.Task
+    running: bool = False
+    stop_status: str | None = None
+    cancel_actor: str | None = None
+
+
+def _failure(error):
+    if isinstance(error, BaseExceptionGroup):
+        # TaskGroup can interrupt siblings on a hard failure. Prefer the hard cause if present.
+        details = [_failure(item) for item in error.exceptions]
+        return next((item for item in details if not item["retryable"]), details[0])
+    failures = (
+        (ProviderUnavailable, "model_unavailable", "Requested model route is unavailable", True),
+        (BudgetExceeded, "budget_exhausted", "Run reached its model budget or deadline", False),
+        (TimeoutError, "deadline", "Run reached its execution deadline", True),
+        (AttemptLimit, "attempt_limit", "A step reached its lifetime attempt limit", False),
+        (InvalidReport, "verification_failed", "The model response could not be verified", True),
+        (InvalidTask, "invalid_plan", "The saved plan is incompatible with current execution policy", False),
+        (PermissionError, "denied", "Run capability denied", False),
+        (ModelError, "model_error", "The selected model could not complete the request", False),
+    )
+    for error_type, code, message, retryable in failures:
+        if isinstance(error, error_type):
+            return {"code": code, "message": message, "retryable": retryable}
+    return {"code": "execution_failed", "message": "Run execution failed", "retryable": False}
+
+
+class ConversationRuns:
+    def __init__(self, store, orchestrator, limits, capacity=None):
+        self.store = store.conversations
+        self.orchestrator = orchestrator
+        self.limits = limits
+        self.capacity = capacity or JobCapacity(limits)
+        self._jobs = {}
+        self._started = False
+
+    async def start(self):
+        if not self.capacity.ready:
+            raise EngineUnavailable("Restart the service to recover unfinished runs")
+        if not self._started:
+            self.store.recover()
+            self._started = True
+
+    async def close(self):
+        self._started = False
+        outcomes = await asyncio.gather(*(
+            self._stop(run_id, job, "interrupted") for run_id, job in tuple(self._jobs.items())
+        ), return_exceptions=True)
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException):
+                raise outcome
+
+    async def queue_status(self):
+        counts = await asyncio.to_thread(self.store.counts, tuple(self._jobs))
+        return {"ready": self._started and self.capacity.ready, "queued": counts.get("queued", 0),
+                "running": counts.get("running", 0)}
+
+    def _admit(self):
+        if not self._started:
+            raise EngineUnavailable("Scheduler unavailable")
+        self.capacity.require_space()
+
+    def _dispatch(self, record):
+        run_id = record["id"]
+        self.capacity.admitted()
+        task = asyncio.create_task(self._drive(record), name=run_id)
+        self._jobs[run_id] = _Dispatch(task)
+        task.add_done_callback(self._finished)
+        return record
+
+    def _finished(self, task):
+        run_id = task.get_name()
+        self._jobs.pop(run_id, None)
+        lost_state = not task.cancelled() and task.exception() is not None
+        self.capacity.finished(lost_state=lost_state)
+        if lost_state:
+            logger.error("Scheduler lost durable conversation state for %s. Restart required.", run_id)
+
+    async def submit(self, project, conversation, prompt, *, mode="auto", actor):
+        if not isinstance(prompt, str) or len(prompt) > self.limits.max_prompt_chars:
+            raise InvalidTask("Task text is invalid or too long")
+        self._admit()
+        return self._dispatch(self.store.create_run(
+            project, conversation, prompt, mode, self.limits.max_tokens, actor=actor))
+
+    async def resume(self, project, conversation, run_id, *, actor):
+        self._admit()
+        return self._dispatch(self.store.resume(project, conversation, run_id, actor=actor))
+
+    async def cancel(self, project, conversation, run_id, *, actor):
+        if self.store.status(project, conversation, run_id) not in ACTIVE:
+            raise ConversationConflict("Run is already terminal")
+        job = self._jobs.get(run_id)
+        if job is None or job.task.done():
+            raise EngineUnavailable("Scheduler cannot stop this run")
+        if job.stop_status is not None:
+            raise ConversationConflict("Run is stopping")
+        await self._stop(run_id, job, "cancelled", actor=actor)
+        return self.store.run(project, conversation, run_id)
+
+    async def _stop(self, run_id, job, status, *, actor=None):
+        if job.task.done():
+            return
+        if job.stop_status is None:
+            # A task still waiting for a slot, or cancelled before its first turn, cannot settle itself.
+            if not job.running:
+                self.store.finish(run_id, status, error=INTERRUPTED if status == "interrupted" else None,
+                                  actor=actor)
+            job.stop_status = status
+            job.cancel_actor = actor
+            job.task.cancel()
+        outcome, = await asyncio.shield(asyncio.gather(job.task, return_exceptions=True))
+        if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.CancelledError):
+            raise outcome
+
+    async def _drive(self, record):
+        run_id = record["id"]
+        job = self._jobs[run_id]
+        budget = None
+        try:
+            async with self.capacity.slots:
+                self.store.start(run_id)
+                job.running = True
+                budget = DurableBudget(record, self.limits, lambda usage: self.store.set_usage(run_id, usage))
+                async with asyncio.timeout(self.limits.timeout_seconds):
+                    result = await self._execute(record, budget)
+                self.store.finish(run_id, "completed", result=result, usage=budget.snapshot())
+        except asyncio.CancelledError:
+            if job.running:
+                status = job.stop_status or "interrupted"
+                self.store.finish(run_id, status, error=INTERRUPTED if status == "interrupted" else None,
+                                  usage=budget.snapshot() if budget else None, actor=job.cancel_actor)
+            raise
+        except Exception as error:
+            self.store.finish(run_id, "failed", error=_failure(error),
+                              usage=budget.snapshot() if budget else None)
+
+    async def _execute(self, record, budget):
+        run_id, conversation = record["id"], record["conversation"]
+        goal = self.store.run_prompt(conversation, run_id)
+        context = self.store.context(conversation, run_id)
+
+        def emit(kind, detail):
+            self.store.event(run_id, kind, detail)
+
+        emit("run.stage", {"stage": "understand"})
+        if record["plan"] is None:
+            emit("run.stage", {"stage": "plan"})
+            proposed = await self.orchestrator.prepare(goal, context, record["mode"], budget, emit)
+            raw_plan = proposed.as_data()
+            plan = GoalPlan.from_data(raw_plan, self.orchestrator.registry, self.limits)
+            self.store.set_plan(run_id, raw_plan)
+        else:
+            plan = GoalPlan.from_data(record["plan"], self.orchestrator.registry, self.limits)
+        emit("run.stage", {"stage": "act"})
+        checkpoints = {node: data["checkpoint"] for node, data in record["steps"].items()
+                       if data["checkpoint"] is not None}
+        pending = [step for step in plan.nodes if step.id not in checkpoints]
+        while pending:
+            ready = [step for step in pending if all(key in checkpoints for key in step.dependencies)]
+            if not ready:
+                raise InvalidTask("No actionable step in the saved execution plan")
+            async with asyncio.TaskGroup() as group:
+                for step in ready:
+                    group.create_task(self._execute_node(record, plan, step, goal, context, budget, checkpoints, emit))
+            pending = [step for step in pending if step.id not in checkpoints]
+        result = checkpoints[plan.nodes[-1].id]
+        if not isinstance(result.get("answer"), str) or not result["answer"].strip():
+            raise InvalidReport("Final step did not provide a verified answer")
+        return result
+
+    async def _execute_node(self, record, plan, step, goal, context, budget, checkpoints, emit):
+        run_id = record["id"]
+        meta = {"node_id": step.id, "agent": step.agent}
+        prior = {key: checkpoints[key] for key in step.dependencies}
+        try:
+            for retry in range(self.limits.max_retries + 1):
+                attempt = self.store.begin_node(run_id, step.id, step.agent)
+                try:
+                    result = await self.orchestrator.execute_step(
+                        step, plan=plan, goal=goal, context=context, prior=prior, budget=budget,
+                        project=record["project"], run_id=run_id, emit=emit)
+                    if type(result) is not dict or (step.id == plan.nodes[-1].id and (
+                        not isinstance(result.get("answer"), str) or not result["answer"].strip()
+                    )):
+                        raise InvalidReport("Execution step did not return a valid checkpoint")
+                    self.store.checkpoint(run_id, step.id, step.agent, result)
+                    checkpoints[step.id] = result
+                    return
+                except ProviderUnavailable as error:
+                    if attempt >= MAX_NODE_ATTEMPTS:
+                        raise AttemptLimit("This step reached its lifetime attempt limit") from None
+                    if retry == self.limits.max_retries:
+                        raise
+                    emit("run.stage", {"stage": "correct", **meta})
+                    emit("node.retry", {**meta, "attempt": attempt + 1, "error": _failure(error)})
+                    await asyncio.sleep(0.1 * 2**retry)
+        except asyncio.CancelledError:
+            emit("node.cancelled", meta)
+            raise
+        except Exception as error:
+            emit("node.failed", {**meta, "error": _failure(error)})
+            raise

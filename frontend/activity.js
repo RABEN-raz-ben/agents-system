@@ -1,5 +1,22 @@
 import { el } from "./dom.js";
 
+const hebrewLabels = {
+  manager: "מנהל",
+  research: "מחקר",
+  software_engineer: "הנדסת תוכנה",
+  quality_assurance: "אבטחת איכות",
+  devops: "תשתיות",
+  data_analyst: "ניתוח נתונים",
+  security_reviewer: "סקירת אבטחה",
+  memory: "זיכרון",
+  automation: "אוטומציה",
+};
+
+export function agentName(id, agents, t) {
+  const name = agents.find((agent) => agent.id === id)?.label || id;
+  return t(name, hebrewLabels[id] || name);
+}
+
 export function executionTree(events, agents, t, taskStatus) {
   const nodes = new Map();
   for (const e of events) {
@@ -19,19 +36,7 @@ export function executionTree(events, agents, t, taskStatus) {
     failed: t("Failed", "נכשל"),
     cancelled: t("Stopped", "נעצר"),
   };
-  const labels = {
-    manager: "מנהל",
-    research: "מחקר",
-    software_engineer: "הנדסת תוכנה",
-    quality_assurance: "אבטחת איכות",
-    devops: "תשתיות",
-    data_analyst: "ניתוח נתונים",
-    security_reviewer: "סקירת אבטחה",
-    memory: "זיכרון",
-    automation: "אוטומציה",
-  };
   function branch(node) {
-    const name = agents.find((a) => a.id === node.agent)?.label || node.agent;
     const children = [...nodes.values()].filter(
       (n) => n.parent_id === node.node_id,
     );
@@ -42,7 +47,7 @@ export function executionTree(events, agents, t, taskStatus) {
         "div",
         { class: "agent-node" },
         el("span", { class: "dot " + node.status, "aria-hidden": "true" }),
-        el("strong", {}, t(name, labels[node.agent] || name)),
+        el("strong", {}, agentName(node.agent, agents, t)),
         el("small", {}, status[node.status] || node.status),
       ),
       children.length ? el("ul", {}, children.map(branch)) : null,

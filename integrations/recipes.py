@@ -18,6 +18,7 @@ from security.ingress import administrator, writer
 
 
 RecipeID = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+RECIPE_PAYLOAD_VERSION = 1
 router = APIRouter(prefix="/api/projects/{project}/recipes", dependencies=[Depends(writer)])
 
 
@@ -30,9 +31,12 @@ class Recipe(Input):
 def record(row):
     # Apply the same schema to restored data before showing or executing it.
     content = row["content"]
-    if not isinstance(content, dict) or set(content) != {"prompt", "workers"}:
+    if not isinstance(content, dict) or set(content) - {"version"} != {"prompt", "workers"}:
         raise ValueError("Invalid stored recipe")
-    fields = Recipe(title=row["title"], **content)
+    version = content.get("version", RECIPE_PAYLOAD_VERSION)
+    if type(version) is not int or version != RECIPE_PAYLOAD_VERSION:
+        raise ValueError("Unsupported recipe version")
+    fields = Recipe(title=row["title"], prompt=content["prompt"], workers=content["workers"])
     return {"id": row["id"], **fields.model_dump()}
 
 
@@ -40,8 +44,8 @@ def save(request, project, value, recipe_id=None):
     engine = request.app.state.engine
     text_field(value.prompt, "prompt", 16000)
     plan(value.prompt, value.workers, engine.registry, engine.limits)
-    row = request.app.state.store.save_recipe(
-        project, value.title.strip(), value.model_dump(exclude={"title"}), request.state.role, recipe_id)
+    payload = {"version": RECIPE_PAYLOAD_VERSION, **value.model_dump(exclude={"title"})}
+    row = request.app.state.store.save_recipe(project, value.title.strip(), payload, request.state.role, recipe_id)
     return record(row)
 
 

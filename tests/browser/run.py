@@ -21,6 +21,7 @@ def main():
     parser.add_argument(
         "--cli", default="playwright-cli", help="Installed playwright-cli executable"
     )
+    parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="relay-browser-") as tmp, closing(
         socket.socket()
@@ -106,7 +107,10 @@ def main():
                 .strip()
                 .removesuffix(";")
             )
-            flow.write_text(source.replace("FIXTURE_ROLE_KEY", json.dumps(key)))
+            screenshot = str(args.screenshot.resolve()) if args.screenshot else None
+            flow.write_text(source.replace("FIXTURE_ROLE_KEY", json.dumps(key)).replace(
+                "FIXTURE_SCREENSHOT_PATH", json.dumps(screenshot)
+            ))
             cli("open", url, "--browser", "chrome")
             cli("snapshot")
             result = cli("run-code", "--filename", str(flow))
@@ -145,7 +149,8 @@ def main():
                     raise RuntimeError("Approved test file is still readable")
             print(
                 "Chrome E2E passed: RTL, project selection, shared document, worker tree, follow-up draft, "
-                "active cancellation, in-flight project switch, recipe run, file approval, English mobile layout."
+                "active cancellation, in-flight project switch, recipe run, file approval, English mobile layout, "
+                "persistent conversations, SSE plan progress, checkpoint resume and conversational follow-up (Mock)."
             )
         finally:
             try:

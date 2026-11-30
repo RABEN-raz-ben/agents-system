@@ -1,8 +1,8 @@
 # Relay · Personal AI Workbench
 
-A private, single-operator workbench for assigning tasks to a manager and a bounded team of specialists. The default model is deterministic and runs entirely on CPU.
+A private, single-operator workbench for continuing project conversations and running bounded plans with local models. The default Mock provider runs on CPU and labels simulated responses.
 
-The independent audit verified the local task lifecycle, Chrome console and complete Docker restore. The local model still gives incorrect manager summaries, and deployment on the target server awaits acceptance. [Findings, evidence and remaining risks](AUDIT_REPORT.md)
+The original audit verified the task lifecycle, Chrome console and Docker restore. The latest status tracks the Phase 1 verification, model quality results and remaining deployment gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md)
 
 ## Install on a private server
 
@@ -21,9 +21,13 @@ Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the genera
 
 ## What you can do
 
-Send a message to the manager, select workers or use automatic assignment, inspect the live execution tree, cancel a task and continue the conversation after completion. Search or export saved knowledge, run a saved automation, approve a file deletion and inspect actual usage. Hebrew RTL is the default; the language switch selects English.
+Open **Conversations**, create or select a project, and send a message. Automatic mode chooses a direct answer for straightforward requests. You can request a single specialist, independent specialists or a sequence of dependent steps. The plan shows the chosen roles, step status, acceptance criteria and any verification limits. Stop or resume eligible work and reopen a conversation to send a follow-up.
 
-![Hebrew task desk after a completed local Mock run](docs/workbench-he.png)
+The task desk still supports explicit worker selection, the live execution tree and task follow-ups. Search or export saved knowledge, run a recipe, approve a file deletion and inspect usage. Hebrew RTL is the default. The language switch selects English.
+
+![Hebrew conversation and completed workflow plan using Mock inference](docs/conversations-he.png)
+
+[Legacy task desk screenshot](docs/workbench-he.png)
 
 The default CPU path needs no model files, GPU or paid credentials. A real local Qwen run and a separate comparison of task quality are documented in [the hardware and benchmark report](HARDWARE_REQUIREMENTS.md). To use local weights, set MODEL_PROVIDER=local and MODEL_LOCAL_NAME to an installed model, start a trusted loopback inference server and restart Relay. The administrator can choose weights per role via MODEL_LOCAL_MODELS.
 
@@ -31,10 +35,12 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 
 | Path | Responsibility |
 |---|---|
-| backend, security | HTTP API, lifecycle, roles and ingress limits |
-| orchestration, agents | Task planning, execution and role definitions |
-| models | Routing, adapters and per-task budget |
-| memory, tools | SQLite, retrieval, scoped files and approvals |
+| backend/conversations.py, backend/conversation_runs.py | Project/conversation API, live progress and checkpoint scheduler |
+| backend, security | Legacy API, lifecycle, roles and ingress limits |
+| orchestration, agents | Goal planning, verification, shared admission, legacy task engine and role definitions |
+| models | Capability routing, adapters and model-call budget |
+| memory/conversations.py, memory | Projects, messages and checkpoints in SQLite, legacy tasks and retrieval |
+| tools | Typed model-call receipts, scoped files and approvals |
 | integrations | Project recipes and a CLI for owner-managed scheduling |
 | frontend | Dependency-free bilingual operator console |
 | infrastructure/host, scripts/server-install, scripts/server_host.py | Ubuntu installer and systemd lifecycle |
@@ -43,4 +49,4 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | monitoring, scripts/benchmark.py, scripts/evaluate.py | Host readings, load tests and model quality comparisons |
 | tests | Offline component and API tests, plus a disposable Chrome E2E runner in tests/browser |
 
-See the [API and extension guide](docs/EXTENDING.md), [architecture](ARCHITECTURE.md), [decision record](DECISIONS.md), [current status](STATUS.md), [deployment](DEPLOYMENT.md), [test instructions](TESTING.md), [hardware planning](HARDWARE_REQUIREMENTS.md) and [security](SECURITY.md).
+See the [API and extension guide](docs/EXTENDING.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [current status](STATUS.md), [deployment](DEPLOYMENT.md), [test instructions](TESTING.md), [hardware planning](HARDWARE_REQUIREMENTS.md) and [security](SECURITY.md).

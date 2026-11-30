@@ -12,6 +12,7 @@ from decimal import Decimal
 import httpx
 
 from .budget import usd
+from .routing import LocalModelProfile, _integer, load_profiles
 
 PROVIDERS = {"mock", "local", "external"}
 
@@ -75,6 +76,8 @@ class Settings:
     timeout: float
     mock_delay: float
     local_models: dict[str, str] = field(default_factory=dict)
+    local_catalog: tuple[LocalModelProfile, ...] = ()
+    local_memory_mib: int = 1_000_000
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None):
@@ -110,6 +113,8 @@ class Settings:
                 raise ValueError("External provider requires an HTTPS endpoint, model, key and positive token prices")
         timeout = _bounded_number(env.get("MODEL_TIMEOUT_SECONDS", 45), 0.01, 3600)
         delay = _bounded_number(env.get("MODEL_MOCK_DELAY_MS", 0), 0, 60_000) / 1_000
+        catalog = load_profiles(env.get("MODEL_LOCAL_CATALOG", ""), _local_model)
+        memory = _integer(int(env.get("MODEL_LOCAL_MAX_MEMORY_MIB") or 1_000_000), 1, 1_000_000)
         return cls(provider, routes, fallback, local_url, local_model,
                    external_url, external_model, external_key, input_price, output_price, timeout, delay,
-                   local_models=local_models)
+                   local_models=local_models, local_catalog=catalog, local_memory_mib=memory)

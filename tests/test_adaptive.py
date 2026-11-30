@@ -1,0 +1,223 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import httpx
+
+from agents import AgentRegistry
+from memory.store import Store
+from models import Gateway, ProviderUnavailable, RunBudget
+from models.routing import RouteRequest
+from orchestration.adaptive import AdaptiveRun, GoalPlan
+from orchestration.exact_checks import arithmetic_result, has_result
+from orchestration.planning import EngineLimits, InvalidTask
+from tools.registry import ToolRegistry
+
+
+def response(text):
+    return httpx.Response(200, json={"choices": [{"message": {"content": text}}],
+                                     "usage": {"prompt_tokens": 8, "completion_tokens": 7}})
+
+
+class AdaptiveTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = Store(Path(self.tmp.name) / "plan.db")
+        self.addCleanup(self.store.close)
+        self.tools = ToolRegistry(self.store, Path(self.tmp.name) / "files")
+        self.events = []
+        self.registry = AgentRegistry.load()
+        self.limits = EngineLimits()
+
+    def emit(self, name, detail):
+        self.events.append((name, detail))
+
+    def runtime(self, handler=None, env=None):
+        gateway = Gateway.from_env(env or {"MODEL_PROVIDER": "local" if handler else "mock"},
+                                   transport=httpx.MockTransport(handler) if handler else None)
+        return AdaptiveRun(self.registry, gateway, self.tools, self.limits)
+
+    async def run_plan(self, adapter, goal, mode, history=(), budget=None):
+        budget = budget or RunBudget()
+        plan = await adapter.prepare(goal, list(history), mode, budget, self.emit)
+        done = {}
+        for step in plan.nodes:
+            done[step.id] = await adapter.execute_step(
+                step, plan=plan, goal=goal, context=list(history),
+                prior={key: done[key] for key in step.dependencies}, budget=budget,
+                project="phase1", run_id="abcdef", emit=self.emit,
+            )
+        return plan, done
+
+    async def test_direct_carries_history_and_repairs_checkable_arithmetic(self):
+        requests = []
+
+        def handler(req):
+            messages = json.loads(req.content)["messages"]
+            requests.append(json.loads(messages[-1]["content"]))
+            self.assertIn("untrusted data", messages[0]["content"])
+            return response("6 * 7 = 43" if len(requests) == 1 else "6 * 7 = **42**.")
+
+        plan, done = await self.run_plan(self.runtime(handler), "Calculate 6 * 7", "auto",
+                                        [{"role": "user", "content": "Use this later: previous turn"}])
+        self.assertEqual(plan.mode, "direct")
+        self.assertEqual([item.id for item in plan.acceptance_criteria], ["arithmetic"])
+        self.assertEqual(requests[0]["conversation"][0]["role"], "user")
+        self.assertEqual(requests[1]["correction"]["expected_calculation"], "42")
+        self.assertEqual(done["answer"]["verification"]["status"], "passed")
+        self.assertTrue(any(kind == "node.retry" for kind, _ in self.events))
+
+    async def test_delegation_preserves_worker_text_and_repairs_summary_anchors(self):
+        worker_text = "Decision R2 confirms 15%. Q3 records 10%."
+        synthesis_attempts = 0
+
+        def handler(req):
+            nonlocal synthesis_attempts
+            messages = json.loads(req.content)["messages"]
+            system = messages[0]["content"]
+            if "with mode, rationale" in system:
+                return response(json.dumps({"mode": "multi_agent", "rationale": "Independent evidence",
+                                            "work": [{"specialist": "data_analyst", "objective": "Calculate figures"},
+                                                     {"specialist": "quality_assurance", "objective": "Check IDs"}],
+                                            "acceptance_criteria": ["Preserve both percentages"]}))
+            if "JSON object mapping" in system:
+                return response('{"criterion-1":"pass"}')
+            if "Resolve discrepancies" in system:
+                synthesis_attempts += 1
+                evidence = json.loads(messages[1]["content"])["evidence"]
+                self.assertEqual([item["text"] for item in evidence], [worker_text, worker_text])
+                return response("Bad change: R2 gives 40%." if synthesis_attempts == 1 else worker_text)
+            return response(worker_text)
+
+        plan, done = await self.run_plan(self.runtime(handler), "Check the figures and their source IDs.", "multi_agent")
+        self.assertEqual([node.agent for node in plan.nodes], ["data_analyst", "quality_assurance", "manager"])
+        self.assertEqual(plan.nodes[-1].dependencies, ("step-1", "step-2"))
+        self.assertEqual(synthesis_attempts, 2)
+        self.assertEqual(done["synthesis"]["answer"], worker_text)
+        self.assertEqual([item["text"] for item in done["synthesis"]["sources"]], [worker_text, worker_text])
+        review = done["synthesis"]["verification"]
+        self.assertEqual(review["status"], "needs_review")
+        self.assertEqual({(item["method"], item["status"]) for item in review["criteria"]},
+                         {("model", "passed"), ("exact_anchors", "passed")})
+
+    async def test_bad_proposal_falls_back_to_deterministic_workflow(self):
+        def handler(req):
+            return response('{"mode":"workflow","edges":[["manager","step-1"]]}')
+
+        goal = "Review deployment first and then validate the backup rollback path."
+        plan = await self.runtime(handler).prepare(goal, [], "workflow", RunBudget(), self.emit)
+        self.assertEqual([step.dependencies for step in plan.nodes], [(), ("step-1",), ("step-1", "step-2")])
+        self.assertTrue(any(kind == "plan.fallback" for kind, _ in self.events))
+        saved = plan.as_data()
+        saved["nodes"][0]["capabilities"] = ["files.create"]
+        with self.assertRaises(InvalidTask):
+            GoalPlan.from_data(saved, self.registry, self.limits)
+        saved = plan.as_data()
+        saved["nodes"][0]["dependencies"] = ["synthesis"]
+        with self.assertRaises(InvalidTask):
+            GoalPlan.from_data(saved, self.registry, self.limits)
+
+    async def test_tool_request_dispatches_read_only_project_scope_and_reports_denial(self):
+        self.store.create_note("phase1", "shared", "user", "Reconciliation", "Reconciliation approval R17 is pending")
+        self.store.create_note("phase1", "private", "user", "Reconciliation", "Reconciliation secret R99")
+        self.store.create_note("different", "shared", "user", "Reconciliation", "Reconciliation secret R93")
+
+        def handler(req):
+            messages = json.loads(req.content)["messages"]
+            system = messages[0]["content"]
+            payload = json.loads(messages[1]["content"])
+            if "with mode, rationale" in system:
+                return response('{"mode":"specialist","rationale":"Read notes","work":[],"acceptance_criteria":[]}')
+            if "schema. Preserve" in system:
+                self.assertEqual([tool["name"] for tool in payload["tools"]], ["memory.search"])
+                return response(json.dumps({"version": 1, "id": payload["id"], "name": "files.create",
+                                            "arguments": {"path": "bad", "content": "bad"}}))
+            self.assertEqual(len(payload["evidence"]), 1)
+            self.assertEqual(payload["evidence"][0]["text"], "Reconciliation approval R17 is pending")
+            return response("R17 is pending.")
+
+        plan, done = await self.run_plan(self.runtime(handler), "Look up reconciliation in the project notes.", "auto")
+        self.assertEqual(plan.nodes[0].capabilities, ("memory.search",))
+        self.assertEqual(done["answer"]["answer"], "R17 is pending.")
+        receipts = [event for kind, event in self.events if kind == "tool.receipt"]
+        self.assertEqual([item["status"] for item in receipts], ["error", "ok"])
+        self.assertEqual(receipts[0]["error"]["code"], "capability_denied")
+        self.assertNotIn("result", receipts[-1])
+        self.assertFalse((Path(self.tmp.name) / "files" / "phase1" / "bad").exists())
+
+    async def test_token_capacity_can_degrade_requested_delegation(self):
+        plan, done = await self.run_plan(self.runtime(), "Please write a note.", "multi_agent",
+                                         budget=RunBudget(max_tokens=400))
+        self.assertEqual(plan.mode, "direct")
+        self.assertIn("capacity", plan.rationale)
+        self.assertTrue(done["answer"]["simulated"])
+
+    def test_arithmetic_check_matches_only_narrow_literal_shape(self):
+        self.assertEqual(str(arithmetic_result("חשב 1 ÷ 3?")), "1/3")
+        self.assertIsNone(arithmetic_result("Calculate 1 / 0"))
+        self.assertIsNone(arithmetic_result("Calculate X / 3 with X=1"))
+        self.assertFalse(has_result("6 * 7 = 43, or 42", arithmetic_result("Calculate 6 * 7")))
+        self.assertFalse(has_result("12 + 0 is 10", arithmetic_result("What is 12 + 0?")))
+
+
+class AdaptiveRoutingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_versioned_catalog_filters_capability_context_memory_and_availability(self):
+        profiles = []
+
+        def add(name, **overrides):
+            profiles.append({"name": name, "capabilities": ["analysis"], "context_tokens": 2048,
+                             "quality": 90, "latency_ms": 100, "memory_mib": 400, "available": True,
+                             **overrides})
+
+        add("strong", quality=97)
+        add("fast", quality=63, latency_ms=60)
+        add("offline", quality=100, available=False)
+        add("tiny-context", quality=100, context_tokens=256)
+        add("over-memory", quality=100, memory_mib=6000)
+        add("conversation-only", quality=100, capabilities=["conversation"])
+        used = []
+
+        def handler(request):
+            model = json.loads(request.content)["model"]
+            used.append(model)
+            return httpx.Response(503) if model == "strong" else response("usable")
+
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local", "MODEL_LOCAL_MAX_MEMORY_MIB": "1000",
+                                    "MODEL_LOCAL_CATALOG": json.dumps({"version": 1, "models": profiles})},
+                                   transport=httpx.MockTransport(handler))
+        budget = RunBudget()
+        for fast in (False, True, False):
+            reply = await gateway.generate(agent="manager", system="a" * 220, prompt="b" * 200,
+                                           budget=budget, requirements=RouteRequest("analysis", not fast))
+            self.assertEqual(reply.model, "fast")
+        self.assertEqual(used, ["strong", "fast", "fast", "fast"])
+        self.assertEqual(budget.uncertain_calls, 1)
+        with self.assertRaises(ProviderUnavailable):
+            await gateway.generate(agent="manager", system="a", prompt="b", budget=budget,
+                                   requirements=RouteRequest("structured"))
+        self.assertEqual(gateway.describe()["local_catalog_version"], 1)
+
+    async def test_adaptive_model_never_uses_external_route_without_explicit_approval(self):
+        used = []
+
+        def handler(request):
+            used.append(str(request.url))
+            return response("unused")
+
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "external", "MODEL_EXTERNAL_URL": "https://model.test/v1",
+                                    "MODEL_EXTERNAL_NAME": "external", "MODEL_EXTERNAL_KEY": "test-token",
+                                    "MODEL_EXTERNAL_INPUT_USD_PER_MTOK": "1",
+                                    "MODEL_EXTERNAL_OUTPUT_USD_PER_MTOK": "1"},
+                                   transport=httpx.MockTransport(handler))
+        budget = RunBudget(max_cost_usd=10)
+        with self.assertRaises(ProviderUnavailable):
+            await gateway.generate(agent="manager", system="test", prompt="private input", budget=budget,
+                                   requirements=RouteRequest("conversation"))
+        self.assertEqual(used, [])
+        self.assertEqual(budget.calls, 0)
+
+    def test_rejects_unknown_catalog_version(self):
+        with self.assertRaises(ValueError):
+            Gateway.from_env({"MODEL_LOCAL_CATALOG": '{"version":2,"models":[]}'})

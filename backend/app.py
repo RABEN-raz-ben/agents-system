@@ -1,6 +1,6 @@
 import os
 import sqlite3
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
@@ -10,15 +10,21 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from agents import AgentRegistry
+from backend.conversation_runs import ConversationRuns
+from backend.conversations import router as conversations
+from backend.extensions import extension_catalog
 from backend.history import router as history
 from backend.knowledge import router as knowledge
 from backend.runtime import InstanceLock
 from backend.schemas import Followup, Job, Project
 from integrations.recipes import router as recipes
+from memory.conversations import ConversationConflict
 from memory.store import Store
 from models import Gateway
 from monitoring.host import snapshot
 from orchestration import Engine, EngineBusy, EngineLimits, EngineUnavailable
+from orchestration.adaptive import AdaptiveRun
+from orchestration.capacity import JobCapacity
 from scripts.config import ROOT, load_env
 from security.ingress import Access, Ingress, writer
 from tools.registry import ToolRegistry
@@ -45,17 +51,22 @@ def create_app(env=None):
             try:
                 tools = ToolRegistry(store, data / "workspace")
                 registry = AgentRegistry.load(env.get("WORKBENCH_AGENT_PROFILES"))
-                engine = Engine(store, gateway, tools, limits=limits, registry=registry)
+                capacity = JobCapacity(limits)
+                engine = Engine(store, gateway, tools, limits=limits, registry=registry, capacity=capacity)
+                app.state.conversation_runs = ConversationRuns(
+                    store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity)
+                app.state.progress_streams = set()
                 app.state.engine, app.state.store, app.state.tools = (
                     engine,
                     store,
                     tools,
                 )
-                await engine.start()
-                try:
+                async with AsyncExitStack() as lifetime:
+                    await engine.start()
+                    lifetime.push_async_callback(engine.close)
+                    await app.state.conversation_runs.start()
+                    lifetime.push_async_callback(app.state.conversation_runs.close)
                     yield
-                finally:
-                    await engine.close()
             finally:
                 store.close()
 
@@ -90,6 +101,7 @@ def create_app(env=None):
     app.add_exception_handler(PermissionError, handler(403, "Action denied"))
     app.add_exception_handler(FileExistsError, handler(409, "File already exists"))
     app.add_exception_handler(FileNotFoundError, handler(404, "File unavailable"))
+    app.add_exception_handler(ConversationConflict, handler(409))
     app.add_exception_handler(EngineBusy, handler(429, "Task queue is full"))
     app.add_exception_handler(EngineUnavailable, handler(503, "Scheduler unavailable"))
     app.add_exception_handler(sqlite3.Error, handler(503, "State database unavailable"))
@@ -118,11 +130,16 @@ def create_app(env=None):
             "role": request.state.role,
             "models": gateway.describe(),
             "limits": asdict(limits),
+            "features": {"conversations": True},
         }
 
     @app.get("/api/agents")
     def agents():
         return app.state.engine.registry.describe()
+
+    @app.get("/api/extensions")
+    def extensions():
+        return extension_catalog(app.state.tools)
 
     @app.get("/api/tasks")
     def tasks(
@@ -167,8 +184,11 @@ def create_app(env=None):
     @app.get("/api/readiness")
     async def readiness():
         queue = await app.state.engine.queue_status()
-        if not queue["ready"]:
+        runs = await app.state.conversation_runs.queue_status()
+        if not queue["ready"] or not runs["ready"]:
             raise HTTPException(503, "Scheduler unavailable")
+        for state in ("queued", "running"):
+            queue[state] += runs[state]
         return {"database": "readable", "scheduler": queue}
 
     @app.get("/api/metrics")
@@ -178,5 +198,6 @@ def create_app(env=None):
     app.include_router(history)
     app.include_router(knowledge)
     app.include_router(recipes)
+    app.include_router(conversations)
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="console")
     return app

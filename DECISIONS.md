@@ -1,5 +1,9 @@
 # Decision record
 
+- **Adaptive conversations.** Preserve the task desk and add a conversation runtime over the same admission pool and SQLite volume. Use direct responses for ordinary self-contained goals. Let a local model propose objectives for complex requests while code owns the graph and grants. Preserve verbatim evidence and expose verification separately from execution status. [Architecture](ARCHITECTURE.md) · [Model comparison](BENCHMARK_GUIDE.md)
+
+- **Checkpoint replay.** Persist the plan, step outputs and model reservations. Require the operator to resume interrupted work and replay only unfinished steps. Keep model-dispatched tools read-only until an extension can demonstrate approval, idempotency and recovery. Upgrade a copied v1 volume and retain the original for rollback. [Security](SECURITY.md) · [Migration](MIGRATION_GUIDE.md)
+
 - **Physical server baseline.** Keep the tested Noble/Python 3.12 path, one scheduler and one Compose project per release during cutover. Use offline-capable images at boot, a root-owned systemd unit and a separate administrative Python environment. Choose Ollama or vLLM per deployment, share a runtime across workers, and keep provider credentials outside the app container. [Setup](SERVER_SETUP.md) · [Rollback](MIGRATION_GUIDE.md)
 
 - **Post-release audit.** Keep one local scheduler and the existing database format. Move mutable preconditions, admission and provenance into SQLite transactions. Require the release schema for open and restore. Preserve existing project directories where spelling is unambiguous. Evaluate generated answers separately from infrastructure completion with an opt-in exact-answer gate. [Evidence and trade-offs](AUDIT_REPORT.md)

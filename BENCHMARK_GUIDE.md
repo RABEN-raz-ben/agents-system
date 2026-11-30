@@ -126,3 +126,36 @@ Three sequential runs on the same Apple Silicon host used the existing Qwen weig
 | Shorter prompts, JSON mode and temperature 0.2 | 2/6 | 6/16 | 5/6 | 13/16 |
 
 Both candidates were rejected for general use after 7B completion regressed. Failures included malformed JSON, valid JSON with invalid report fields, and a 14B provider response above its token reservation. The separate report parser fix accepts valid fenced envelopes and rejects duplicate fields. It does not infer missing report fields. Raw synthetic observations were saved locally as `output/benchmarks/synthesis-baseline.json`, `synthesis-prompt-only.json` and `synthesis-candidate.json`. The highest-priority quality gate is owner-reviewed correctness and usability on representative tasks in both languages.
+
+## Phase 1 adaptive conversation comparison · 1 December 2026
+
+The same six bilingual fixtures ran against the installed Qwen 2.5 models on Apple Silicon using Ollama 0.4.0, a loopback endpoint, a 4,096-token runtime context, two parallel model slots and one resident model. The evaluator ran the direct cases first for each model. Each reported token count includes every model call in the mode, including planning, verification and corrections. All inference ran locally at zero provider cost.
+
+| Model and mode | Completed EN / HE (3 each) | Answer anchors EN / HE (8 each) | Wall (s) | Total model tokens | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen 7B direct | 3 / 3 | 8 / 7 | 22.82 | 2,148 | 6 |
+| Qwen 7B forced multi-agent | 2 / 3 | 5 / 8 | 99.35 | 14,313 | 27 |
+| Qwen 14B direct | 3 / 3 | 5 / 7 | 53.38 | 2,369 | 6 |
+| Qwen 14B forced multi-agent | 2 / 3 | 5 / 8 | 266.66 | 15,859 | 27 |
+
+Both forced multi-agent runs failed the English duplicate-movement case when the provider reported usage above the reserved allowance. The primary answer uses the first worker's original response when synthesis has to fall back. That occurred once for the 7B model and twice for the 14B model. Each fallback requires review. The anchor scorer uses the primary answer alone. It leaves failed cases in the denominator and cannot check whether the answer associates a number with its correct label or faithfully applies source precedence. The direct default for short, self-contained work avoids extra planning calls. All six fixtures chose that path in the offline automatic-mode check. The additional anchor in the 14B forced run came with one fewer completed case, about five times the wall time and almost seven times the tokens.
+
+The recorded run measured the adaptive orchestration core before the SQLite evaluator and final deterministic arithmetic checks landed. `output/benchmarks/phase1-adaptive-qwen-core.json` in the generating checkout contains per-case output, references, verification, fallback status, errors and timings. The fixture digest is `d0344eeb5cce278cd6e7eb0b49b6fbf1225a4e6de0d3421ff79ff13228a0f5ad`. These six synthetic cases leave held-out cases, reversed run order and independent human scores open under H3.
+
+The current evaluator exercises the conversation scheduler with disposable SQLite storage. Use the same loopback setup above with installed models. Choose `--mode adaptive` for the paired direct and forced multi-agent paths, or `--mode auto` to inspect automatic selection. The Mock run checks scheduling, checkpoint and result behavior without scoring answer quality.
+
+```sh
+.venv/bin/python -m scripts.evaluate --provider mock --mode adaptive
+.venv/bin/python -m scripts.evaluate --provider local --model qwen2.5:7b --model qwen2.5:14b --url http://127.0.0.1:21583/v1 --mode adaptive --timeout 120 > output/benchmarks/phase1-adaptive-qwen.json
+```
+
+### Durable scheduler confirmation
+
+A follow-up with Qwen 7B used the SQLite scheduler and identical fixtures. It ran direct cases first and used the same local endpoint. Both modes incurred zero provider cost.
+
+| Mode | Completed | Answer anchors EN / HE (8 each) | Wall (s) | Total model tokens | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct | 6/6 | 7 / 8 | 17.87 | 2,005 | 6 |
+| Forced multi-agent | 5/6 | 5 / 5 | 109.82 | 15,475 | 28 |
+
+The English duplicate-movement run hit the model budget guard and caused the command to exit 1. The Hebrew handoff matched one of three anchors despite passing Relay's internal checks at the time. The overall verdict now requires operator review when checks include model judgment or anchor comparison. This change affects the verdict label after generation. The recorded answers, timings and usage above come from the measured run. Raw per-case output is in `output/benchmarks/phase1-durable-qwen7b.json` in the generating checkout.

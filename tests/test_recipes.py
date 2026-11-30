@@ -5,7 +5,7 @@ import unittest
 import httpx
 
 from backend.app import create_app
-from integrations.recipes import trigger
+from integrations.recipes import RECIPE_PAYLOAD_VERSION, trigger
 
 
 class RecipeTests(unittest.IsolatedAsyncioTestCase):
@@ -80,6 +80,15 @@ class RecipeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.api(method, path, self.value, "viewer")).status_code, 403)
         with self.assertRaises(ValueError):
             self.store.create_note("one", "shared", "user", "wrong interface", "unsafe", "automation")
+
+    async def test_legacy_recipe_remains_runnable_and_unknown_version_is_rejected(self):
+        data = {"prompt": self.value["prompt"], "workers": self.value["workers"]}
+        legacy = self.store.save_recipe("one", "Old", data, "operator")["id"]
+        future = self.store.save_recipe("one", "Future", dict(data, version=2), "operator")["id"]
+        saved = await self.make()
+        self.assertEqual(self.store.recipe("one", saved)["content"]["version"], RECIPE_PAYLOAD_VERSION)
+        self.assertEqual((await self.api("POST", f"{self.base}/{legacy}/run")).status_code, 202)
+        self.assertEqual((await self.api("POST", f"{self.base}/{future}/run")).status_code, 422)
 
     async def test_independent_quotas_and_ordinary_note_cannot_execute(self):
         note = self.store.create_note("one", "private", "user", "recipe text", "plain content")

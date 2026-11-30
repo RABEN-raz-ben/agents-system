@@ -1,6 +1,6 @@
 # State backup and recovery
 
-The unit of recovery is a consistent SQLite database **and** its project workspace. A snapshot includes jobs, events, knowledge, recipes, approvals and the audit trail. Credentials, the model inventory, custom role definitions, inference weights and OS configuration need separate protected copies. Backups contain plaintext prompts and files. Mount an encrypted, owner-only destination and keep a second, offline copy. Verify the actual mount before writing so a disconnected backup disk cannot silently fill the root filesystem.
+The unit of recovery is a consistent SQLite database **and** its project workspace. A snapshot includes jobs, conversation messages, plans and checkpoints, events, knowledge, recipes, approvals and the audit trail. Credentials, the model inventory, custom role definitions, inference weights and OS configuration need separate protected copies. Backups contain plaintext prompts and files. Mount an encrypted, owner-only destination and keep a second, offline copy. Verify the actual mount before writing so a disconnected backup disk cannot silently fill the root filesystem.
 
 ## Take a snapshot
 

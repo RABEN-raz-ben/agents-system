@@ -1,5 +1,19 @@
 # Status
 
+## Phase 1 · Personal orchestration · 2026-12-01
+
+| Area | Evidence |
+|---|---|
+| Conversations and orchestration | Projects, transcripts, workflow plans, replies and exact worker evidence persist in SQLite. Direct, specialist, parallel and staged execution use the same bounded scheduler capacity as legacy tasks and recipes. Auto favors direct for self-contained goals. |
+| Browser and HTTP | Isolated Chrome passed Hebrew RTL and English mobile, reopening saved projects and conversations, authenticated SSE, workflow dependencies, cancellation and same-ID resume, attributed evidence and follow-ups. The same regression covered the existing task desk, recipes and file approvals. Mock drove the browser scenarios. |
+| Hard restart and restore | A real `SIGKILL` interrupted a Mock workflow after its first checkpoint. The restart preserved that checkpoint, charged one uncertain model call, and resumed the same run. The interrupted step took its second attempt. A native v2 archive and restore preserved the exact run and transcript records. |
+| Native upgrade and rollback | A stopped v1 backup from `5670329` was imported into separate storage. Startup moved it to v2 and returned the exact historical task, shared workspace file and knowledge record. Restarting `5670329` with its original v1 storage returned the same task. |
+| Real local HTTP | Ollama 0.4.0 and existing Qwen 2.5 7B weights returned 15 for the exact arithmetic check, then reproduced a phrase from the correct shared note with a successful receipt. A same-title private note was excluded. A configured memory ceiling filtered out the larger catalog candidate. Four turns persisted. The direct and specialist runs took 3.05 s and 8.10 s respectively and used 1,744 model tokens at zero provider cost. |
+| Direct versus delegated | In the final Qwen 7B SQLite run, direct completed 6/6 and hit 15/16 anchors in 17.87 s. Forced delegation completed 5/6 and hit 10/16 in 109.82 s. A delegated English case hit the budget guard, and one Hebrew answer passed the original internal checks with two missing benchmark anchors. Overall verification now calls for review when the checks include model judgment or anchor comparison. [Comparison with both installed models](BENCHMARK_GUIDE.md) |
+| Boundaries | Model tools can read scoped shared project notes through versioned calls and receipts. Private notes, file writes and shell access remain outside model dispatch. Conversation streams require an operator or admin key. |
+
+The final change passed 148 offline tests on macOS, JavaScript syntax checks, `pip check` and Compose configuration validation. The Docker daemon was stopped, so this phase's container runtime and target deployment remain open. The remaining acceptance work includes human-reviewed Hebrew/English answer quality, NVIDIA and vLLM inference, physical recovery, independent backup media, tailnet policy and deployment-specific advisory triage. Future work includes execution isolation, durable scheduling and conversation retention controls. [Phase 1 tests](TESTING.md) · [Roadmap](ROADMAP.md) · [Task ledger](TASKS.md)
+
 ## Development cycle · 2026-11-30
 
 | Status | Component | Evidence |
