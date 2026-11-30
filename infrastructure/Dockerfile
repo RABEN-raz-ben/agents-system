@@ -1,12 +1,23 @@
 FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATA_DIR=/data
-# Bookworm LTS updates published after the pinned base (DLA-4941/4946/4951).
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --only-upgrade \
-        libpam0g=1.5.2-6+deb12u3 libpam-modules=1.5.2-6+deb12u3 \
+# Bookworm LTS patch floors (DLA-4941/4946/4951). Signed mirrors may supersede these revisions.
+RUN set -eu; \
+    patch_floors='libpam0g=1.5.2-6+deb12u3 libpam-modules=1.5.2-6+deb12u3 \
         libpam-modules-bin=1.5.2-6+deb12u3 libpam-runtime=1.5.2-6+deb12u3 \
-        libzstd1=1.5.4+dfsg2-5+deb12u1 zlib1g=1:1.2.13.dfsg-1+deb12u1 \
-    && rm -rf /var/lib/apt/lists/*
+        libzstd1=1.5.4+dfsg2-5+deb12u1 zlib1g=1:1.2.13.dfsg-1+deb12u1'; \
+    set --; \
+    for floor in $patch_floors; do set -- "$@" "${floor%%=*}"; done; \
+    apt-get -o Acquire::Retries=3 update --error-on=any; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --only-upgrade --no-remove "$@"; \
+    for floor in $patch_floors; do \
+        package=${floor%%=*}; minimum=${floor#*=}; \
+        status=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package"); \
+        if [ "${status%% *}" != installed ] || ! dpkg --compare-versions "${status#* }" ge "$minimum"; then \
+            echo "Required Debian patch missing: $package requires $minimum or later ($status)" >&2; \
+            exit 1; \
+        fi; \
+    done; \
+    rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --uid 10001 --create-home relay && install -d -m 0700 -o relay -g relay /data
