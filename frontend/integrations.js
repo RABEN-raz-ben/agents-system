@@ -1,0 +1,269 @@
+import { actions, button, el, facts, field, panel } from "./dom.js";
+import { notify, safe, t } from "./app.js";
+import { approvalCard, browserResult, researchResult } from "./integration-approvals.js";
+import { effectLabel, guarded, jsonInput, jsonView, missingProject, muted, objectValue, projectIntegrations, submit } from "./integration-view.js";
+
+const route = (part) => "/" + encodeURIComponent(part);
+const examples = {
+  web: { search_provider: "wikimedia", allowed_hosts: ["en.wikipedia.org"] },
+  http: { origin: "https://example.com", operations: { read: { method: "GET", path: "/", effect: "read", format: "text" } } },
+  github: { repository: "owner/repository", write: false },
+  infrastructure: { origin: "https://status.example.com", operations: { health: { method: "GET", path: "/health", effect: "read", format: "json" } } },
+  mcp: { endpoint: "https://example.com/mcp", protocol: "2025-11-25", tools: [] },
+};
+
+function providerLabel(kind) {
+  return ({
+    web: t("Web search and retrieval", "חיפוש באינטרנט ואחזור דפים"),
+    http: t("HTTP API", "ממשק HTTP"),
+    github: "GitHub",
+    infrastructure: t("Infrastructure", "תשתיות"),
+    mcp: "MCP",
+  })[kind] || kind;
+}
+
+function configHelp(kind) {
+  const basic = muted(
+    "Use the provider’s JSON configuration. Store credentials in the separate credential field.",
+    "יש להזין הגדרות JSON של הספק ולשמור את פרטי הגישה בשדה הנפרד.",
+  );
+  const discovery = muted(
+    "Enable the server and request MCP discovery. Review the returned schemas before adding a tool grant.",
+    "יש להפעיל את השרת ולבקש גילוי כלי MCP. יש לבדוק את הסכימות שהתקבלו לפני מתן הרשאה לכלי.",
+  );
+  return el("div", {}, basic, kind === "mcp" ? discovery : null);
+}
+
+function installForm(providers, install) {
+  const kind = el("select", { required: true },
+    providers.map((name) => el("option", { value: name }, providerLabel(name))));
+  const id = el("input", { required: true, maxlength: 48, pattern: "[a-z][a-z0-9_\\-]{0,47}", dir: "ltr" });
+  const config = jsonInput(t("Provider configuration", "הגדרות ספק"));
+  const help = el("div", {});
+  let example;
+  function selectExample() {
+    const next = JSON.stringify(examples[kind.value] || {}, null, 2);
+    if (!config.value.trim() || config.value === example) config.value = next;
+    example = next;
+    help.replaceChildren(configHelp(kind.value));
+  }
+  selectExample();
+  kind.onchange = selectExample;
+  const save = submit("Install disabled", "התקנה במצב כבוי");
+  return el("details", { class: "integration-details", open: true },
+    el("summary", {}, t("Install an integration", "התקנת אינטגרציה")),
+    el("form", {
+      class: "form",
+      onsubmit: guarded(save, () => install({ id: id.value.trim(), kind: kind.value, config: objectValue(config) })),
+    },
+    field(t("Provider", "ספק"), kind),
+    field(t("Integration ID", "מזהה אינטגרציה"), id),
+    field(t("Provider configuration", "הגדרות ספק"), config),
+    help,
+    save),
+  );
+}
+
+function credentialForm(entry, update) {
+  const secret = el("input", { type: "password", required: true, maxlength: 4096, autocomplete: "off", spellcheck: "false" });
+  const save = submit(entry.has_credential ? "Rotate credential" : "Store credential",
+    entry.has_credential ? "החלפת פרטי גישה" : "שמירת פרטי גישה");
+  return el("details", { class: "integration-details" }, el("summary", {}, t("Credential", "פרטי גישה")),
+    el("form", {
+      class: "form",
+      onsubmit: guarded(save, async () => {
+        const value = secret.value;
+        secret.value = "";
+        try {
+          await update(value);
+        } catch (error) {
+          if (error.name === "AbortError") throw error;
+          throw Error(t("Could not update the credential.", "לא ניתן לעדכן את פרטי הגישה."));
+        }
+      }),
+    },
+    field(t("New secret", "סוד חדש"), secret),
+    actions(save, entry.has_credential ? button(t("Remove credential", "הסרת פרטי גישה"), safe(async () => {
+      if (window.confirm(t("Remove this integration’s stored credential?", "להסיר את פרטי הגישה השמורים של האינטגרציה?")))
+        await update(null);
+    }), "danger") : null)),
+  );
+}
+
+function integrationCard(entry, admin, change) {
+  const title = el("div", { class: "row" },
+    el("bdi", { class: "code break" }, entry.id),
+    el("span", { class: "badge " + (entry.enabled ? "completed" : "") },
+      entry.enabled ? t("Enabled", "פעילה") : t("Disabled", "כבויה")));
+  const details = [
+    title,
+    facts([
+      [t("Provider", "ספק"), providerLabel(entry.kind)],
+      [t("Revision", "גרסה"), entry.revision],
+      [t("Credential", "פרטי גישה"), entry.has_credential ? t("Stored", "שמורים") : t("Not set", "טרם הוגדרו")],
+    ]),
+  ];
+  if (admin) {
+    const config = jsonInput(t("Edit configuration", "עריכת הגדרות"));
+    config.value = JSON.stringify(entry.config, null, 2);
+    const save = submit("Save configuration", "שמירת הגדרות");
+    const path = route(entry.id);
+    const toggle = button(entry.enabled ? t("Disable", "השבתה") : t("Enable", "הפעלה"), null);
+    toggle.onclick = guarded(toggle, () => change(path + "/state", "POST", { enabled: !entry.enabled }));
+    const confirmRemoval = button(t("Confirm removal", "אישור ההסרה"), null, "danger");
+    confirmRemoval.onclick = guarded(confirmRemoval, () => change(path, "DELETE", { confirm: entry.id }));
+    const cancelRemoval = button(t("Cancel removal", "ביטול ההסרה"), null);
+    const removal = el("div", { hidden: true, class: "integration-request" },
+      el("p", {}, t("Remove this integration and its stored credential?", "להסיר את האינטגרציה ואת פרטי הגישה השמורים שלה?")),
+      actions(cancelRemoval, confirmRemoval));
+    const remove = button(t("Remove integration", "הסרת אינטגרציה"), () => {
+      removal.hidden = false;
+      remove.setAttribute("aria-expanded", "true");
+      cancelRemoval.focus();
+    }, "danger");
+    remove.setAttribute("aria-expanded", "false");
+    cancelRemoval.onclick = () => {
+      removal.hidden = true;
+      remove.setAttribute("aria-expanded", "false");
+      remove.focus();
+    };
+    details.push(
+      actions(toggle, remove), removal,
+      el("details", { class: "integration-details" }, el("summary", {}, t("Configuration", "הגדרות")),
+        el("form", { class: "form", onsubmit: guarded(save, () => change(path, "PUT", { config: objectValue(config) })) },
+          field(t("Edit configuration", "עריכת הגדרות"), config), configHelp(entry.kind),
+          entry.enabled || entry.has_credential ? muted(
+            "Saving disables the integration and clears its stored credential.",
+            "השמירה משביתה את האינטגרציה ומסירה את פרטי הגישה השמורים.",
+          ) : null,
+          save)),
+      credentialForm(entry, (secret) => change(path + "/credential", "PUT", { secret })),
+    );
+  }
+  return el("article", { class: "integration-item", "data-integration": entry.id }, details);
+}
+
+function invokeForm(entries, invoke, browser) {
+  const options = entries.flatMap((integration) => integration.enabled
+    ? integration.capabilities.map((capability) => ({ integration, capability }))
+    : []);
+  if (!options.length) return muted("No enabled capabilities in this project.", "אין יכולות פעילות בפרויקט.");
+  const select = el("select", { required: true },
+    options.map(({ integration, capability }, i) => el("option", { value: i }, integration.id + " · " + (capability.title || capability.name))));
+  const args = jsonInput(t("Action arguments", "ארגומנטים לפעולה"));
+  args.value = "{}";
+  const documentation = el("div", { class: "integration-capability" });
+  const review = submit("Request review", "בקשת אישור");
+
+  function describe() {
+    const { capability: cap } = options[Number(select.value)];
+    documentation.replaceChildren(
+      el("p", { class: "break", dir: "auto" }, cap.description),
+      facts([
+        [t("Effect", "השפעה"), effectLabel(cap.effect)],
+        [t("Capability version", "גרסת יכולת"), cap.version],
+        [t("Permission", "הרשאה"), cap.permission === "project_integration" ? t("Project integration", "אינטגרציה של הפרויקט") : cap.permission],
+        [t("Approval", "אישור"), cap.requires_approval ? t("Administrator review", "בדיקת מנהל") : t("Within project grant", "במסגרת הרשאת הפרויקט")],
+        [t("Destinations", "יעדים"), cap.destinations?.join(", ") || "—"],
+        [t("Timeout", "מגבלת זמן"), cap.timeout == null ? "—" : cap.timeout + " s"],
+        [t("Maximum output", "פלט מרבי"), cap.max_bytes == null ? "—" : cap.max_bytes + " B"],
+      ]),
+      el("details", { class: "integration-details" }, el("summary", {}, t("Input and output schemas", "סכימות קלט ופלט")),
+        el("h4", {}, t("Input", "קלט")), jsonView(cap.input_schema),
+        el("h4", {}, t("Output", "פלט")), jsonView(cap.output_schema)),
+    );
+    if (cap.name === "browser.snapshot" && !browser)
+      documentation.append(muted("Browser broker unavailable.", "מתווך הדפדפן אינו זמין."));
+  }
+  select.onchange = () => {
+    args.value = "{}";
+    describe();
+  };
+  describe();
+
+  return el("form", { class: "form", onsubmit: guarded(review, async () => {
+    const { integration, capability } = options[Number(select.value)];
+    const receipt = await invoke({ integration: integration.id, capability: capability.name, arguments: objectValue(args) });
+    if (receipt) args.value = "{}";
+  }) },
+  field(t("Capability", "יכולת"), select),
+  documentation,
+  field(t("Action arguments", "ארגומנטים לפעולה"), args),
+  review);
+}
+
+export function integrationsPage(view, { project, session, openConversations }) {
+  if (session.role === "viewer") {
+    view.append(muted("Integrations require an operator or administrator key.", "לאינטגרציות נדרש מפתח מפעיל או מנהל."));
+    return;
+  }
+  const { request, dispose, signal } = projectIntegrations(project);
+  const isAdmin = session.role === "admin";
+  const configuration = el("div", { class: "stack" });
+  const capabilities = el("div", {});
+  const inbox = el("div", { "aria-live": "polite" });
+  const refresh = button(t("Refresh approvals", "רענון אישורים"), null);
+  refresh.onclick = guarded(refresh, async () => renderApprovals((await request()).approvals));
+  view.append(el("div", { class: "integration-layout" },
+    el("div", { class: "stack" },
+      panel(t("Available capabilities", "יכולות זמינות"), capabilities),
+      panel(t("Approval inbox", "תיבת אישורים"), refresh, inbox),
+    ),
+    panel(t("Project integrations", "אינטגרציות בפרויקט"), configuration),
+  ));
+  capabilities.append(muted("Loading integrations…", "האינטגרציות נטענות…"));
+
+  async function change(path, method, body) {
+    await request(path, method, body);
+    if (signal.aborted) return;
+    await load();
+    notify(t("Integration updated", "האינטגרציה עודכנה"));
+  }
+  async function decide(id, approve) {
+    try {
+      await request("/approvals" + route(id) + "/decision", "POST", { approve });
+    } finally {
+      if (!signal.aborted) renderApprovals((await request()).approvals, id);
+    }
+  }
+  function renderApprovals(approvals, current) {
+    if (signal.aborted) return;
+    const opened = new Set([...inbox.querySelectorAll("details[open]")].map((entry) => entry.dataset.approval));
+    if (current) opened.add(current);
+    inbox.replaceChildren(...approvals.map((entry) => approvalCard(
+      entry, isAdmin, decide, resultRenderers.get(entry.capability), opened.has(entry.id),
+    )));
+    if (!approvals.length) inbox.append(muted("No approval requests.", "אין בקשות אישור."));
+  }
+  async function invoke(args) {
+    const entry = await request("/actions", "POST", args);
+    renderApprovals((await request()).approvals, entry.id);
+    return entry;
+  }
+  async function load() {
+    const data = await request();
+    if (signal.aborted) return;
+    const installations = data.integrations.map((item) => integrationCard(item, isAdmin, change));
+    configuration.replaceChildren(
+      ...installations,
+      !installations.length ? muted("No integrations installed.", "אין אינטגרציות מותקנות.") : null,
+      isAdmin ? installForm(data.providers, (value) => change("", "POST", value)) : null,
+    );
+    capabilities.replaceChildren(invokeForm(data.integrations, invoke, data.features?.browser));
+    renderApprovals(data.approvals);
+  }
+  void safe(async () => {
+    try {
+      await load();
+    } catch (error) {
+      if (error.status !== 404) {
+        if (!signal.aborted) capabilities.replaceChildren(muted("Could not load integrations.", "לא ניתן לטעון את האינטגרציות."));
+        throw error;
+      }
+      if (!signal.aborted) capabilities.replaceChildren(missingProject(openConversations));
+    }
+  })();
+  return dispose;
+}
+
+const resultRenderers = new Map([["browser.snapshot", browserResult], ["research.run", researchResult]]);

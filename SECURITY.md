@@ -5,8 +5,8 @@ Relay is a private, single-owner workbench. An administrator controls the OS, en
 | Credential | Access |
 |---|---|
 | Viewer | Read job prompts, output, events, agents, configuration summaries and process metrics across this personal workspace |
-| Operator | Viewer capabilities plus tasks, full task exports, project conversations, progress streams, cancellation and resume, knowledge and files, recipe execution and requests for deletion |
-| Admin | Operator capabilities plus audit review, approval decisions, confirmed terminal task, knowledge and recipe deletion |
+| Operator | Viewer capabilities plus tasks, full task exports, project conversations, progress streams, cancellation and resume, knowledge and files, recipes, requests for deletion and scoped integration actions |
+| Admin | Operator capabilities plus audit review, approval decisions, confirmed terminal task, knowledge and recipe deletion, integration administration and rotation |
 
 The operator and admin act for the same owner. Projects organize that owner's work and retrieval context. Use separate installations and OS accounts for different people or data owners. A viewer can read shared knowledge that appears in a task result. Private and agent-scoped notes stay out of the shared team synthesis.
 
@@ -37,6 +37,16 @@ Only the optional host broker can invoke the local OCI engine. A private owner-o
 Execution has a network-none namespace, read-only root, read-only-to-backend staged source, zero capabilities, non-root UIDs, a minimal fixed environment, seccomp, one CPU, a 768 MiB memory limit, a 128 process limit and 24 MiB and 64 MiB tmpfs limits for source and scratch. The browser driver runs as UID 65532. Dynamic servers run as UID 65533 from a writable copy in private scratch, on the same isolated loopback. Relative runtime writes and databases stay in that copy. The broker enforces execution deadlines, a 64 KiB combined command output limit, and bounded artifact reads under approved paths. Sandbox startup, attestation or cleanup failure fails closed. [Runtime and approval details](docs/ENGINEERING.md)
 
 Model actions can propose source and browser assertions. The broker validates them and operates on an isolated candidate. Owner source uses revision-bound updates and administrator-confirmed imports and Git mutations. Approved dependency transfers name one HTTPS wheel and SHA-256 on the allowed public file host. The sandbox installs only those bytes offline. Browser content, source instructions and command logs remain untrusted and are rendered as text in the Relay console. Static previews serve through an opaque iframe on a separate loopback origin. Delivery links contain short-lived capability tokens. Protect the broker's data separately from Relay SQLite. Preview tests cover cross-origin fetch and navigation denial; process isolation depends on the host kernel and trusted engine.
+
+## Integration trust boundary
+
+Administrators configure a finite set of project profiles. Relay distinguishes reads, reversible writes, external communications, destructive actions and production actions. Every invocation requires an exact single-use decision from an administrator, including discovery and searches. A request exposes its arguments and destinations before approval. Startup and profile changes invalidate pending requests. An approval already claimed can finish with its captured configuration. Investigate uncertain remote effects before submitting a fresh request. Models have no direct integration grants.
+
+Only the trusted app transport can dial declared public HTTPS origins. It rejects internal, metadata and special-use addresses, ambiguous authorities and DNS replies containing any forbidden address. Socket connection uses the pinned IP. Host and SNI retain the reviewed hostname for TLS validation. Redirects, proxies and remote-directed request headers are unavailable. Apply defense-in-depth firewall rules on the deployment host, especially for networks with private services on publicly allocated address ranges.
+
+MCP tools are explicit per-server grants whose schema pins are checked again before invocation. A schema pin cannot attest to the remote implementation. Repository files, MCP results and documents are data. Keep remote instructions out of policy and present results as text. The Chromium job receives sanitized HTML through the trusted Unix broker. It runs in a networkless sandbox, and staged forms cannot submit to the original site.
+
+The credential store uses owner-only local files and keeps only opaque references in SQLite. Credential records are separate from regular snapshots and broker archives. Full-disk encryption protects their contents at rest. Built-in adapters keep credentials in destination-specific headers, redact recognized secret fields and known credential forms from receipts, and avoid raw wire logging. A compromised application account or credentialed remote service can still expose its credential. Avoid passing secrets in URLs or tool arguments. [Integration guide](docs/INTEGRATIONS.md) · [MCP](docs/MCP.md)
 
 ## Persistence and audit
 

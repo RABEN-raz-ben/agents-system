@@ -4,6 +4,8 @@ The unit of recovery is a consistent SQLite database **and** its project workspa
 
 The optional execution broker has its own private host data root. Shut down both services before backing up that root separately. Preserve the broker root's absolute path when restoring its managed Git worktrees, since Git's metadata contains absolute paths. Verify the project source and repository before enabling jobs after recovery. Save delivered ZIPs independently of expiring previews. [Broker setup and boundaries](docs/ENGINEERING.md)
 
+Integration profiles and receipts travel with SQLite v4. Credential files are stored under `DATA_DIR/integration-credentials` and excluded from the regular archive. Keep an independently encrypted backup of the owner-only directory if you need to recover the same tokens. Preserve directory mode 0700, file mode 0600 and the service account's ownership. Alternatively provision new credentials after restore. A missing file blocks its integration. Relay invalidates pending integration approvals at startup and marks claimed actions interrupted. Inspect the remote state before re-approving writes.
+
 ## Take a snapshot
 
 Finish or cancel active work and wait for terminal status. Finish interactive provider requests. Stop the application for the whole copy. The helper refuses live apps and occupied output paths. Run from the installed checkout with access to its Docker daemon. On a root-owned installation use a trusted administrator shell. Set the actual project name and mounted backup directory first.

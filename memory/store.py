@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 
 from .retrieval import index_terms, rank
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MAX_NOTES = 256
 # Project/actor identifiers are portable URL and directory components.
 SLUG = re.compile(r"[\w][\w.-]{0,63}", re.UNICODE)
@@ -25,6 +25,7 @@ VISIBLE = "n.kind IN ('note','document') AND n.project=? AND (?='user' OR n.scop
 SCHEMA = Path(__file__).with_name("schema.sql")
 CONVERSATION_SCHEMA = Path(__file__).with_name("conversations.sql")
 ENGINEERING_SCHEMA = Path(__file__).with_name("engineering.sql")
+INTEGRATION_SCHEMA = Path(__file__).with_name("integrations.sql")
 
 class ActiveTaskError(ValueError):
     """The run must reach a terminal state before deletion."""
@@ -101,6 +102,8 @@ def check_schema(connection):
             expected.executescript(CONVERSATION_SCHEMA.read_text())
         if version >= 3:
             expected.executescript(ENGINEERING_SCHEMA.read_text())
+        if version >= 4:
+            expected.executescript(INTEGRATION_SCHEMA.read_text())
         if [tuple(row) for row in connection.execute(query)] != expected.execute(query).fetchall():
             raise ValueError("Database schema does not match the application release")
     return version
@@ -169,7 +172,7 @@ class Store:
                     _create_schema(self._db, SCHEMA)
                     self._db.execute("PRAGMA user_version=1")
                     version = 1
-                if version in {1, 2}:
+                if 1 <= version < SCHEMA_VERSION:
                     check_schema(self._db)
                     if not fresh and not allow_schema_upgrade:
                         raise ValueError("Start the current workbench to upgrade this database first")
@@ -178,6 +181,8 @@ class Store:
                     seed_projects(self._db)
                 if version in {1, 2}:
                     _create_schema(self._db, ENGINEERING_SCHEMA)
+                if version in {1, 2, 3}:
+                    _create_schema(self._db, INTEGRATION_SCHEMA)
                     self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 check_schema(self._db)
             self._db.execute("PRAGMA journal_mode=WAL")
@@ -410,21 +415,26 @@ class Store:
                 raise ValueError("Agent scope requires an agent owner")
         else:
             owner = "user"
+        with self._write():
+            note_id = self._insert_note(project, scope, owner, title, content, kind)
+            return self.note(note_id, project, "user")
+
+    def _insert_note(self, project, scope, owner, title, content, kind):
+        """Insert validated note data within an existing write transaction."""
         text_field(title, "title", 256)
         text_field(content, "content", 65536)
         note_id, timestamp = uuid.uuid4().hex, now()
-        with self._write():
-            count = self._db.execute(
-                "SELECT COUNT(*) FROM notes WHERE project=? AND kind IN ('note','document')",
-                (project,)).fetchone()[0]
-            if count >= MAX_NOTES:
-                raise ValueError("Project knowledge quota reached")
-            self._db.execute("INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?)",
-                             (note_id, project, scope, owner, title, content, kind, timestamp, timestamp))
-            self.conversations.register_legacy_project(project, timestamp)
-            self._index(note_id, title, content)
-            self._audit("user", "knowledge.create", {"id": note_id, "project": project})
-            return self.note(note_id, project, "user")
+        count = self._db.execute(
+            "SELECT COUNT(*) FROM notes WHERE project=? AND kind IN ('note','document')", (project,),
+        ).fetchone()[0]
+        if count >= MAX_NOTES:
+            raise ValueError("Project knowledge quota reached")
+        self._db.execute("INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?)",
+                         (note_id, project, scope, owner, title, content, kind, timestamp, timestamp))
+        self.conversations.register_legacy_project(project, timestamp)
+        self._index(note_id, title, content)
+        self._audit("user", "knowledge.create", {"id": note_id, "project": project})
+        return note_id
 
     def note(self, note_id, project, actor):
         with self._lock:

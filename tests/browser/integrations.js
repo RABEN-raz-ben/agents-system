@@ -1,0 +1,151 @@
+async (page) => {
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const input = (name) => page.getByRole("textbox", { name, exact: true });
+  const heading = (name) => page.getByRole("heading", { name, exact: true });
+  const apiCard = page.locator('[data-integration="fixture-api"]');
+  const webCard = page.locator('[data-integration="fixture-web"]');
+  const summary = (pattern) => page.locator(".integration-approval summary").filter({ hasText: pattern });
+  const ensure = (ok, detail) => {
+    if (!ok) throw Error(detail);
+  };
+  const narrow = async (direction) => ensure(
+    await page.evaluate((dir) =>
+      document.documentElement.dir === dir && document.documentElement.scrollWidth === window.innerWidth, direction),
+    "Mobile integration overflow or wrong reading direction",
+  );
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await input("Project").fill("integration-lab");
+  await input("Project").press("Tab");
+  await button("Integrations").click();
+  await button("Open Conversations").click();
+  await input("Project name").fill("Integration lab");
+  await button("Create project").click();
+  await page.getByRole("option", { name: "Integration lab" }).waitFor({ state: "attached" });
+  await button("Integrations").click();
+  await heading("Project integrations").waitFor();
+  const provider = page.getByRole("combobox", { name: "Provider", exact: true });
+  const config = input("Provider configuration");
+  const operation = {
+    origin: "https://example.com", auth: "bearer",
+    operations: { ping: { method: "GET", path: "/status", effect: "read", format: "text", inputs: { region: "string" } } },
+  };
+  await provider.selectOption("http");
+  await input("Integration ID").fill("fixture-api");
+  await config.fill(JSON.stringify(operation));
+  await button("Install disabled").click();
+  await apiCard.getByText("Disabled", { exact: true }).waitFor();
+  await apiCard.locator("summary").filter({ hasText: /^Configuration$/ }).click();
+  operation.operations.ping.path = "/health";
+  await apiCard.getByRole("textbox", { name: "Edit configuration" }).fill(JSON.stringify(operation));
+  await apiCard.getByRole("button", { name: "Save configuration" }).click();
+  await apiCard.locator(".facts dd").filter({ hasText: /^2$/ }).waitFor();
+  await apiCard.locator("summary").filter({ hasText: /^Credential$/ }).click();
+  await apiCard.getByLabel("New secret").fill(FIXTURE_OLD_SECRET);
+  await apiCard.getByRole("button", { name: "Store credential" }).click();
+  await apiCard.getByText("Stored", { exact: true }).waitFor();
+  await apiCard.locator("summary").filter({ hasText: /^Credential$/ }).click();
+  const password = apiCard.getByLabel("New secret");
+  ensure((await password.inputValue()) === "", "Credential form reloaded the stored value");
+  await password.fill(FIXTURE_NEW_SECRET);
+  const rotated = page.waitForResponse((response) => response.url().endsWith("/fixture-api/credential"));
+  await apiCard.getByRole("button", { name: "Rotate credential" }).click();
+  ensure((await rotated).ok(), "Could not rotate fixture credential");
+  await apiCard.locator(".facts dd").filter({ hasText: /^4$/ }).waitFor();
+  await apiCard.getByRole("button", { name: "Enable", exact: true }).click();
+  await apiCard.getByText("Enabled", { exact: true }).waitFor();
+  await narrow("ltr");
+
+  const args = input("Action arguments");
+  await args.fill('{"region":"south"}');
+  await button("Request review").click();
+  await summary(/ping · Pending/).waitFor();
+  const approval = (pattern) => page.locator(".integration-approval").filter({
+    has: page.locator("summary").filter({ hasText: pattern }),
+  });
+  const pending = approval(/ping · Pending/);
+  await pending.getByText("Exact request arguments").waitFor();
+  ensure((await pending.innerText()).includes('"region": "south"'), "Review lost exact request arguments");
+  await pending.locator("dd").filter({ hasText: /example\.com/ }).waitFor();
+  await pending.getByText("Approval expires", { exact: true }).waitFor();
+  await button("Reject action").click();
+  await summary(/ping · Denied/).waitFor();
+
+  await args.fill('{"region":"north"}');
+  await button("Request review").click();
+  await button("Approve and run").click();
+  await summary(/ping · Completed/).waitFor();
+  await page.getByText(/Fixture response <b>plain text<\/b>/).waitFor();
+  const renderedReceipt = await approval(/ping · Completed/).innerText();
+  ensure(!renderedReceipt.includes(FIXTURE_NEW_SECRET) && !renderedReceipt.includes(FIXTURE_OLD_SECRET),
+    "A stored credential appeared in the rendered receipt");
+  ensure((await page.locator(".integration-approval pre b").count()) === 0, "Upstream markup was interpreted as HTML");
+
+  await apiCard.getByRole("button", { name: "Disable", exact: true }).click();
+  await apiCard.getByText("Disabled", { exact: true }).waitFor();
+  await page.getByText("No enabled capabilities in this project.").waitFor();
+  await provider.selectOption("web");
+  await input("Integration ID").fill("fixture-web");
+  await config.fill(JSON.stringify({ search_provider: "wikimedia", allowed_hosts: ["en.wikipedia.org"] }));
+  await button("Install disabled").click();
+  await webCard.getByRole("button", { name: "Enable", exact: true }).click();
+  await webCard.getByText("Enabled", { exact: true }).waitFor();
+
+  await button("Sign out").click();
+  await page.getByLabel("Access key", { exact: true }).fill(FIXTURE_OPERATOR_KEY);
+  await button("Open workbench").click();
+  await input("Project").fill("integration-lab");
+  await input("Project").press("Tab");
+  await button("Integrations").click();
+  await webCard.waitFor();
+  ensure((await button("Install disabled").count()) === 0 && (await button("Remove integration").count()) === 0,
+    "Operator saw administrative controls");
+  await button("Research").click();
+  await input("Research question").fill("What did the brown bird census count?");
+  await page.getByRole("combobox", { name: "Maximum sources", exact: true }).selectOption("1");
+  await button("Request research").click();
+  await page.getByText("An administrator must review this request.").waitFor();
+  ensure((await button("Approve and run").count()) === 0, "Operator saw approval control");
+  await narrow("ltr");
+
+  await button("Sign out").click();
+  await page.getByLabel("Access key", { exact: true }).fill(FIXTURE_ROLE_KEY);
+  await button("Open workbench").click();
+  await input("Project").fill("integration-lab");
+  await input("Project").press("Tab");
+  await button("Research").click();
+  await button("Approve and run").click();
+  await summary(/research.run · Completed/).waitFor();
+  await page.getByText("Saved to the project library", { exact: false }).waitFor();
+  const citation = page.getByRole("link", { name: "Relay fixture source", exact: true });
+  await citation.waitFor();
+  ensure((await citation.getAttribute("href")) === "https://en.wikipedia.org/wiki/Relay_fixture", "Cited source URL changed");
+  ensure((await page.locator(".integration-report").innerText()).includes("exactly 17 brown birds"), "Report lost exact evidence");
+  await button("עברית").click();
+  await heading("דוחות ואישורים").waitFor();
+  await summary(/research.run · הושלם/).click();
+  await page.getByRole("link", { name: "Relay fixture source", exact: true }).waitFor();
+  await narrow("rtl");
+  const screenshot = FIXTURE_INTEGRATION_SCREENSHOT_PATH;
+  if (screenshot) {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: screenshot, fullPage: true, style: "#notice { visibility: hidden; }" });
+  }
+  await button("English").click();
+  await button("Integrations").click();
+  const remove = apiCard.getByRole("button", { name: "Remove integration", exact: true });
+  const confirm = apiCard.getByRole("button", { name: "Confirm removal", exact: true });
+  await remove.click();
+  await apiCard.getByRole("button", { name: "Cancel removal", exact: true }).click();
+  await confirm.waitFor({ state: "hidden" });
+  await apiCard.waitFor();
+  await remove.click();
+  await confirm.click();
+  await apiCard.waitFor({ state: "detached" });
+  ensure(errors.length === 0, "New console pages raised errors: " + errors.join(" | "));
+  return "RELAY_INTEGRATIONS_BROWSER_PASS";
+};

@@ -5,6 +5,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -22,12 +23,20 @@ def main():
         "--cli", default="playwright-cli", help="Installed playwright-cli executable"
     )
     parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
+    parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
     args = parser.parse_args()
+    for target in (args.screenshot, args.research_screenshot):
+        if target:
+            target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="relay-browser-") as tmp, closing(
         socket.socket()
     ) as sock:
         root = Path(tmp)
         key = secrets.token_urlsafe(32)
+        operator = secrets.token_urlsafe(32)
+        old_secret = secrets.token_urlsafe(32)
+        rotated_secret = secrets.token_urlsafe(32)
+        transport_log = root / "transport.jsonl"
         settings = dict(
             DATA_DIR=str(root / "state"),
             MODEL_PROVIDER="mock",
@@ -36,15 +45,17 @@ def main():
             MODEL_MOCK_DELAY_MS="800",
             WORKBENCH_AGENT_PROFILES="",
             ADMIN_TOKEN=key,
-            OPERATOR_TOKEN=secrets.token_urlsafe(32),
+            OPERATOR_TOKEN=operator,
             VIEWER_TOKEN=secrets.token_urlsafe(32),
         )
         # A source checkout's .env and any model credentials stay outside this isolated factory.
+        shutil.copyfile(Path(__file__).with_name("integration_fixture.py"), root / "integration_fixture.py")
         factory = root / "browser_fixture.py"
         factory.write_text(
-            "from backend.app import create_app\ndef app():\n    return create_app("
+            "from pathlib import Path\nfrom backend.app import create_app\n"
+            "from integration_fixture import IntegrationTransport\ndef app():\n    return create_app("
             + repr(settings)
-            + ")\n"
+            + f", integration_transport=IntegrationTransport(Path({str(transport_log)!r}), {rotated_secret!r}))\n"
         )
         sock.bind(("127.0.0.1", 0))
         sock.listen()
@@ -69,6 +80,11 @@ def main():
         )
         session = "relay-" + secrets.token_hex(5)
 
+        def redact(message):
+            for value in (key, operator, old_secret, rotated_secret):
+                message = message.replace(value, "[fixture secret]")
+            return message
+
         def cli(*parts):
             result = subprocess.run(
                 [args.cli, "--session", session, *parts],
@@ -78,12 +94,20 @@ def main():
                 timeout=100,
             )
             if result.returncode or "### Error" in result.stdout:
-                raise RuntimeError(
-                    (result.stderr + result.stdout)[-2400:].replace(
-                        key, "[fixture key]"
-                    )
-                )
+                raise RuntimeError(redact(result.stderr + result.stdout)[-2400:])
             return result.stdout
+
+        def verify_flow(filename, marker, **fixtures):
+            flow = root / filename
+            # playwright-cli evaluates the callback as an expression inside parentheses.
+            source = Path(__file__).with_name(filename).read_text().strip().removesuffix(";")
+            for placeholder, value in fixtures.items():
+                source = source.replace(placeholder, json.dumps(value))
+            flow.write_text(source)
+            result = cli("run-code", "--filename", str(flow))
+            outcome = redact(result.split("### Ran Playwright code")[0])
+            if marker not in outcome:
+                raise RuntimeError(f"Chrome scenarios did not complete: {outcome[:1200]}")
 
         try:
             with httpx.Client(trust_env=False, timeout=0.6) as client:
@@ -98,29 +122,12 @@ def main():
                     time.sleep(0.1)
                 else:
                     raise RuntimeError("Server failed readiness")
-            flow = root / "console.js"
-            # playwright-cli evaluates the callback as an expression inside parentheses.
-            source = (
-                Path(__file__)
-                .with_name("console.js")
-                .read_text()
-                .strip()
-                .removesuffix(";")
-            )
-            screenshot = str(args.screenshot.resolve()) if args.screenshot else None
-            flow.write_text(source.replace("FIXTURE_ROLE_KEY", json.dumps(key)).replace(
-                "FIXTURE_SCREENSHOT_PATH", json.dumps(screenshot)
-            ))
             cli("open", url, "--browser", "chrome")
             cli("snapshot")
-            result = cli("run-code", "--filename", str(flow))
-            outcome = result.split("### Ran Playwright code")[0].replace(
-                key, "[fixture key]"
+            verify_flow(
+                "console.js", "RELAY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
+                FIXTURE_SCREENSHOT_PATH=str(args.screenshot.resolve()) if args.screenshot else None,
             )
-            if "RELAY_BROWSER_PASS" not in outcome:
-                raise RuntimeError(
-                    f"Chrome scenarios did not complete: {outcome[:1200]}"
-                )
             # The CLI gives each native confirmation dialog its own browser command.
             approve = "async page => page.getByRole('button', {name:'Approve deletion', exact:true}).click()"
             file_path = "/api/projects/empty-project/files/read"
@@ -152,6 +159,24 @@ def main():
                 "active cancellation, in-flight project switch, recipe run, file approval, English mobile layout, "
                 "persistent conversations, SSE plan progress, checkpoint resume and conversational follow-up (Mock)."
             )
+            verify_flow(
+                "integrations.js", "RELAY_INTEGRATIONS_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
+                FIXTURE_OPERATOR_KEY=operator, FIXTURE_OLD_SECRET=old_secret, FIXTURE_NEW_SECRET=rotated_secret,
+                FIXTURE_INTEGRATION_SCREENSHOT_PATH=str(args.research_screenshot.resolve()) if args.research_screenshot else None,
+            )
+            with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
+                notes = client.get("/api/projects/integration-lab/knowledge").raise_for_status().json()
+                if not any("exactly 17 brown birds" in item.get("content", "") for item in notes):
+                    raise RuntimeError("Cited report was not saved to the selected project library")
+            requests = [json.loads(line) for line in transport_log.read_text().splitlines()]
+            calls = [(host, path) for host, path, _ in requests]
+            if calls != [
+                ("example.com", "/health"), ("en.wikipedia.org", "/w/api.php"),
+                ("en.wikipedia.org", "/wiki/Relay_fixture"),
+            ]:
+                raise RuntimeError("Denied or unexpected calls reached the fixture transport")
+            print("Chrome E2E passed: project integration lifecycle, credential rotation and redaction, role boundaries, "
+                  "approve and deny, cited research saved to the project library, and mobile Hebrew and English (fixture transport).")
         finally:
             try:
                 cli("close")

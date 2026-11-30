@@ -4,7 +4,9 @@ A private, single-operator workbench for continuing project conversations and ru
 
 The optional software engineering mode creates a design, source candidate and browser test plan from a natural-language request. A separate host broker builds and verifies the candidate in disposable network-disabled sandboxes. Completed runs expose the project ZIP, screenshot and a local preview for static sites. [Engineering setup and workflows](docs/ENGINEERING.md)
 
-The original audit verified the task lifecycle, Chrome console and Docker restore. The latest status tracks the Phase 1 verification, model quality results and remaining deployment gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md)
+The **Integrations** and **Research** pages let the administrator configure public web search, GitHub, HTTP services and reviewed MCP tools per project. An exact-action approval gates each invocation. Research checks source citations and saves the report to the project library. [Integration setup](docs/INTEGRATIONS.md)
+
+The original audit verified the task lifecycle, Chrome console and Docker restore. The status ledger records browser, local model and provider results with their open gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md)
 
 ## Install on a private server
 
@@ -29,6 +31,8 @@ The task desk still supports explicit worker selection, the live execution tree 
 
 ![Hebrew conversation and completed workflow plan using Mock inference](docs/conversations-he.png)
 
+[Hebrew research workspace and cited report from the Chrome fixture](docs/research-he.png)
+
 [Legacy task desk screenshot](docs/workbench-he.png)
 
 [Field Notes generated and tested by Relay in Phase 2](docs/field-notes-phase2.png)
@@ -47,7 +51,9 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | models | Capability routing, adapters and model-call budget |
 | memory/conversations.py, memory | Projects, messages and checkpoints in SQLite, legacy tasks and retrieval |
 | tools | Typed model-call receipts, scoped files and approvals |
-| integrations | Project recipes and a CLI for owner-managed scheduling |
+| integrations, backend/integrations.py | Versioned adapters, public HTTPS gate, researcher, project administration and approvals |
+| security/integration_vault.py | Owner-only credential storage and response redaction |
+| integrations/recipes.py | Project recipes and owner-managed scheduling |
 | frontend | Dependency-free bilingual operator console |
 | infrastructure/host, scripts/server-install, scripts/server_host.py | Ubuntu installer and systemd lifecycle |
 | scripts/model_admin.py, scripts/check_server.py | Provision/select models and verify authenticated readiness or local inference |

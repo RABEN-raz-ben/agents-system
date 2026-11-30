@@ -1,5 +1,19 @@
 # Verification
 
+## Phase 3 integration acceptance
+
+Offline tests inject the provider transport for successful responses and remote failures. Separate wire-level fixtures exercise the production HTTP serializer, DNS pinning and forbidden targets. The API tests exercise admin/operator/viewer boundaries, approval expiry and invalidation, replay, redaction, research persistence and independent SDK registration.
+
+The Chrome runner exercises real browser UI and the full local API using fixture egress. Add `--research-screenshot output/playwright/phase3-research.png` to save the Hebrew report view. The research acceptance harness uses production HTTPS for two fixed public Python documents, and can opt in to a fixed credential-free Wikimedia search. With an installed Ollama model and existing immutable OCI image, it exercises real local inference and isolated Chromium. It also tests local form interaction using injected HTML in the real broker. No provider with account credentials is exercised by these commands.
+
+```sh
+.venv/bin/python -m scripts.accept_research --output output/research-search --search --github
+.venv/bin/python -m scripts.accept_research --output output/research-local \
+  --model qwen2.5:7b --require-model --image "sha256:IMAGE_ID"
+```
+
+Supply the full installed image ID and a loopback Ollama API with the local model ready. Use `--model-url` if its API differs from `http://127.0.0.1:11434/v1`. Omitting `--require-model` allows the labeled extractive method. The harness records receipt JSON, the cited report and an optional PNG in the requested output directory. [Results](STATUS.md)
+
 ## Phase 2 engineering acceptance
 
 The offline tests use sandbox, browser or model transport fixtures for deny cases and reproducible failures. The live harness uses an actual local model, the Unix broker, the immutable runtime image, Chromium and a disposable authenticated Relay process. It verifies delivery by re-running independent browser assertions against the downloaded ZIP. The static scenario requires an actual npm build and a working separate-origin preview. The Python scenario checks persistence after a fresh navigation inside the isolated backend. [Commands](docs/ENGINEERING.md) · [Observed results](STATUS.md)

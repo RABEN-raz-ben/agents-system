@@ -23,3 +23,18 @@ export const facts = (entries) =>
     { class: "facts" },
     entries.map(([k, v]) => [el("dt", {}, k), el("dd", {}, String(v ?? "—"))]),
   );
+
+export function brokerLink(raw, type, label) {
+  if (typeof raw !== "string") return null;
+  try {
+    const url = new URL(raw);
+    if (
+      url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port ||
+      url.username || url.password || url.search || url.hash ||
+      !new RegExp("^/" + type + "/[a-zA-Z0-9_-]{43}/(?:project\\.zip|preview\\.png)?$").test(url.pathname)
+    ) return null;
+    return el("a", { href: url.href, target: "_blank", rel: "noopener noreferrer" }, label);
+  } catch {
+    return null;
+  }
+}

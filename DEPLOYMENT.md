@@ -40,6 +40,10 @@ Open `http://127.0.0.1:8780`. Check `curl --fail http://127.0.0.1:8780/healthz`,
 
 The Compose app runs as UID/GID 10001 with a read-only root, writable `/data`, bounded tmpfs, CPU/memory/process limits and dropped capabilities. A host loopback port uses the console bridge. Ollama lives exclusively on a second, internal network. Only the app joins both networks. The console bridge can carry outbound traffic, so the application also enforces destination and approval checks. Running with `RELAY_PORT` changes the published Compose port; adjust health checks and the private proxy accordingly. The host recipe CLI uses the standard 8780 port.
 
+## Enable integrations for a project
+
+The application exposes only administrator-installed project profiles. Deploy with no profiles for local-only operation. On managed egress networks, allow only the public origins used by the reviewed profiles and the DNS and TLS infrastructure they require. The optional host broker handles public website snapshot replay. Keep the broker socket private and preserve the existing networkless execution limits. [Integration setup](docs/INTEGRATIONS.md) · [Credential backup](BACKUP_AND_RECOVERY.md)
+
 ## Provision local weights
 
 Set `MODEL_PROVIDER=local` and `MODEL_LOCAL_NAME=qwen2.5:7b` in the private configuration. Native runs use `MODEL_LOCAL_URL=http://127.0.0.1:11434/v1`; start a loopback Ollama service with `OLLAMA_NO_CLOUD=1`. For vLLM, point the local URL at its loopback OpenAI-compatible server and select a model with a chat template. An operator must provision the exact model before the first task. Ollama's runtime uses MIT, and vLLM uses Apache-2.0. Check the specific weights' license and disk requirements when selecting a tag. [Ollama local-only mode](https://docs.ollama.com/faq) · [Ollama license](https://github.com/ollama/ollama/blob/main/LICENSE) · [vLLM serving](https://docs.vllm.ai/en/stable/serving/online_serving/) · [vLLM license](https://github.com/vllm-project/vllm/blob/main/LICENSE) · [Qwen 7B model](https://ollama.com/library/qwen2.5:7b) · [Qwen 7B license](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/main/LICENSE)

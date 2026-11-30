@@ -1,5 +1,9 @@
 # Changelog
 
+## Extensible integrations and research · 2026-12-01
+
+Added project-bound capability approvals, Wikimedia and Brave search, public webpage retrieval, cited research, isolated webpage replay, GitHub, fixed HTTP and infrastructure operations, reviewed MCP tools and a host registration SDK. The bilingual console manages profiles, credentials and receipts. SQLite v4 adds profile and action records. [Setup](docs/INTEGRATIONS.md) · [Verification](STATUS.md)
+
 ## Secure software engineering · 2026-12-01
 
 Added an optional host execution broker, managed project source and Git, local dependency approval, disposable command and browser execution, and a bilingual engineering conversation mode with verified project delivery. SQLite v3 identifies engineering runs. Phase 1 data and existing task execution remain readable. [Operation guide](docs/ENGINEERING.md)

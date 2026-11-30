@@ -1,0 +1,107 @@
+"""Authenticated administration, exact-action approvals and research."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Response
+from pydantic import Field, StrictBool
+
+from backend.schemas import Input, Project
+from security.ingress import administrator, writer
+
+router = APIRouter(prefix="/api/projects/{project}/integrations", dependencies=[Depends(writer)])
+Settings = Annotated[dict, Field(max_length=48)]
+ID = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,47}$")]
+ApprovalID = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+
+
+class Install(Input):
+    id: ID
+    kind: ID
+    config: Settings
+
+
+class Configure(Input):
+    config: Settings
+
+
+class State(Input):
+    enabled: StrictBool
+
+
+class Credential(Input):
+    secret: Annotated[str, Field(min_length=1, max_length=4096)] | None
+
+
+class Delete(Input):
+    confirm: ID
+
+
+class Action(Input):
+    integration: ID
+    capability: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.-]{0,79}$")]
+    arguments: dict = Field(default_factory=dict, max_length=64)
+
+
+class Research(Input):
+    integration: ID
+    query: Annotated[str, Field(min_length=5, max_length=500)]
+    sources: list[Annotated[str, Field(max_length=512)]] = Field(default_factory=list, max_length=4)
+    limit: Annotated[int, Field(strict=True, ge=1, le=4)] = 3
+
+
+class Decision(Input):
+    approve: StrictBool
+
+
+def service(request):
+    return request.app.state.integrations
+
+
+@router.get("")
+def list_integrations(request: Request, project: Project):
+    return service(request).overview(project)
+
+
+@router.post("", status_code=201)
+def install(request: Request, project: Project, value: Install, role: str = Depends(administrator)):
+    return service(request).install(project, value.id, value.kind, value.config, role)
+
+
+@router.put("/{key}")
+def configure(request: Request, project: Project, key: ID, value: Configure, role: str = Depends(administrator)):
+    return service(request).configure(project, key, value.config, role)
+
+
+@router.post("/{key}/state")
+def enable(request: Request, project: Project, key: ID, value: State, role: str = Depends(administrator)):
+    return service(request).enable(project, key, value.enabled, role)
+
+
+@router.put("/{key}/credential")
+def rotate(request: Request, project: Project, key: ID, value: Credential, role: str = Depends(administrator)):
+    return service(request).rotate(project, key, value.secret, role)
+
+
+@router.delete("/{key}", status_code=204, response_class=Response)
+def remove(request: Request, project: Project, key: ID, value: Delete, role: str = Depends(administrator)):
+    if value.confirm != key:
+        raise ValueError("Confirm the integration identifier")
+    service(request).state.remove(project, key, role)
+    return Response(status_code=204)
+
+
+@router.post("/actions", status_code=202)
+def action(request: Request, project: Project, value: Action):
+    return service(request).request(project, value.integration, value.capability, value.arguments, request.state.role)
+
+
+@router.post("/research", status_code=202)
+def research(request: Request, project: Project, value: Research):
+    return service(request).request(project, value.integration, "research.run",
+                                    value.model_dump(exclude={"integration"}), request.state.role)
+
+
+@router.post("/approvals/{key}/decision")
+async def decide(request: Request, project: Project, key: ApprovalID, value: Decision,
+                 role: str = Depends(administrator)):
+    return await service(request).decide(project, key, value.approve, role)

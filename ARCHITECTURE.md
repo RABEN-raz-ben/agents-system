@@ -52,6 +52,28 @@ flowchart LR
 
 The broker copies candidate source as bytes over a bounded channel. The sandbox uses temporary storage and prohibits network egress. Engine inspection and in-container checks confirm resource and privilege boundaries before staging. A failed check produces evidence for correction; only a successful verification ticket can deliver the exact tested snapshot. Transient broker outages can be retried by resuming the run. A lost verification ticket requires fresh verification. [Runtime setup](docs/ENGINEERING.md)
 
+## Project integrations and research
+
+```mermaid
+flowchart LR
+    Actor[Operator or administrator] --> Action[Versioned project capability]
+    Action --> DB[(SQLite pending approval)]
+    Admin[Administrator] --> DB
+    DB -->|One-use claim| SDK[Reviewed adapter]
+    Vault[Owner-only credential store] --> SDK
+    SDK --> HTTP[Pinned public HTTPS]
+    HTTP --> Site[Configured service]
+    SDK --> Replay[Networkless Chromium broker]
+    SDK --> Evidence[Ranked excerpts and optional local model]
+    Evidence --> Result[Private project note and receipt]
+    SDK --> Result
+    Result --> DB
+```
+
+The registry is assembled from host-installed factories and describes the schema, destinations and effects of each capability. The administrator controls the project profile. Requests bind arguments and destination scope to one profile revision and can be claimed once. The application invalidates pending approvals on restart and records in-flight work as interrupted. Two integration slots bound concurrent calls. Timeouts and uncertain writes leave evidence for administrator review.
+
+The public transport checks every DNS answer, pins a public address and retains normal TLS peer validation. It reads bounded bodies and rejects redirects. MCP adds endpoint and per-tool schema pins. Browser snapshots stage sanitized content in the existing host broker with networking disabled. Research uses the private model gateway at zero external cost with a deterministic extraction path. Source excerpts and receipts have no authority over tool grants, budgets or policy. A saved research note is private within the selected project and is committed atomically with its receipt. [Operator guide](docs/INTEGRATIONS.md) · [SDK](docs/EXTENDING.md)
+
 ## Existing task desk and recipes
 
 1. The API authenticates a personal role key and validates the project and task. The engine checks queue capacity before committing a new task.

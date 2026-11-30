@@ -1,5 +1,16 @@
 # Task ledger
 
+## Phase 3 · Integrations and research
+
+- [x] Publish versioned capability contracts and a reviewed bootstrap hook for independent SDK adapters.
+- [x] Add project administration, one-use approvals, credential rotation and scope, replay and deny-path tests.
+- [x] Add Wikimedia, Brave, GitHub, fixed HTTPS, infrastructure and MCP adapters. Exercise successful and denied operations with deterministic transport fixtures.
+- [x] Verify public search, public GitHub reads, public retrieval, locally generated cited synthesis and private project persistence. Verify the real browser broker with public pages and an inert form fixture.
+- [x] Verify bilingual integration and research workflows in Chrome using the local Relay API and fixture egress.
+- [ ] Qualify an authorized live MCP server and account-backed GitHub, Brave and deployment credentials against dedicated test resources.
+- [ ] Review the requirements for dynamic isolated websites, authenticated sessions and any remote form submissions. The staged browser phase supports public static replay.
+- [ ] Rehearse migration and independent credential recovery on the target operating system. Add an explicit approval history retention policy.
+
 ## Phase 2 · Secure software engineering
 
 - [x] Add opt-in Unix broker, managed project source with revision-bound edits, code indexing, local Git and separate worktrees.

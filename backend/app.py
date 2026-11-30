@@ -15,12 +15,15 @@ from backend.conversations import router as conversations
 from backend.engineering import router as engineering_api
 from backend.extensions import extension_catalog
 from backend.history import router as history
+from backend.integrations import router as integrations_api
 from backend.knowledge import router as knowledge
 from backend.runtime import InstanceLock
 from backend.schemas import Followup, Job, Project
 from execution.client import BrokerClient
 from execution.protocol import ExecutionError
 from integrations.recipes import router as recipes
+from integrations.sdk import IntegrationError
+from integrations.service import IntegrationService
 from memory.conversations import ConversationConflict
 from memory.store import Store
 from models import Gateway
@@ -30,10 +33,11 @@ from orchestration.adaptive import AdaptiveRun
 from orchestration.capacity import JobCapacity
 from scripts.config import ROOT, load_env
 from security.ingress import Access, Ingress, writer
+from security.integration_vault import Vault
 from tools.registry import ToolRegistry
 
 
-def create_app(env=None):
+def create_app(env=None, *, integration_transport=None, integration_providers=None):
     if env is None:
         load_env()
         env = os.environ
@@ -63,6 +67,10 @@ def create_app(env=None):
                     from orchestration.engineering import EngineeringRun
                     engineering = EngineeringRun(broker, gateway, registry)
                 app.state.execution_broker = broker
+                app.state.integrations = IntegrationService(store, Vault(data / "integration-credentials"),
+                                                            gateway, broker, transport=integration_transport,
+                                                            providers=integration_providers)
+                app.state.integrations.state.recover()
                 app.state.conversation_runs = ConversationRuns(
                     store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity,
                     engineering=engineering)
@@ -123,6 +131,12 @@ def create_app(env=None):
                   "approval_required": 403, "destination_denied": 403, "conflict": 409}.get(error.code, 422)
         return JSONResponse({"detail": str(error), "code": error.code}, status)
 
+    @app.exception_handler(IntegrationError)
+    async def integration_error(request, error):
+        status = {"disabled": 403, "capability_denied": 403, "destination_denied": 403, "conflict": 409,
+                  "invalidated": 409, "busy": 429, "limit": 429, "credential_unavailable": 503}.get(error.code, 422)
+        return JSONResponse({"detail": str(error), "code": error.code}, status)
+
     @app.get("/healthz")
     def health():
         return {"status": "ok"}
@@ -147,7 +161,7 @@ def create_app(env=None):
             "role": request.state.role,
             "models": gateway.describe(),
             "limits": asdict(limits),
-            "features": {"conversations": True, "engineering": broker is not None},
+            "features": {"conversations": True, "engineering": broker is not None, "integrations": True},
         }
 
     @app.get("/api/agents")
@@ -156,7 +170,8 @@ def create_app(env=None):
 
     @app.get("/api/extensions")
     def extensions():
-        return extension_catalog(app.state.tools, engineering=broker is not None)
+        return extension_catalog(app.state.tools, engineering=broker is not None,
+                                 providers=app.state.integrations.providers.kinds)
 
     @app.get("/api/tasks")
     def tasks(
@@ -217,5 +232,6 @@ def create_app(env=None):
     app.include_router(recipes)
     app.include_router(conversations)
     app.include_router(engineering_api)
+    app.include_router(integrations_api)
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="console")
     return app

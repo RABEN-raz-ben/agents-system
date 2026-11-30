@@ -1,0 +1,171 @@
+"""The approved boundary between project users and host-reviewed provider adapters."""
+
+import asyncio
+from dataclasses import replace
+
+from execution.protocol import ExecutionError
+from security.integration_vault import redact, variants
+
+from . import browsing, research
+from .net import NetworkDenied, host_of
+from .providers import ProviderRegistry
+from .sdk import Capability, IntegrationError, SDK_VERSION, canonical, validate_value
+from .state import IntegrationState
+
+class IntegrationService:
+    def __init__(self, store, vault, gateway, broker, *, transport=None, providers=None):
+        if transport is None:
+            from .net import PublicHTTP
+            transport = PublicHTTP()
+        self.state = IntegrationState(store, vault)
+        self.gateway = gateway
+        self.broker = broker
+        self.transport = transport
+        self.providers = ProviderRegistry(providers)
+        self.slots = asyncio.Semaphore(2)
+
+    def _capabilities(self, kind, provider):
+        capabilities = dict(provider.capabilities)
+        if kind == "web":
+            retrieval = capabilities["fetch"].destinations
+            search = capabilities.get("search")
+            domains = tuple(dict.fromkeys([*retrieval, *(search.destinations if search else ())]))
+            capabilities["research.run"] = Capability(
+                "research.run", "Gather and save a cited research report", research.INPUT, research.OUTPUT,
+                timeout=85, max_bytes=30_000, destinations=domains,
+                description="Send the approved public query to the configured search provider or read supplied URLs, then save a private document.",
+            )
+            if self.broker is not None:
+                capabilities["browser.snapshot"] = Capability(
+                    "browser.snapshot", "Inspect webpages in an isolated browser", browsing.INPUT, browsing.OUTPUT,
+                    timeout=75, max_bytes=30_000, destinations=retrieval,
+                    description="Retrieve approved public pages and replay them offline. Form interactions stay in the isolated browser.",
+                )
+        return capabilities
+
+    def describe(self, profile):
+        registered = profile["kind"] in self.providers.kinds
+        capabilities = {}
+        if registered:
+            provider = self.providers.build(profile["kind"], profile["config"])
+            capabilities = self._capabilities(profile["kind"], provider)
+        return {key: profile[key] for key in ("id", "kind", "config", "revision", "updated_at")} | {
+            "enabled": bool(profile["enabled"] and registered), "has_credential": bool(profile["credential_ref"]),
+            "capabilities": [cap.describe() for cap in capabilities.values()],
+        }
+
+    def overview(self, project):
+        return {"version": SDK_VERSION, "providers": list(self.providers.kinds),
+                "features": {"browser": self.broker is not None},
+                "integrations": [self.describe(item) for item in self.state.list(project)],
+                "approvals": self.state.approvals(project)}
+
+    def install(self, project, key, kind, config, actor):
+        canonical(config, max_bytes=48_000)
+        self.providers.build(kind, config)
+        return self.describe(self.state.install(project, key, kind, config, actor))
+
+    def configure(self, project, key, config, actor):
+        existing = self.state.get(project, key)
+        canonical(config, max_bytes=48_000)
+        self.providers.build(existing["kind"], config)
+        return self.describe(self.state.configure(project, key, config, actor, epoch=existing["epoch"]))
+
+    def enable(self, project, key, enabled, actor):
+        if enabled and self.state.get(project, key)["kind"] not in self.providers.kinds:
+            raise IntegrationError("capability_denied", "The host integration adapter is unavailable")
+        return self.describe(self.state.enable(project, key, enabled, actor))
+
+    def rotate(self, project, key, secret, actor):
+        return self.describe(self.state.rotate(project, key, secret, actor))
+
+    @staticmethod
+    def _review_action(provider, capability, arguments):
+        if capability.name == "research.run" and arguments.get("sources"):
+            urls = arguments["sources"]
+        elif capability.name == "research.run":
+            search_targets = provider.approval_targets("search", {"query": arguments["query"]})
+            allowed = provider.capabilities["fetch"].destinations
+            return replace(capability, effect="external_communication",
+                           destinations=tuple(dict.fromkeys([*search_targets, *allowed])))
+        elif capability.name == "browser.snapshot":
+            browsing.browser_check(arguments)
+            urls = [arguments["url"], *arguments.get("additional_urls", [])]
+        else:
+            review = getattr(provider, "approval_targets", None)
+            if review is not None:
+                return replace(capability, destinations=review(capability.name, arguments))
+            return capability
+        allowed = provider.capabilities["fetch"].destinations
+        try:
+            destinations = {host_of(url) for url in urls}
+        except NetworkDenied as error:
+            raise IntegrationError("destination_denied", "Use approved public HTTPS destinations") from error
+        if not destinations.issubset(allowed):
+            raise IntegrationError("destination_denied", "Use approved public HTTPS destinations")
+        return replace(capability, destinations=tuple(dict.fromkeys(urls)))
+
+    def request(self, project, integration, name, arguments, actor):
+        profile = self.state.get(project, integration)
+        if not profile["enabled"]:
+            raise IntegrationError("disabled", "The integration is disabled")
+        provider = self.providers.build(profile["kind"], profile["config"])
+        capability = self._capabilities(profile["kind"], provider).get(name)
+        if capability is None:
+            raise IntegrationError("capability_denied", "Capability is not granted to this integration")
+        validate_value(capability.input_schema, arguments)
+        capability = self._review_action(provider, capability, arguments)
+        return self.state.request(profile, capability, arguments, actor)
+
+    async def decide(self, project, key, approve, actor):
+        # Bound the wait for an integration slot. A busy response leaves approval pending.
+        try:
+            await asyncio.wait_for(self.slots.acquire(), timeout=2)
+        except TimeoutError as error:
+            raise IntegrationError("busy", "The integration worker pool is busy") from error
+        try:
+            item, profile, secret = self.state.claim(project, key, approve, actor)
+            if profile is None:
+                return item
+            try:
+                provider = self.providers.build(profile["kind"], profile["config"])
+                capability = self._capabilities(profile["kind"], provider).get(item["capability"])
+                if capability is None:
+                    raise IntegrationError("capability_denied", "The capability is no longer registered")
+                validate_value(capability.input_schema, item["arguments"])
+                private = variants(secret)
+                async with asyncio.timeout(capability.timeout):
+                    if capability.name == "research.run":
+                        result = await research.run(
+                            provider, item["arguments"], credential=secret, transport=self.transport,
+                            private=private, gateway=self.gateway,
+                        )
+                    elif capability.name == "browser.snapshot":
+                        result = await browsing.run(provider, item["arguments"], transport=self.transport,
+                                                    broker=self.broker, project=project)
+                    else:
+                        result = await provider.invoke(capability.name, item["arguments"], credential=secret,
+                                                       transport=self.transport)
+                validate_value(capability.output_schema, result)
+                result = redact(result, private)
+                canonical(result, max_bytes=capability.max_bytes)
+                if capability.name == "research.run":
+                    return self.state.finish(item, actor, result=result, note=result)
+                if capability.name == "browser.snapshot" and result["observation"].get("passed") is not True:
+                    return self.state.finish(item, actor, result=result, error={
+                        "code": "browser_verification_failed", "message": "The isolated browser checks did not pass",
+                    })
+                return self.state.finish(item, actor, result=result)
+            except asyncio.CancelledError:
+                self.state.finish(item, actor, error={"code": "interrupted", "message": "Approved execution was interrupted"})
+                raise
+            except Exception as error:
+                if isinstance(error, TimeoutError):
+                    detail = {"code": "timeout", "message": "Approved action reached its deadline"}
+                elif isinstance(error, (IntegrationError, ExecutionError)):
+                    detail = redact({"code": error.code, "message": str(error)}, variants(secret))
+                else:
+                    detail = {"code": "execution_failed", "message": "Approved integration action failed"}
+                return self.state.finish(item, actor, error=detail)
+        finally:
+            self.slots.release()

@@ -3,6 +3,8 @@ import { executionTree } from "./activity.js";
 import { recipesPage } from "./recipes.js";
 import { knowledgePage, operationsPage } from "./resources.js";
 import { conversationsPage } from "./conversations.js";
+import { integrationsPage } from "./integrations.js";
+import { researchPage } from "./research.js";
 
 let language = localStorage.getItem("relay-language") || "he";
 let token = "",
@@ -26,6 +28,10 @@ const pages = () => ({
   agents: t("Agents", "סוכנים"),
   knowledge: t("Knowledge", "מאגר הידע"),
   recipes: t("Automations", "אוטומציות"),
+  ...(session.features?.integrations && {
+    integrations: t("Integrations", "אינטגרציות"),
+    research: t("Research", "מחקר"),
+  }),
   operations: t("Operations", "תפעול"),
 });
 const navSymbols = {
@@ -34,6 +40,8 @@ const navSymbols = {
   agents: "◇",
   knowledge: "▤",
   recipes: "↻",
+  integrations: "⊞",
+  research: "⌕",
   operations: "≋",
 };
 export function notify(message) {
@@ -66,7 +74,7 @@ export async function apiResponse(path, method = "GET", body, signal) {
 }
 export async function api(path, method = "GET", body, signal) {
   const response = await apiResponse(path, method, body, signal);
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }
 export const safe = (fn) => async (event) => {
   event?.preventDefault();
@@ -274,6 +282,7 @@ function render() {
   );
   view.append(el("h1", { class: "title" }, titles[page]));
   const state = { session, agents, project, redraw: render };
+  const openConversations = titles.conversations ? () => choose("conversations") : null;
   if (page === "tasks") taskPage(view);
   if (page === "conversations") {
     if (!conversationState.has(project)) conversationState.set(project, {});
@@ -304,6 +313,8 @@ function render() {
     );
   if (page === "knowledge") safe(() => knowledgePage(view, state))();
   if (page === "recipes") safe(() => recipesPage(view, state))();
+  if (page === "integrations") disposePage = integrationsPage(view, { ...state, openConversations });
+  if (page === "research") disposePage = researchPage(view, { ...state, openConversations });
   if (page === "operations") safe(() => operationsPage(view, state))();
 }
 export const stateName = (s) =>

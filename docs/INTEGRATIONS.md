@@ -1,0 +1,73 @@
+# Project integrations and research
+
+Open **Integrations** in the Relay console and choose a project. Sign in with the administrator key to install a built-in provider. Installation leaves it disabled. Review the configuration, set a credential separately if required, and enable it. An operator can request an individual capability. The approval card shows its effect, exact arguments, destination scope and expiry. The administrator approves or denies that request. Review receipts on the same page. The Research page uses the same approval process and shows the saved document in the project library.
+
+Each approval is single use and expires after five minutes. Restarting Relay, disabling an integration, editing its configuration, rotating its credential or removing it invalidates pending requests. Editing configuration also removes its credential and disables the integration. An approved action already in flight can finish. Treat an interrupted or timed-out write as uncertain and check the remote state before approving another attempt.
+
+| Effect | Example |
+|---|---|
+| Read | Retrieve a public document, inspect a repository or run a scoped health check |
+| Reversible write | Create an explicitly reviewed GitHub branch |
+| External communication | Send a public search query, post an issue comment or open a draft pull request |
+| Destructive | Call a preconfigured HTTP DELETE operation |
+| Production | Trigger a preconfigured deployment endpoint |
+
+Relay has a personal workspace shared by the operator and administrator. Project scope binds configuration, approval and results to the project. Use separate Relay installations for separate owners.
+
+## Web and cited research
+
+Install a `web` integration. This example allows source retrieval from two public domains and uses credential-free English Wikimedia search.
+
+```json
+{
+  "search_provider": "wikimedia",
+  "language": "en",
+  "allowed_hosts": ["en.wikipedia.org", "docs.python.org"]
+}
+```
+
+Wikimedia searches the English or Hebrew Wikipedia selected in settings. Include its exact language hostname in `allowed_hosts` to use its results. For Brave, use `"search_provider": "brave"`, choose source hostnames, and store a Brave Search subscription token in **Credential**. Only allowed hosts appear in results. Brave requires an account, and its plan determines billing. The search text leaves Relay when an administrator approves search. Use public questions, and supply explicit HTTPS sources to skip search. [Wikimedia Search API](https://www.mediawiki.org/wiki/API:Search) · [Brave Search API setup](https://api-dashboard.search.brave.com/app/documentation/web-search/get-started)
+
+A research request gathers up to four pages and ranks excerpts against the question. It reports unavailable sources and flags when all come from one host. Each source includes a stable report-local citation, exact URL, timestamp, document digest and excerpt digest. When a local model is configured for research, Relay accepts interpretations with valid source IDs and exact quotes from their excerpts. Quote matching checks the reference, while interpretation and source independence still warrant human review. With Mock, unavailable inference or rejected claims, the report uses actual ranked excerpts. The completed receipt and private project document are written together.
+
+### Isolated browser
+
+With the host broker configured, the `browser.snapshot` capability is available. Supply one main URL, up to two additional URLs and bounded actions such as `fill`, `click`, `expect_text` and local `navigate`. Relay fetches approved public HTML through the HTTPS gate, sanitizes it to a static snapshot, stages it in the existing networkless Chromium runtime and returns assertions and a screenshot. Use linked approved pages or their staging paths `/`, `/page-2.html` and `/page-3.html`.
+
+Scripts, original styles, frames, remote subresources and outbound form actions are stripped. Filling a form or clicking its submit control tests the staged UI locally. Dynamic JavaScript sites, login sessions, remote form submissions and original visual fidelity are outside this browser profile. Screenshots use the existing short-lived loopback delivery origin and are intended for the broker host. [Host broker setup](ENGINEERING.md)
+
+## GitHub
+
+Install `github` with `{"repository":"OWNER/REPO","base_branch":"main","write":false}`. Public inspection can run without a token. To inspect a private repository, create a fine-grained token scoped to that specific repository and grant read access to the resources used, including Contents, Issues and Pull requests as needed. Set the token in **Credential**.
+
+The read profile supports repository metadata, bounded source reads, branches, open issues, open pull requests and pull request patches. Set `write` to true only for a profile that needs reviewed mutations. Scope token permissions to each operation. Branch creation requires Contents write and an exact commit SHA. Issue comments require Issues write. Draft pull requests and commit-bound PR review comments require Pull requests write. The review posts a comment against the approved commit. Merging, force pushing, deleting branches and changing repository settings are outside this adapter. [Fine-grained tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) · [GitHub REST permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
+
+## Fixed HTTP and infrastructure
+
+Install `http` to expose a finite set of operations on one public HTTPS origin. Each operation declares its path, HTTP method, effect, response format and optional typed inputs or fixed query. Declared inputs become query parameters for GET or HEAD, and a JSON body for writes. Put credentials in the credential field and set `auth` to `bearer` if required. Avoid placing credentials or signed URLs in configuration or arguments.
+
+```json
+{
+  "origin": "https://api.example.com",
+  "auth": "bearer",
+  "operations": {
+    "service_status": {
+      "method": "GET",
+      "path": "/v1/status",
+      "effect": "read",
+      "format": "json",
+      "inputs": {"region": "string"}
+    }
+  }
+}
+```
+
+The `infrastructure` kind constrains operations to the names `health`, `logs`, `metrics` and `deploy`. The first three are GET reads. Deploy is a bearer-protected POST with the production effect. Configure only exact reviewed paths on an operator-controlled public facade. Have the service pin the deployment target and verify idempotency on its side. Return relevant, sanitized log or metric data and exclude credentials and private payloads. Relay denies private and loopback service endpoints.
+
+## MCP
+
+The administrator supplies one public HTTPS server and protocol revision. Discovery itself needs approval. Add each reviewed tool to the server profile with a pinned schema digest and explicit side effect. Tool changes require review and reconfiguration. [MCP setup and protocol support](MCP.md)
+
+## Credentials and recovery
+
+Use one upstream least-privilege credential per profile and rotate it through the administrator control. After successful rotation, revoke the previous credential upstream. Relay stores the secret in an OS-protected local directory outside its database and regular snapshot. Use FileVault or LUKS and protect backups with encryption. A transplanted database can contain opaque credential references whose files are missing. An affected capability fails closed until an administrator sets a replacement. Review pending actions after restoring to a new host. [Security boundary](../SECURITY.md) · [State recovery](../BACKUP_AND_RECOVERY.md)

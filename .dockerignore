@@ -9,6 +9,7 @@
 !memory/schema.sql
 !memory/conversations.sql
 !memory/engineering.sql
+!memory/integrations.sql
 !execution/*.py
 !models/*.py
 !monitoring/*.py

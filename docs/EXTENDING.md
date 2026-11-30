@@ -87,3 +87,37 @@ Create a project with `id` and `title`, create a conversation with `title`, and 
 A recipe can be invoked by its generated host CLI command. Scheduling frequency belongs to the owner's crontab. Saved recipe payloads use version 1. Existing unversioned payloads retain their behavior and unsupported versions are rejected before execution. API keys, Shell, Git, Docker, general outbound HTTP, MCP dispatch and an arbitrary-code runner are outside the agent tool catalog.
 
 The knowledge list accepts `limit` (1–100, default 100) and `offset` (0–256). It orders by most recent update with the item ID as a tie breaker. With a nonblank `q`, the endpoint returns up to 20 ranked matches and requires an offset of zero. File deletion decisions require a JSON boolean in `approve`. A denied or malformed decision leaves a pending approval available for an explicit administrator decision.
+
+## Integration SDK v1
+
+Create a host-reviewed Python adapter in a separate package. A configuration factory returns an object implementing the `Provider` protocol from `integrations.sdk`. It exposes a dictionary of named `Capability` values and implements `async invoke(name, args, *, credential, transport)`. Supply the factory to `create_app(env, integration_providers={"my-adapter": build_adapter})` in a trusted ASGI bootstrap. The UI and API discover the registered kind without changes. Install a project profile through the administrator UI, with configuration validated by the factory. Deploy the same bootstrap on a restore target that needs those profiles.
+
+```python
+from integrations.sdk import Capability, IntegrationError
+
+EMPTY = {"type": "object", "additionalProperties": False}
+STATUS = {
+    "type": "object",
+    "properties": {"version": {"type": "string", "maxLength": 24}},
+    "required": ["version"],
+    "additionalProperties": False,
+}
+
+class LocalVersion:
+    def __init__(self, config):
+        if config:
+            raise IntegrationError("invalid_config", "This adapter takes no settings")
+        self.capabilities = {
+            "version": Capability("version", "Read adapter version", EMPTY, STATUS,
+                                  destinations=("local adapter",), timeout=2, max_bytes=256)
+        }
+
+    async def invoke(self, name, args, *, credential, transport):
+        return {"version": "1.0"}
+```
+
+Declare bounded schemas, side effects, destination scope, time and output size on every capability. The v1 schema subset supports typed objects, arrays and scalars, required properties, additional properties, simple bounds, enumerations and constants. Complex MCP schemas use a stricter reviewed intersection. Use an `approval_targets(name, args)` method to expose the HTTP method, exact resolved path and reviewed destination before approval when they depend on arguments. Preserve the original approved host allowlist when invoking the HTTPS gate. The full invocation arguments are stored separately for review.
+
+External calls go through the provided `PublicHTTP` transport. Use the capability's configured host allowlist, fixed method and documented path. Set byte and time ceilings. Use the supplied project credential only in the expected authentication header and only for its origin. Keep descriptions, settings, arguments and responses free of secrets. Return typed outputs and raise bounded `IntegrationError` codes. Add fixture tests for denied destinations, credentials, effects and schema mismatch. Treat all provider output as untrusted data.
+
+Registration is a host-code deployment decision. A factory runs inside the trusted ASGI process. Use reviewed owner-installed packages, keep package provisioning outside the web API and bump the SDK version for breaking contracts. Models, MCP tool metadata, repository instructions and web content have no adapter registration authority. [Operator configuration](INTEGRATIONS.md) · [MCP](MCP.md)

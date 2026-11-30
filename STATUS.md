@@ -1,5 +1,17 @@
 # Status
 
+## Phase 3 · Integrations, browser and research · 2026-12-01
+
+| Area | Observed evidence |
+|---|---|
+| Live public research and local inference | Relay fetched two approved Python documentation pages from separate public hosts over its pinned HTTPS transport. Installed Qwen 2.5 7B produced a claim with an exact PEP 343 quotation. Both sources had recorded digests and the report was saved to the requested project's private library. The other test project had no document. A separate prompt exercised the extractive fallback when model claims failed validation. |
+| Live public provider reads | Wikimedia returned three allowed results for a fixed public Python query. GitHub returned metadata for `python/cpython`. Both requests used the production HTTPS path without credentials. The full search-to-document path also passed with deterministic external responses. |
+| Real isolated Chromium | The Linux ARM64 OCI broker replayed both retrieved documents and passed navigation, text and responsive assertions at 390 and 1280 px. It returned a PNG from the short-lived delivery origin. In a separate injected-HTML case, Chromium filled a local form, clicked its inert submit control and followed a staged link. The upstream transport only received GETs. |
+| Real Chrome and fixture egress | The console test passed legacy task and engineering flows, profile editing, state changes and confirmed removal, credential rotation, exact approval and denial, redacted receipts, persisted citations and Hebrew and English mobile rendering. |
+| Offline and compatibility | All 216 tests passed, including API, SDK, vault, browser sanitizer, SSRF and MCP fixtures. A v3 database with an engineering conversation retained its strategy after upgrading to v4. The existing v1/v2 and archive tests still passed. JavaScript syntax, dependency consistency, Compose configuration and Git whitespace checks passed. |
+
+Brave, credentialed GitHub writes, production endpoints and public MCP server sessions were exercised only through fixtures or remain pending live qualification. The browser profile supports static snapshots of public pages. Dynamic or authenticated sessions remain an open product and security gate. Host-specific deployment, target credential restore and approval history retention also remain open. [Integration guide](docs/INTEGRATIONS.md) · [Acceptance commands](TESTING.md)
+
 ## Phase 2 · Secure software engineering · 2026-12-01
 
 | Area | Observed evidence |

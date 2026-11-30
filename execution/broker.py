@@ -48,6 +48,11 @@ class BrowserCommand(Strict):
     worktree: str | None = None
 
 
+class BrowserSnapshot(Strict):
+    files: dict[str, str] = Field(min_length=1, max_length=3)
+    check: dict
+
+
 class Broker:
     def __init__(self, root, sandbox, delivery, *, workspace_factory=None, browser=None, dependencies=ApprovedDependencies):
         if workspace_factory is None:
@@ -80,6 +85,8 @@ class Broker:
     def _dispatch(self, key, project, operation, args, cancel):
         if operation == "probe":
             return {"version": VERSION}
+        if operation == "browser.snapshot":
+            return self._inspect_snapshot(project, args, cancel)
         if operation == "engineering.deliver":
             return self._deliver(project, args)
         deps = self.dependencies(self.root / "dependencies" / key)
@@ -130,6 +137,21 @@ class Broker:
                 raise ExecutionError("conflict", "Source files or approved dependencies changed during the run")
             return self._verify(project, apply_edits(files, value.edits), value.browser, value.build_outputs, wheels, cancel)
         raise ExecutionError("capability_denied", "The execution capability is unavailable")
+
+    def _inspect_snapshot(self, project, args, cancel):
+        from .browser import BrowserCheck
+
+        value = BrowserSnapshot.model_validate(args)
+        check = BrowserCheck.model_validate(value.check)
+        if (check.server != "static" or check.entry != "." or "index.html" not in value.files
+                or set(value.files) - {"index.html", "page-2.html", "page-3.html"}):
+            raise ExecutionError("capability_denied", "Web snapshots require a bounded static browser job")
+        snapshot = {name: html.encode("utf-8") for name, html in value.files.items()}
+        if any(len(data) > 32_000 for data in snapshot.values()):
+            raise ExecutionError("limit", "Web snapshot exceeded its size limit")
+        observation, screenshot = self.browser(self.sandbox, snapshot, check, cancel=cancel)
+        return {"observation": observation,
+                "screenshot": self.delivery.publish_screenshot(project, screenshot) if screenshot else None}
 
     @staticmethod
     def _base(files, wheels):
