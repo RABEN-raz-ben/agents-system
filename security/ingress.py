@@ -5,6 +5,7 @@ from collections import OrderedDict
 import time
 
 from fastapi import HTTPException, Request
+from starlette._utils import get_route_path
 from starlette.responses import JSONResponse
 from .credentials import Access
 
@@ -57,7 +58,8 @@ class Ingress:
                 scope, receive, headers
             )
 
-        if scope["path"].startswith("/api/"):
+        # Use the same root_path handling as the router for ASGI mounts and proxies.
+        if get_route_path(scope).startswith("/api/"):
             peer = request.client.host if request.client else "local"
             auth = request.headers.getlist("authorization")
             role = self.access.identify(auth[0]) if len(auth) == 1 else None

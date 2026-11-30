@@ -2,6 +2,7 @@
 
 ## Current development cycle
 
+- **TESTED** · Apply API authentication after ASGI mount prefix processing and redact the external provider endpoint path from session metadata and settings diagnostics.
 - **VERIFIED** · Serialize Compose restore against application startup, validate the streamed state, and refuse startup after interrupted publication. Exercise cutover and rollback with the previous release's task and workspace file.
 - **TESTED** · Close scheduler admission after an unsaved outcome, surface readiness HTTP 503, recover unfinished runs on restart, and make diagnostic commands stop polling failed jobs.
 - **VERIFIED** · Repeat the isolated Chrome operator flow after the scheduler changes.

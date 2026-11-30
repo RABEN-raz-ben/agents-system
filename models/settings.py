@@ -67,7 +67,7 @@ class Settings:
     fallback: str | None
     local_url: str
     local_model: str
-    external_url: str
+    external_url: str = field(repr=False)
     external_model: str
     external_key: str = field(repr=False)
     input_price: Decimal

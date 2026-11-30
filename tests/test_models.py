@@ -111,6 +111,13 @@ class ModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(EXTERNAL["MODEL_EXTERNAL_KEY"], json.dumps(gateway.describe()))
         self.assertNotIn(EXTERNAL["MODEL_EXTERNAL_KEY"], repr(gateway.settings))
 
+    def test_external_configuration_description_omits_endpoint_path(self):
+        endpoint = "https://text.example.invalid/gateway/tenant-marker/v1"
+        gateway = Gateway.from_env({**EXTERNAL, "MODEL_EXTERNAL_URL": endpoint})
+        self.assertEqual(gateway.settings.external_url, endpoint)
+        self.assertEqual(gateway.describe()["external_url"], "https://text.example.invalid")
+        self.assertNotIn("tenant-marker", repr(gateway.settings))
+
     async def test_redirect_does_not_forward_prompt_or_key(self):
         seen = []
 

@@ -2,12 +2,39 @@ import secrets
 import unittest
 
 import httpx
+from fastapi import FastAPI, Request
 from starlette.responses import JSONResponse
 
 from security.ingress import Access, Ingress
 
 
 class IngressTests(unittest.IsolatedAsyncioTestCase):
+    async def test_authentication_follows_the_router_through_a_mount(self):
+        keys = {role + "_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
+        mounted = FastAPI()
+        mounted.add_middleware(Ingress, access=Access(keys))
+
+        @mounted.get("/healthz")
+        def health():
+            return {"ok": True}
+
+        @mounted.get("/api/test")
+        def endpoint(request: Request):
+            return {"role": request.state.role}
+
+        app = FastAPI()
+        app.mount("/workbench", mounted)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://console.test") as client:
+            health_response = await client.get("/workbench/healthz")
+            self.assertEqual(health_response.status_code, 200)
+            anonymous = await client.get("/workbench/api/test")
+            self.assertEqual(anonymous.status_code, 401)
+            authorized = await client.get("/workbench/api/test", headers={
+                "Authorization": "Bearer " + keys["VIEWER_TOKEN"],
+            })
+            self.assertEqual(authorized.json(), {"role": "viewer"})
+
     async def test_browser_origins_authentication_and_denial_headers(self):
         keys = {role + "_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
 

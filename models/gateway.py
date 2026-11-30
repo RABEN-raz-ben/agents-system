@@ -4,6 +4,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 from decimal import Decimal
+from urllib.parse import urlsplit
 
 from .budget import BudgetExceeded, ModelError, RunBudget, Usage
 from .providers import ProviderUnavailable, chat_reply, mock_reply
@@ -34,11 +35,13 @@ class Gateway:
 
     def describe(self):
         cfg = self.settings
+        endpoint = urlsplit(cfg.external_url)
         return {
             "provider": cfg.provider, "routes": dict(cfg.routes), "fallback": cfg.fallback,
             "models": {"mock": "deterministic-v1", "local": cfg.local_model, "external": cfg.external_model},
             "local_models": dict(cfg.local_models),
-            "external_url": cfg.external_url, "timeout_seconds": cfg.timeout,
+            "external_url": f"{endpoint.scheme}://{endpoint.netloc}" if endpoint.netloc else "",
+            "timeout_seconds": cfg.timeout,
         }
 
     async def generate(self, *, agent: str, system: str, prompt: str, budget: RunBudget,

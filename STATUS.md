@@ -4,6 +4,7 @@
 
 | Status | Component | Evidence |
 |---|---|---|
+| TESTED | API authentication and external endpoint metadata | Anonymous reads through a mounted ASGI app receive 401, a viewer is authenticated and public liveness stays reachable. The public-to-viewers session description contains the provider origin. The exact destination remains in the owner approval flow, and the configured path is hidden from the settings representation. |
 | VERIFIED | Compose state transfer | Upgraded from `708344a` into a separate named volume and returned to the old container and volume. The authenticated API returned the same task digest and file on both. The first run exposed a missing import in the sender. The corrected run and a sender-to-receiver regression passed. A fault-injection test interrupted publication between the database and workspace, and FastAPI refused startup against the marked volume. |
 | TESTED | Scheduler persistence and readiness | A terminal SQLite write failure leaves the task recoverable, makes admission and readiness return 503, and withholds the private error text. Restart marks the task interrupted. Local diagnostics await the supervised job instead of polling SQLite indefinitely. Compose probes authenticated readiness. |
 | VERIFIED | Browser console | The disposable Chrome run exercised RTL, worker graph, active cancellation, project switching, recipes, file approval and English mobile layout. The initial sandboxed run could not bind loopback. The isolated run with local networking passed. |

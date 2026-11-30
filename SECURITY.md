@@ -18,6 +18,8 @@ The native launcher listens on 127.0.0.1. Docker publishes only on host loopback
 
 The native configuration loader rejects a group- or world-accessible credential file, links and duplicate entries. Setup can restore private permissions on an existing regular file and validates three distinct keys. Behind a TLS-terminating private proxy, retain the original Host header and use a modern browser that supplies same-origin fetch metadata. A live tailnet access test remains required. [Ingress and installation regression evidence](AUDIT_REPORT.md)
 
+API authentication uses the same route-relative path as Starlette, including ASGI mounts and configured path prefixes. Session metadata exposes only the origin of a configured external provider. The owner terminal displays the complete destination before approval. [Current regression evidence](STATUS.md)
+
 ## Tools and inference
 
 A model returns validated text reports. Its output cannot specify a shell command, file path, HTTP destination, recipient, graph edge or tool invocation. The engine grants shared-project search to configured roles. Workspace file operations are human-operated, bound to a project root, and refuse traversal, links, special files and overwrite. Approvals bind to an exact file identity and digest, expire after ten minutes and can be consumed once. The host administrator controls the workspace directory. Verify restored files and request a fresh deletion approval after moving a database to another machine.
