@@ -1,7 +1,7 @@
 # Task ledger
 
 - [x] Phase 0 · Inventory and architecture decisions.
-- [ ] Phase 1 · Runtime and setup.
+- [x] Phase 1 · Runtime and setup.
 - [ ] Phase 2 · Gateway.
 - [ ] Phase 3 · Delegation.
 - [ ] Phase 4 · Durable tasks and knowledge.

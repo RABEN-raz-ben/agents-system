@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+umask 077
+exec .venv/bin/python -m uvicorn backend.app:create_app --factory --host 127.0.0.1 --port 8780 --workers 1 --no-access-log --no-proxy-headers
