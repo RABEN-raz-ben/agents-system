@@ -1,0 +1,129 @@
+import sqlite3
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from memory.store import Store
+
+
+class MemoryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+        self.store = Store(self.directory / "state.db")
+        self.addCleanup(self.store.close)
+
+    def test_task_lifecycle_persisted_and_events_paginated(self):
+        s = self.store
+        s.create_task("first", "a", "Compare sources")
+        s.create_task("other", "b", "other")
+        s.set_task("first", "running")
+        s.add_event("first", "worker.start", {"agent": "research"})
+        s.set_task("first", "completed", result={"answer": "ok"}, usage={"tokens": 10})
+        # Duplicate terminal notifications cannot overwrite a completed result.
+        self.assertEqual(s.set_task("first", "completed")["usage"], {"tokens": 10})
+        with self.assertRaises(ValueError):
+            s.set_task("first", "running")
+        with self.assertRaises(sqlite3.IntegrityError):
+            s.create_task("first", "x", "duplicate")
+        second = Store(self.directory / "state.db")
+        self.addCleanup(second.close)
+        self.assertEqual(second.task("first")["result"], {"answer": "ok"})
+        self.assertEqual([r["id"] for r in second.tasks("a")], ["first"])
+        page = second.events("first", limit=2)
+        rest = second.events("first", after=page[-1]["id"])
+        self.assertEqual([r["kind"] for r in rest], ["worker.start", "status"])
+        self.assertEqual(second.recover(), 1)
+        self.assertEqual(s.task("other")["status"], "interrupted")
+        self.assertEqual(second.recover(), 0)
+        with self.assertRaises(KeyError):
+            s.events("absent")
+
+    def test_scope_permissions_are_applied_to_reads_updates_exports_and_search(self):
+        s = self.store
+        shared = s.create_note("proj", "shared", "user", "Memory", "Alpha shared.")
+        private = s.create_note("proj", "private", "user", "private", "Alpha secret.")
+        exclusive = s.create_note("proj", "agent", "research", "Research", "Alpha exclusive.")
+        s.create_note("other", "shared", "user", "Other", "Alpha other.")
+        self.assertEqual({r["id"] for r in s.export_notes("proj", "user")},
+                         {shared["id"], private["id"], exclusive["id"]})
+        self.assertEqual({r["id"] for r in s.list_notes("proj", "engineer")}, {shared["id"]})
+        self.assertEqual({r["id"] for r in s.search("proj", "research", "alpha")}, {shared["id"], exclusive["id"]})
+        self.assertEqual([r["id"] for r in s.search("proj", "research", "alpha", scope="shared")], [shared["id"]])
+        with self.assertRaises(KeyError):
+            s.note(private["id"], "proj", "research")
+        with self.assertRaises(PermissionError):
+            s.update_note(shared["id"], "proj", "research", "other", "bad")
+        with self.assertRaises(KeyError):
+            s.delete_note(private["id"], "other", "user")
+        with self.assertRaises(PermissionError):
+            s.delete_note(exclusive["id"], "proj", "research")
+
+    def test_contextual_retrieval_without_literal_query_hit(self):
+        s = self.store
+        s.create_note("proj", "shared", None, "power", "battery inverter")
+        neighbor = s.create_note("proj", "shared", None, "generator", "inverter servicing", "document")
+        s.create_note("proj", "shared", None, "recipe", "milk chocolate")
+        query = s.search("proj", "research", "battery")
+        self.assertEqual(query[0]["match"], "lexical")
+        self.assertEqual((query[1]["id"], query[1]["match"]), (neighbor["id"], "contextual"))
+        self.assertEqual(s.search("proj", "research", "absent"), [])
+
+    def test_private_cooccurrence_cannot_affect_shared_search(self):
+        s = self.store
+        s.create_note("proj", "private", "user", "secret", "backup orchard")
+        s.create_note("proj", "shared", "user", "seed", "orchard savings")
+        s.create_note("proj", "shared", "user", "other", "database storage")
+        self.assertEqual(s.search("proj", "research", "backup"), [])
+        self.assertEqual(s.search("proj", "user", "backup", scope="shared"), [])
+
+    def test_hebrew_search_reindexes_update_and_delete(self):
+        s = self.store
+        record = s.create_note("p", "shared", "user", "שרת מקומי", "בדיקת זיכרון")
+        self.assertEqual(s.search("p", "qa", "זיכרון")[0]["id"], record["id"])
+        s.update_note(record["id"], "p", "user", "שרת אחר", "בדיקת משימות")
+        self.assertEqual(s.search("p", "qa", "זיכרון"), [])
+        s.delete_note(record["id"], "p", "user")
+        self.assertEqual(s.search("p", "qa", "משימות"), [])
+        self.assertEqual(s.export_notes("p", "user"), [])
+        self.assertNotIn("זיכרון", str(s.audits()))
+
+    def test_concurrent_writers_and_unicode_byte_cap(self):
+        s = self.store
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            ids = list(pool.map(lambda i: s.create_note("proj", "shared", None, str(i), "content")["id"], range(40)))
+        self.assertEqual(len(set(ids)), 40)
+        with self.assertRaises(ValueError):
+            s.create_note("p", "private", "user", "too big", "א" * 40000)
+        with self.assertRaises(ValueError):
+            s.search("../bad", "user", "query")
+        with self.assertRaises(ValueError):
+            s.list_notes("p", "user", -1)
+
+    def test_online_backup_roundtrip_refuses_overwrite_and_invalid_sources(self):
+        s = self.store
+        s.create_task("keep", "p", "snapshot")
+        s.set_task("keep", "completed", "saved")
+        s.create_note("p", "shared", None, "Evidence", "Retained document", "document")
+        backup = self.directory / "snap.db"
+        s.backup(backup)
+        s.create_task("later", "p", "after snapshot")
+        dest = self.directory / "fresh.db"
+        Store.restore(backup, dest)
+        with self.assertRaises(FileExistsError):
+            Store.restore(backup, dest)
+        with self.assertRaises(FileExistsError):
+            s.backup(backup)
+        restored = Store(dest)
+        self.addCleanup(restored.close)
+        self.assertEqual(restored.task("keep")["result"], "saved")
+        self.assertEqual(restored.search("p", "user", "retained")[0]["kind"], "document")
+        with self.assertRaises(KeyError):
+            restored.task("later")
+        invalid = self.directory / "invalid"
+        invalid.write_bytes(b"unrecognized")
+        with self.assertRaises(sqlite3.DatabaseError):
+            Store.restore(invalid, self.directory / "unused.db")
+        self.assertFalse((self.directory / "unused.db").exists())

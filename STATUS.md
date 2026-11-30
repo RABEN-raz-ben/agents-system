@@ -7,3 +7,5 @@ Phase 1 verified with a fresh Python 3.12 venv, pip check, idempotent dependency
 Phase 2. 12 offline gateway tests passed. A loopback Qwen call returned the expected word (31 tokens).
 
 Phase 3. 10 engine tests passed against the integrated storage and registry. Manager, two workers and a second-level delegate finished a mock run.
+
+Phase 4. Durability, recovery, snapshot restore, indexing and visibility verified on file-backed SQLite.
