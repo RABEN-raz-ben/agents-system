@@ -1,0 +1,63 @@
+# Transfer to the first physical server
+
+Run the source and target privately. Assign a unique Compose project, snapshot directory and acceptance port for each trial. Record the release SHA, active model names/digests, profile, role mappings and the operator who owns the cutover. Keep the source available for rollback. One data directory supports one scheduler.
+
+## 1. Move the reviewed code
+
+If a trusted private remote is configured, clone it and check out the reviewed commit in /opt/relay. This checkout has no configured remote. The following alternative uses the existing repository history and works with encrypted removable media or an authenticated private SSH transfer.
+
+```sh
+# Source, using a new filename on an already-mounted private destination
+umask 077
+branch=codex/private-ai-foundation
+media=/mnt/relay-transfer
+test -d "$media" && test ! -e "$media/relay.bundle" &&
+  git bundle create "$media/relay.bundle" "$branch"
+git bundle verify "$media/relay.bundle"
+git rev-parse "$branch"
+```
+
+On the Ubuntu machine compare the expected commit through a trusted channel. The bundle contains Git history. It excludes ignored local settings, private data and weights.
+
+```sh
+sudo git clone -b codex/private-ai-foundation /mnt/relay-transfer/relay.bundle /opt/relay
+sudo git -C /opt/relay rev-parse HEAD
+cd /opt/relay
+./scripts/server-install --dry-run --profile mock
+sudo ./scripts/server-install --apply --profile mock
+```
+
+## 2. Copy and verify state
+
+Record a completed source task's ID and original result digest. For Mock, the installed smoke prints both. Also record a known workspace file and an expected knowledge record. Drain active jobs and pause owner-managed scheduled recipes on the source. Take and verify a stopped snapshot. Record SHA-256 of its manifest independently. Transfer the complete directory on encrypted media or over SSH to an authenticated host. Verify the manifest against the independent digest and run archive verification again. The archive does not authenticate its own origin. [Backup commands](BACKUP_AND_RECOVERY.md)
+
+## 3. Restore and select a project
+
+Use a root shell on the Ubuntu host. Install and smoke-test the empty Mock deployment first. Stop its unit before changing the configured project. Choose a fresh identifier, for example relay-cutover-01.
+
+```sh
+cd /opt/relay
+set -eu
+systemctl stop relay-workbench.service
+target=relay-cutover-01
+snapshot=/mnt/relay-transfer/first-snapshot
+python3 -m scripts.archive verify "$snapshot"
+docker compose -p "$target" build app
+python3 -m scripts.compose_state import --project "$target" "$snapshot"
+python3 -c 'from pathlib import Path; import sys; from scripts.config import update_env; update_env(Path(".env"), {"COMPOSE_PROJECT_NAME":sys.argv[1]})' "$target"
+systemctl start relay-workbench.service
+curl --fail http://127.0.0.1:8780/healthz
+docker compose -p "$target" exec -T app python -m scripts.check_server
+```
+
+Check the source task digest, known file and knowledge record, then run a new synthetic task, cancel another, reboot once and reopen the saved result. Check owner access and Viewer rejection. Keep real writes paused until the checks pass. Stage the selected model in **this project** and run its inference check. Ollama weights use project-specific volumes. For a vLLM model use its trusted local directory. Transfer original role credentials only when retaining them is necessary; newly generated keys suffice for restored data. Configure any extra profiles and scheduler entries privately. [Model management](MODEL_COMPATIBILITY.md) · [Startup and tailnet](SERVER_SETUP.md)
+
+## Upgrades and rollback
+
+1. In a maintenance window record the current commit, project, profile, bind mounts, model digests and app image ID. Back up the private config outside Git on encrypted storage with mode 0600. Store the release bundle or retain the old Git refs. Stop scheduled submissions and the unit before exporting a verified snapshot. Keep the old code, old project volumes and installed runtime images throughout acceptance.
+2. Review changes to Compose, package versions, model licenses, schema and service unit. Import the approved commit into the same repo, require a clean tracked tree, then use `git switch --detach APPROVED_COMMIT`. Select a **new** project name in the private configuration while the unit is stopped. Build the candidate app. Use the snapshot's release to verify/export and the candidate's migration process to import. Current schema is v1. If a future release rejects it, stop and obtain the release-specific migration before serving. Never open the sole production database with untested code.
+3. Import into the candidate project as above. Stage matching weights for that project. Run the installer plan and apply for its profile. If a shipped systemd unit changed, compare it with the installed unit, preserve the old unit and explicitly install the reviewed replacement while stopped. Run synthetic acceptance, observe queue load, verify the historical digest, and test a return to the old release before enabling real traffic.
+4. **Rollback before writes.** Stop the candidate unit while its config still selects the candidate project. Return the checkout to the recorded commit, restore its mode-0600 configuration (including its original project and profile) and original unit. If a host administration virtual environment changed, rebuild it from the old release lock or use the retained version. Run `systemctl daemon-reload` and `systemctl start relay-workbench.service`. The old project still owns its original data and image. Verify its digest and health. An OS kernel or driver change has an independent rollback path via the previous known-good kernel or host backup.
+5. **Rollback after writes.** Stop the candidate and preserve a second verified snapshot before any switch. Record the new task IDs and changes and decide with the owner how to reconcile them. An old release serving its old data will omit subsequent writes. Retain both copies until reconciliation and acceptance finish.
+
+A local Docker rehearsal tests data cutover and rollback between projects on the same release. Cross-version schema upgrades and the full Ubuntu boot sequence must be exercised for the particular release on the target. [Failure procedures](DISASTER_RECOVERY.md)

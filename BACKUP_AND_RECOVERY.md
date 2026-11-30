@@ -1,0 +1,39 @@
+# State backup and recovery
+
+The unit of recovery is a consistent SQLite database **and** its project workspace. A snapshot includes jobs, events, knowledge, recipes, approvals and the audit trail. Credentials, the model inventory, custom role definitions, inference weights and OS configuration need separate protected copies. Backups contain plaintext prompts and files. Mount an encrypted, owner-only destination and keep a second, offline copy. Verify the actual mount before writing so a disconnected backup disk cannot silently fill the root filesystem.
+
+## Take a snapshot
+
+Finish or cancel active work and wait for terminal status. Finish interactive provider requests. Stop the application for the whole copy. The helper refuses live apps and occupied output paths. Run from the installed checkout with access to its Docker daemon. On a root-owned installation use a trusted administrator shell. Set the actual project name and mounted backup directory first.
+
+```sh
+set -eu
+umask 077
+project=relay-workbench
+mountpoint -q /mnt/relay-backup
+snapshot=/mnt/relay-backup/relay-$(date -u +%Y%m%dT%H%M%SZ)
+sudo systemctl stop relay-workbench.service
+python3 -m scripts.compose_state export --project "$project" "$snapshot"
+python3 -m scripts.archive verify "$snapshot"
+sudo systemctl start relay-workbench.service
+```
+
+For a Compose deployment managed directly, use `docker compose -p "$project" stop app` and restart the same selected services afterward. On native installs stop the launcher, then run `python3 -m scripts.archive backup .data "$snapshot"`. Follow an export failure in the terminal and explicitly restore availability of the original service. Export creates a temporary container and scratch volume. If the host loses power during export, review the temporary container named relay-export-* before cleaning it.
+
+Record the release commit, archive manifest SHA-256, timestamp and recovery point on a separate trusted medium. Keep `.env` (0600), model settings/identities, relevant systemd configuration and disk recovery keys separately encrypted. Restoring a snapshot also restores pending approvals, so inspect them after migration and request fresh approval for any moved file.
+
+## Verify on independent storage
+
+```sh
+target=relay-restore-test
+python3 -m scripts.archive verify "$snapshot"
+docker compose -p "$target" build app
+python3 -m scripts.compose_state import --project "$target" "$snapshot"
+RELAY_PORT=18780 MODEL_PROVIDER=mock MODEL_ROUTES='{}' MODEL_FALLBACK='' docker compose -p "$target" up -d --wait app
+docker compose -p "$target" exec -T app python -m scripts.smoke
+docker compose -p "$target" stop app
+```
+
+Choose a fresh project on each rehearsal. The importer verifies the snapshot in a private staging directory and refuses a populated target volume. A failed import can leave a partly populated volume. Keep it stopped and retry with a fresh project. Budget disk for the snapshot, verified staging tree, temporary tar and destination. Set TMPDIR to a private directory on encrypted storage with sufficient space. Check a *pre-backup* task ID and its original SHA-256 with `scripts.smoke --port 18780 --verify-task ID --result-sha256 DIGEST`. Read a pre-backup workspace file and compare its contents. A new task alone proves only that the service can accept work.
+
+Take a backup before every upgrade and at an owner-chosen interval. A daily successful copy implies up to roughly 24 hours of lost writes, plus any missed runs. Track the last **verified** copy. Measure elapsed restore and acceptance time on target for an RTO. Rotate generations only after verifying a newer independent copy. No job automatically deletes older backups. To rehearse the full Compose round trip and return to the source using disposable data on a development host, run `.venv/bin/python -m scripts.rehearse_restore --run`. [Disaster procedures](DISASTER_RECOVERY.md)

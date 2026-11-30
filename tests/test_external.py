@@ -103,3 +103,23 @@ class ExternalTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "requires"):
             await self.confirm(Terminal("private\n"), env={})
         self.assertEqual(self.requests, [])
+
+    async def test_handoff_transfers_only_displayed_summary_after_consent(self):
+        key = "a" * 32
+        def local(request):
+            self.assertEqual(request.url.host, "127.0.0.1")
+            return httpx.Response(200, json={"id": key, "status": "completed",
+                "result": "Summary line\nprivate worker transcript", "prompt": "private prompt"})
+
+        async def send(answer):
+            return await review(dict(OWNER_CONFIG, OPERATOR_TOKEN="fixture"), self.store,
+                Terminal("Review the conclusion\n" + answer + "\n"), self.screen, cap="0.01",
+                max_output=32, task_id=key, local_transport=httpx.MockTransport(local),
+                transport=httpx.MockTransport(self.server))
+        self.assertEqual(await send("skip"), 1)
+        self.assertEqual(self.requests, [])
+        self.assertEqual(await send("SEND " + self.receipt), 0)
+        payload = json.loads(self.requests[0].content)
+        self.assertEqual(json.loads(payload["messages"][1]["content"]),
+                         {"owner_instruction": "Review the conclusion", "local_summary": "Summary line"})
+        self.assertNotIn("private", str(payload))

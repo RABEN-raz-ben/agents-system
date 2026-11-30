@@ -33,3 +33,7 @@ The database contains prompts, replies, document text, timestamps, usage, approv
 Confirmed task deletion is logical removal from the live database. Derived reports in other tasks, ID-only audit/lineage records, SQLite pages, backups and prior exports can survive it.
 
 The workspace distinguishes project IDs by exact spelling, including on case-insensitive volumes. If an older installation used two spellings for the same directory, make a verified backup and review the historical files with the owner. The application cannot infer their original project. [Independent audit, findings M3 and M9](AUDIT_REPORT.md)
+
+## Physical host and hybrid review
+
+The systemd installation runs from root-owned release files. Only the administrator provisions weights or changes runtime settings. A private Ollama downloader temporarily has registry access and a weights volume after explicit operator confirmation. Inference containers have internal-only networks. The vLLM weights bind is read-only. The host owner CLI can hand off a completed task's first summary line to a paid provider after displaying the exact request, recipient and spend ceiling. Role keys are used only for the separate loopback lookup. Ordinary agent tasks still have zero external permission. [Operations and handoff commands](DEPLOYMENT.md) · [Model trust boundaries](MODEL_COMPATIBILITY.md)

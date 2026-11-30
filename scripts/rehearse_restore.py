@@ -1,0 +1,98 @@
+"""Build the app and rehearse a Compose restore with two disposable Mock projects."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+import httpx
+
+from scripts.check_server import check
+from scripts.config import ROOT
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", action="store_true", help="Build and run local Docker fixtures")
+    if not parser.parse_args().run:
+        print("Use --run to build the app, create two disposable Mock projects and verify recovery.")
+        return
+    os.umask(0o077)
+    first = "relay-drill-" + secrets.token_hex(6)
+    second = first + "-restore"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MODEL_", "COMPOSE_", "TASK_", "RELAY_", "DOCKER_HOST", "DOCKER_CONTEXT"))}
+    env.update({r + "_TOKEN": secrets.token_urlsafe(40) for r in ("ADMIN", "VIEWER", "OPERATOR")})
+    env.update(COMPOSE_DISABLE_ENV_FILE="1", RELAY_PORT="0", MODEL_PROVIDER="mock", MODEL_MOCK_DELAY_MS="10")
+
+    def cmd(*args, check=True, capture=False):
+        return subprocess.run(args, cwd=ROOT, env=env, check=check, text=True, capture_output=capture)
+
+    endpoint = cmd("docker", "context", "inspect", "--format", '{{.Endpoints.docker.Host}}', capture=True).stdout.strip()
+    if not endpoint.startswith("unix://"):
+        parser.exit(1, "Select a local Unix-socket Docker daemon before running this drill.\n")
+    def compose(project, *args, **kw):
+        return cmd("docker", "compose", "-p", project, *args, **kw)
+
+    def connect(project):
+        addr = compose(project, "port", "app", "8780", capture=True).stdout.strip()
+        if not addr.startswith("127.0.0.1:"):
+            raise RuntimeError("App must be published only on loopback")
+        return httpx.Client(base_url="http://" + addr, headers={"Authorization": "Bearer " + env["OPERATOR_TOKEN"]},
+                            trust_env=False, timeout=8)
+
+    def transfer(action, project, dest, **kw):
+        return cmd(sys.executable, "-m", "scripts.compose_state", action, "--project", project, str(dest), **kw)
+
+    resource = "/api/projects/drill/files"
+    file_path = {"path": "proof.txt"}
+    file_text = "עותק עצמאי\nrecovery drill\n"
+    with TemporaryDirectory(prefix="relay-drill-") as work:
+        snapshot = Path(work) / "backup"
+        try:
+            compose(first, "build", "app")
+            cmd("docker", "tag", first + "-app", second + "-app")
+            compose(first, "up", "--no-build", "-d", "--wait", "app")
+            with connect(first) as c:
+                c.post(resource, json={**file_path, "content": file_text}).raise_for_status()
+                receipt = c.post("/api/tasks", json={"project": "drill", "prompt": "Compare two local backup strategies."})
+                receipt.raise_for_status()
+                url = "/api/tasks/" + receipt.json()["id"]
+                for _ in range(100):
+                    reply = c.get(url).raise_for_status().json()
+                    if reply["status"] not in ("running", "queued"):
+                        break
+                    time.sleep(.1)
+                if reply["status"] != "completed":
+                    raise RuntimeError("Source task did not complete")
+                digest = hashlib.sha256(reply["result"].encode()).hexdigest()
+            compose(first, "stop", "app")
+            transfer("export", first, snapshot)
+            transfer("import", second, snapshot)
+            refused = transfer("import", second, snapshot, check=False, capture=True)
+            if not refused.returncode or "State volume is occupied" not in refused.stderr:
+                raise RuntimeError("Duplicate restore did not refuse the occupied volume")
+            compose(second, "up", "--no-build", "-d", "--wait", "app")
+            for project in (second, first):
+                if project == first:
+                    compose(second, "stop", "app")
+                    compose(first, "up", "--no-build", "-d", "--wait", "app")
+                with connect(project) as c:
+                    ready = check(c)
+                    if not ready["scheduler"]["ready"] or ready["database"] != "readable":
+                        raise RuntimeError("Restored installation is not ready")
+                    result = c.get(url).raise_for_status().json()["result"]
+                    file = c.post(resource + "/read", json=file_path).raise_for_status().json()
+                    if hashlib.sha256(result.encode()).hexdigest() != digest or file["content"] != file_text:
+                        raise RuntimeError("Restored task or file differs from source")
+            print(f"Verified target and rollback source over HTTP. Task SHA-256 {digest}")
+        finally:
+            for project in (second, first):
+                compose(project, "down", "--volumes", "--rmi", "local", check=False)
+
+
+if __name__ == "__main__":
+    main()
