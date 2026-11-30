@@ -66,6 +66,14 @@ class Engine:
             self.store.recover()
             self._started = True
 
+    async def queue_status(self):
+        """Snapshot the bounded scheduler population and its committed SQLite states."""
+        ids = tuple(self._jobs)
+        counts = await asyncio.to_thread(self.store.task_counts, ids)
+        return {"ready": self._started, "running": counts.get("running", 0),
+                "queued": counts.get("queued", 0), "active_limit": self.limits.max_active,
+                "queue_limit": self.limits.max_queued}
+
     async def submit(self, prompt: str, project: str = "default", owner: str = "local",
                      workers: list[str] | None = None, history_task_id: str | None = None,
                      *, actor: str | None = None, recipe_id: str | None = None) -> str:

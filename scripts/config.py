@@ -42,17 +42,61 @@ def _entries(lines):
         yield index, name, value
 
 
+def _private_text(path):
+    with _regular(path, os.O_RDONLY) as fd:
+        if os.fstat(fd).st_mode & 0o077:
+            raise ValueError("Run scripts/setup to restrict .env permissions")
+        with open(fd, encoding="utf-8", closefd=False) as config:
+            return config.read()
+
+
+def read_env(path):
+    return {name: value for _, name, value in _entries(_private_text(path).splitlines())}
+
+
 def load_env(path=ROOT / ".env"):
     try:
-        with _regular(path, os.O_RDONLY) as fd:
-            if os.fstat(fd).st_mode & 0o077:
-                raise ValueError("Run scripts/setup to restrict .env permissions")
-            with open(fd, encoding="utf-8", closefd=False) as config:
-                entries = list(_entries(config))
+        entries = read_env(path)
     except FileNotFoundError:
         return
-    for _, name, value in entries:
+    for name, value in entries.items():
         os.environ.setdefault(name, value)
+
+
+def _publish(path, content):
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", prefix=".env.setup-", dir=path.parent, delete=False
+    ) as temp:
+        staged = Path(temp.name)
+        try:
+            temp.write(content)
+            temp.flush()
+            os.fsync(temp.fileno())
+            os.replace(staged, path)
+        finally:
+            staged.unlink(missing_ok=True)
+
+
+def update_env(path: Path, updates: dict[str, str]):
+    for name, value in updates.items():
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) or any(
+            ord(c) < 32 or ord(c) == 127 for c in value
+        ):
+            raise ValueError("Invalid configuration update")
+    with _regular(path.with_name(path.name + ".setup-lock"), os.O_CREAT | os.O_RDWR) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        original = _private_text(path)
+        lines = original.splitlines()
+        indices = {name: i for i, name, _ in _entries(lines)}
+        for name, value in updates.items():
+            line = name + "=" + value
+            if name in indices:
+                lines[indices[name]] = line
+            else:
+                lines.append(line)
+        content = "\n".join(lines) + "\n"
+        if content != original:
+            _publish(path, content)
 
 
 def initialize(root=ROOT):
@@ -83,17 +127,7 @@ def initialize(root=ROOT):
         content = "\n".join(lines) + "\n"
         if exists and original == content:
             return
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", prefix=".env.setup-", dir=root, delete=False
-        ) as temp:
-            staged = Path(temp.name)
-            try:
-                temp.write(content)
-                temp.flush()
-                os.fsync(temp.fileno())
-                os.replace(staged, path)
-            finally:
-                staged.unlink(missing_ok=True)
+        _publish(path, content)
 
 
 if __name__ == "__main__":

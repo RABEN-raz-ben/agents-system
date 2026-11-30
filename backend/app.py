@@ -1,4 +1,5 @@
 import os
+import sqlite3
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -32,6 +33,7 @@ def create_app(env=None):
     gateway = Gateway.from_env(env)
     limits = EngineLimits(
         max_active=int(env.get("TASK_ACTIVE", 2)),
+        max_queued=int(env.get("TASK_QUEUED", 8)),
         max_tokens=int(env.get("TASK_TOKENS", 24000)),
         timeout_seconds=float(env.get("TASK_TIMEOUT_SECONDS", 90)),
     )
@@ -159,6 +161,16 @@ def create_app(env=None):
         if not await app.state.engine.cancel(task_id, owner="local", actor=role):
             raise HTTPException(409, "Task is already stopping or terminal")
         return {"id": task_id, "status": "cancelled"}
+
+    @app.get("/api/readiness")
+    async def readiness():
+        try:
+            queue = await app.state.engine.queue_status()
+        except sqlite3.Error:
+            raise HTTPException(503, "State database unavailable") from None
+        if not queue["ready"]:
+            raise HTTPException(503, "Scheduler unavailable")
+        return {"database": "readable", "scheduler": queue}
 
     @app.get("/api/metrics")
     def metrics():

@@ -165,6 +165,13 @@ class Store:
             self._db.close()
             raise
 
+    def task_counts(self, ids):
+        # Even when idle, check that the live connection can query the tasks table.
+        placeholders = ",".join("?" for _ in ids) or "NULL"
+        with self._lock:
+            return dict(self._db.execute(
+                f"SELECT status, count(*) FROM tasks WHERE id IN ({placeholders}) GROUP BY status", ids))
+
     def close(self):
         with self._lock:
             self._db.close()

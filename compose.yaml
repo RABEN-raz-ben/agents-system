@@ -3,8 +3,10 @@ x-model: &model
   image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
   environment:
     OLLAMA_NO_CLOUD: "1"
-    OLLAMA_NUM_PARALLEL: "1"
-    OLLAMA_MAX_LOADED_MODELS: "1"
+    OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
+    OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-1}
+    OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-4096}
+    OLLAMA_MAX_QUEUE: ${OLLAMA_MAX_QUEUE:-16}
   volumes:
     - weights:/root/.ollama
   networks:
@@ -14,6 +16,11 @@ x-model: &model
   cpus: ${OLLAMA_CPU_LIMIT:-4.0}
   mem_limit: ${OLLAMA_MEMORY_LIMIT:-8g}
   pids_limit: ${OLLAMA_PIDS_LIMIT:-256}
+  healthcheck:
+    test: ["CMD", "ollama", "list"]
+    interval: 15s
+    timeout: 5s
+    retries: 5
   restart: unless-stopped
 
 services:
@@ -28,8 +35,8 @@ services:
       VIEWER_TOKEN: ${VIEWER_TOKEN:?Run scripts/setup first}
       DATA_DIR: /data
       MODEL_PROVIDER: ${MODEL_PROVIDER:-mock}
-      MODEL_LOCAL_URL: http://ollama:11434/v1
-      MODEL_LOCAL_SERVICE: ollama
+      MODEL_LOCAL_URL: ${COMPOSE_MODEL_URL:-http://ollama:11434/v1}
+      MODEL_LOCAL_SERVICE: ${COMPOSE_MODEL_SERVICE:-ollama}
       MODEL_LOCAL_NAME: ${MODEL_LOCAL_NAME:-qwen2.5:7b}
       MODEL_LOCAL_MODELS: ${MODEL_LOCAL_MODELS:-}
       MODEL_ROUTES: ${MODEL_ROUTES:-}
@@ -38,6 +45,7 @@ services:
       MODEL_MOCK_DELAY_MS: ${MODEL_MOCK_DELAY_MS:-80}
       TASK_TIMEOUT_SECONDS: ${TASK_TIMEOUT_SECONDS:-90}
       TASK_ACTIVE: ${TASK_ACTIVE:-2}
+      TASK_QUEUED: ${TASK_QUEUED:-8}
       TASK_TOKENS: ${TASK_TOKENS:-24000}
     networks: [console, private]
     volumes: ["state:/data"]
@@ -65,8 +73,60 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              count: 1
+              count: ${OLLAMA_GPU_COUNT:-1}
               capabilities: [gpu]
+  vllm:
+    profiles: [vllm]
+    image: vllm/vllm-openai:v0.28.0@sha256:61fc8a896b0a4fbbbdc063bc4b0dbc25ce98e02b5050c24aeb7830ac02039b14
+    command:
+      - /weights
+      - --served-model-name
+      - ${MODEL_LOCAL_NAME:-local-chat}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --load-format
+      - safetensors
+      - --max-model-len
+      - "${VLLM_MAX_MODEL_LEN:-4096}"
+      - --max-num-seqs
+      - "${VLLM_MAX_NUM_SEQS:-2}"
+      - --tensor-parallel-size
+      - "${VLLM_TENSOR_PARALLEL_SIZE:-1}"
+      - --gpu-memory-utilization
+      - "${VLLM_GPU_MEMORY_UTILIZATION:-0.85}"
+    environment:
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      VLLM_NO_USAGE_STATS: "1"
+    networks: [private]
+    volumes:
+      - type: bind
+        source: ${VLLM_MODEL_DIR:-./.data/vllm-weights}
+        target: /weights
+        read_only: true
+        bind:
+          create_host_path: false
+    shm_size: ${VLLM_SHM_SIZE:-2g}
+    mem_limit: ${VLLM_MEMORY_LIMIT:-16g}
+    cpus: ${VLLM_CPU_LIMIT:-6.0}
+    pids_limit: ${VLLM_PIDS_LIMIT:-1024}
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${VLLM_TENSOR_PARALLEL_SIZE:-1}
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      start_period: 5m
+      interval: 15s
+      timeout: 5s
+      retries: 8
+    restart: unless-stopped
 networks:
   console: {}
   private:

@@ -111,6 +111,23 @@ class APITests(unittest.IsolatedAsyncioTestCase):
                 [],
             )
 
+    async def test_installed_readiness_and_no_waiting_capacity(self):
+        self.env.update(TASK_ACTIVE="1", TASK_QUEUED="0", MODEL_MOCK_DELAY_MS="1500")
+        async with self.server() as c:
+            self.assertEqual((await c.get("/api/readiness")).status_code, 401)
+            route = "/api/readiness"
+            idle = (await c.get(route, headers=self.auth("viewer"))).json()
+            self.assertEqual(idle["database"], "readable")
+            self.assertEqual(idle["scheduler"]["queue_limit"], 0)
+            receipt = await c.post("/api/tasks", headers=self.auth(), json={"prompt": "Capacity check"})
+            key = receipt.json()["id"]
+            busy = await c.post("/api/tasks", headers=self.auth(), json={"prompt": "Second submission"})
+            self.assertEqual(busy.status_code, 429)
+            current = (await c.get(route, headers=self.auth("viewer"))).json()["scheduler"]
+            self.assertEqual(current["running"] + current["queued"], 1)
+            await c.post("/api/tasks/" + key + "/cancel", headers=self.auth())
+            self.assertEqual((await c.get(route, headers=self.auth())).json()["scheduler"], idle["scheduler"])
+
     async def test_cancel_and_roles(self):
         self.env["MODEL_MOCK_DELAY_MS"] = "900"
         async with self.server() as c:

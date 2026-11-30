@@ -1,0 +1,24 @@
+[Unit]
+Description=Relay private workbench
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/relay
+ExecStart=/usr/bin/python3 -B -m scripts.server_host start
+ExecStop=/usr/bin/python3 -B -m scripts.server_host stop
+TimeoutStartSec=15min
+TimeoutStopSec=2min
+Restart=on-failure
+RestartSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

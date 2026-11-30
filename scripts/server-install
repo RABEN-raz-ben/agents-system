@@ -1,0 +1,152 @@
+#!/bin/bash
+# Ubuntu 24.04, dedicated Compose server. A plan is the default action.
+set -euo pipefail
+usage() {
+    echo 'Usage: ./scripts/server-install [--dry-run | --apply] [--profile mock|cpu|gpu|vllm] [--nvidia] [--tailscale]'
+}
+fail() { echo "$*" >&2; exit 1; }
+apply=false
+plan=false
+nvidia=false
+tailscale=false
+profile=
+while (($#)); do
+    case "$1" in
+        --apply) apply=true ;;
+        --dry-run) plan=true ;;
+        --profile) (($# >= 2)) || fail 'A profile is required'; profile=$2; shift
+            case "$profile" in mock|cpu|gpu|vllm) ;; *) fail 'Unknown profile';; esac ;;
+        --nvidia) nvidia=true ;;
+        --tailscale) tailscale=true ;;
+        --help|-h) usage; exit 0 ;;
+        *) usage >&2; fail "Unknown option: $1" ;;
+    esac
+    shift
+done
+if "$plan" && "$apply"; then fail 'Choose --dry-run or --apply'; fi
+echo "Target: dedicated Ubuntu Server 24.04 LTS, root-owned release in /opt/relay."
+echo "Install Docker/Compose and the host admin venv, generate/reuse private role keys, build the app."
+echo "Compose profile: ${profile:-existing RELAY_PROFILE or mock}; pull only its runtime image; weights staged separately."
+echo "Enable relay-workbench.service. On boot use local images, expose only the console on host loopback."
+if "$nvidia"; then echo "Install the NVIDIA server driver/toolkit as needed and configure the Docker runtime."; fi
+if "$tailscale"; then echo "Install tailscaled. Tailnet enrollment, access grants and Serve are separate operator steps."; fi
+if ! "$apply"; then echo 'Plan only. Use --apply on the target host.'; exit 0; fi
+
+[[ $EUID == 0 ]] || fail 'Apply requires sudo on the target host'
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+[[ $root == /opt/relay ]] || fail 'Install the reviewed checkout at /opt/relay before applying'
+cd "$root"
+# Both the unit and Docker consume release files with host-admin privileges.
+for dir in /opt "$root"; do
+    [[ ! -L $dir && $(stat -c '%u' "$dir") == 0 && -z $(find "$dir" -maxdepth 0 -perm /022 -print) ]] || fail "Unsafe release parent: $dir"
+done
+bad=$(find "$root" -path "$root/.git" -prune -o \( -type l -o ! -user root -o -perm /022 \) -print -quit)
+[[ -z $bad ]] || fail "Release must contain root-owned, non-writable-by-others files and no symlinks: $bad"
+source /etc/os-release
+[[ $ID == ubuntu && $VERSION_ID == 24.04 && -d /run/systemd/system ]] || fail 'Requires Ubuntu Server 24.04 with systemd'
+unit=/etc/systemd/system/relay-workbench.service
+unit_source=infrastructure/host/relay-workbench.service
+if [[ -e $unit || -L $unit ]]; then
+    [[ ! -L $unit ]] && cmp -s "$unit_source" "$unit" || fail "Review the existing $unit before replacing it"
+fi
+if systemctl is-active --quiet relay-workbench.service; then
+    fail 'Drain work and stop relay-workbench.service before applying or changing packages'
+fi
+exec 9>/run/relay-server-install.lock
+flock -n 9 || fail 'An installer is already active'
+umask 077
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+apt_install() { apt-get install --no-remove -y "$@"; }
+# An existing different repository file is an operator choice. Avoid replacing it.
+publish() {
+    if [[ -e $2 || -L $2 ]]; then
+        [[ ! -L $2 ]] && cmp -s "$1" "$2" || fail "Review existing $2, contents differ"
+    else
+        install -m 0644 "$1" "$2"
+    fi
+}
+fetch() { curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$1" -o "$2"; }
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt_install ca-certificates curl python3.12-venv
+admin_venv=/opt/relay-admin-venv
+if [[ -e $admin_venv || -L $admin_venv ]]; then
+    [[ -d $admin_venv && ! -L $admin_venv && $(stat -c '%u:%a' "$admin_venv") == 0:700 ]] || fail "Review ownership and permissions of $admin_venv"
+else
+    install -d -m 0700 "$admin_venv"
+fi
+/usr/bin/python3.12 -m venv "$admin_venv"
+"$admin_venv/bin/python" -m pip install --disable-pip-version-check --require-hashes -r requirements.txt
+install -d -m 0755 /etc/apt/keyrings
+if ! command -v docker >/dev/null; then
+    fetch https://download.docker.com/linux/ubuntu/gpg "$work/docker.asc"
+    publish "$work/docker.asc" /etc/apt/keyrings/docker.asc
+    cat > "$work/docker.sources" <<REPO
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: noble
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+REPO
+    publish "$work/docker.sources" /etc/apt/sources.list.d/docker.sources
+    apt-get update
+    apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+fi
+systemctl enable --now docker.service
+docker compose version >/dev/null || fail 'Install the Compose v2 plugin for the existing engine'
+docker buildx version >/dev/null || fail 'Install the buildx plugin for the existing engine'
+engine=$(docker version --format '{{.Server.Version}}')
+[[ ${engine%%.*} =~ ^[0-9]+$ ]] && (( ${engine%%.*} >= 28 )) || fail 'Docker Engine 28+ is required for private loopback publishing'
+
+if "$nvidia"; then
+    if ! nvidia-smi -L >/dev/null 2>&1; then
+        apt_install ubuntu-drivers-common
+        drivers=$(ubuntu-drivers list --gpgpu)
+        [[ -n $drivers ]] || fail 'No suitable NVIDIA server driver detected for this hardware'
+        ubuntu-drivers install --gpgpu
+        if ! command -v nvidia-smi >/dev/null; then
+            # Match the utilities to Ubuntu's installed server-driver metapackage.
+            series=$(dpkg-query -W -f='${Package} ${Status}\n' 'nvidia-driver-*' |
+                sed -nE 's/^nvidia-driver-([0-9]+)-server(-open)? install ok installed$/\1/p' | sort -Vu)
+            [[ $series =~ ^[0-9]+$ ]] || fail 'Install the nvidia-utils package matching the selected NVIDIA server driver'
+            apt_install "nvidia-utils-${series}-server"
+        fi
+        nvidia-smi -L || fail 'Driver installed. Schedule a reboot / Secure Boot enrollment and rerun this command'
+    fi
+    if ! command -v nvidia-ctk >/dev/null; then
+        apt_install gnupg
+        fetch https://nvidia.github.io/libnvidia-container/gpgkey "$work/nvidia.asc"
+        gpg --batch --dearmor -o "$work/nvidia.gpg" "$work/nvidia.asc"
+        publish "$work/nvidia.gpg" /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+        echo 'deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://nvidia.github.io/libnvidia-container/stable/deb/$(ARCH) /' > "$work/nvidia.list"
+        publish "$work/nvidia.list" /etc/apt/sources.list.d/nvidia-container-toolkit.list
+        apt-get update
+        apt_install nvidia-container-toolkit
+    fi
+    if ! docker info --format '{{json .Runtimes}}' | python3 -c 'import json,sys; sys.exit("nvidia" not in json.load(sys.stdin))'; then
+        [[ -z $(docker ps -q) ]] || fail 'Drain running containers before configuring the NVIDIA runtime and restarting Docker'
+        nvidia-ctk runtime configure --runtime=docker
+        systemctl restart docker
+    fi
+fi
+if "$tailscale"; then
+    if ! command -v tailscale >/dev/null; then
+        fetch https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg "$work/tailscale.gpg"
+        publish "$work/tailscale.gpg" /usr/share/keyrings/tailscale-archive-keyring.gpg
+        fetch https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list "$work/tailscale.list"
+        publish "$work/tailscale.list" /etc/apt/sources.list.d/tailscale.list
+        apt-get update
+        apt_install tailscale
+    fi
+    systemctl enable --now tailscaled
+fi
+args=()
+if [[ -n $profile ]]; then args=(--profile "$profile"); fi
+/usr/bin/python3 -B -m scripts.server_host prepare "${args[@]}"
+publish "$unit_source" "$unit"
+systemctl daemon-reload
+systemctl enable --now relay-workbench.service
+echo 'Relay started. See SERVER_SETUP.md for health, model, remote access and recovery checks.'
