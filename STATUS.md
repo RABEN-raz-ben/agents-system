@@ -4,7 +4,7 @@
 
 | Status | Component | Evidence |
 |---|---|---|
-| TESTED | API authentication and external endpoint metadata | Anonymous reads through a mounted ASGI app receive 401, a viewer is authenticated and public liveness stays reachable. The public-to-viewers session description contains the provider origin. The exact destination remains in the owner approval flow, and the configured path is hidden from the settings representation. |
+| TESTED | API authentication and external endpoint metadata | Anonymous reads through a mounted ASGI app receive 401, a viewer is authenticated and public liveness stays reachable. The authenticated session description contains the provider origin. The exact destination remains in the owner approval flow, and the configured path is hidden from the settings representation. |
 | TESTED | Report parsing and bilingual comparison | Whole JSON reports in common Markdown fences now parse consistently. Duplicate fields and prose outside the report are rejected. Two local synthesis candidates were measured on six bilingual fixtures per model. Prompt-only and JSON-mode candidates reduced 7B completion from 5/6 to 3/6 and 2/6 respectively. The quality acceptance gate remains open. [Per-model results](BENCHMARK_GUIDE.md) |
 | TESTED | Container patch floors and inventory | Clean builds passed on Linux ARM64 and emulated AMD64. Both installed the expected six patch levels. Debian's Bookworm tracker reports the same 170 unresolved source-package records on both architectures. Version comparison found no missing published Bookworm package fix in that inventory. Further reachability review remains open. [M9 follow-up](AUDIT_REPORT.md) |
 | VERIFIED | Compose state transfer | Upgraded from `708344a` into a separate named volume and returned to the old container and volume. The authenticated API returned the same task digest and file on both. The first run exposed a missing import in the sender. The corrected run and a sender-to-receiver regression passed. A fault-injection test interrupted publication between the database and workspace, and FastAPI refused startup against the marked volume. |
@@ -12,7 +12,7 @@
 | VERIFIED | Browser console | The disposable Chrome run exercised RTL, worker graph, active cancellation, project switching, recipes, file approval and English mobile layout. The initial sandboxed run could not bind loopback. The isolated run with local networking passed. |
 | BLOCKED | Physical validation | NVIDIA inference, wall power, physical recovery and tailnet access still require the actual host, backup device or approved tailnet. |
 
-The milestone suite passed 124 tests on macOS. [Current work](TASKS.md) · [Restore procedure](BACKUP_AND_RECOVERY.md)
+The final application commit `959b057` passed 126 tests on macOS. In each clean Debian ARM64 and emulated AMD64 environment, 125 passed and the test that requires the Docker CLI was skipped. That test passed on the host. `pip check` passed on all three environments. The repeated Chrome and upgrade/rollback checks passed. Mock load completed four of four tasks at each of concurrency 1, 2 and 4. The bilingual Mock comparison completed all six direct calls and all six task graphs. [Current work](TASKS.md) · [Restore procedure](BACKUP_AND_RECOVERY.md)
 
 ## Physical server handoff · 2026-11-30
 

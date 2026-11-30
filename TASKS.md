@@ -6,6 +6,7 @@
 - **VERIFIED** · Serialize Compose restore against application startup, validate the streamed state, and refuse startup after interrupted publication. Exercise cutover and rollback with the previous release's task and workspace file.
 - **TESTED** · Close scheduler admission after an unsaved outcome, surface readiness HTTP 503, recover unfinished runs on restart, and make diagnostic commands stop polling failed jobs.
 - **VERIFIED** · Repeat the isolated Chrome operator flow after the scheduler changes.
+- **VERIFIED** · Run the release regression suite on macOS and in clean ARM64 and AMD64 Linux containers, plus authenticated upgrade and rollback on disposable Docker volumes.
 - **TESTED** · Preserve reviewed Debian patch floors when the signed mirror moves forward. Rebuild and inventory ARM64 and AMD64. Review deployment reachability and optional inference images under M9.
 - **TESTED** · Accept common fenced JSON report variants and reject duplicate fields. Compare two local synthesis variants on both installed models. Retain H3 as open because both variants made 7B completion worse.
 - **BLOCKED** · Qualify manager answers on a representative owner-reviewed Hebrew and English reference set. The existing synthetic anchors measure selected facts and operational completion.
@@ -39,7 +40,7 @@
 ## Open field and expansion work
 
 - [ ] On the selected server, validate NVIDIA drivers, CUDA/VRAM, both local inference profiles and sustained 1/2-task throughput with the owner's real workload.
-- [ ] H3 · Evaluate Hebrew and English model candidates and manager synthesis on representative tasks with a human-scored reference set. Preserve per-case failures and use the exact-answer gate on structured fixtures. Current task scores are 4/8 and 5/8.
+- [ ] H3 · Evaluate Hebrew and English model candidates and manager synthesis on representative tasks with a human-scored reference set. Preserve per-case failures and use the exact-answer gate on structured fixtures. [Measured baseline and rejected variants](BENCHMARK_GUIDE.md)
 - [ ] M9 · Triage remaining Debian package findings for the deployed routes and libraries, check the optional model image separately, and repeat scans on the final Ubuntu/NVIDIA deployment.
 - [ ] If an existing case-insensitive workspace used project names differing only in capitalization, review its historical files against a verified backup before assigning ownership.
 - [ ] Verify tailnet access policy from an allowed and a denied device if remote access is enabled.

@@ -78,3 +78,7 @@ Run the local benchmarks on the machine hosting the model. On NVIDIA hardware ad
 - `.venv/bin/python -m scripts.rehearse_restore --run` builds the local app, verifies a synthetic task and file on two independent volumes, exercises rollback and removes its randomly named test projects. Requires a local Docker daemon and package registry access for a cold build.
 - `.venv/bin/python -m scripts.check_server` samples a running private server without submitting work. `--inference` verifies a real local model path.
 - Run host telemetry, queue/load tests and bilingual comparisons according to the [benchmark guide](BENCHMARK_GUIDE.md). [Current test results](STATUS.md)
+
+## Development-cycle follow-up
+
+The regression suite covers scheduler readiness after failed state publication, mounted API authentication, external destination metadata, interruption during Compose restore, and strict parsing of fenced reports. Run the full suite before updating the transfer bundle. The current suite and isolated Docker and Chrome results are recorded in [STATUS.md](STATUS.md).
