@@ -17,3 +17,5 @@ Phase 6. Chrome exercised Hebrew/RTL sign-in, knowledge creation, task submissio
 Phase 7. All nine registered roles use the bounded engine. The native model and an explicit role-to-model mapping were exercised (live and transport-level respectively). Paid provider dispatch was tested only with synthetic transport.
 
 Phase 8. Verified offline archive/restore and rejection of tampering, unsafe files, live writers and occupied destinations. Role keys stay out of Git and repeat setup preserves existing keys. Process metrics, scoped approvals and redacted action audits are available.
+
+Phase 9. 68 tests pass on native macOS and in the Linux ARM64 app container. Chrome RTL/English and mobile smoke passed. Real Qwen direct accuracy was 8/8 exact; full manager summaries scored 5/8 in the final run, with 8/8 operational completions. The first internal-only Docker network failed to publish the host port; the corrected configuration passed the loopback and restart checks.
