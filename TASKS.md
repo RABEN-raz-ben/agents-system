@@ -13,6 +13,18 @@
 - [x] Phase 10 · Server handover.
 - [x] Independent audit · Review the full checkout, fix transactional, credential, file, browser and packaging defects, exercise the real local model and verify the resulting Docker release by restore. [Evidence](AUDIT_REPORT.md)
 
+## Physical-server preparation
+
+- [x] Implement Noble installer plan/apply, managed Compose lifecycle and private runtime selection. Check installer options, profile rendering and fail-closed conditions on the development machine.
+- [x] Add model staging, consent-bound download, model/role selection, resource controls and runtime probes. Validate local multi-model routing through the API with existing 7B and 14B weights.
+- [x] Transfer a verified synthetic state snapshot between separate Docker projects. Check the original result and file on both the restored and rollback instance. Exercise the fresh-volume refusal, upgrade from b42d8a9 and return to its original image and volume.
+- [x] Measure development-host load and two local models on bilingual work samples. [Measurements](BENCHMARK_GUIDE.md)
+- [x] Exercise the owner-reviewed hybrid handoff with synthetic HTTP transports including decline and budget denial.
+- [x] Install the managed Mock stack on clean Ubuntu Server 24.04.5 ARM64, verify the systemd unit and local-only publication, and recover the same task plus a new task after a VM cold boot.
+- [ ] On purchased x86 hardware install and enumerate the actual NVIDIA GPU, prove physical boot and disk unlock, and measure restore time from an independent encrypted backup.
+- [ ] Stage licensed production weights, qualify Ollama GPU and vLLM against them, compare 1/2 active jobs and simultaneous model residency, and review per-language quality with a bilingual human.
+- [ ] Check private tailnet grants from permitted and denied devices, confirm absence of public listeners, and rehearse an actual version upgrade with retained rollback images and state.
+
 ## Open field and expansion work
 
 - [ ] On the selected server, validate NVIDIA drivers, CUDA/VRAM, both local inference profiles and sustained 1/2-task throughput with the owner's real workload.

@@ -22,6 +22,8 @@ git bundle create "$HOME/relay-release.bundle" HEAD
 release_commit=REPLACE_WITH_VERIFIED_FULL_COMMIT
 sudo git clone --no-checkout "$HOME/relay-release.bundle" /opt/relay
 sudo git -C /opt/relay checkout --detach "$release_commit"
+# Fresh dedicated checkout only.
+sudo chmod -R go-w /opt/relay
 cd /opt/relay
 sudo git rev-parse HEAD
 ./scripts/server-install --dry-run --profile mock
@@ -106,8 +108,6 @@ sudo tailscale serve status
 
 ## היקף האימות
 
-במחשב הפיתוח נבדקו תוכנית ההתקנה ללא רשת והרשאות, תחביר Bash, ארבעת הפרופילים מול פלט Compose, מניעת חשיפה ציבורית בקונפיגורציה, שמירת הבחירה לאחר כשל בהורדת תמונה וטיפול במנוע מתחרה באתחול. התקנה נקייה של Ubuntu, אתחול פיזי, דרייבר ו־GPU, משקלי vLLM וגישת tailnet דורשים הרצה על השרת.
+ב־30 בנובמבר 2026 המתקין הופעל מתוך קומיט `4e74295` על מכונה וירטואלית נקייה עם Ubuntu Server 24.04.5 LTS arm64, שלושה מעבדים ו־3 GiB זיכרון. הוא התקין Docker Engine 29.10.1 ו־Compose v5.8.1, בנה את תמונת האפליקציה והעלה את פרופיל Mock. בדיקת `systemd-analyze verify` עברה. קובץ המפתחות היה בבעלות root במצב 0600. נקודת הבריאות ענתה דרך loopback, וחיבור לכתובת כרטיס הרשת של המכונה בפורט 8780 נדחה.
 
-## בדיקת קבלה לאחר ההפעלה
-
-מתוך /opt/relay הריצו `sudo /opt/relay-admin-venv/bin/python -B -m scripts.check_server`. הפקודה קוראת מהמסד עם הרשאת Viewer ומציגה כמה משימות פעילות וממתינות. לאחר בחירת מודל מקומי והרשאת מפעיל, הוסיפו `--inference` כדי להגיש משימת בדיקה ולבדוק אילו מודלים באמת ענו. השוו את התשובה המודפסת לתוצאה הצפויה, 15. מדדו משימות אמיתיות לפני בחירת מודל המנהל. [איכות וניטור](BENCHMARK_GUIDE.md)
+לאחר כיבוי מלא והפעלה מחדש, מזהה האתחול של Linux השתנה, ושירותי Docker ו־Relay עלו אוטומטית. משימה שנשמרה לפני הכיבוי נפתחה עם אותו גיבוב SHA-256, ומשימה חדשה השלימה ארבעה צמתים בעלות ספק אפס. בבדיקות נפרדות אומתה תצורת Compose לארבעת הפרופילים ונבדקו סירוב לפרסום מנוע, מגבלות Ollama ושמירת הגדרות לאחר כשל בהכנת תמונה. מדידת GPU פיזי, טעינת מודל ב־vLLM ובדיקת הרשאות בין מכשירי tailnet נותרו לביצוע על שרת היעד.

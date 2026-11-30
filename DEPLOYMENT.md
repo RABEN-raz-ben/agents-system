@@ -2,6 +2,22 @@
 
 Commands below run from the release checkout. Record its Git commit and keep a private copy of the matching configuration. A native installation and a Compose installation can exchange the same archive.
 
+## Physical Ubuntu deployment
+
+For a new dedicated host, follow the [day-one Ubuntu installer](SERVER_SETUP.md). It installs the systemd service from a reviewed root-owned checkout. The native development launcher below is still useful on a workstation. Use the [migration and rollback sequence](MIGRATION_GUIDE.md), [backup and restore commands](BACKUP_AND_RECOVERY.md), and [disaster recovery checklist](DISASTER_RECOVERY.md) when transferring production state.
+
+The managed profiles are mock, cpu, gpu and vllm. Keep one active per installation. From the host, authenticated readiness reports the database read check and current running/queued counts. To check actual inference, the operator can submit a synthetic task that requires local model-call events. This prints the resulting summary for separate quality review. Commands run from /opt/relay.
+
+```sh
+sudo /opt/relay-admin-venv/bin/python -B -m scripts.check_server
+# On a running local-only profile with installed weights:
+sudo /opt/relay-admin-venv/bin/python -B -m scripts.check_server --inference
+```
+
+Set TASK_ACTIVE and TASK_QUEUED in the private configuration to bound admission. A saturated queue rejects submissions with HTTP 429. Also set per-model concurrency, context and residency within measured RAM/VRAM. The execution deadline starts when the scheduler admits a queued job to a running slot. Keep the single scheduler per data volume. [Model staging and switching](MODEL_COMPATIBILITY.md) · [Load, telemetry and quality](BENCHMARK_GUIDE.md)
+
+Clean Ubuntu Server 24.04.5 on ARM64 passed the installer, local-only HTTP checks and a complete VM power cycle with persisted task verification. Physical power restoration, NVIDIA drivers, Tailscale device policy and the selected production model still need acceptance on the purchased machine. [Evidence](STATUS.md)
+
 ## First boot
 
 On Ubuntu Server 24.04 LTS install Python 3.12 with its venv module. For containers, install Docker Engine and its Compose plugin from Docker's Ubuntu repository. Give Docker administration to the deployment owner. Disk encryption and an encrypted backup destination protect the local SQLite database, workspace and role keys. [Ubuntu installation](https://ubuntu.com/server/docs/how-to/installation/) · [Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Moby engine license](https://github.com/moby/moby/blob/master/LICENSE)
@@ -142,6 +158,13 @@ Perform the import using the image's default UID. The copy creates service-owned
 A Docker Desktop rehearsal exported and restored a completed task and a workspace file between two independent named volumes. The receiving app reopened the saved result and contents as UID/GID 10001, with mode 0700 on the state directory and 0600 on the database and file. A second import into the populated destination was refused. Physical Ubuntu, CUDA, model-volume provisioning and tailnet connectivity require checks on the target host.
 
 ## Optional owner operations
+
+For an owner-approved handoff of a completed local task, run the host CLI below with its 32-character task ID. The CLI retrieves only from loopback, shows the external destination, exact outbound messages and budget, and requires a fresh one-time confirmation. The first line of the manager result and the newly entered owner instruction form the payload. Full history, worker reports, task ID and the workspace role key stay out of that payload. Receipts are kept in the private native owner ledger. This flow was verified with synthetic transports.
+
+```sh
+cd /opt/relay
+sudo /opt/relay-admin-venv/bin/python -B -m scripts.external --local-task TASK_ID --max-usd 0.01 --max-output-tokens 256
+```
 
 For one external inference request, set the endpoint, model name, key and both positive USD-per-million-token prices in the host's private environment. The native owner terminal shows the exact payload and recipient for a one-time confirmation. The CLI records its decision in the host's `DATA_DIR` database. For Compose-only hosts, set a separate private native owner data directory for this CLI. To archive a standalone owner ledger which has never had a workspace, finish all owner requests and run `.venv/bin/python -m scripts.archive backup OWNER_DATA_DIR NEW_ARCHIVE_DIR --allow-missing-workspace`. The same verify and restore commands apply. External keys are omitted from the Compose app environment. A dispatch that loses its receipt still consumes its reserved local allowance.
 

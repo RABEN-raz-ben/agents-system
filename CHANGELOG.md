@@ -1,5 +1,9 @@
 # Changelog
 
+## Physical server preparation · 2026-11-30
+
+Added an Ubuntu installer and systemd lifecycle, private Ollama and vLLM runtime profiles, model provisioning controls, scheduler readiness, explicit owner-reviewed hybrid handoffs, Compose state transfer and rollback rehearsal, portable capacity measurements and bilingual comparison fixtures. [First boot](SERVER_SETUP.md) · [Acceptance evidence](STATUS.md)
+
 ## After 0.1.0 · Independent audit · 2026-11-30
 
 Fixed SQLite cold-start and multi-connection races, schema checks on direct restore, atomic task admission, cancellation ordering and release of in-flight resources. Hardened credential loading, project file isolation, approval validation and the image build. Corrected stale console results, draft loss and knowledge library pagination. The audit added regression cases, a repeatable Chrome test, byte-for-byte restore verification and a local model quality gate. [Independent audit](AUDIT_REPORT.md)

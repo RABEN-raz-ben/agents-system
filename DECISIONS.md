@@ -1,5 +1,7 @@
 # Decision record
 
+- **Physical server baseline.** Keep the tested Noble/Python 3.12 path, one scheduler and one Compose project per release during cutover. Use offline-capable images at boot, a root-owned systemd unit and a separate administrative Python environment. Choose Ollama or vLLM per deployment, share a runtime across workers, and keep provider credentials outside the app container. [Setup](SERVER_SETUP.md) · [Rollback](MIGRATION_GUIDE.md)
+
 - **Post-release audit.** Keep one local scheduler and the existing database format. Move mutable preconditions, admission and provenance into SQLite transactions. Require the release schema for open and restore. Preserve existing project directories where spelling is unambiguous. Evaluate generated answers separately from infrastructure completion with an opt-in exact-answer gate. [Evidence and trade-offs](AUDIT_REPORT.md)
 
 - **Single process with asyncio.** One machine and one operator need bounded parallelism and durable results. A distributed queue adds recovery and ownership questions before it improves the first deployment.

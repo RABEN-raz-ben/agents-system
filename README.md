@@ -4,6 +4,10 @@ A private, single-operator workbench for assigning tasks to a manager and a boun
 
 The independent audit verified the local task lifecycle, Chrome console and complete Docker restore. The local model still gives incorrect manager summaries, and deployment on the target server awaits acceptance. [Findings, evidence and remaining risks](AUDIT_REPORT.md)
 
+## Install on a private server
+
+Use the [Ubuntu 24.04 first-boot instructions](SERVER_SETUP.md) for the reviewed release, Mock acceptance, optional NVIDIA setup and private Tailscale access. The [migration guide](MIGRATION_GUIDE.md) includes an offline Git bundle path for this checkout and a rollback procedure. [Model administration](MODEL_COMPATIBILITY.md) · [Benchmark and host diagnostics](BENCHMARK_GUIDE.md) · [Snapshots](BACKUP_AND_RECOVERY.md) · [Recovery](DISASTER_RECOVERY.md)
+
 ## Run locally
 
 From this directory with Python 3.12 and its venv module installed:
@@ -33,7 +37,10 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | memory, tools | SQLite, retrieval, scoped files and approvals |
 | integrations | Project recipes and a CLI for owner-managed scheduling |
 | frontend | Dependency-free bilingual operator console |
-| infrastructure, scripts, monitoring | Deployment, diagnostics and operations |
+| infrastructure/host, scripts/server-install, scripts/server_host.py | Ubuntu installer and systemd lifecycle |
+| scripts/model_admin.py, scripts/check_server.py | Provision/select models and verify authenticated readiness or local inference |
+| scripts/compose_state.py, scripts/archive.py | Move and verify private state |
+| monitoring, scripts/benchmark.py, scripts/evaluate.py | Host readings, load tests and model quality comparisons |
 | tests | Offline component and API tests, plus a disposable Chrome E2E runner in tests/browser |
 
 See the [API and extension guide](docs/EXTENDING.md), [architecture](ARCHITECTURE.md), [decision record](DECISIONS.md), [current status](STATUS.md), [deployment](DEPLOYMENT.md), [test instructions](TESTING.md), [hardware planning](HARDWARE_REQUIREMENTS.md) and [security](SECURITY.md).

@@ -1,5 +1,21 @@
 # Status
 
+## Physical server handoff · 2026-11-30
+
+A new installation can start in Mock on Ubuntu 24.04 LTS, stage local weights, then select Ollama CPU/GPU or the private vLLM profile. The systemd unit uses the installed images at boot. The installer provisions a separate administrative Python environment. There is no Git remote configured. The existing branch can be cloned from a verified offline Git bundle. [Day-one commands](SERVER_SETUP.md) · [Transfer and rollback](MIGRATION_GUIDE.md)
+
+| Acceptance on the development machine | Observed result |
+|---|---|
+| Real Ubuntu boot | A disposable Canonical Ubuntu Server 24.04.5 ARM64 VM installed the Mock deployment from a clean guest using the new installer. Docker 29.10.1 and Compose 5.8.1 started the root-owned service. systemd-analyze verified the unit, .env was 0600, loopback HTTP succeeded and the guest Ethernet IP refused port 8780. A full stop and cold start changed the kernel boot ID, restored the original four-node task digest and accepted a fresh task at zero provider cost. This exercised virtual power-on, not physical AC loss or disk unlock. |
+| Python and packaging | 117/117 tests passed natively on macOS. On Debian Linux arm64 and emulated amd64, 116 passed and one Compose-CLI test was skipped in each image because the app has no Docker CLI. The Compose test ran natively. Both images passed pip check. Initial Linux test-fixture execution failed on a noexec scratch mount; a disposable executable test scratch mount allowed the fixture CLI to run. Production permissions were unchanged. |
+| Installed operator console | Chrome passed Hebrew/English, mobile layout, task graph, active cancellation, recipe invocation, file confirmation and project navigation against an isolated service. |
+| Recovery | An app-built state snapshot was imported into a separate named volume. Re-import to the populated volume was rejected. A historical task digest (58f01bf2e571e0dfae2fc115a52b477ef6e4cef5e7c60c554163e9c820776849), a workspace file and authenticated readiness passed after cutover and again on return to the original project. The drill passed both within the same release and from audited commit b42d8a9 to the new app and back. Both use schema v1. |
+| Real private routing | Two simultaneous HTTP tasks each used installed Qwen 14B (QA) and Qwen 7B (manager). Both models stayed resident on the Mac, both tasks finished, and the provider cost was zero. One manager omitted the numerical answer. |
+| Bilingual comparison | Of six manager tasks per model, 7B completed five and 14B completed two. Direct paths completed six and four respectively. Raw local reports retain failures. The GPU/VRAM and latency figures for the proposed PC have not been measured. [Cases, load results and rubric](BENCHMARK_GUIDE.md) |
+| Controls | Default CPU, GPU and vLLM Compose settings rendered; local mocks exercised staging, digest validation, refusal to overwrite and bounded queues. The optional external handoff was approved/denied over injected transports. No paid inference or model download was performed in this preparation. |
+
+**Open acceptance gates.** NVIDIA enumeration and container runtime on the actual card, vLLM model load and inference, wall power/thermals, physical reboot and disk unlock, restoration from independent media, a granted and a denied tailnet device, operating-system image advisories, and owner-scored Hebrew/English quality. A real provider bill and a migration between different schema versions have not been exercised. The local stack is suitable for supervised evaluation. [Open tasks](TASKS.md)
+
 ## Independent audit · 2026-11-30
 
 **Local development and supervised evaluation verified. Production acceptance remains open.** All 89 offline tests passed on macOS and on the patched Debian 12 arm64 image. Chrome exercised the bilingual console, active cancellation and changes of project during a request. Docker retained the exact result and workspace file across the migration drill. The audit fixed SQLite write races and schema validation, task admission and cancellation, project file separation, credential loading, memory browsing and packaging.
