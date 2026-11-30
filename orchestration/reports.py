@@ -12,6 +12,16 @@ class InvalidReport(ValueError):
     pass
 
 
+def _valid_text(value, limit: int) -> bool:
+    if not isinstance(value, str) or not value.strip() or len(value) > limit or "\x00" in value:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 @dataclass(frozen=True)
 class Report:
     summary: str
@@ -32,13 +42,12 @@ class Report:
         if not isinstance(fields, dict) or set(fields) != {"summary", "findings", "limitations"}:
             raise InvalidReport("Expected summary, findings and limitations")
         summary = fields["summary"]
-        if not isinstance(summary, str) or not 1 <= len(summary.strip()) <= 3000:
+        if not _valid_text(summary, 3000):
             raise InvalidReport("Invalid report summary")
         for key in ("findings", "limitations"):
             values = fields[key]
-            if (not isinstance(values, list) or len(values) > 8 or any(
-                    not isinstance(item, str) or not 1 <= len(item.strip()) <= 1000
-                    for item in values)):
+            if (not isinstance(values, list) or len(values) > 8
+                    or any(not _valid_text(item, 1000) for item in values)):
                 raise InvalidReport(f"Invalid report {key}")
         return cls(summary.strip(), fields["findings"], fields["limitations"])
 

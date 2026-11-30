@@ -11,3 +11,5 @@ Phase 3. 10 engine tests passed against the integrated storage and registry. Man
 Phase 4. Durability, recovery, snapshot restore, indexing and visibility verified on file-backed SQLite.
 
 Phase 5. File traversal, unsafe links and raced or replayed approvals covered. The integrated core suite passed all 36 tests.
+
+Phase 6. Chrome exercised Hebrew/RTL sign-in, knowledge creation, task submission, the live execution tree, recipes and English/mobile navigation. Admin, operator and viewer API paths are covered by offline tests. Full task exports and keyset-paged history are project bound.

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
+import unicodedata
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -29,8 +30,11 @@ class Workspace:
         if len(parts) > 8:
             raise ValueError("Workspace path is too deep")
         for part in parts:
+            # Human approval dialogs must display the same unambiguous file name that
+            # will be acted upon. Natural Hebrew text remains supported.
             if (not part or part.startswith(".") or len(part.encode("utf-8")) > 128
-                    or "\\" in part or ":" in part or any(ord(ch) < 32 for ch in part)):
+                    or "\\" in part or ":" in part
+                    or any(unicodedata.category(ch) in {"Cc", "Cf", "Zl", "Zp"} for ch in part)):
                 raise ValueError("Invalid workspace path")
         return parts
 

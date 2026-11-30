@@ -1,4 +1,4 @@
-# Personal AI Workbench
+# Relay · Personal AI Workbench
 
 A private, single-operator workbench for assigning tasks to a manager and a bounded team of specialists. The default model is deterministic and runs entirely on CPU.
 
@@ -13,6 +13,14 @@ From this directory with Python 3.12 and its venv module installed:
 
 Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the generated local .env file. Use ADMIN_TOKEN for approvals. Role keys stay in browser memory until logout or reload. The initial package installation requires internet access.
 
+## What you can do
+
+Send a message to the manager, select workers or use automatic assignment, inspect the live execution tree, cancel a task and continue the conversation after completion. Search or export saved knowledge, run a saved automation, approve a file deletion and inspect actual usage. Hebrew RTL is the default; the language switch selects English.
+
+![Hebrew task desk after a completed local Mock run](docs/workbench-he.png)
+
+The default CPU path needs no model files, GPU or paid credentials. A real local Qwen run and a separate comparison of task quality are documented in [the hardware and benchmark report](HARDWARE_REQUIREMENTS.md). To use local weights, set MODEL_PROVIDER=local and MODEL_LOCAL_NAME to an installed model, start a trusted loopback inference server and restart Relay. The administrator can choose weights per role via MODEL_LOCAL_MODELS.
+
 ## Repository map
 
 | Path | Responsibility |
@@ -21,8 +29,9 @@ Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the genera
 | orchestration, agents | Task planning, execution and role definitions |
 | models | Routing, adapters and per-task budget |
 | memory, tools | SQLite, retrieval, scoped files and approvals |
+| integrations | Project task recipes and the local scheduler trigger |
 | frontend | Dependency-free bilingual operator console |
 | infrastructure, scripts, monitoring | Deployment, diagnostics and operations |
 | tests | Offline component and API acceptance tests |
 
-See [architecture](ARCHITECTURE.md), [decision record](DECISIONS.md), [current status](STATUS.md), [deployment](DEPLOYMENT.md), [test instructions](TESTING.md), [hardware planning](HARDWARE_REQUIREMENTS.md) and [security](SECURITY.md).
+See the [API and extension guide](docs/EXTENDING.md), [architecture](ARCHITECTURE.md), [decision record](DECISIONS.md), [current status](STATUS.md), [deployment](DEPLOYMENT.md), [test instructions](TESTING.md), [hardware planning](HARDWARE_REQUIREMENTS.md) and [security](SECURITY.md).

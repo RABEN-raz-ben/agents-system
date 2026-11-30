@@ -1,0 +1,368 @@
+import { el, field, panel, actions, button, facts } from "./dom.js";
+import { api, safe, t, notify } from "./app.js";
+
+export async function knowledgePage(view, { project, session, agents }) {
+  if (session.role === "viewer") {
+    view.append(
+      panel(
+        t("Knowledge access", "גישה למאגר הידע"),
+        t("An operator key is required.", "נדרש מפתח מפעיל."),
+      ),
+    );
+    return;
+  }
+  const base = "projects/" + encodeURIComponent(project);
+  const title = el("input", { required: true, maxlength: 160, dir: "auto" }),
+    content = el("textarea", { required: true, maxlength: 64000, dir: "auto" });
+  const scope = el(
+    "select",
+    {},
+    [
+      ["private", t("Private", "פרטי")],
+      ["shared", t("Shared with the team", "משותף לצוות")],
+      ["agent", t("Agent-specific", "ייעודי לסוכן")],
+    ].map(([v, s]) => el("option", { value: v }, s)),
+  );
+  const owner = el(
+    "select",
+    {},
+    agents.map((a) => el("option", { value: a.id }, a.label)),
+  );
+  const ownerField = field(t("Agent", "סוכן"), owner);
+  ownerField.hidden = true;
+  scope.onchange = () => (ownerField.hidden = scope.value !== "agent");
+  const file = el("input", {
+    type: "file",
+    accept: ".txt,.md,.csv,.json,text/plain",
+  });
+  let kind = "note",
+    editId = null;
+  file.onchange = safe(async () => {
+    const f = file.files[0];
+    if (!f) return;
+    if (f.size > 65536)
+      throw Error(t("File exceeds 64 KiB.", "הקובץ חורג מ־64 KiB."));
+    content.value = new TextDecoder("utf-8", { fatal: true }).decode(
+      await f.arrayBuffer(),
+    );
+    title.value = f.name;
+    kind = "document";
+  });
+  const save = el(
+    "button",
+    { type: "submit", class: "primary" },
+    t("Save to knowledge", "שמירה במאגר"),
+  );
+  const clearEdit = () => {
+    editId = null;
+    title.value = "";
+    content.value = "";
+    scope.value = "private";
+    scope.disabled = false;
+    owner.disabled = false;
+    ownerField.hidden = true;
+    kind = "note";
+    file.value = "";
+    file.disabled = false;
+    save.textContent = t("Save to knowledge", "שמירה במאגר");
+  };
+  const list = el("div", {}),
+    q = el("input", {
+      maxlength: 500,
+      type: "search",
+      "aria-label": t("Search knowledge", "חיפוש במאגר"),
+    });
+  const edit = (n) => {
+    editId = n.id;
+    title.value = n.title;
+    content.value = n.content;
+    scope.value = n.scope;
+    scope.disabled = true;
+    owner.value = n.owner;
+    owner.disabled = true;
+    ownerField.hidden = n.scope !== "agent";
+    kind = n.kind;
+    file.disabled = true;
+    save.textContent = t("Update item", "עדכון פריט");
+    title.focus();
+  };
+  async function refresh() {
+    const notes = await api(
+      base + "/knowledge?q=" + encodeURIComponent(q.value),
+    );
+    list.replaceChildren(
+      ...notes.map((n) =>
+        el(
+          "details",
+          { class: "note" },
+          el("summary", { dir: "auto" }, n.title + " · " + n.scope),
+          el("pre", { class: "report", dir: "auto" }, n.content),
+          actions(
+            button(t("Edit", "עריכה"), () => edit(n)),
+            session.role === "admin"
+              ? button(
+                  t("Delete item", "מחיקת פריט"),
+                  safe(async () => {
+                    if (
+                      !window.confirm(
+                        t(
+                          "Delete this knowledge item permanently?",
+                          "למחוק לצמיתות את הפריט הזה?",
+                        ) +
+                          "\n" +
+                          n.title,
+                      )
+                    )
+                      return;
+                    await api(base + "/knowledge/" + n.id + "/delete", "POST", {
+                      confirm_id: n.id,
+                    });
+                    clearEdit();
+                    await refresh();
+                  }),
+                  "danger",
+                )
+              : null,
+          ),
+        ),
+      ),
+    );
+    if (!notes.length)
+      list.append(
+        el(
+          "p",
+          { class: "muted" },
+          t("No matching items.", "לא נמצאו פריטים."),
+        ),
+      );
+  }
+  const form = el(
+    "form",
+    {
+      class: "form",
+      onsubmit: safe(async () => {
+        const data = { title: title.value, content: content.value };
+        if (editId) await api(base + "/knowledge/" + editId, "PUT", data);
+        else
+          await api(base + "/knowledge", "POST", {
+            ...data,
+            scope: scope.value,
+            owner: owner.value,
+            kind,
+          });
+        clearEdit();
+        await refresh();
+        notify(t("Saved", "נשמר"));
+      }),
+    },
+    field(t("Title", "כותרת"), title),
+    field(t("Text", "תוכן"), content),
+    field(t("Import UTF-8 text", "טעינת מסמך UTF-8"), file),
+    field(t("Visibility", "הרשאת קריאה"), scope),
+    ownerField,
+    actions(save, button(t("Clear", "ניקוי"), clearEdit)),
+  );
+  const exportBtn = button(
+    t("Export JSON", "ייצוא JSON"),
+    safe(async () => {
+      const data = await api(base + "/export"),
+        url = URL.createObjectURL(
+          new Blob([JSON.stringify(data, null, 2)], {
+            type: "application/json",
+          }),
+        );
+      const a = el("a", { href: url, download: project + "-knowledge.json" });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }),
+  );
+  view.append(
+    el(
+      "div",
+      { class: "cols" },
+      panel(
+        t("Project library", "ספריית הפרויקט"),
+        el(
+          "form",
+          { class: "actions", onsubmit: safe(refresh) },
+          q,
+          el("button", {}, t("Search", "חיפוש")),
+        ),
+        list,
+        exportBtn,
+      ),
+      panel(t("Knowledge editor", "עריכת ידע"), form),
+    ),
+  );
+  await refresh();
+}
+
+export async function operationsPage(view, { project, session, redraw }) {
+  const metric = await api("metrics");
+  const left = el(
+    "div",
+    { class: "stack" },
+    panel(
+      t("Process measurements", "מדדי התהליך"),
+      facts([
+        [t("Peak memory", "שיא זיכרון"), metric.process_peak_rss_mib + " MiB"],
+        [t("CPU time", "זמן מעבד"), metric.cpu_seconds + " s"],
+        [t("Logical CPUs", "מעבדים לוגיים"), metric.cpu_count],
+        [t("1-minute load", "עומס בדקה"), metric.load_1m],
+      ]),
+      button(t("Resample", "דגימה מחדש"), redraw),
+    ),
+  );
+  const cfg = session.models;
+  const right = el(
+    "div",
+    { class: "stack" },
+    panel(
+      t("Model configuration", "תצורת מודלים"),
+      facts([
+        [t("Default provider", "ספק ברירת מחדל"), cfg.provider],
+        [t("Local model", "מודל מקומי"), cfg.models.local],
+        [t("Role models", "מודלים לפי סוכן"), JSON.stringify(cfg.local_models)],
+        [t("Fallback", "ספק גיבוי"), cfg.fallback || "—"],
+        [t("Routing overrides", "דריסות ניתוב"), JSON.stringify(cfg.routes)],
+        [
+          t("Task timeout", "זמן למשימה"),
+          session.limits.timeout_seconds + " s",
+        ],
+        [t("Task tokens", "טוקנים למשימה"), session.limits.max_tokens],
+      ]),
+      el(
+        "p",
+        { class: "muted" },
+        t(
+          "Edit .env on the host and restart to apply model settings.",
+          "הגדרות המודל נקבעות בקובץ ‎.env ונכנסות לתוקף בהפעלה מחדש.",
+        ),
+      ),
+    ),
+  );
+  view.append(el("div", { class: "cols" }, left, right));
+  if (session.role === "viewer") return;
+  const base = "projects/" + encodeURIComponent(project) + "/files",
+    path = el("input", {
+      required: true,
+      dir: "ltr",
+      placeholder: "notes.txt",
+    });
+  const text = el("textarea", { dir: "auto", maxlength: 64000 });
+  const fileArgs = () => {
+    if (!path.reportValidity())
+      throw Error(t("Enter a file path", "יש להזין נתיב קובץ"));
+    return { path: path.value };
+  };
+  left.append(
+    panel(
+      t("Workspace files", "קובצי הפרויקט"),
+      el(
+        "div",
+        { class: "form" },
+        field(t("Relative path", "נתיב יחסי"), path),
+        field(t("Text", "תוכן"), text),
+        actions(
+          button(
+            t("Create", "יצירה"),
+            safe(async () => {
+              await api(base, "POST", { ...fileArgs(), content: text.value });
+              notify(t("File created", "הקובץ נוצר"));
+            }),
+          ),
+          button(
+            t("Read", "קריאה"),
+            safe(async () => {
+              text.value = (
+                await api(base + "/read", "POST", fileArgs())
+              ).content;
+            }),
+          ),
+          button(
+            t("Request deletion", "בקשת מחיקה"),
+            safe(async () => {
+              await api(base + "/deletion-requests", "POST", fileArgs());
+              redraw();
+            }),
+            "danger",
+          ),
+        ),
+      ),
+    ),
+  );
+  const approvals = await api(
+    "approvals?project=" + encodeURIComponent(project),
+  );
+  const rows = approvals.map((a) =>
+    el(
+      "div",
+      { class: "note" },
+      el("strong", { dir: "auto" }, a.path),
+      el("div", { class: "muted" }, a.status + " · " + a.actor),
+      a.status === "pending" && session.role === "admin"
+        ? actions(
+            ...[true, false].map((approve) =>
+              button(
+                approve
+                  ? t("Approve deletion", "אישור מחיקה")
+                  : t("Reject", "דחייה"),
+                safe(async () => {
+                  if (
+                    approve &&
+                    !window.confirm(
+                      t("Delete the bound file?", "למחוק את הקובץ המבוקש?") +
+                        "\n" +
+                        a.path,
+                    )
+                  )
+                    return;
+                  await api("approvals/" + a.id, "POST", { approve });
+                  redraw();
+                }),
+              ),
+            ),
+          )
+        : null,
+    ),
+  );
+  right.append(
+    panel(
+      t("File approvals", "אישורי קבצים"),
+      ...(rows.length
+        ? rows
+        : [
+            el(
+              "p",
+              { class: "muted" },
+              t("No requests for this project.", "אין בקשות לפרויקט הזה."),
+            ),
+          ]),
+    ),
+  );
+  if (session.role === "admin") {
+    const audit = await api("audit");
+    left.append(
+      panel(
+        t("Audit log", "יומן ביקורת"),
+        el(
+          "ol",
+          { class: "events" },
+          audit
+            .slice(0, 25)
+            .map((a) =>
+              el(
+                "li",
+                {},
+                a.action +
+                  " · " +
+                  a.actor +
+                  " · " +
+                  new Date(a.created_at).toLocaleTimeString(),
+              ),
+            ),
+        ),
+      ),
+    );
+  }
+}

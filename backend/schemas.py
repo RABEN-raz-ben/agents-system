@@ -1,0 +1,47 @@
+from typing import Annotated, Literal
+from pydantic import BaseModel, ConfigDict, Field
+
+Project = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$")]
+Short = Annotated[str, Field(min_length=1, max_length=160)]
+Content = Annotated[str, Field(min_length=1, max_length=64000)]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Job(Input):
+    project: Project = "default"
+    prompt: Annotated[str, Field(min_length=1, max_length=4000)]
+    workers: list[Short] | None = Field(default=None, min_length=1, max_length=3)
+
+
+class NoteEdit(Input):
+    title: Short
+    content: Content
+
+
+class Note(NoteEdit):
+    scope: Literal["private", "shared", "agent"] = "private"
+    owner: Short = "user"
+    kind: Literal["note", "document"] = "note"
+
+
+class FilePath(Input):
+    path: Annotated[str, Field(min_length=1, max_length=240)]
+
+
+class FileWrite(FilePath):
+    content: Content
+
+
+class Decision(Input):
+    approve: bool
+
+
+class Confirm(Input):
+    confirm_id: Short
+
+
+class Followup(Input):
+    prompt: Annotated[str, Field(min_length=1, max_length=1800)]

@@ -59,8 +59,8 @@ class ToolRegistry:
             signature = self._file_call(self.workspace.fingerprint, project, path)
             return self.store.request_file_delete(actor, project, path, signature)
 
-    def approvals(self, limit=100):
-        return self.store.approvals(limit)
+    def approvals(self, limit=100, project=None):
+        return self.store.approvals(limit, project)
 
     def decide(self, request_id, actor, role, approve):
         if role != "admin":

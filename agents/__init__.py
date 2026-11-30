@@ -25,6 +25,10 @@ class Agent:
     model: str
     max_output_tokens: int
 
+    def affinity(self, text: str) -> int:
+        folded = text.casefold()
+        return sum(word.casefold() in folded for word in self.keywords)
+
     def describe(self) -> dict:
         return {
             "id": self.id,
@@ -69,7 +73,7 @@ def _read_profiles(path: Path) -> list[Agent]:
         if not isinstance(row, dict):
             raise ValueError("Invalid agent profile")
         agent_id = _text(row.get("id"), "id", 48)
-        if not _PROFILE_ID.fullmatch(agent_id):
+        if not _PROFILE_ID.fullmatch(agent_id) or agent_id == "user":
             raise ValueError("Invalid agent id")
         tools = _strings(row.get("tools", []), "tools", 48)
         if set(tools) - {"memory.search"}:
@@ -113,11 +117,8 @@ class AgentRegistry:
         return self._agents[agent_id]
 
     def ranked(self, prompt: str) -> list[Agent]:
-        query = prompt.casefold()
         workers = (agent for agent in self._agents.values() if agent.id != "manager")
-        return sorted(workers, key=lambda agent: -sum(
-            word.casefold() in query for word in agent.keywords
-        ))
+        return sorted(workers, key=lambda agent: -agent.affinity(prompt))
 
     def describe(self) -> list[dict]:
         return [agent.describe() for agent in self._agents.values()]

@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -32,6 +33,9 @@ class MemoryTests(unittest.TestCase):
         self.addCleanup(second.close)
         self.assertEqual(second.task("first")["result"], {"answer": "ok"})
         self.assertEqual([r["id"] for r in second.tasks("a")], ["first"])
+        summary, = second.task_summaries("a")
+        self.assertEqual(summary["usage"], {"tokens": 10})
+        self.assertNotIn("result", summary)
         page = second.events("first", limit=2)
         rest = second.events("first", after=page[-1]["id"])
         self.assertEqual([r["kind"] for r in rest], ["worker.start", "status"])
@@ -40,6 +44,23 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(second.recover(), 0)
         with self.assertRaises(KeyError):
             s.events("absent")
+        with self.assertRaises(ValueError):
+            s.events("first", after=1 << 63)
+
+    def test_followup_parent_is_durable_and_bound_to_project(self):
+        s = self.store
+        s.create_task("original", "p", "question")
+        with self.assertRaises(ValueError):
+            s.create_task("next", "p", "follow-up", previous_task_id="original")
+        s.set_task("original", "completed", "answer")
+        with self.assertRaises(ValueError):
+            s.create_task("next", "other", "follow-up", previous_task_id="original")
+        with self.assertRaises(KeyError):
+            s.task("next")
+        s.create_task("next", "p", "follow-up", previous_task_id="original")
+        self.assertEqual(s.task("next")["prompt"], "follow-up")
+        self.assertEqual([item["detail"]["previous_task"] for item in s.events("next")
+                          if item["kind"] == "followup"], ["original"])
 
     def test_scope_permissions_are_applied_to_reads_updates_exports_and_search(self):
         s = self.store
@@ -127,3 +148,9 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaises(sqlite3.DatabaseError):
             Store.restore(invalid, self.directory / "unused.db")
         self.assertFalse((self.directory / "unused.db").exists())
+
+    def test_refuses_hardlinked_database_on_open(self):
+        linked = self.directory / "linked.sqlite3"
+        os.link(self.directory / "state.db", linked)
+        with self.assertRaisesRegex(ValueError, "single link"):
+            Store(linked)

@@ -1,0 +1,176 @@
+import os
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from backend.history import router as history
+from backend.knowledge import router as knowledge
+from backend.runtime import InstanceLock
+from backend.schemas import Followup, Job, Project
+from integrations.recipes import router as recipes
+from memory.store import Store
+from models import Gateway
+from monitoring.host import snapshot
+from orchestration import Engine, EngineBusy, EngineLimits
+from scripts.config import ROOT, load_env
+from security.ingress import Access, Ingress, writer
+from tools.registry import ToolRegistry
+
+
+def create_app(env=None):
+    if env is None:
+        load_env()
+        env = os.environ
+    access = Access(env)
+    data = Path(env.get("DATA_DIR", ".data")).resolve()
+    gateway = Gateway.from_env(env)
+    limits = EngineLimits(
+        max_active=int(env.get("TASK_ACTIVE", 2)),
+        max_tokens=int(env.get("TASK_TOKENS", 24000)),
+        timeout_seconds=float(env.get("TASK_TIMEOUT_SECONDS", 90)),
+    )
+
+    @asynccontextmanager
+    async def lifespan(app):
+        with InstanceLock(data):
+            store = Store(data / "workbench.sqlite3")
+            try:
+                tools = ToolRegistry(store, data / "workspace")
+                engine = Engine(store, gateway, tools, limits=limits)
+                app.state.engine, app.state.store, app.state.tools = (
+                    engine,
+                    store,
+                    tools,
+                )
+                await engine.start()
+                try:
+                    yield
+                finally:
+                    await engine.close()
+            finally:
+                store.close()
+
+    app = FastAPI(
+        title="Relay · Personal AI Workbench",
+        version="0.1.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+    app.add_middleware(Ingress, access=access)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, exc):
+        return JSONResponse(
+            {
+                "detail": "Invalid request fields",
+                "fields": [e["loc"] for e in exc.errors()][:12],
+            },
+            422,
+        )
+
+    def handler(status, detail=None):
+        async def respond(request, exc):
+            return JSONResponse({"detail": detail or str(exc)}, status)
+
+        return respond
+
+    app.add_exception_handler(ValueError, handler(422))
+    app.add_exception_handler(KeyError, handler(404, "Resource unavailable"))
+    app.add_exception_handler(PermissionError, handler(403, "Action denied"))
+    app.add_exception_handler(FileExistsError, handler(409, "File already exists"))
+    app.add_exception_handler(FileNotFoundError, handler(404, "File unavailable"))
+    app.add_exception_handler(EngineBusy, handler(429, "Task queue is full"))
+
+    @app.get("/healthz")
+    def health():
+        return {"status": "ok"}
+
+    @app.get("/api/schema", include_in_schema=False)
+    def schema():
+        if not app.openapi_schema:
+            spec = app.openapi()
+            spec.setdefault("components", {})["securitySchemes"] = {
+                "roleKey": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "description": "Personal workspace role key",
+                }
+            }
+            spec["security"] = [{"roleKey": []}]
+            spec["paths"]["/healthz"]["get"]["security"] = []
+        return app.openapi_schema
+
+    @app.get("/api/session")
+    def session(request: Request):
+        return {
+            "role": request.state.role,
+            "models": gateway.describe(),
+            "limits": asdict(limits),
+        }
+
+    @app.get("/api/agents")
+    def agents():
+        return app.state.engine.registry.describe()
+
+    @app.get("/api/tasks")
+    def tasks(
+        project: Project = "default", limit: int = Query(default=60, ge=1, le=100)
+    ):
+        return app.state.store.task_summaries(project=project, limit=limit)
+
+    @app.get("/api/tasks/{task_id}")
+    def task(task_id: str):
+        return app.state.store.task(task_id)
+
+    @app.get("/api/tasks/{task_id}/events")
+    def events(task_id: str, after: int = Query(default=0, ge=0)):
+        app.state.store.task(task_id)
+        return app.state.store.events(task_id, after=after)
+
+    @app.post("/api/tasks", status_code=202)
+    async def submit(job: Job, role: str = Depends(writer)):
+        task_id = await app.state.engine.submit(
+            job.prompt, project=job.project, workers=job.workers
+        )
+        app.state.store.audit(
+            role, "task.submit", {"id": task_id, "project": job.project}
+        )
+        return {"id": task_id}
+
+    @app.post("/api/tasks/{task_id}/followup", status_code=202)
+    async def followup(task_id: str, message: Followup, role: str = Depends(writer)):
+        previous = app.state.store.task(task_id)
+        if previous["status"] != "completed":
+            raise HTTPException(409, "Wait for the previous response")
+        new_id = await app.state.engine.submit(
+            message.prompt, project=previous["project"], history_task_id=task_id
+        )
+        app.state.store.audit(
+            role, "task.followup", {"id": new_id, "previous_task": task_id}
+        )
+        return {"id": new_id}
+
+    @app.post("/api/tasks/{task_id}/cancel")
+    async def cancel(task_id: str, role: str = Depends(writer)):
+        app.state.store.task(task_id)
+        if not await app.state.engine.cancel(task_id, owner="local"):
+            raise HTTPException(409, "Task is already terminal")
+        app.state.store.audit(role, "task.cancel", {"id": task_id})
+        return {"id": task_id, "status": "cancelled"}
+
+    @app.get("/api/metrics")
+    def metrics():
+        return snapshot()
+
+    app.include_router(history)
+    app.include_router(knowledge)
+    app.include_router(recipes)
+    app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="console")
+    return app

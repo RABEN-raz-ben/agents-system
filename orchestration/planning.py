@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 from agents import Agent, AgentRegistry
@@ -47,12 +48,25 @@ class Node:
     parent_id: str | None
     depth: int
     delegate: Node | None = None
+    focus: tuple[tuple[int, str], ...] = ()
 
     def metadata(self) -> dict:
-        return {
-            "node_id": self.id, "agent": self.agent.id,
-            "parent_id": self.parent_id, "depth": self.depth,
-        }
+        info = {"node_id": self.id, "agent": self.agent.id,
+                "parent_id": self.parent_id, "depth": self.depth}
+        if self.focus:
+            info["focus_items"] = [number for number, _ in self.focus]
+        return info
+
+
+def _assign_items(prompt: str, workers: list[Agent]) -> dict[str, list[tuple[int, str]]]:
+    assignments = {worker.id: [] for worker in workers}
+    # Divide explicit lists by specialty. Short requests use each assigned role's remit.
+    items = re.findall(r"^[ \t]*(?:[-*•]|[0-9]{1,3}[.)])[ \t]+(.+)$", prompt, re.MULTILINE)
+    if 2 <= len(items) <= 16:
+        for number, item in enumerate(items, 1):
+            worker = max(workers, key=lambda role: (role.affinity(item), -len(assignments[role.id])))
+            assignments[worker.id].append((number, item[:400]))
+    return assignments
 
 
 def plan(prompt: str, workers: list[str] | None, registry: AgentRegistry,
@@ -71,6 +85,7 @@ def plan(prompt: str, workers: list[str] | None, registry: AgentRegistry,
             raise InvalidTask("Unknown worker ID") from None
 
     # Reserve all requested root nodes; only one branch receives an optional review chain.
+    assignments = _assign_items(prompt, chosen)
     taken = {agent.id for agent in chosen} | {"manager"}
     nodes = []
     delegated = False
@@ -88,6 +103,6 @@ def plan(prompt: str, workers: list[str] | None, registry: AgentRegistry,
         for level in range(len(branch), 0, -1):
             node_id = f"worker-{index}" + ".1" * (level - 1)
             parent = "manager" if level == 1 else node_id.rsplit(".", 1)[0]
-            child = Node(node_id, branch[level - 1], parent, level, child)
+            child = Node(node_id, branch[level - 1], parent, level, child, tuple(assignments[agent.id]))
         nodes.append(child)
     return tuple(nodes)

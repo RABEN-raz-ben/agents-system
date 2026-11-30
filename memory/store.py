@@ -1,6 +1,7 @@
 """Single-instance SQLite persistence. Every mutation is a bounded transaction."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -20,8 +21,11 @@ MAX_NOTES = 256
 # Project/actor identifiers are portable URL and directory components.
 SLUG = re.compile(r"[\w][\w.-]{0,63}", re.UNICODE)
 TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
-VISIBLE = "n.project=? AND (?='user' OR n.scope='shared' OR (n.scope='agent' AND n.owner=?))"
+VISIBLE = "n.kind IN ('note','document') AND n.project=? AND (?='user' OR n.scope='shared' OR (n.scope='agent' AND n.owner=?))"
 SCHEMA = Path(__file__).with_name("schema.sql")
+
+class ActiveTaskError(ValueError):
+    """The run must reach a terminal state before deletion."""
 
 
 def now():
@@ -100,8 +104,9 @@ class Store:
             file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             fd = os.open(file, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
             try:
-                if not stat.S_ISREG(os.fstat(fd).st_mode):
-                    raise ValueError("Database must be a regular file")
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise ValueError("Database must be a regular file with a single link")
             finally:
                 os.close(fd)
         self._lock = threading.RLock()
@@ -151,13 +156,20 @@ class Store:
                                     (checked_limit(limit, 500),))
             return [decoded(r, "detail") for r in rows]
 
-    def create_task(self, task_id, project, prompt):
+    def create_task(self, task_id, project, prompt, previous_task_id=None):
         timestamp = now()
         values = (identifier(task_id), identifier(project), text_field(prompt, "prompt", 65536),
                   timestamp, timestamp)
         with self._lock, self._db:
             self._db.execute("INSERT INTO tasks VALUES(?,?,?,'queued',NULL,NULL,'{}',?,?)", values)
+            if previous_task_id is not None:
+                previous = self._db.execute(
+                    "SELECT project, status FROM tasks WHERE id=?", (previous_task_id,)).fetchone()
+                if previous is None or previous["project"] != project or previous["status"] != "completed":
+                    raise ValueError("Follow-up requires a completed task in the same project")
             self._add_event(task_id, "status", {"status": "queued"})
+            if previous_task_id is not None:
+                self._add_event(task_id, "followup", {"previous_task": previous_task_id})
             return self.task(task_id)
 
     def task(self, task_id):
@@ -171,6 +183,83 @@ class Store:
                 "SELECT * FROM tasks WHERE (? IS NULL OR project=?) ORDER BY created_at DESC LIMIT ?",
                 (project, project, checked_limit(limit, 500)))
             return [decoded(r, "result", "usage") for r in rows]
+
+    def task_summaries(self, project, limit=100):
+        """Project polling never needs to read or deserialize full report bodies."""
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT id, project, prompt, status, error, usage, created_at, updated_at
+                   FROM tasks WHERE project=? ORDER BY created_at DESC LIMIT ?""",
+                (identifier(project), checked_limit(limit, 500)))
+            return [decoded(row, "usage") for row in rows]
+
+    def history_page(self, project, before=None, limit=50):
+        """Keyset paging keeps the next page stable as newer jobs arrive or disappear."""
+        identifier(project)
+        checked_limit(limit, 100)
+        clause = ""
+        params = [project]
+        if before is not None:
+            try:
+                if not isinstance(before, str) or not 1 <= len(before) <= 2048:
+                    raise ValueError
+                raw = base64.b64decode(before + "=" * (-len(before) % 4), altchars=b"-_", validate=True)
+                parts = json.loads(raw)
+                if not isinstance(parts, list) or len(parts) != 3:
+                    raise ValueError
+                cursor_project, timestamp, key = parts
+                if cursor_project != project or not isinstance(timestamp, str) or len(timestamp) != 32:
+                    raise ValueError
+                if datetime.fromisoformat(timestamp).isoformat(timespec="microseconds") != timestamp:
+                    raise ValueError
+                identifier(key)
+            except (ValueError, TypeError, RecursionError):
+                raise ValueError("Invalid project history cursor") from None
+            clause = " AND (created_at,id)<(?,?)"
+            params.extend([timestamp, key])
+        with self._lock:
+            rows = self._db.execute(
+                f"""SELECT id,project,prompt,status,error,usage,created_at,updated_at FROM tasks
+                    WHERE project=?{clause} ORDER BY created_at DESC,id DESC LIMIT ?""",
+                [*params, limit + 1]).fetchall()
+        items = [decoded(row, "usage") for row in rows[:limit]]
+        cursor = None
+        if len(rows) > limit:
+            tail = items[-1]
+            raw = json.dumps([project, tail["created_at"], tail["id"]]).encode("utf-8")
+            cursor = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+        return {"items": items, "next_cursor": cursor}
+
+    def export_task(self, project, task_id, actor):
+        if actor not in {"admin", "operator"}:
+            raise PermissionError("An operator is required to export task data")
+        with self._lock, self._db:
+            keys = (identifier(project), identifier(task_id))
+            # The audit insert opens the transaction before either read. Missing
+            # resources roll it back, and a concurrent transition cannot split the snapshot.
+            self._audit(actor, "history.export", {"id": task_id, "project": project})
+            row = self._db.execute("SELECT * FROM tasks WHERE project=? AND id=?",
+                                   keys).fetchone()
+            task = decoded(row, "result", "usage")
+            events = self._db.execute("SELECT * FROM events WHERE task_id=? ORDER BY id", (task_id,))
+            snapshot = {"version": 1, "project": project, "task": task,
+                        "events": [decoded(event, "detail") for event in events]}
+            return snapshot
+
+    def delete_task(self, project, task_id, actor):
+        if actor != "admin":
+            raise PermissionError("An administrator is required to delete task data")
+        with self._lock, self._db:
+            keys = (identifier(project), identifier(task_id))
+            # Deleting the row and cascading its timeline are one SQLite transaction.
+            # Follow-up events on surviving children retain the ancestor's historical ID.
+            cursor = self._db.execute("""DELETE FROM tasks WHERE project=? AND id=?
+                AND status IN ('completed','failed','cancelled','interrupted')""", keys)
+            if not cursor.rowcount:
+                if self._db.execute("SELECT 1 FROM tasks WHERE project=? AND id=?", keys).fetchone():
+                    raise ActiveTaskError("Finish or cancel the task before deleting it")
+                raise KeyError("Resource unavailable")
+            self._audit(actor, "history.delete", {"id": task_id, "project": project})
 
     def set_task(self, task_id, status, result=None, error=None, usage=None):
         with self._lock, self._db:
@@ -196,7 +285,7 @@ class Store:
             self._add_event(task_id, kind, detail)
 
     def events(self, task_id, after=0, limit=200):
-        if type(after) is not int or after < 0:
+        if type(after) is not int or not 0 <= after <= (1 << 63) - 1:
             raise ValueError("Invalid event cursor")
         with self._lock:
             if not self._db.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone():
@@ -236,7 +325,9 @@ class Store:
         text_field(content, "content", 65536)
         note_id, timestamp = uuid.uuid4().hex, now()
         with self._lock, self._db:
-            count = self._db.execute("SELECT COUNT(*) FROM notes WHERE project=?", (project,)).fetchone()[0]
+            count = self._db.execute(
+                "SELECT COUNT(*) FROM notes WHERE project=? AND kind IN ('note','document')",
+                (project,)).fetchone()[0]
             if count >= MAX_NOTES:
                 raise ValueError("Project knowledge quota reached")
             self._db.execute("INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?)",
@@ -292,6 +383,48 @@ class Store:
             self._db.execute("DELETE FROM notes WHERE id=?", (note_id,))
             self._audit(actor, "knowledge.delete", {"id": note_id, "project": project})
 
+    def recipes(self, project):
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id,title,content FROM notes WHERE project=? AND kind='automation' ORDER BY title,id",
+                (identifier(project),))
+            return [decoded(row, "content") for row in rows]
+
+    def recipe(self, project, recipe_id):
+        with self._lock:
+            row = self._db.execute(
+                "SELECT id,title,content FROM notes WHERE project=? AND kind='automation' AND id=?",
+                (identifier(project), identifier(recipe_id))).fetchone()
+            return decoded(row, "content")
+
+    def save_recipe(self, project, title, content, actor, recipe_id=None):
+        project, title = identifier(project), text_field(title, "title", 256)
+        with self._lock, self._db:
+            timestamp = now()
+            if recipe_id is None:
+                count = self._db.execute("SELECT COUNT(*) FROM notes WHERE project=? AND kind='automation'",
+                                         (project,)).fetchone()[0]
+                if count >= 32:
+                    raise ValueError("Project recipe limit reached")
+                recipe_id = uuid.uuid4().hex
+                self._db.execute("INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?)",
+                                 (recipe_id, project, "private", "user", title, packed(content, 24_000),
+                                  "automation", timestamp, timestamp))
+                action = "recipe.create"
+            else:
+                self.recipe(project, recipe_id)
+                self._db.execute("UPDATE notes SET title=?,content=?,updated_at=? WHERE id=?",
+                                 (title, packed(content, 24_000), timestamp, recipe_id))
+                action = "recipe.update"
+            self._audit(actor, action, {"id": recipe_id, "project": project})
+            return self.recipe(project, recipe_id)
+
+    def delete_recipe(self, project, recipe_id, actor):
+        with self._lock, self._db:
+            self.recipe(project, recipe_id)
+            self._db.execute("DELETE FROM notes WHERE id=?", (recipe_id,))
+            self._audit(actor, "recipe.delete", {"id": recipe_id, "project": project})
+
     def request_file_delete(self, actor, project, path, fingerprint, ttl_seconds=600):
         if not 1 <= ttl_seconds <= 600:
             raise ValueError("Invalid approval lifetime")
@@ -309,11 +442,15 @@ class Store:
             row = self._db.execute("SELECT * FROM approvals WHERE id=?", (request_id,)).fetchone()
             return decoded(row, "fingerprint")
 
-    def approvals(self, limit=100):
+    def approvals(self, limit=100, project=None):
         with self._lock, self._db:
             self._db.execute("UPDATE approvals SET status='expired' WHERE status='pending' AND expires_at<=?", (now(),))
-            rows = self._db.execute("SELECT * FROM approvals ORDER BY created_at DESC LIMIT ?",
-                                    (checked_limit(limit, 500),))
+            if project is not None:
+                identifier(project)
+            rows = self._db.execute(
+                """SELECT * FROM approvals WHERE (? IS NULL OR project=?)
+                   ORDER BY status='pending' DESC, created_at DESC LIMIT ?""",
+                (project, project, checked_limit(limit, 500)))
             return [decoded(r, "fingerprint") for r in rows]
 
     def claim_delete(self, request_id, actor, approve):

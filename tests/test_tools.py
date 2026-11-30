@@ -41,7 +41,8 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(self.read(self.path)["content"], "file data")
         with self.assertRaises(KeyError):
             self.read(self.path, "b")
-        for path in ["/tmp/data.txt", "../else.txt", "nested/../c", "n//c", "a\\b", ".env", "a/.hidden/x", "d:" ]:
+        for path in ["/tmp/data.txt", "../else.txt", "nested/../c", "n//c", "a\\b", ".env",
+                     "a/.hidden/x", "d:", "rep\u202eort", "line\u2028break", "invisible\x7f"]:
             with self.subTest(path=path), self.assertRaises(ValueError):
                 self.read(path)
         with self.assertRaises(ValueError):
@@ -114,6 +115,16 @@ class ToolTests(unittest.TestCase):
         self.store.recover()
         self.assertEqual(self.store.approval(approval["id"])["status"], "interrupted")
         self.assertEqual(self.read(self.path)["content"], "file data")
+
+    def test_approval_inbox_filters_project_and_prioritizes_pending(self):
+        r = self.registry
+        pending = r.request_delete("operator", "a", self.path)
+        newest = r.request_delete("operator", "a", self.path)
+        r.decide(newest["id"], "admin", "admin", False)
+        self.create(self.path, "unrelated", "b")
+        r.request_delete("operator", "b", self.path)
+        inbox = r.approvals(limit=1, project="a")
+        self.assertEqual([row["id"] for row in inbox], [pending["id"]])
 
     def test_real_search_tool_filters_shared_context(self):
         self.store.create_note("a", "agent", "research", "exclusive", "report evidence")
