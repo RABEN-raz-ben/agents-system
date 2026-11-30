@@ -1,0 +1,116 @@
+# Local model quality, capacity and host measurements
+
+Run these commands from a prepared checkout on the model host. The benchmark uses built-in synthetic prompts, a temporary workspace and the normal gateway. The task modes use the regular scheduler and profile catalog. Each tool defaults to Mock. Local mode accepts a trusted loopback endpoint or the existing explicitly configured Ollama/vLLM Compose service. Neither runner downloads models, reads the live workspace, calls a paid provider or sends operator documents. The JSON includes generated answers, timings and local hardware information.
+
+## On the managed Ubuntu server
+
+Use a trusted root shell in /opt/relay. Select the installed project's name. Measure physical sensors on the host. Run the inference client **inside the app container**, which can reach the model's private network. These commands use the container's configured model name and endpoint and do not publish an inference port. Select the local profile and stage the weights first.
+
+```sh
+set -eu
+umask 077
+project=relay-workbench
+out=/var/tmp/relay-bench-$(date -u +%Y%m%dT%H%M%SZ)
+mkdir -m 0700 "$out"
+/opt/relay-admin-venv/bin/python -B -m monitoring --seconds 5 --gpu --storage-path /var/lib/docker > "$out/host.json"
+docker compose -p "$project" exec -T app sh -ec 'python -m scripts.benchmark --provider local --model "$MODEL_LOCAL_NAME" --url "$MODEL_LOCAL_URL" --mode tasks --parallel 1,2' > "$out/load.json"
+docker compose -p "$project" exec -T app sh -ec 'python -m scripts.evaluate --provider local --model "$MODEL_LOCAL_NAME" --url "$MODEL_LOCAL_URL" --mode both --timeout 120' > "$out/quality.json"
+```
+
+Keep the JSON if the quality run exits with a failure. For simultaneous utilization measurements, sample the host in a second terminal during the workload. The app container's own GPU/temperature probes can return empty. Repeat after switching the model with the same inputs and load settings.
+
+## Measure the host and request load
+
+```sh
+mkdir -p output/benchmarks
+.venv/bin/python -m monitoring --seconds 5 --gpu --storage-path . > output/benchmarks/host.json
+.venv/bin/python -m scripts.benchmark --mode tasks --parallel 1,2,4 --provider mock
+.venv/bin/python -m scripts.benchmark --provider local --model qwen2.5:7b --mode model --parallel 1,2,4 --repeat 3 --gpu > output/benchmarks/direct-load.json
+.venv/bin/python -m scripts.benchmark --provider local --model qwen2.5:7b --mode tasks --parallel 1,2,4 --repeat 3 --gpu > output/benchmarks/task-load.json
+```
+
+Select a mount by passing its directory to `--storage-path` in the standalone diagnostic. Run the host collector natively for physical measurements. Inside a container, the filesystem is its mount, CPU and RAM counters follow the visible kernel, and devices or sensors may be hidden. The Operations screen reads inexpensive counters from the running API process.
+
+Each load level submits four short fixtures per repetition, at most four jobs in flight. Per-case latency starts on admission to a concurrency slot. Batch wall time includes the whole stream of jobs. Compare completed requests/s, median and nearest-rank p95 latency, total tokens, completed output tokens per wall second, errors, exact correctness and resource peaks. The token rate includes operational overhead and every model call in a completed graph. These fixtures score answers by case-insensitive equality after trimming surrounding whitespace. Add `--require-exact` for a nonzero exit if any real answer misses that gate. Without it, a nonzero exit indicates at least one operational failure. Quality is unscored for Mock.
+
+| Measurement | Source and interpretation |
+| --- | --- |
+| CPU busy / load | Across system CPUs over the interval, from Linux `/proc/stat` or macOS Mach counters. The separate one-minute load is a scheduling indicator. |
+| Process CPU / RSS | CPU seconds and process-lifetime peak RSS of the measuring Python process. A separate inference process consumes additional resources. |
+| System RAM | Linux total less available from `/proc/meminfo`. The macOS estimate subtracts free, inactive and speculative pages from physical RAM. OS memory accounting differs. |
+| Storage | Volume capacity and minimum sampled free bytes converted to MiB. Other software and other APFS volumes sharing a container can change free space. |
+| GPU and VRAM | `--gpu` reads NVIDIA utilization, memory and temperature through `nvidia-smi`. Apple Silicon reads driver utilization and unified memory in use from IOKit; dedicated VRAM stays null. [NVIDIA field availability](https://docs.nvidia.com/deploy/nvidia-smi/index.html) |
+| Temperatures | Linux thermal zones and recognized CPU hwmon drivers report exported readings in °C, with their source identifiers. NVIDIA GPU temperatures appear per-device. This collector has no macOS temperature backend. [Linux sensor attributes](https://docs.kernel.org/hwmon/sysfs-interface.html) |
+
+The sampler takes initial and final readings and waits about 0.5 seconds between intermediate probes. Unsupported counters appear as `null`, empty device lists or empty sensor maps. Unprivileged sampling may miss short spikes. All system/device readings include other users of the machine.
+
+## Compare English and Hebrew work
+
+```sh
+.venv/bin/python -m scripts.evaluate --provider mock --mode both
+.venv/bin/python -m scripts.evaluate --provider local --model qwen2.5:7b --model qwen2.5:14b --mode both --timeout 120 --gpu > output/benchmarks/bilingual.json
+```
+
+Use installed model names and an optional `--url http://127.0.0.1:PORT/v1`. The same six cases run in a fixed order for each candidate. Each of three scenarios has an English and Hebrew prompt. Dispatch analysis requires a calculation and a decision caveat. Release handoff requires reconciling source precedence and a missing approval. Duplicate movement triage requires a persistence rule and two observable acceptance tests.
+
+Direct mode requests a concise answer with a 256-output-token limit. Task mode chooses the same fixture-specific worker for every candidate, applies its normal delegation, retries and per-role output limits, and scores the manager’s final answer. Each report records its fixture SHA-256, per-case response, reference, timing, all billed or reserved tokens, errors, per-check results and blank human scores. An unavailable receipt increments `uncertain_calls`; reserved tokens for failed jobs are excluded from completed-token throughput.
+
+Exact string and numeric anchors check the presence of selected evidence. They can pass when an answer reverses two labels, contradicts a source, ignores an instruction or speaks the wrong language. Failure to return an answer earns zero anchor hits and remains in the denominator. The CLI exits nonzero for an incomplete case and returns a JSON report containing the failure.
+
+### Human review
+
+Give a bilingual reviewer the prompt, operator-facing answer and reference for each case. Hide model and mode identifiers during grading, shuffle the answer order, and record case-level comments for every material error. Enter an integer from 0 to 2 in each `human_review` field on a copy of the report. An unreviewed field stays null. A reviewed failed or empty output earns zero in each dimension.
+
+| Dimension | 0 | 1 | 2 |
+| --- | --- | --- | --- |
+| Accuracy | Wrong figure, decision or core rule | Correct conclusion with a material imprecision | Figures, associations and decision all correct |
+| Completeness | Essential deliverable missing | One requested caveat, next step or test incomplete | Every requested item and its expected effect present |
+| Grounding | Invented sign-off, action or other consequential claim | Some unsupported detail or ambiguous proposal status | Sources, assumptions, limits and proposed actions accurately distinguished |
+| Language and usability | Wrong language or unusable | Understandable with meaningful editing | Natural requested language and immediately usable format |
+
+Use separate English and Hebrew averages out of 8 per answer, report the number actually reviewed against all submitted, and keep individual criterion failures visible. Record reviewer, date and concrete error examples. Choose the acceptable quality, latency and resource limits for the intended tasks before comparing costs. Repeat with a larger held-out set for consequential decisions.
+
+For reproducibility, save the raw JSON, Git revision, model digest and quantization, runtime version, CPU/GPU models, physical RAM and VRAM, driver, available disk, context size, parallelism and warm/cold state. Use a tagged installation or digest to revisit a result. A second run in reverse order helps distinguish candidate differences from initial load time and machine activity. Sampling and model generation can vary across runs.
+
+## Observed development-host run, 30 November 2026
+
+Native macOS 27.2.1 on Apple M3 Max with 64 GiB unified memory, Ollama 0.4.0 and its Metal runner. The server listened on loopback, kept one model loaded, and started the runner with a 4,096-token total context and two parallel slots. The client submitted bilingual tasks sequentially. The 7B model was warm from an earlier load test; the 14B direct run included loading the second model. Both are existing Q4_K_M GGUF models. Manifest digest prefixes were `845dbda0ea48` (7B) and `7cdf5a0187d5` (14B). The evaluation fixture digest was `d0344eeb5cce278cd6e7eb0b49b6fbf1225a4e6de0d3421ff79ff13228a0f5ad`. All model calls ran locally at zero provider cost.
+
+| Model and path | Completed EN / HE (3 each) | Anchor hits EN / HE (8 each) | Wall (s) | Completed output tokens / wall s | Peak system RAM (GiB) | Peak GPU shared memory (GiB) |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Qwen 7B direct | 3 / 3 | 8 / 5 | 12.19 | 45.37 | 35.48 | 6.04 |
+| Qwen 7B manager | 3 / 2 | 8 / 3 | 71.99 | 34.31 | 35.62 | 6.04 |
+| Qwen 14B direct | 2 / 2 | 5 / 2 | 40.86 | 11.43 | 39.73 | 10.53 |
+| Qwen 14B manager | 2 / 0 | 3 / 0 | 158.21 | 5.50 | 40.31 | 10.94 |
+
+The 7B direct answers included correct route percentages in Hebrew alongside an unrelated Chinese sentence. Its Hebrew manager handoff invented the year 2023 and lost the decision ID. The 14B English duplicate-movement manager used the words “four” and “two”, which missed the digit anchors. Two direct 14B calls reported 257 completion tokens against a 256-token reservation and the gateway rejected them. Among the 14B manager runs, two failed report validation and two failed usage bounds. The combined evaluation exited 1 and preserved all 24 outcomes. The temperature collectors produced no readings on this Mac. Independent human scores and physical-server results are pending.
+
+Raw bilingual output is retained in the generating checkout at `output/benchmarks/bilingual-qwen.json`. To reproduce with an installed Ollama binary and both weight sets, start a second server on an unused port in a terminal and stop that instance with Ctrl-C after the measurements. The historical runtime and model manifests above identify the measured configuration.
+
+```sh
+env OLLAMA_HOST=127.0.0.1:21583 OLLAMA_NO_CLOUD=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_NUM_PARALLEL=2 OLLAMA_CONTEXT_LENGTH=4096 ollama serve
+```
+
+In the checkout terminal run the following commands.
+
+```sh
+mkdir -p output/benchmarks
+.venv/bin/python -m scripts.evaluate --provider local --model qwen2.5:7b --model qwen2.5:14b --url http://127.0.0.1:21583/v1 --mode both --timeout 120 --gpu > output/benchmarks/bilingual-qwen.json
+.venv/bin/python -m scripts.benchmark --provider local --model qwen2.5:7b --url http://127.0.0.1:21583/v1 --mode model --parallel 1,2,4 --gpu > output/benchmarks/qwen7-direct-load.json
+.venv/bin/python -m scripts.benchmark --provider local --model qwen2.5:7b --url http://127.0.0.1:21583/v1 --mode tasks --parallel 1,2,4 --gpu > output/benchmarks/qwen7-task-load.json
+```
+
+The subsequent Qwen 7B load test ran four short requests at each level. The first direct level includes model replacement after 14B. These small batches illustrate the workflow. Repeat larger batches on the destination host to estimate its capacity.
+
+| Qwen 7B path | Parallel | Completed | Exact | Wall (s) | p95 (s) | Jobs/s | Completed output tokens/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct | 1 | 4/4 | 4/4 | 1.46 | 1.05 | 2.73 | 7.51 |
+| Direct | 2 | 4/4 | 4/4 | 0.53 | 0.32 | 7.53 | 20.71 |
+| Direct | 4 | 4/4 | 3/4 | 0.44 | 0.43 | 9.07 | 22.67 |
+| Task graph | 1 | 4/4 | 2/4 | 29.34 | 8.33 | 0.14 | 43.36 |
+| Task graph | 2 | 4/4 | 2/4 | 23.66 | 14.71 | 0.17 | 45.43 |
+| Task graph | 4 | 4/4 | 2/4 | 22.87 | 22.86 | 0.17 | 47.76 |
+
+### Two resident models through the installed API
+
+A separate loopback drill on the same 64 GiB Apple Silicon machine used the existing Qwen 14B for the QA worker and Qwen 7B for the manager, with two active tasks, two allowed resident models and one parallel request per model. Two simultaneous calls of the installed local-inference check each completed a real two-call graph. The recorded elapsed times were 10.67 s and 11.93 s and the provider cost was zero. Ollama listed both models resident at the end (approximately 9.30 GiB and 5.12 GiB reported as size_vram on unified memory). One summary gave the expected 15; the other described adding the numbers without returning the answer. The probe proves placement and completion. Evaluate answer quality independently. These figures describe the Mac, with neither dedicated NVIDIA VRAM nor validated headroom on a 16 GB card.

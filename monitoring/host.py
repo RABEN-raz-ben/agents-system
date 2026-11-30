@@ -1,16 +1,17 @@
-"""Bounded local measurements. GPU polling is explicit in the benchmark CLI."""
+"""Bounded local measurements, scoped to the host running this process."""
 
 import os
 import resource
 import shutil
-import subprocess
 import sys
 import time
+
+from .sensors import MIB, memory_reading, thermal_reading
 
 
 def snapshot():
     use = resource.getrusage(resource.RUSAGE_SELF)
-    scale = 1024 * 1024 if sys.platform == "darwin" else 1024
+    scale = MIB if sys.platform == "darwin" else 1024
     return {
         "cpu_seconds": round(use.ru_utime + use.ru_stime, 3),
         "process_peak_rss_mib": round(use.ru_maxrss / scale, 2),
@@ -20,22 +21,18 @@ def snapshot():
     }
 
 
-def nvidia():
-    binary = shutil.which("nvidia-smi")
-    if binary:
-        try:
-            result = subprocess.run(
-                [
-                    binary,
-                    "--query-gpu=index,name,utilization.gpu,memory.used,memory.total",
-                    "--format=csv,noheader,nounits",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=3,
-                check=True,
-            )
-            return result.stdout.strip().splitlines()
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return []
+def system_reading(storage_path="."):
+    total, used = memory_reading()
+    try:
+        disk = shutil.disk_usage(storage_path)
+        disk_total, disk_free = round(disk.total / MIB, 1), round(disk.free / MIB, 1)
+    except OSError:
+        disk_total = disk_free = None
+    return {
+        "system_ram_total_mib": total,
+        "system_used_ram_mib": used,
+        "filesystem_total_mib": disk_total,
+        "filesystem_free_mib": disk_free,
+        "sensor_temperatures_c": thermal_reading(),
+        "sample_time": time.time(),
+    }

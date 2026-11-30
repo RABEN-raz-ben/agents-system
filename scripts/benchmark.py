@@ -9,6 +9,7 @@ import math
 import os
 import platform
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -17,7 +18,7 @@ from tempfile import TemporaryDirectory
 from agents import AgentRegistry
 from memory.store import Store
 from models import Gateway, ModelError, RunBudget
-from monitoring.host import nvidia, snapshot
+from monitoring.report import measure_host, resources
 from orchestration import Engine, EngineLimits
 from tools.registry import ToolRegistry
 
@@ -41,77 +42,6 @@ def make_gateway(provider, model, url, timeout, env=None):
         "MODEL_LOCAL_URL": url, "MODEL_LOCAL_SERVICE": env.get("MODEL_LOCAL_SERVICE", ""),
         "MODEL_TIMEOUT_SECONDS": str(timeout),
     })
-
-
-def cpu_counters():
-    try:
-        fields = Path("/proc/stat").read_text().splitlines()[0].split()
-        values = list(map(int, fields[1:9]))
-        return sum(values), values[3] + values[4]
-    except (OSError, ValueError, IndexError):
-        return None
-
-
-def linux_memory():
-    try:
-        info = {}
-        for row in Path("/proc/meminfo").read_text().splitlines():
-            field, value = row.split(":", 1)
-            if field in {"MemAvailable", "MemTotal"}:
-                info[field] = int(value.split()[0]) / 1024
-        return round(info["MemTotal"] - info["MemAvailable"], 1)
-    except (OSError, KeyError, ValueError, IndexError):
-        return None
-
-
-def host_reading(gpu):
-    reading = snapshot()
-    devices = []
-    if gpu:
-        for line in nvidia():
-            try:
-                index, line = line.split(",", 1)
-                name, utilization, used, total = line.rsplit(",", 3)
-                devices.append({"index": int(index), "name": name.strip(), "utilization_pct": float(utilization),
-                                "used_mib": float(used), "total_mib": float(total)})
-            except ValueError:
-                continue
-    return {"client": reading, "system_used_ram_mib": linux_memory(),
-            "cpu": cpu_counters(), "gpus": devices}
-
-
-async def sample_host(done, samples, gpu):
-    while not done.is_set():
-        samples.append(await asyncio.to_thread(host_reading, gpu))
-        try:
-            await asyncio.wait_for(done.wait(), timeout=.5)
-        except TimeoutError:
-            continue
-
-
-def resources(samples):
-    first, last = samples[0], samples[-1]
-    cpu_pct = None
-    if first["cpu"] and last["cpu"]:
-        ticks = last["cpu"][0] - first["cpu"][0]
-        if ticks > 0:
-            cpu_pct = round((1 - (last["cpu"][1] - first["cpu"][1]) / ticks) * 100, 1)
-    devices = {}
-    for sample in samples:
-        for gpu in sample["gpus"]:
-            entry = devices.setdefault(gpu["index"], gpu.copy())
-            for field in ("utilization_pct", "used_mib"):
-                entry[field] = max(entry[field], gpu[field])
-    return {
-        "samples": len(samples),
-        "client_cpu_seconds": round(last["client"]["cpu_seconds"] - first["client"]["cpu_seconds"], 3),
-        "client_process_lifetime_peak_rss_mib": last["client"]["process_peak_rss_mib"],
-        "system_load_1m_end": last["client"]["load_1m"],
-        "system_cpu_busy_pct": cpu_pct,
-        "system_peak_used_ram_mib": max((s["system_used_ram_mib"] for s in samples
-                                         if s["system_used_ram_mib"] is not None), default=None),
-        "nvidia_observed_peaks": [devices[index] for index in sorted(devices)],
-    }
 
 
 async def one_case(case, gateway, engine, timeout):
@@ -158,35 +88,36 @@ async def one_case(case, gateway, engine, timeout):
     }
 
 
-async def workload(gateway, mode, level, repeat, timeout, gpu):
+@asynccontextmanager
+async def task_engine(gateway, mode, level, timeout):
+    if mode == "model":
+        yield None
+        return
     with TemporaryDirectory(prefix="relay-benchmark-") as tmp:
-        engine = None
-        store = None
-        if mode == "tasks":
-            store = Store(Path(tmp) / "bench.db")
+        store = Store(Path(tmp) / "bench.db")
+        try:
             engine = Engine(store, gateway, ToolRegistry(store, Path(tmp) / "files"),
                             EngineLimits(max_active=level, timeout_seconds=timeout),
                             registry=AgentRegistry.load())
             await engine.start()
+            try:
+                yield engine
+            finally:
+                await engine.close()
+        finally:
+            store.close()
+
+
+async def workload(gateway, mode, level, repeat, timeout, gpu):
+    async with task_engine(gateway, mode, level, timeout) as engine, measure_host(gpu) as samples:
         slots = asyncio.Semaphore(level)
         async def limited(case):
             async with slots:
                 return await one_case(case, gateway, engine, timeout)
 
-        done = asyncio.Event()
-        samples = [await asyncio.to_thread(host_reading, gpu)]
-        sampler = asyncio.create_task(sample_host(done, samples, gpu))
         started = time.monotonic()
-        try:
-            results = await asyncio.gather(*(limited(case) for case in CASES * repeat))
-            wall = time.monotonic() - started
-        finally:
-            done.set()
-            await sampler
-            if engine is not None:
-                await engine.close()
-                store.close()
-        samples.append(await asyncio.to_thread(host_reading, gpu))
+        results = await asyncio.gather(*(limited(case) for case in CASES * repeat))
+        wall = time.monotonic() - started
     measured = [r for r in results if r["correct"] is not None]
     times = sorted(r["wall_seconds"] for r in results)
     completed = sum(r["status"] == "completed" for r in results)
@@ -237,7 +168,7 @@ def main():
     parser.add_argument("--parallel", type=levels, default=(1, 2))
     parser.add_argument("--repeat", type=int, choices=range(1, 6), default=1)
     parser.add_argument("--timeout", type=int, choices=range(1, 301), default=90, metavar="SECONDS")
-    parser.add_argument("--gpu", action="store_true", help="Sample NVIDIA devices visible to nvidia-smi")
+    parser.add_argument("--gpu", action="store_true", help="Sample visible NVIDIA devices or Apple Silicon GPU")
     parser.add_argument("--require-exact", action="store_true",
                         help="Fail the run if any local-model fixture answer is not an exact match")
     args = parser.parse_args()

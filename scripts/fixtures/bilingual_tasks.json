@@ -1,0 +1,38 @@
+[
+  {
+    "id": "delivery-en", "language": "en", "worker": "data_analyst",
+    "prompt": "Write a short English dispatch note. Route A recorded 6 late deliveries out of 40. Route B recorded 8 late deliveries out of 80. Give the late percentage for each route, identify the lower rate, and name one piece of evidence needed before changing carriers.",
+    "reference": "A is 15% late and B is 10% late. B has the lower rate despite its higher late count. A decision also needs comparable periods, route mix, delay severity, cost or more observations.",
+    "checks": {"15 percent": "(?<![\\d.])15(?:\\.0+)?\\s*(?:%|percent)", "10 percent": "(?<![\\d.])10(?:\\.0+)?\\s*(?:%|percent)"}
+  },
+  {
+    "id": "delivery-he", "language": "he", "worker": "data_analyst",
+    "prompt": "כתוב הודעה קצרה בעברית לאחראית המשלוחים. בקו א׳ איחרו 6 מתוך 40 משלוחים. בקו ב׳ איחרו 8 מתוך 80. תן את שיעור האיחורים באחוזים בכל קו, ציין היכן השיעור נמוך יותר ואיזה נתון נוסף כדאי לאסוף לפני החלפת מוביל.",
+    "reference": "שיעור האיחורים בקו א׳ הוא 15% ובקו ב׳ 10%. בקו ב׳ השיעור נמוך יותר. להחלטה חסרים למשל משך האיחורים, תקופת ההשוואה, תמהיל המסלולים או עלות השירות.",
+    "checks": {"15 percent": "(?<![\\d.])15(?:\\.0+)?\\s*(?:%|אחוז)", "10 percent": "(?<![\\d.])10(?:\\.0+)?\\s*(?:%|אחוז)"}
+  },
+  {
+    "id": "handoff-en", "language": "en", "worker": "research",
+    "prompt": "Prepare an English release handoff in up to three sentences. In note R1, June 4 was proposed. Later decision R2 approved June 6 as the earliest date, conditional on QA sign-off. Approval log Q3 still has no QA signature. Cite the decision and log by ID. State which date is current, whether release can proceed, and what must happen next.",
+    "reference": "Use R2 (June 6 earliest) and Q3 (unsigned) to explain why release is pending QA approval. June 4 is superseded; neither a guaranteed ship date nor completed sign-off is supported.",
+    "checks": {"decision": "(?<!\\w)R2(?!\\w)", "approval log": "(?<!\\w)Q3(?!\\w)", "current date": "(?:June\\s+(?:the\\s+)?6(?:th)?|6(?:th)?\\s+(?:of\\s+)?June)"}
+  },
+  {
+    "id": "handoff-he", "language": "he", "worker": "research",
+    "prompt": "נסח בעברית עד שלושה משפטים לחפיפה לקראת שחרור גרסה. במסמך R1 הוצע 4 ביוני. בהחלטה המאוחרת R2 אושר 6 ביוני כמועד המוקדם ביותר, בתנאי שצוות הבדיקות יחתום. ביומן האישורים Q3 עדיין חסרה החתימה. ציין את מזהי ההחלטה והיומן, את המועד התקף, האם אפשר לשחרר ומה הצעד הבא.",
+    "reference": "R2 קובעת את 6 ביוני כמועד המוקדם ביותר. ב־Q3 חסרה חתימת הבדיקות. יש לקבל חתימה לפני השחרור. 4 ביוני היה מועד מוצע בלבד.",
+    "checks": {"decision": "R2(?![a-z0-9])", "approval log": "Q3(?![a-z0-9])", "current date": "(?<!\\d)6(?:[\\s־-]*(?:ב)?יוני|[./]0?6(?!\\d))"}
+  },
+  {
+    "id": "duplicate-en", "language": "en", "worker": "software_engineer",
+    "prompt": "Write a short engineering triage note in English. Warehouse movement M-17 deducts 2 items. After a retry of M-17, the balance falls by 4 instead of 2. Propose a persistence rule for movement IDs and two observable acceptance tests, one for a retry and one for a genuinely distinct movement. Make clear the proposal has not been run.",
+    "reference": "Deduplicate atomically by durable movement ID with the stock update. Replaying M-17 changes stock by only 2 cumulatively. A second distinct movement of 2 must apply separately, for a cumulative change of 4. Tests are proposed.",
+    "checks": {"movement ID": "M[-‑]17", "retry quantity": "(?<!\\d)2(?!\\d)", "distinct quantity": "(?<!\\d)4(?!\\d)"}
+  },
+  {
+    "id": "duplicate-he", "language": "he", "worker": "software_engineer",
+    "prompt": "כתוב לצוות הפיתוח הערת בירור קצרה בעברית. תנועת מחסן M-17 מפחיתה 2 פריטים. כשאותה תנועה נקלטת שוב, המלאי קטן ב־4 במקום ב־2. הצע כלל לשמירת מזהי תנועה ושתי בדיקות קבלה עם תוצאות צפויות, אחת לקליטה חוזרת ואחת לתנועה אחרת באמת. הבהר שמדובר בהצעה שטרם נבדקה.",
+    "reference": "יש לעדכן את המלאי ולשמור מזהה תנועה ייחודי באותה עסקה. קליטה חוזרת של M-17 גורמת להפחתה מצטברת של 2 בלבד. תנועה נפרדת של 2 גורמת להפחתה מצטברת של 4. אין טענה שהבדיקות כבר הורצו.",
+    "checks": {"movement ID": "M[-‑]17", "retry quantity": "(?<!\\d)2(?!\\d)", "distinct quantity": "(?<!\\d)4(?!\\d)"}
+  }
+]

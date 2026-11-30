@@ -11,6 +11,7 @@
 !monitoring/*.py
 !orchestration/*.py
 !scripts/*.py
+!scripts/fixtures/bilingual_tasks.json
 !security/*.py
 !tools/*.py
 !frontend/*.js
