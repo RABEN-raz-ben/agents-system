@@ -114,3 +114,15 @@ The subsequent Qwen 7B load test ran four short requests at each level. The firs
 ### Two resident models through the installed API
 
 A separate loopback drill on the same 64 GiB Apple Silicon machine used the existing Qwen 14B for the QA worker and Qwen 7B for the manager, with two active tasks, two allowed resident models and one parallel request per model. Two simultaneous calls of the installed local-inference check each completed a real two-call graph. The recorded elapsed times were 10.67 s and 11.93 s and the provider cost was zero. Ollama listed both models resident at the end (approximately 9.30 GiB and 5.12 GiB reported as size_vram on unified memory). One summary gave the expected 15; the other described adding the numbers without returning the answer. The probe proves placement and completion. Evaluate answer quality independently. These figures describe the Mac, with neither dedicated NVIDIA VRAM nor validated headroom on a 16 GB card.
+
+## Synthesis trials · 30 November 2026
+
+Three sequential runs on the same Apple Silicon host used the existing Qwen weights, Ollama 0.4.0 on loopback and identical six-case Hebrew/English fixtures. Each row uses one task at a time and per-model anchors include incomplete cases in the denominator. All provider costs were zero.
+
+| Variant | Qwen 7B completed | Qwen 7B anchors | Qwen 14B completed | Qwen 14B anchors |
+|---|---:|---:|---:|---:|
+| Production baseline | 5/6 | 12/16 | 3/6 | 6/16 |
+| Shorter report and manager prompts | 3/6 | 8/16 | 3/6 | 8/16 |
+| Shorter prompts, JSON mode and temperature 0.2 | 2/6 | 6/16 | 5/6 | 13/16 |
+
+Both candidates were rejected for general use after 7B completion regressed. Failures included malformed JSON, valid JSON with invalid report fields, and a 14B provider response above its token reservation. The separate report parser fix accepts valid fenced envelopes and rejects duplicate fields. It does not infer missing report fields. Raw synthetic observations were saved locally as `output/benchmarks/synthesis-baseline.json`, `synthesis-prompt-only.json` and `synthesis-candidate.json`. The highest-priority quality gate is owner-reviewed correctness and usability on representative tasks in both languages.

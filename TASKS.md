@@ -7,7 +7,8 @@
 - **TESTED** · Close scheduler admission after an unsaved outcome, surface readiness HTTP 503, recover unfinished runs on restart, and make diagnostic commands stop polling failed jobs.
 - **VERIFIED** · Repeat the isolated Chrome operator flow after the scheduler changes.
 - **TESTED** · Preserve reviewed Debian patch floors when the signed mirror moves forward. Rebuild and inventory ARM64 and AMD64. Review deployment reachability and optional inference images under M9.
-- **IN PROGRESS** · Address the bilingual manager-quality gate with local evidence (H3).
+- **TESTED** · Accept common fenced JSON report variants and reject duplicate fields. Compare two local synthesis variants on both installed models. Retain H3 as open because both variants made 7B completion worse.
+- **BLOCKED** · Qualify manager answers on a representative owner-reviewed Hebrew and English reference set. The existing synthetic anchors measure selected facts and operational completion.
 - **BLOCKED** · Repeat installer, NVIDIA inference, physical power recovery, encrypted media restore and tailnet checks on the target equipment and network.
 
 - [x] Phase 0 · Inventory and architecture decisions.

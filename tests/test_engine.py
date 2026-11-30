@@ -332,12 +332,17 @@ class ProfileTest(unittest.TestCase):
 
     def test_report_accepts_json_fence_and_rejects_non_schema(self):
         text = '{"summary":"ok","findings":[],"limitations":[]}'
-        self.assertEqual(Report.parse("```json\n" + text + "\n```").summary, "ok")
+        for opening, line_end in (("```json", "\n"), ("```JSON", "\r\n"), ("```", "\n")):
+            with self.subTest(opening=opening, line_end=line_end):
+                self.assertEqual(Report.parse(line_end.join([opening, text, "```"])).summary, "ok")
         for bad in ("", "[]", text + " extra", text.replace('"ok"', '""'),
+                    f"```json\n{text}\n```\nExtra explanation",
                     text.replace('"findings":[]', '"findings":[false]'),
                     text.replace('"ok"', '"\\ud800"'), text.replace('"ok"', '"\\u0000"')):
             with self.subTest(bad=bad), self.assertRaises(InvalidReport):
                 Report.parse(bad)
+        with self.assertRaisesRegex(InvalidReport, "Duplicate report field"):
+            Report.parse(text.replace('"summary":"ok"', '"summary":"first","summary":"second"'))
 
 
 if __name__ == "__main__":

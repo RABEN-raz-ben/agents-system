@@ -12,6 +12,13 @@ class InvalidReport(ValueError):
     pass
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise InvalidReport("Duplicate report field")
+    return fields
+
+
 def _valid_text(value, limit: int) -> bool:
     if not isinstance(value, str) or not value.strip() or len(value) > limit or "\x00" in value:
         return False
@@ -33,10 +40,13 @@ class Report:
         if not isinstance(text, str) or len(text) > 24_000:
             raise InvalidReport("Response exceeds the report limit")
         body = text.strip()
-        if body.startswith("```json\n") and body.endswith("\n```"):
-            body = body[8:-4]
+        opening, newline, rest = body.partition("\n")
+        if newline and opening.rstrip().casefold() in {"```", "```json"} and rest.endswith("\n```"):
+            body = rest[:-4]
         try:
-            fields = json.loads(body)
+            fields = json.loads(body, object_pairs_hook=_unique_fields)
+        except InvalidReport:
+            raise
         except (ValueError, RecursionError):
             raise InvalidReport("Expected one JSON report") from None
         if not isinstance(fields, dict) or set(fields) != {"summary", "findings", "limitations"}:

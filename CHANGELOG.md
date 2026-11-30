@@ -2,6 +2,8 @@
 
 ## Development hardening · 2026-11-30
 
+The report parser accepts common fenced JSON formats and rejects duplicate fields. Two local synthesis trials exposed model-specific regressions. [Quality results](BENCHMARK_GUIDE.md)
+
 API authentication now covers mounted routes, and session metadata omits the external provider's endpoint path. Compose restore locks the destination and blocks startup after incomplete publication. The scheduler reports an unavailable state when it cannot persist a task outcome. Compose checks authenticated readiness, and the local evaluators await the supervised task. Cold Docker builds accept newer signed Debian patches while verifying the reviewed minimum versions. [Verification](STATUS.md)
 
 ## Physical server preparation · 2026-11-30
