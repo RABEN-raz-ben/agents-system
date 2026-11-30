@@ -5,7 +5,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -16,7 +16,13 @@ jobs:
       - run: ./scripts/setup
       - run: .venv/bin/python -m pip check
       - run: .venv/bin/python -m unittest discover -s tests -v
-      - name: Validate resource limits for both model profiles
+      - name: Verify the host unit and render each installer plan
+        run: |
+          systemd-analyze verify infrastructure/host/relay-workbench.service
+          for profile in mock cpu gpu vllm; do
+            ./scripts/server-install --dry-run --profile "$profile"
+          done
+      - name: Validate Ollama resource limits
         run: |
           check_limits() {
             docker compose --profile cpu --profile gpu config --format json |
@@ -35,5 +41,7 @@ jobs:
           digest=$(jq -er '.result_sha256' <<< "$smoke")
           docker compose up -d --force-recreate --wait app
           .venv/bin/python -m scripts.smoke --verify-task "$task" --result-sha256 "$digest"
+      - name: Rehearse a private volume restore and return to the source
+        run: .venv/bin/python -m scripts.rehearse_restore --run
       - if: always() && steps.smoke.outcome != 'skipped'
         run: docker compose down --volumes

@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
 import time
 
@@ -18,7 +19,9 @@ from scripts.config import ROOT
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", action="store_true", help="Build and run local Docker fixtures")
-    if not parser.parse_args().run:
+    parser.add_argument("--from-revision", help="Build the source from this reviewed local Git commit")
+    args = parser.parse_args()
+    if not args.run:
         print("Use --run to build the app, create two disposable Mock projects and verify recovery.")
         return
     os.umask(0o077)
@@ -34,8 +37,10 @@ def main():
     endpoint = cmd("docker", "context", "inspect", "--format", '{{.Endpoints.docker.Host}}', capture=True).stdout.strip()
     if not endpoint.startswith("unix://"):
         parser.exit(1, "Select a local Unix-socket Docker daemon before running this drill.\n")
+    source_manifest = ROOT / "compose.yaml"
     def compose(project, *args, **kw):
-        return cmd("docker", "compose", "-p", project, *args, **kw)
+        manifest = source_manifest if project == first else ROOT / "compose.yaml"
+        return cmd("docker", "compose", "-f", str(manifest), "-p", project, *args, **kw)
 
     def connect(project):
         addr = compose(project, "port", "app", "8780", capture=True).stdout.strip()
@@ -53,8 +58,22 @@ def main():
     with TemporaryDirectory(prefix="relay-drill-") as work:
         snapshot = Path(work) / "backup"
         try:
-            compose(first, "build", "app")
-            cmd("docker", "tag", first + "-app", second + "-app")
+            if args.from_revision:
+                oid = cmd("git", "rev-parse", "--verify", "--end-of-options",
+                          args.from_revision + "^{commit}", capture=True).stdout.strip()
+                source = Path(work) / "previous"
+                source.mkdir()
+                bundle = Path(work) / "source.tar"
+                cmd("git", "archive", "--format=tar", "-o", str(bundle), oid)
+                with tarfile.open(bundle) as tar:
+                    tar.extractall(source, filter="data")
+                source_manifest = source / "compose.yaml"
+                compose(first, "build", "app")
+                compose(second, "build", "app")
+                print("Source release", oid, flush=True)
+            else:
+                compose(first, "build", "app")
+                cmd("docker", "tag", first + "-app", second + "-app")
             compose(first, "up", "--no-build", "-d", "--wait", "app")
             with connect(first) as c:
                 c.post(resource, json={**file_path, "content": file_text}).raise_for_status()
@@ -81,9 +100,11 @@ def main():
                     compose(second, "stop", "app")
                     compose(first, "up", "--no-build", "-d", "--wait", "app")
                 with connect(project) as c:
-                    ready = check(c)
-                    if not ready["scheduler"]["ready"] or ready["database"] != "readable":
-                        raise RuntimeError("Restored installation is not ready")
+                    c.get("/healthz").raise_for_status()
+                    if project == second or not args.from_revision:
+                        ready = check(c)
+                        if not ready["scheduler"]["ready"] or ready["database"] != "readable":
+                            raise RuntimeError("Restored installation is not ready")
                     result = c.get(url).raise_for_status().json()["result"]
                     file = c.post(resource + "/read", json=file_path).raise_for_status().json()
                     if hashlib.sha256(result.encode()).hexdigest() != digest or file["content"] != file_text:
@@ -91,7 +112,11 @@ def main():
             print(f"Verified target and rollback source over HTTP. Task SHA-256 {digest}")
         finally:
             for project in (second, first):
-                compose(project, "down", "--volumes", "--rmi", "local", check=False)
+                compose(project, "down", "--volumes", check=False)
+                image = project + "-app:latest"
+                if not cmd("docker", "image", "inspect", "--format", "{{.Id}}", image,
+                           capture=True, check=False).returncode:
+                    cmd("docker", "image", "rm", image)
 
 
 if __name__ == "__main__":
