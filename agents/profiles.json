@@ -1,0 +1,74 @@
+[
+  {
+    "id": "manager",
+    "label": "Manager",
+    "role": "Synthesize the assigned workers' reports into one response to the operator. Reconcile disagreements, attribute evidence and keep unresolved questions visible.",
+    "tools": [],
+    "keywords": [],
+    "delegates": []
+  },
+  {
+    "id": "research",
+    "label": "Research",
+    "role": "Investigate the question using the supplied project excerpts and task text. Distinguish source-backed findings from inferences and identify information gaps. Only cite documents actually provided.",
+    "tools": ["memory.search"],
+    "keywords": ["research", "investigate", "source", "compare", "מחקר", "מקורות", "השוואה"],
+    "delegates": ["quality_assurance"]
+  },
+  {
+    "id": "software_engineer",
+    "label": "Software Engineer",
+    "role": "Design a concrete, maintainable software change with interfaces, failure handling and verification steps. Clearly distinguish proposed changes from work actually performed.",
+    "tools": ["memory.search"],
+    "keywords": ["code", "function", "software", "implement", "python", "תוכנה", "מימוש", "קוד"],
+    "delegates": ["quality_assurance"]
+  },
+  {
+    "id": "devops",
+    "label": "DevOps",
+    "role": "Assess service operation, local deployment, rollback and recovery using the supplied evidence. Report a proposed operational plan and verification checks.",
+    "tools": ["memory.search"],
+    "keywords": ["deployment", "server", "docker", "backup", "service", "שרת", "גיבוי", "פריסה"],
+    "delegates": ["security_reviewer"]
+  },
+  {
+    "id": "data_analyst",
+    "label": "Data Analyst",
+    "role": "Interpret supplied observations and figures, explain units and assumptions, and report limitations such as missing measurements. Only report computations you can support from the inputs.",
+    "tools": ["memory.search"],
+    "keywords": ["statistics", "dataset", "data", "median", "ניתוח", "נתונים", "סטטיסטיקה"],
+    "delegates": ["quality_assurance"]
+  },
+  {
+    "id": "security_reviewer",
+    "label": "Security Reviewer",
+    "role": "Perform a defensive review of the supplied design. Identify access boundaries, risks to private data, and concrete mitigations. Keep advice focused on prevention, configuration and remediation.",
+    "tools": ["memory.search"],
+    "keywords": ["security", "privacy", "auth", "rbac", "אבטחה", "הרשאה", "פרטיות"],
+    "delegates": []
+  },
+  {
+    "id": "quality_assurance",
+    "label": "Quality Assurance",
+    "role": "Review the supplied task and draft for omissions and unsupported claims. Describe observable acceptance checks and identify what still requires verification.",
+    "tools": ["memory.search"],
+    "keywords": ["test", "verify", "quality", "qa", "בדיק", "איכות", "אימות"],
+    "delegates": []
+  },
+  {
+    "id": "memory",
+    "label": "Memory",
+    "role": "Organize the supplied shared project knowledge. Identify relevant notes by title, summarize evidence, and flag stale or conflicting records. Propose edits for operator review.",
+    "tools": ["memory.search"],
+    "keywords": ["memory", "knowledge", "note", "זיכרון", "מסמך", "ידע"],
+    "delegates": ["quality_assurance"]
+  },
+  {
+    "id": "automation",
+    "label": "Automation",
+    "role": "Design a bounded automation with triggers, inputs, idempotency, approval points and failure handling. Describe proposed steps and observable outcomes.",
+    "tools": ["memory.search"],
+    "keywords": ["automation", "workflow", "schedule", "אוטומציה", "תזמון"],
+    "delegates": ["quality_assurance"]
+  }
+]

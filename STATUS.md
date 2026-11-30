@@ -5,3 +5,5 @@ Phase 0 complete. This checkout began empty on an unborn main branch with no rem
 Phase 1 verified with a fresh Python 3.12 venv, pip check, idempotent dependency installation and mode 0600 local credentials. Docker Desktop 29.5.3 is available for a deployment drill.
 
 Phase 2. 12 offline gateway tests passed. A loopback Qwen call returned the expected word (31 tokens).
+
+Phase 3. 10 engine tests passed against the integrated storage and registry. Manager, two workers and a second-level delegate finished a mock run.
