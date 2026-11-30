@@ -59,16 +59,21 @@ def _token_value(value):
     return value
 
 
+def chat_payload(model, system, prompt, max_output, *, external):
+    """The exact JSON object submitted to the provider, also used for owner review."""
+    return {
+        "model": model, "stream": False,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        ("max_completion_tokens" if external else "max_tokens"): max_output,
+    }
+
+
 async def chat_reply(*, url, model, key, system, prompt, max_output, input_estimate,
                      timeout, transport, external):
     headers = {"Accept-Encoding": "identity"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    payload = {
-        "model": model, "stream": False,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-        ("max_completion_tokens" if external else "max_tokens"): max_output,
-    }
+    payload = chat_payload(model, system, prompt, max_output, external=external)
     try:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False,
                                      transport=transport) as client:

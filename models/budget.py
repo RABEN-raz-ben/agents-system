@@ -19,7 +19,8 @@ def usd(value: float | str | Decimal) -> Decimal:
         decimal = Decimal(str(value))
     except InvalidOperation:
         raise ValueError("Invalid USD amount") from None
-    if not decimal.is_finite() or not 0 <= decimal <= 1_000_000:
+    if (not decimal.is_finite() or not 0 <= decimal <= 1_000_000
+            or 0 < decimal < Decimal("1e-12")):
         raise ValueError("Invalid USD amount")
     return decimal
 

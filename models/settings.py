@@ -48,8 +48,15 @@ def _bounded_number(value, minimum, maximum):
 
 
 def _model(value: str):
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", value):
         raise ValueError("Invalid model identifier")
+    return value
+
+
+def _local_model(value: str):
+    value = _model(value)
+    if re.search(r"(?:^|[-._:/])cloud(?:$|[-._:/])", value, re.IGNORECASE):
+        raise ValueError("Cloud models require the external provider")
     return value
 
 
@@ -67,6 +74,7 @@ class Settings:
     output_price: Decimal
     timeout: float
     mock_delay: float
+    local_models: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None):
@@ -80,9 +88,12 @@ class Settings:
             raise ValueError("Unknown model provider")
         local_url = _endpoint(env.get("MODEL_LOCAL_URL") or "http://127.0.0.1:11434/v1",
                               local=True, service=env.get("MODEL_LOCAL_SERVICE", ""))
-        local_model = _model(env.get("MODEL_LOCAL_NAME") or "qwen2.5:3b")
-        if re.search(r"(?:^|[-:/])cloud(?:$|[-:/])", local_model, re.IGNORECASE):
-            raise ValueError("Cloud models require the external provider")
+        local_model = _local_model(env.get("MODEL_LOCAL_NAME") or "qwen2.5:3b")
+        local_overrides = json.loads(env.get("MODEL_LOCAL_MODELS") or "{}")
+        if (not isinstance(local_overrides, dict) or len(local_overrides) > 128
+                or any(not re.fullmatch(r"[a-z][a-z0-9_]{0,47}", key) for key in local_overrides)):
+            raise ValueError("Invalid agent-to-local-model mapping")
+        local_models = {key: _local_model(value) for key, value in local_overrides.items()}
         external_url = env.get("MODEL_EXTERNAL_URL", "")
         if external_url:
             external_url = _endpoint(external_url, local=False)
@@ -100,4 +111,5 @@ class Settings:
         timeout = _bounded_number(env.get("MODEL_TIMEOUT_SECONDS", 45), 0.01, 3600)
         delay = _bounded_number(env.get("MODEL_MOCK_DELAY_MS", 0), 0, 60_000) / 1_000
         return cls(provider, routes, fallback, local_url, local_model,
-                   external_url, external_model, external_key, input_price, output_price, timeout, delay)
+                   external_url, external_model, external_key, input_price, output_price, timeout, delay,
+                   local_models=local_models)

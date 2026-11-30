@@ -66,6 +66,28 @@ class ModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.simulated)
         self.assertFalse(result.estimated)
 
+    async def test_per_role_weights_and_provider_selection(self):
+        seen = []
+        def server(request):
+            seen.append(json.loads(request.content)["model"])
+            return response()
+
+        gateway = Gateway.from_env({
+            "MODEL_PROVIDER": "local", "MODEL_ROUTES": '{"qa":"mock"}',
+            "MODEL_LOCAL_NAME": "default:7b",
+            "MODEL_LOCAL_MODELS": '{"research":"qwen2.5:7b","manager":"org/leader:latest"}',
+        }, transport=httpx.MockTransport(server))
+        for role in ("manager", "research", "software_engineer", "qa"):
+            result = await gateway.generate(agent=role, system="Summarize.", prompt="Hello", budget=RunBudget())
+            if role == "qa":
+                self.assertTrue(result.simulated)
+            else:
+                self.assertEqual(result.model, seen[-1])
+        self.assertEqual(seen, ["org/leader:latest", "qwen2.5:7b", "default:7b"])
+        self.assertEqual(gateway.describe()["local_models"], {
+            "manager": "org/leader:latest", "research": "qwen2.5:7b",
+        })
+
     async def test_external_approval_and_cost_before_dispatch(self):
         requests = []
 
@@ -190,7 +212,13 @@ class ModelTests(unittest.IsolatedAsyncioTestCase):
             {"MODEL_PROVIDER": "external"},
             {**EXTERNAL, "MODEL_EXTERNAL_URL": "http://example.invalid/v1"},
             {**EXTERNAL, "MODEL_PROVIDER": "external", "MODEL_EXTERNAL_INPUT_USD_PER_MTOK": "NaN"},
+            {**EXTERNAL, "MODEL_PROVIDER": "external", "MODEL_EXTERNAL_INPUT_USD_PER_MTOK": "1e-999999999"},
             {"MODEL_LOCAL_NAME": "a:cloud"}, {"MODEL_ROUTES": '{"qa":"unknown"}'},
+            {"MODEL_LOCAL_MODELS": '[]'}, {"MODEL_LOCAL_MODELS": '{"qa":null}'},
+            {"MODEL_LOCAL_MODELS": '{"qa":"a:7b-cloud"}'},
+            {"MODEL_LOCAL_MODELS": '{"qa":"registry.CLOUD/weight"}'},
+            {"MODEL_LOCAL_MODELS": '{"qa":"invalid name"}'},
+            {"MODEL_LOCAL_MODELS": '{"../qa":"model"}'},
         ]:
             with self.subTest(env=list(env)), self.assertRaises(ValueError):
                 Gateway.from_env(env)

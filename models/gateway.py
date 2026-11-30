@@ -37,6 +37,7 @@ class Gateway:
         return {
             "provider": cfg.provider, "routes": dict(cfg.routes), "fallback": cfg.fallback,
             "models": {"mock": "deterministic-v1", "local": cfg.local_model, "external": cfg.external_model},
+            "local_models": dict(cfg.local_models),
             "external_url": cfg.external_url, "timeout_seconds": cfg.timeout,
         }
 
@@ -95,7 +96,7 @@ class Gateway:
                     reply = await mock_reply(agent, system, prompt, max_output, input_estimate, cfg.mock_delay)
                 else:
                     external = provider == "external"
-                    model = cfg.external_model if external else cfg.local_model
+                    model = cfg.external_model if external else cfg.local_models.get(agent, cfg.local_model)
                     reply = await chat_reply(
                         url=cfg.external_url if external else cfg.local_url, model=model,
                         key=cfg.external_key if external else None, system=system, prompt=prompt,
