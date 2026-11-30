@@ -8,6 +8,6 @@
 - [x] Phase 5 · Tool controls.
 - [x] Phase 6 · Operator console.
 - [x] Phase 7 · Role catalog and model integration.
-- [ ] Phase 8 · Security, metrics and backups.
+- [x] Phase 8 · Security, metrics and backups.
 - [ ] Phase 9 · Acceptance and regression tests.
 - [ ] Phase 10 · Server handover.

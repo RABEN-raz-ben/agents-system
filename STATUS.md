@@ -15,3 +15,5 @@ Phase 5. File traversal, unsafe links and raced or replayed approvals covered. T
 Phase 6. Chrome exercised Hebrew/RTL sign-in, knowledge creation, task submission, the live execution tree, recipes and English/mobile navigation. Admin, operator and viewer API paths are covered by offline tests. Full task exports and keyset-paged history are project bound.
 
 Phase 7. All nine registered roles use the bounded engine. The native model and an explicit role-to-model mapping were exercised (live and transport-level respectively). Paid provider dispatch was tested only with synthetic transport.
+
+Phase 8. Verified offline archive/restore and rejection of tampering, unsafe files, live writers and occupied destinations. Role keys stay out of Git and repeat setup preserves existing keys. Process metrics, scoped approvals and redacted action audits are available.

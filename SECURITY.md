@@ -1,0 +1,31 @@
+# Security model
+
+Relay is a private, single-owner workbench. An administrator controls the OS, environment, application code and local inference endpoint. Local users who can read that account's data or edit its profiles are inside the trust boundary.
+
+| Credential | Access |
+|---|---|
+| Viewer | Read job prompts, output, events, agents, configuration summaries and process metrics across this personal workspace |
+| Operator | Viewer capabilities plus tasks, full task exports, follow-ups, cancellation, knowledge and files, recipe execution and requests for deletion |
+| Admin | Operator capabilities plus audit review, approval decisions, confirmed terminal task, knowledge and recipe deletion |
+
+The operator and admin act for the same owner. Projects organize that owner's work and retrieval context. Use separate installations and OS accounts for different people or data owners. A viewer can read shared knowledge that appears in a task result. Private and agent-scoped notes stay out of the shared team synthesis.
+
+## Ingress and credentials
+
+Use the generated .env locally with mode 0600. Role keys are independent random bearer credentials. Rotate a compromised key in .env and restart (recreate the container if applicable). The browser keeps its key in JS memory. Requests use Authorization headers. The API returns no role keys or provider credentials. The console loads same-origin scripts, styles and images. Trusted code writes text nodes for model output. A restrictive CSP, no CORS grants, origin checks on browser mutations and an authenticated schema protect browser entry points. The API enforces input, body, rate and worker limits. Failed authentication and successful traffic have separate per-peer limits. Behind Tailscale Serve clients may share the proxy's peer address.
+
+The native launcher listens on 127.0.0.1. Docker publishes only on host loopback and uses a non-root application UID, read-only image, limited CPU/memory, dropped capabilities and a dedicated data volume. Developer and container processes have no Docker socket mount. Only the optional model service receives the GPU. Linux namespaces isolate the application container. Individual agents are data and trusted Python execution paths within a single process. Do not install arbitrary plugins or untrusted Python in that process.
+
+## Tools and inference
+
+A model returns validated text reports. Its output cannot specify a shell command, file path, HTTP destination, recipient, graph edge or tool invocation. The engine grants shared-project search to configured roles. Workspace file operations are human-operated, bound to a project root, and refuse traversal, links, special files and overwrite. Approvals bind to an exact file identity and digest, expire after ten minutes and can be consumed once. The host administrator controls the workspace directory. Verify restored files and request a fresh deletion approval after moving a database to another machine.
+
+Untrusted documents and prior replies can still influence factual answers. Always review consequential conclusions. An agent's proposed infrastructure change has no execution capability. External inference requires a separate interactive owner command, the displayed exact payload, an explicit spending ceiling and one-time confirmation. Regular tasks authorize zero external spend and zero external transfers. Unknown usage and interrupted requests consume their conservative reservation. A client-side estimate depends on server tokenization and configured prices. Use provider-side billing limits if enabling this optional command.
+
+Trust only locally controlled model services. For Ollama set OLLAMA_NO_CLOUD=1, select locally installed weights, and keep the inference port private. A loopback proxy administered by someone else can forward traffic. The optional container model service uses an internal network. The app's console bridge permits host access to its loopback-published port. Native and container privacy controls depend on trusted application code; use host egress policy when network isolation is required.
+
+## Persistence and audit
+
+The database contains prompts, replies, document text, timestamps, usage, approvals and audit events. Model keys live in the environment. Tool audits retain action metadata; knowledge and file operations commonly use the personal principal user. The audit table is local and can be modified by a database administrator. Data, model output, backup bundles and exported JSON are plaintext. Use FileVault or LUKS and encrypt removable or off-site backups. Keep the configuration and secrets in a separately protected backup. Limit storage at the volume/OS level for long-running use. Retention and tamper-evident logging are future work.
+
+Confirmed task deletion is logical removal from the live database. Derived reports in other tasks, ID-only audit/lineage records, SQLite pages, backups and prior exports can survive it.

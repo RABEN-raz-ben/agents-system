@@ -1,0 +1,234 @@
+"""Offline, verified migration of the SQLite database and private workspace.
+
+python -m scripts.archive backup DATA_DIR ARCHIVE_DIR
+python -m scripts.archive verify ARCHIVE_DIR
+python -m scripts.archive restore ARCHIVE_DIR NEW_DATA_DIR
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import stat
+from contextlib import closing, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from backend.runtime import InstanceLock
+from memory.store import SCHEMA, SCHEMA_VERSION, Store, check_version
+
+DATABASE = "workbench.sqlite3"
+MANIFEST = "manifest.json"
+DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+READ = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+CHUNK = 1024 * 1024
+
+
+def _regular(info):
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("Snapshot contains a special file, symbolic link or hard link")
+
+
+def _check_directory(path):
+    # Open the actual directory, refusing a symbolic link at the source root.
+    fd = os.open(path, DIR)
+    os.close(fd)
+
+
+@contextmanager
+def _publish(source, destination):
+    """Reserve the fresh final name then publish a complete staged directory by rename."""
+    source, destination = Path(source), Path(destination)
+    _check_directory(source)
+    destination = destination.parent.resolve() / destination.name
+    if destination.is_relative_to(source.resolve()):
+        raise ValueError("Destination must be outside the source tree")
+    if os.path.lexists(destination):
+        raise FileExistsError("Destination already exists")
+    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".relay-migration-", dir=destination.parent) as tmp:
+        staged = Path(tmp) / "payload"
+        staged.mkdir(0o700)
+        yield staged
+        # mkdir provides a portable exclusive claim, even against another migration process.
+        # An intervening writer populating this reservation causes rename to fail safely.
+        destination.mkdir(0o700)
+        try:
+            os.replace(staged, destination)
+        except BaseException:
+            try:
+                destination.rmdir()
+            except OSError:
+                pass
+            raise
+
+
+def _file(parent, name, target=None):
+    """Hash and optionally copy a regular file through its already-open parent descriptor."""
+    digest = hashlib.sha256()
+    with os.fdopen(os.open(name, READ, dir_fd=parent), "rb") as src:
+        before = os.fstat(src.fileno())
+        _regular(before)
+        sink = None
+        total = 0
+        try:
+            if target is not None:
+                sink = os.fdopen(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb")
+            while block := src.read(CHUNK):
+                digest.update(block)
+                total += len(block)
+                if sink is not None:
+                    sink.write(block)
+            if sink is not None:
+                sink.flush()
+                os.fsync(sink.fileno())
+        finally:
+            if sink is not None:
+                sink.close()
+        after = os.fstat(src.fileno())
+        if total != before.st_size or after.st_ctime_ns != before.st_ctime_ns:
+            raise ValueError("File changed during snapshot")
+    return {"bytes": total, "sha256": digest.hexdigest()}
+
+
+def _workspace(source, target=None):
+    files, directories = {}, []
+    if target is not None:
+        target.mkdir(0o700)
+
+    def visit(fd, prefix, depth):
+        if depth > 32:
+            raise ValueError("Workspace tree exceeds the supported migration depth")
+        stamp = os.fstat(fd).st_mtime_ns
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                relative = prefix / entry.name
+                location = target / relative if target is not None else None
+                info = entry.stat(follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode):
+                    directories.append(relative.as_posix())
+                    if location is not None:
+                        location.mkdir(0o700)
+                    child = os.open(entry.name, DIR, dir_fd=fd)
+                    try:
+                        visit(child, relative, depth + 1)
+                    finally:
+                        os.close(child)
+                else:
+                    _regular(info)
+                    files[relative.as_posix()] = _file(fd, entry.name, location)
+                if len(files) + len(directories) > 100_000:
+                    raise ValueError("Workspace exceeds 100,000 snapshot entries")
+        if os.fstat(fd).st_mtime_ns != stamp:
+            raise ValueError("Directory changed during snapshot")
+
+    fd = os.open(source, DIR)
+    try:
+        visit(fd, Path(), 0)
+    finally:
+        os.close(fd)
+    return {"files": files, "directories": sorted(directories)}
+
+
+def _validate_db(path):
+    """Accept the exact release schema and validate SQLite pages and references."""
+    query = "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name"
+    with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        check_version(db)
+        with closing(sqlite3.connect(":memory:")) as expected:
+            expected.executescript(SCHEMA.read_text())
+            if db.execute(query).fetchall() != expected.execute(query).fetchall():
+                raise ValueError("Database schema does not match the application release")
+        if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise ValueError("Database integrity check failed")
+        if db.execute("PRAGMA foreign_key_check").fetchone():
+            raise ValueError("Database contains invalid references")
+
+
+def _inspect(archive, target=None):
+    archive = Path(archive)
+    fd = os.open(archive, DIR)
+    try:
+        if set(os.listdir(fd)) != {DATABASE, "workspace", MANIFEST}:
+            raise ValueError("Archive has missing or unexpected entries")
+        with os.fdopen(os.open(MANIFEST, READ, dir_fd=fd), "rb") as manifest:
+            _regular(os.fstat(manifest.fileno()))
+            raw = manifest.read(32 * CHUNK + 1)
+            if len(raw) > 32 * CHUNK:
+                raise ValueError("Snapshot manifest exceeds size limit")
+            expected = json.loads(raw)
+        snapshot = {"format": 1, "schema": SCHEMA_VERSION,
+                    "database": _file(fd, DATABASE, target / DATABASE if target else None),
+                    "workspace": _workspace(archive / "workspace", target / "workspace" if target else None)}
+    finally:
+        os.close(fd)
+    if snapshot != expected:
+        raise ValueError("Archive manifest mismatch")
+    _validate_db((target or archive) / DATABASE)
+    return snapshot
+
+
+def verify(archive):
+    return _inspect(archive)
+
+
+def backup(data_dir, archive):
+    root = Path(data_dir)
+    with _publish(root, archive) as staged:
+        # Never open a linked DB sidecar or instance lock under SQLite or flock.
+        for name in [DATABASE, ".instance.lock", DATABASE+"-wal", DATABASE+"-shm", DATABASE+"-journal"]:
+            path = root / name
+            if name == DATABASE or os.path.lexists(path):
+                _regular(path.lstat())
+        with InstanceLock(root):
+            Store.restore(root / DATABASE, staged / DATABASE)
+            fd = os.open(staged, DIR)
+            try:
+                snapshot = {"format": 1, "schema": SCHEMA_VERSION, "database": _file(fd, DATABASE),
+                            "workspace": _workspace(root / "workspace", staged / "workspace")}
+            finally:
+                os.close(fd)
+        with os.fdopen(os.open(staged / MANIFEST, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
+            json.dump(snapshot, out, sort_keys=True, separators=(",", ":"))
+            out.write("\n")
+            out.flush()
+            os.fsync(out.fileno())
+        _inspect(staged)
+    return snapshot
+
+
+def restore(archive, destination):
+    with _publish(archive, destination) as staged:
+        snapshot = _inspect(archive, staged)
+    return snapshot
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Offline private workbench migration")
+    commands = parser.add_subparsers(dest="command", required=True)
+    create = commands.add_parser("backup", help="Snapshot a stopped data directory")
+    create.add_argument("data_dir")
+    create.add_argument("archive")
+    check = commands.add_parser("verify", help="Validate snapshot checksums and database")
+    check.add_argument("archive")
+    load = commands.add_parser("restore", help="Restore into a fresh data directory")
+    load.add_argument("archive")
+    load.add_argument("destination")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "backup":
+            data = backup(args.data_dir, args.archive)
+        elif args.command == "restore":
+            data = restore(args.archive, args.destination)
+        else:
+            data = verify(args.archive)
+    except (ValueError, OSError, RuntimeError, sqlite3.Error) as error:
+        parser.exit(1, f"Migration failed: {error}\n")
+    print(f"{args.command} OK • schema {data['schema']} • {len(data['workspace']['files'])} workspace files")
+
+
+if __name__ == "__main__":
+    main()
