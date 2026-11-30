@@ -1,0 +1,597 @@
+"""Host-only adapter for disposable, networkless OCI command jobs."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import selectors
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+
+_MAX_FILES = 256
+_MAX_SNAPSHOT = 4 * 1024 * 1024
+_MAX_FILE = 1024 * 1024
+_MAX_CAPTURE = 64 * 1024
+_MAX_BACKEND_LOG = 8 * 1024
+_MAX_ARTIFACT = 2 * 1024 * 1024
+_MAX_ARTIFACTS = 8
+_MIB = 1024 * 1024
+_WORKSPACE_MIB, _TMP_MIB = 24, 64
+_UID = "65532"
+_BACKEND_UID = "65533"
+_BACKEND_SCRATCH = "/tmp/relay-app"
+_BACKEND_LOG = "startup.log"
+_BACKEND_LOG_HEADING = b"\n[Generated backend stdout/stderr, untrusted]\n"
+_BROWSER_EVIDENCE = "/tmp/relay-browser-evidence"
+_PROFILES = {"python", "node", "browser", "web"}
+_IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_WHEEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.+-]{1,180}\.whl\Z")
+_EXECUTABLES = {
+    "python": "python3", "node": "node", "npm": "npm", "eslint": "eslint", "tsc": "tsc",
+}
+_SANDBOX_ENV = (
+    "HOME=/tmp", "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "TERM=dumb",
+    "PIP_CONFIG_FILE=/dev/null", "PIP_DISABLE_PIP_VERSION_CHECK=1", "npm_config_offline=true",
+    "npm_config_audit=false", "npm_config_fund=false",
+)
+_SEED = r"""
+import base64, json, os, socket, stat, sys
+from pathlib import Path, PurePosixPath
+
+memory, pids, uid, workspace_size, tmp_size, shared_source = map(int, sys.argv[1:])
+if os.geteuid() != uid:
+    raise SystemExit("unexpected execution user")
+status = dict(line.rstrip().split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
+if (int(status["CapEff"].strip(), 16) or status["NoNewPrivs"].strip() != "1"
+        or status["Seccomp"].strip() != "2"):
+    raise SystemExit("unexpected process privileges")
+limits = Path("/sys/fs/cgroup")
+quota, period = (limits / "cpu.max").read_text().split()
+if quota == "max" or int(quota) > int(period):
+    raise SystemExit("CPU quota unavailable")
+for name, bound in (("memory.max", memory), ("pids.max", pids), ("memory.swap.max", 0)):
+    value = (limits / name).read_text().strip()
+    if value == "max" or int(value) > bound:
+        raise SystemExit("resource quota unavailable")
+mounts = {}
+for line in Path("/proc/self/mountinfo").read_text().splitlines():
+    fields = line.split()
+    mounts[fields[4]] = (set(fields[5].split(",")), fields[fields.index("-") + 1])
+if "ro" not in mounts["/"][0] or any(
+    mounts[path][1] != "tmpfs" or not {"nosuid", "nodev", "noexec"} <= mounts[path][0]
+    for path in ("/workspace", "/tmp")
+):
+    raise SystemExit("unsafe workspace mounts")
+if not os.stat("/tmp").st_mode & stat.S_ISVTX:
+    raise SystemExit("temporary workspace requires sticky permissions")
+for path, bound in (("/workspace", workspace_size), ("/tmp", tmp_size), ("/dev/shm", tmp_size)):
+    volume = os.statvfs(path)
+    if volume.f_blocks * volume.f_frsize > bound:
+        raise SystemExit("workspace quota unavailable")
+if any(name != "lo" and int(Path("/sys/class/net", name, "flags").read_text(), 16) & 1
+       for _, name in socket.if_nameindex()):
+    raise SystemExit("unexpected active network interface")
+
+# A second UID may read source for a browser server. It cannot modify the tree.
+os.umask(0o022 if shared_source else 0o077)
+source = json.loads(sys.stdin.buffer.read(6 * 1024 * 1024 + 1))
+if not isinstance(source, dict) or len(source) > 264:
+    raise SystemExit("invalid workspace envelope")
+total = 0
+for name, payload in source.items():
+    path = PurePosixPath(name)
+    if path.is_absolute() or name != str(path) or any(part in (".", "..", "") for part in path.parts):
+        raise SystemExit("invalid workspace entry")
+    value = base64.b64decode(payload, validate=True)
+    total += len(value)
+    if total > 4 * 1024 * 1024 or len(value) > 1024 * 1024:
+        raise SystemExit("workspace limit exceeded")
+    target = Path("/workspace", path)
+    target.parent.mkdir(mode=0o755 if shared_source else 0o700, parents=True, exist_ok=True)
+    with target.open("xb") as output:
+        output.write(value)
+"""
+_BACKEND_LAUNCH = r"""
+import os, subprocess, sys
+from pathlib import Path
+
+root, logfile, limit, kind, name, uid = sys.argv[1:]
+if os.getuid() != int(uid) or os.access("/workspace", os.W_OK):
+    raise SystemExit("unexpected backend permission")
+scratch = Path(root)
+os.umask(0o077)
+scratch.mkdir(mode=0o700)
+os.environ.update(HOST="127.0.0.1", PORT="4173", HOME=str(scratch), TMPDIR=str(scratch), PYTHONUNBUFFERED="1")
+entry = str(Path("/workspace", name))
+program = ("python3", "-B", entry) if kind == "python" else ("node", entry)
+maximum = int(limit)
+truncated = b"[Earlier backend output discarded]\n"
+with (scratch / logfile).open("xb", buffering=0) as logs:
+    try:
+        backend = subprocess.Popen(program, cwd="/workspace", stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except OSError as error:
+        logs.write(str(error).encode("utf-8", errors="replace")[:maximum])
+        raise
+    tail = bytearray()
+    lost = False
+    with backend:
+        while chunk := backend.stdout.read1(4096):
+            tail.extend(chunk)
+            if lost or len(tail) > maximum:
+                del tail[:max(0, len(tail) - maximum + len(truncated))]
+                lost = True
+            logs.seek(0)
+            if lost:
+                logs.write(truncated)
+            logs.write(tail)
+            logs.truncate()
+    raise SystemExit(backend.returncode)
+"""
+_READ_ARTIFACT = r"""
+import os, stat, sys
+
+root, path, maximum = sys.argv[1], sys.argv[2], int(sys.argv[3])
+dirflags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
+parts = path.split("/")
+fd = os.open(root, dirflags)
+try:
+    for part in parts[:-1]:
+        next_fd = os.open(part, dirflags, dir_fd=fd)
+        os.close(fd)
+        fd = next_fd
+    file_fd = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=fd)
+    with os.fdopen(file_fd, "rb") as file:
+        before = os.fstat(file.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > maximum:
+            raise ValueError("unsafe artifact")
+        data = file.read(maximum + 1)
+        after = os.fstat(file.fileno())
+        if len(data) > maximum or len(data) != before.st_size or before.st_mtime_ns != after.st_mtime_ns:
+            raise ValueError("artifact changed or exceeded limit")
+    sys.stdout.buffer.write(data)
+finally:
+    os.close(fd)
+"""
+
+
+class SandboxError(RuntimeError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class SandboxResult:
+    exit_code: int
+    stdout: str
+    stderr: str
+    artifacts: dict[str, bytes]
+    duration_ms: int
+
+
+def _fail(code, message):
+    return SandboxError(code, message)
+
+
+def _path(value):
+    if not isinstance(value, str) or not value or len(value) > 240 or any(
+        character in "\\:\x00" or not character.isprintable() for character in value
+    ):
+        raise _fail("invalid_snapshot", "Invalid sandbox path")
+    path = PurePosixPath(value)
+    if (value != str(path) or path.is_absolute() or len(path.parts) > 12 or not path.parts
+            or any(part in {".", "..", ".git", ".env", ".relay-deps", ".relay-wheels"} for part in path.parts)):
+        raise _fail("invalid_snapshot", "Invalid sandbox path")
+    return value
+
+
+def _code_path(name, endings):
+    try:
+        return _path(name) if isinstance(name, str) and name.endswith(endings) else ""
+    except SandboxError:
+        return ""
+
+
+class ContainerSandbox:
+    def __init__(self, *, image: str, engine: str = "docker", profile: str = "web",
+                 socket_path: str | None = None):
+        if not isinstance(image, str) or not _IMAGE_ID.fullmatch(image):
+            raise _fail("sandbox_unavailable", "Set the immutable ID of a preinstalled execution image")
+        if engine not in {"docker", "podman"} or profile not in _PROFILES:
+            raise _fail("sandbox_unavailable", "Unsupported execution engine or image profile")
+        executable = shutil.which(engine)
+        if not executable:
+            raise _fail("sandbox_unavailable", "The configured container engine is unavailable")
+        self.executable = str(Path(executable).resolve())
+        self.image, self.engine, self.profile = image, engine, profile
+        self.memory_mib = 768 if profile in {"web", "browser"} else 512
+        self.pids = 128 if profile in {"web", "browser"} else 64
+        self.socket_path = None
+        if engine == "docker":
+            if socket_path is None:
+                socket_path = str(Path.home() / ".docker/run/docker.sock") if sys.platform == "darwin" else (
+                    f"/run/user/{os.getuid()}/docker.sock"
+                )
+            if not isinstance(socket_path, str) or not Path(socket_path).is_absolute() or any(
+                character in socket_path for character in ("\x00", "\n", "\r")
+            ):
+                raise _fail("sandbox_unavailable", "The Docker endpoint must be a local Unix socket")
+            self.socket_path = socket_path
+        elif socket_path is not None or sys.platform != "linux":
+            raise _fail("sandbox_unavailable", "Podman execution requires a local Linux engine")
+
+    def _command(self, argv):
+        if (not isinstance(argv, tuple) or not argv or len(argv) > 12
+                or any(not isinstance(arg, str) or not arg or "\x00" in arg for arg in argv)):
+            raise _fail("invalid_command", "Invalid command arguments")
+        try:
+            encoded_size = sum(len(arg.encode("utf-8")) for arg in argv)
+        except UnicodeEncodeError:
+            raise _fail("invalid_command", "Invalid command arguments") from None
+        if encoded_size > 12_288:
+            raise _fail("invalid_command", "Command arguments exceed the size limit")
+        program, *args = argv
+        allowed = {"python": {"python"}, "node": {"node", "npm", "eslint", "tsc"},
+                   "browser": {"browser"}, "web": set(_EXECUTABLES) | {"browser"}}
+        if program not in allowed[self.profile]:
+            raise _fail("invalid_command", "Command is outside the configured execution profile")
+        if program == "browser" and len(args) == 1:
+            try:
+                from .browser_driver import BROWSER_DRIVER
+            except ImportError:
+                raise _fail("sandbox_unavailable", "The browser runner is unavailable") from None
+            return ("python3", "-I", "-S", "-B", "-c", BROWSER_DRIVER, args[0])
+        if program == "python" and (
+            args in (["--version"], ["-m", "unittest", "discover"], ["-m", "compileall", "-q", "."])
+            or (len(args) == 1 and _code_path(args[0], (".py",)) and not args[0].startswith("-"))
+            or (len(args) == 5 and args[:4] == ["-m", "unittest", "discover", "-s"]
+                and not args[4].startswith("-") and _code_path(args[4], ("",)))
+        ):
+            return ("python3", "-B", *args)
+        if program == "node" and (
+            args == ["--version"] or
+            (len(args) in {1, 2} and (len(args) == 1 or args[0] == "--check")
+             and _code_path(args[-1], (".js", ".mjs", ".cjs")) and not args[-1].startswith("-"))
+        ):
+            return (_EXECUTABLES[program], *args)
+        if program == "npm" and args in (
+            ["--version"], ["test"], ["run", "build"],
+            ["ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"],
+        ):
+            return ("npm", *args)
+        if program == "eslint" and len(args) == 1 and _code_path(args[0], (".js", ".mjs", ".cjs")):
+            return ("eslint", "--", *args)
+        if program == "tsc" and args == ["--noEmit"]:
+            return ("tsc", "--noEmit")
+        raise _fail("invalid_command", "Command arguments are outside the execution policy")
+
+    @staticmethod
+    def _snapshot(files, wheels):
+        if not isinstance(files, dict) or len(files) > _MAX_FILES:
+            raise _fail("invalid_snapshot", "Too many workspace files")
+        snapshot = {_path(name): contents for name, contents in files.items()}
+        if wheels is not None:
+            if not isinstance(wheels, dict) or not 1 <= len(wheels) <= 8:
+                raise _fail("invalid_snapshot", "Invalid offline wheel bundle")
+            for name, contents in wheels.items():
+                if not isinstance(name, str) or not _WHEEL.fullmatch(name):
+                    raise _fail("invalid_snapshot", "Invalid offline wheel filename")
+                snapshot[f".relay-wheels/{name}"] = contents
+        if (any(not isinstance(contents, bytes) or len(contents) > _MAX_FILE for contents in snapshot.values())
+                or sum(len(contents) for contents in snapshot.values()) > _MAX_SNAPSHOT):
+            raise _fail("invalid_snapshot", "Workspace exceeds the snapshot size limit")
+        if any(str(parent) in snapshot for name in snapshot for parent in PurePosixPath(name).parents):
+            raise _fail("invalid_snapshot", "Workspace has conflicting paths")
+        encoded = {name: base64.b64encode(contents).decode("ascii") for name, contents in snapshot.items()}
+        # Emit UTF-8 directly so the input cap agrees with the validated path size.
+        return json.dumps(encoded, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+    def _cli(self, env, args, deadline, cancel=None, *, data=None, limit=_MAX_CAPTURE):
+        if self.engine == "docker":
+            prefix = (self.executable, "--host", "unix://" + self.socket_path)
+        else:
+            prefix = (self.executable, "--remote=false")
+        try:
+            return _bounded_process((*prefix, *args), env, deadline, cancel, data, limit)
+        except OSError:
+            raise _fail("sandbox_unavailable", "Could not start the local container engine") from None
+
+    @staticmethod
+    def _checked(result, message):
+        code, output, _ = result
+        if code:
+            raise _fail("sandbox_unavailable", message)
+        return output
+
+    def _preflight(self, env, deadline, cancel):
+        if self.socket_path is not None:
+            try:
+                local = stat.S_ISSOCK(Path(self.socket_path).stat().st_mode)
+            except OSError:
+                local = False
+            if not local:
+                raise _fail("sandbox_unavailable", "The configured local Docker socket is unavailable")
+        info_args = ("info", "--format", "{{json .}}") if self.engine == "docker" else ("info", "--format", "json")
+        raw = self._checked(self._cli(env, info_args, deadline, cancel),
+                            "The local container engine is unavailable")
+        try:
+            info = json.loads(raw)
+            if self.engine == "docker":
+                security = info["SecurityOptions"]
+                isolated = (any(option.startswith("name=rootless") for option in security)
+                            or (sys.platform == "darwin" and info["OperatingSystem"] == "Docker Desktop"))
+                capable = (info["OSType"] == "linux" and str(info["CgroupVersion"]) == "2"
+                           and any(option.startswith("name=seccomp,profile=builtin") for option in security)
+                           and all(info[name] is True for name in ("MemoryLimit", "SwapLimit", "CpuCfsQuota", "PidsLimit")))
+            else:
+                host = info["host"]
+                isolated = host["security"]["rootless"] is True
+                capable = (host["cgroupVersion"] == "v2" and host["security"]["seccompEnabled"] is True
+                           and {"cpu", "memory", "pids"} <= set(host["cgroupControllers"]))
+        except (TypeError, ValueError, KeyError, AttributeError):
+            isolated = capable = False
+        if not isolated or not capable:
+            raise _fail("sandbox_unavailable", "Container engine lacks required isolation or cgroup v2 limits")
+        image_info = self._checked(self._cli(env, ("image", "inspect", self.image), deadline, cancel),
+                                   "The pinned sandbox image is unavailable locally")
+        try:
+            inspected, = json.loads(image_info)
+            if inspected["Id"].removeprefix("sha256:") != self.image[7:] or inspected["Config"].get("Volumes"):
+                raise ValueError
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise _fail("sandbox_unavailable", "Execution image identity or volume policy does not match") from None
+
+    def _container_args(self, name, lifetime, *, shared_source=False):
+        size = f"{self.memory_mib}m"
+        flags = [
+            "create", "--name", name, "--label", "io.relay.sandbox=v1", "--rm", "--pull=never", "--network=none",
+            "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user", f"{_UID}:{_UID}",
+            "--cgroupns=private", "--ipc=private", "--shm-size=64m", "--cpus=1", "--memory", size,
+            "--memory-swap", size, "--pids-limit", str(self.pids), "--log-driver=none", "--stop-signal=SIGKILL",
+            "--ulimit", "core=0:0", "--ulimit", "nofile=512:512",
+            "--tmpfs", (f"/workspace:rw,nosuid,nodev,noexec,size={_WORKSPACE_MIB}m,"
+                        f"mode={'0755' if shared_source else '0700'},uid={_UID},gid={_UID}"),
+            "--tmpfs", f"/tmp:rw,nosuid,nodev,noexec,size={_TMP_MIB}m,mode=1777",
+            "--no-healthcheck", "--workdir", "/workspace", "--entrypoint", "/usr/bin/env",
+        ]
+        if self.engine == "podman":
+            flags.extend(("--read-only-tmpfs=false", "--systemd=false", "--http-proxy=false"))
+        return (*flags, self.image, "-i", *_SANDBOX_ENV, "python3", "-I", "-S", "-B", "-c",
+                "import time; time.sleep(" + str(lifetime) + ")")
+
+    @staticmethod
+    def _exec_args(name, command, *, interactive=False, dependencies=False, backend=False, detached=False):
+        options = ("-i",) if interactive else ()
+        if detached:
+            options += ("--detach",)
+        if backend:
+            options += ("--user", f"{_BACKEND_UID}:{_BACKEND_UID}")
+        deps = ("PYTHONPATH=/workspace/.relay-deps",) if dependencies else ()
+        return ("exec", *options, name, "/usr/bin/env", "-i", *_SANDBOX_ENV, *deps, *command)
+
+    def _backend_diagnostics(self, env, name, deadline, cancel, remaining):
+        heading = _BACKEND_LOG_HEADING
+        if remaining <= len(heading):
+            return b""
+        command = self._exec_args(
+            name, ("python3", "-I", "-S", "-B", "-c", _READ_ARTIFACT,
+                   _BACKEND_SCRATCH, _BACKEND_LOG, str(_MAX_BACKEND_LOG)), backend=True,
+        )
+        try:
+            status, output, _ = self._cli(env, command, min(deadline, time.monotonic() + 1),
+                                          cancel, limit=_MAX_BACKEND_LOG + 512)
+        except SandboxError as exc:
+            if exc.code == "sandbox_cancelled":
+                raise
+            return b""  # Diagnostics cannot turn an observed browser result into a sandbox failure.
+        if status or not output or len(output) > _MAX_BACKEND_LOG:
+            return b""
+        return heading + output[-(remaining - len(heading)):]
+
+    def _require_container(self, env, name, deadline, cancel):
+        data = self._checked(self._cli(env, ("container", "inspect", name), deadline, cancel),
+                             "Could not inspect the execution sandbox")
+        try:
+            info, = json.loads(data)
+            mounts = info["Mounts"] or []
+            config = info["HostConfig"]
+            if (config["Privileged"] or config["NetworkMode"] != "none"
+                    or not config["ReadonlyRootfs"] or config.get("PidMode") == "host"
+                    or any(config.get(key) for key in ("Binds", "VolumesFrom", "Devices", "DeviceRequests", "PortBindings"))
+                    or any(mount["Type"] != "tmpfs" or mount["Destination"] not in {"/workspace", "/tmp"}
+                           for mount in mounts)):
+                raise ValueError
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise _fail("sandbox_unavailable", "Engine reported an unsafe sandbox configuration") from None
+
+    def _cleanup(self, env, name):
+        deadline = time.monotonic() + 6
+        code, _, _ = self._cli(env, ("rm", "--force", "--volumes", name), deadline)
+        if code:
+            # Auto-removal can race cleanup after the independent watchdog exits.
+            status, _, stderr = self._cli(env, ("container", "inspect", name), deadline)
+            text = stderr.decode("utf-8", "replace").lower()
+            if not status or ("no such" not in text and "does not exist" not in text):
+                raise _fail("sandbox_unavailable", "Sandbox cleanup could not be verified")
+
+    def run(self, files: dict[str, bytes], argv: tuple[str, ...], *, artifacts: tuple[str, ...] = (),
+            timeout: float = 25, cancel: threading.Event | None = None,
+            wheels: dict[str, bytes] | None = None) -> SandboxResult:
+        command = self._command(argv)
+        if type(timeout) not in {int, float} or not 1 <= timeout <= 90:
+            raise _fail("invalid_command", "Invalid sandbox timeout")
+        if not isinstance(artifacts, tuple) or len(artifacts) > _MAX_ARTIFACTS:
+            raise _fail("invalid_snapshot", "Invalid artifact selection")
+        paths = tuple(_path(path) for path in artifacts)
+        if len(set(paths)) != len(paths):
+            raise _fail("invalid_snapshot", "Duplicate artifact path")
+        browser = None
+        if argv[0] == "browser":
+            from pydantic import ValidationError
+            from .browser import BrowserCheck
+
+            try:
+                browser = BrowserCheck.model_validate_json(argv[1])
+            except ValidationError:
+                raise _fail("invalid_command", "Invalid browser verification arguments") from None
+        isolated_backend = browser is not None and browser.server != "static"
+        if wheels is not None and argv[0] != "python" and not (browser and browser.server == "python"):
+            raise _fail("invalid_command", "Offline wheels are supported by the Python profile")
+        data = self._snapshot(files, wheels)
+        started = time.monotonic()
+        deadline = started + timeout
+        name = "relay-exec-" + uuid.uuid4().hex
+        with tempfile.TemporaryDirectory(prefix="relay-engine-") as config:
+            env = {"HOME": str(Path.home()), "PATH": "/usr/local/bin:/usr/bin:/bin",
+                   "LANG": "C.UTF-8", "DOCKER_CONFIG": config, "LC_ALL": "C"}
+            if sys.platform == "linux":
+                env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
+            self._preflight(env, deadline, cancel)
+            try:
+                create = self._container_args(name, int(timeout) + 10, shared_source=isolated_backend)
+                self._checked(self._cli(env, create, deadline, cancel),
+                              "Could not allocate the sandbox")
+                self._require_container(env, name, deadline, cancel)
+                self._checked(self._cli(env, ("start", name), deadline, cancel), "Could not start the sandbox")
+                seed = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", _SEED,
+                                       str(self.memory_mib * _MIB), str(self.pids), _UID,
+                                       str(_WORKSPACE_MIB * _MIB), str(_TMP_MIB * _MIB),
+                                       str(int(isolated_backend))), interactive=True)
+                self._checked(self._cli(env, seed, deadline, cancel, data=data), "Sandbox isolation check or staging failed")
+                stdout, stderr = b"", b""
+                if wheels:
+                    install = self._exec_args(
+                        name, ("python3", "-I", "-m", "pip", "--isolated", "install", "--no-index", "--no-deps",
+                               "--no-compile", "--target", "/workspace/.relay-deps", "--",
+                               *(f"/workspace/.relay-wheels/{key}" for key in wheels)))
+                    code, stdout, stderr = self._cli(env, install, deadline, cancel)
+                    if code:
+                        return SandboxResult(code, _text(stdout), _text(stderr), {},
+                                             round((time.monotonic() - started) * 1000))
+                if isolated_backend:
+                    app = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", _BACKEND_LAUNCH,
+                                                _BACKEND_SCRATCH, _BACKEND_LOG, str(_MAX_BACKEND_LOG),
+                                                browser.server, browser.entry, _BACKEND_UID),
+                                          dependencies=bool(wheels), backend=True, detached=True)
+                    self._checked(self._cli(env, app, deadline, cancel), "Could not launch the isolated backend")
+                    command = (*command, "attach-isolated-server")
+                code, work_out, work_err = self._cli(
+                    env, self._exec_args(name, command, dependencies=bool(wheels) and browser is None), deadline, cancel,
+                    limit=_MAX_CAPTURE - len(stdout) - len(stderr),
+                )
+                live = self._cli(env, ("container", "inspect", "--format", "{{.State.Running}}", name), deadline, cancel)
+                if live[0] or live[1].strip() != b"true":
+                    raise _fail("sandbox_unavailable", "Sandbox stopped before the command result could be verified")
+                captured = {}
+                remaining = _MAX_ARTIFACT
+                browser_report = {}
+                if code == 0:
+                    if browser is not None:
+                        try:
+                            decoded = json.loads(work_out)
+                            if isinstance(decoded, dict):
+                                browser_report = decoded
+                        except ValueError:
+                            pass  # The browser verifier rejects malformed evidence.
+                        if browser_report.get("screenshot") is False:
+                            paths = tuple(path for path in paths if path != "preview.png")
+                    for path in paths:
+                        root = _BROWSER_EVIDENCE if browser is not None and path == "preview.png" else "/workspace"
+                        reader = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", _READ_ARTIFACT,
+                                                        root, path, str(remaining)))
+                        result = self._cli(
+                            env, reader, deadline, cancel, limit=remaining + 4096,
+                        )
+                        if result[0] or len(result[1]) > remaining:
+                            raise _fail("invalid_snapshot", "Requested artifact is unavailable or unsafe")
+                        captured[path] = result[1]
+                        remaining -= len(result[1])
+                if isolated_backend and browser_report.get("passed") is not True:
+                    remaining = _MAX_CAPTURE - len(stdout) - len(stderr) - len(work_out) - len(work_err)
+                    work_err += self._backend_diagnostics(env, name, deadline, cancel, remaining)
+                return SandboxResult(code, _text(stdout + work_out), _text(stderr + work_err), captured,
+                                     round((time.monotonic() - started) * 1000))
+            finally:
+                self._cleanup(env, name)
+
+
+def _text(data):
+    return data.decode("utf-8", errors="replace")
+
+
+def _bounded_process(argv, env, deadline, cancel, data, maximum):
+    """Drain stdout and stderr concurrently and discard the process on hard bounds."""
+    def remaining():
+        if cancel is not None and cancel.is_set():
+            raise _fail("sandbox_cancelled", "Sandbox execution cancelled")
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise _fail("sandbox_timeout", "Sandbox deadline reached")
+        return left
+
+    remaining()
+    chunks = {1: bytearray(), 2: bytearray()}
+    pending = memoryview(data) if data is not None else None
+    with selectors.DefaultSelector() as selector, subprocess.Popen(
+        argv, env=env, cwd="/", stdin=subprocess.PIPE if pending is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+    ) as process:
+        try:
+            for stream, index in ((process.stdout, 1), (process.stderr, 2)):
+                os.set_blocking(stream.fileno(), False)
+                selector.register(stream, selectors.EVENT_READ, index)
+            if pending:
+                os.set_blocking(process.stdin.fileno(), False)
+                selector.register(process.stdin, selectors.EVENT_WRITE, 0)
+            elif process.stdin is not None:
+                process.stdin.close()
+            while selector.get_map():
+                left = remaining()
+                for ready, _ in selector.select(min(left, 0.1) if cancel is not None else left):
+                    stream, index = ready.fileobj, ready.data
+                    try:
+                        if index == 0:
+                            sent = os.write(stream.fileno(), pending[:8192])
+                            pending = pending[sent:]
+                            if pending:
+                                continue
+                        else:
+                            read = os.read(stream.fileno(), 8192)
+                            if read:
+                                if len(chunks[1]) + len(chunks[2]) + len(read) > maximum:
+                                    raise _fail("sandbox_output_limit", "Sandbox output exceeded the limit")
+                                chunks[index].extend(read)
+                                continue
+                    except BlockingIOError:
+                        continue
+                    except BrokenPipeError:
+                        pass
+                    selector.unregister(stream)
+                    stream.close()
+            while process.poll() is None:
+                left = remaining()
+                try:
+                    process.wait(timeout=min(left, 0.1) if cancel is not None else left)
+                except subprocess.TimeoutExpired:
+                    pass
+            return process.returncode, bytes(chunks[1]), bytes(chunks[2])
+        finally:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait()

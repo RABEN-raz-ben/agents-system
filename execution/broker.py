@@ -1,0 +1,362 @@
+"""Host-only authorizer for disposable software engineering operations."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import threading
+import time
+import uuid
+
+from pydantic import Field, ValidationError
+
+from .dependencies import ApprovedDependencies
+from .source_index import dependencies as inspect_dependencies, search
+from .protocol import (
+    Candidate, Envelope, ExecutionError, FRAME_LIMIT, MAX_PROJECT_BYTES, Strict, VERSION,
+    apply_edits, digest, encode, fingerprint, source_path,
+)
+
+# Model-generated file edits are applied to a candidate snapshot, never to the managed source.
+_WORKSPACE_OPS = frozenset({
+    "files.list", "files.read", "files.write", "files.patch", "files.diff", "files.import",
+    "code.search", "code.dependencies", "git.status", "git.diff", "git.branch",
+    "git.commit", "git.worktree",
+})
+_TICKET_TTL = 900
+
+
+class Verify(Candidate):
+    browser: dict
+    build_outputs: list[str] = Field(default_factory=list, max_length=8)
+
+
+class Terminal(Strict):
+    argv: list[str] = Field(min_length=1, max_length=8)
+    artifacts: list[str] = Field(default_factory=list, max_length=8)
+    worktree: str | None = None
+
+
+class BrowserCommand(Strict):
+    check: dict
+    worktree: str | None = None
+
+
+class Broker:
+    def __init__(self, root, sandbox, delivery, *, workspace_factory=None, browser=None, dependencies=ApprovedDependencies):
+        if workspace_factory is None:
+            from .workspace import ProjectWorkspace
+            workspace_factory = ProjectWorkspace
+        if browser is None:
+            from .browser import check_browser
+            browser = check_browser
+        self.root = Path(root)
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.root.is_symlink() or stat.S_IMODE(self.root.stat().st_mode) & 0o077:
+            raise ValueError("The broker data directory must be private and cannot be a symlink")
+        self.sandbox = sandbox
+        self.delivery = delivery
+        self.workspace_factory = workspace_factory
+        self.browser = browser
+        self.dependencies = dependencies
+        self._locks = tuple(threading.Lock() for _ in range(16))
+        self._tickets_lock = threading.Lock()
+        self._tickets = {}
+
+    def dispatch(self, project, operation, args, *, cancel=None):
+        envelope = Envelope(version=VERSION, project=project, operation=operation, arguments=args)
+        key = digest(envelope.project.encode())
+        with self._locks[int(key[:2], 16) % len(self._locks)]:
+            if cancel is not None and cancel.is_set():
+                raise ExecutionError("cancelled", "The broker request was cancelled")
+            return self._dispatch(key, project, operation, envelope.arguments, cancel)
+
+    def _dispatch(self, key, project, operation, args, cancel):
+        if operation == "probe":
+            return {"version": VERSION}
+        if operation == "engineering.deliver":
+            return self._deliver(project, args)
+        deps = self.dependencies(self.root / "dependencies" / key)
+        if operation == "dependency.fetch":
+            if set(args) != {"url", "sha256", "confirmation"}:
+                raise ExecutionError("invalid_arguments", "Provide the approved URL, digest and confirmation")
+            return deps.fetch(**args)
+        workspace = self.workspace_factory(self.root / "projects" / key)
+        if operation in _WORKSPACE_OPS:
+            return workspace.invoke(operation, args)
+        if operation == "browser.check":
+            from .browser import BrowserCheck
+
+            value = BrowserCommand.model_validate(args)
+            check = BrowserCheck.model_validate(value.check)
+            wheels = (deps.wheels() or None) if check.server == "python" else None
+            receipt, screenshot = self.browser(self.sandbox, workspace.snapshot(worktree=value.worktree), check,
+                                               wheels=wheels, cancel=cancel)
+            if screenshot:
+                receipt["screenshot"] = self.delivery.publish_screenshot(project, screenshot)
+            return receipt
+        if operation == "artifact.export":
+            if set(args) - {"worktree"}:
+                raise ExecutionError("invalid_arguments", "Invalid source export request")
+            return self.delivery.publish(project, workspace.snapshot(worktree=args.get("worktree")), entry=None)
+        if operation == "terminal.run":
+            value = Terminal.model_validate(args)
+            if value.argv[0] == "browser":
+                raise ExecutionError("capability_denied", "Browser verification requires the typed browser strategy")
+            for path in value.artifacts:
+                source_path(path)
+            wheels = (deps.wheels() or None) if value.argv[0] == "python" else None
+            result = self.sandbox.run(workspace.snapshot(worktree=value.worktree), tuple(value.argv),
+                                      artifacts=tuple(value.artifacts), timeout=22, cancel=cancel, wheels=wheels)
+            receipt = self._command_receipt(value.argv, result)
+            if result.artifacts and result.exit_code == 0:
+                receipt["delivery"] = self.delivery.publish(project, result.artifacts)
+            return receipt
+        if operation == "engineering.inspect":
+            if set(args) - {"worktree"}:
+                raise ExecutionError("invalid_arguments", "Invalid workspace inspection request")
+            return self._inspect(workspace.snapshot(worktree=args.get("worktree")), deps)
+        if operation == "engineering.verify":
+            value = Verify.model_validate(args)
+            files = workspace.snapshot(worktree=value.worktree)
+            wheels = deps.wheels()
+            if self._base(files, wheels) != value.base:
+                raise ExecutionError("conflict", "Source files or approved dependencies changed during the run")
+            return self._verify(project, apply_edits(files, value.edits), value.browser, value.build_outputs, wheels, cancel)
+        raise ExecutionError("capability_denied", "The execution capability is unavailable")
+
+    @staticmethod
+    def _base(files, wheels):
+        return digest((fingerprint(files) + fingerprint(wheels)).encode())
+
+    def _inspect(self, files, deps):
+        wheels = deps.wheels()
+        manifest = []
+        remaining = 6000
+        for name, data in sorted(files.items()):
+            row = {"path": name, "sha256": digest(data), "bytes": len(data)}
+            if remaining > 0:
+                preview = data[:min(1200, remaining)]
+                try:
+                    row["excerpt"] = preview.decode("utf-8")
+                    remaining -= len(preview)
+                except UnicodeError:
+                    pass
+            manifest.append(row)
+        return {"base": self._base(files, wheels), "files": manifest, "wheels": list(wheels),
+                "symbols": search(files, "*", "symbol")["matches"][:24],
+                "dependencies": inspect_dependencies(files)["manifests"][:8]}
+
+    @staticmethod
+    def _command_receipt(argv, result):
+        return {"id": uuid.uuid4().hex, "argv": list(argv), "exit_code": result.exit_code,
+                "duration_ms": result.duration_ms, "stdout": result.stdout[-4000:], "stderr": result.stderr[-4000:],
+                "outputs": {path: digest(data) for path, data in result.artifacts.items()}}
+
+    def _verify(self, project, files, raw_browser, build_outputs, wheels, cancel):
+        from .browser import BrowserCheck
+
+        browser = BrowserCheck.model_validate(raw_browser)
+        outputs = tuple(source_path(path) for path in build_outputs)
+        if (len(set(outputs)) != len(outputs) or any(not path.startswith("dist/") for path in outputs)
+                or set(outputs).intersection(files)):
+            raise ExecutionError("invalid_artifacts", "Build outputs must be new and confined to dist")
+        commands = []
+        if any(path.endswith(".py") for path in files):
+            commands.append(("python", "-m", "compileall", "-q", "."))
+            if any(Path(path).name.startswith("test_") and path.endswith(".py") for path in files):
+                commands.append(("python", "-m", "unittest", "discover"))
+        scripts = [path for path in sorted(files) if path.endswith((".js", ".mjs"))]
+        if len(scripts) > 8:
+            raise ExecutionError("limit", "Candidate has too many JavaScript files for this verification profile")
+        commands.extend(("node", "--check", path) for path in scripts)
+        try:
+            package = json.loads(files.get("package.json", b"{}"))
+        except (ValueError, UnicodeError, RecursionError):
+            package = {}
+        package_scripts = package.get("scripts", {}) if isinstance(package, dict) else {}
+        if isinstance(package_scripts, dict) and package_scripts.get("test"):
+            commands.append(("npm", "test"))
+        if outputs or isinstance(package_scripts, dict) and package_scripts.get("build"):
+            commands.append(("npm", "run", "build"))
+        receipts = []
+        for argv in commands:
+            expected = outputs if argv == ("npm", "run", "build") else ()
+            try:
+                result = self.sandbox.run(files, argv, artifacts=expected, timeout=16, cancel=cancel,
+                                          wheels=(wheels or None) if argv[0] == "python" else None)
+            except RuntimeError as error:
+                if expected and getattr(error, "code", None) == "invalid_snapshot":
+                    return {"ok": False, "commands": receipts, "browser": None,
+                            "error": "Requested build outputs are missing or unsafe"}
+                raise
+            receipts.append(self._command_receipt(argv, result))
+            if result.exit_code:
+                return {"ok": False, "commands": receipts, "browser": None}
+            if expected:
+                if set(result.artifacts) != set(expected):
+                    return {"ok": False, "commands": receipts, "browser": None, "error": "missing_build_outputs"}
+                files.update(result.artifacts)
+                if sum(map(len, files.values())) > MAX_PROJECT_BYTES:
+                    raise ExecutionError("limit", "The built project exceeds the snapshot size limit")
+        browser_result, screenshot = self.browser(
+            self.sandbox, files, browser, wheels=(wheels or None) if browser.server == "python" else None, cancel=cancel,
+        )
+        response = {"ok": browser_result["passed"], "commands": receipts, "browser": browser_result}
+        if not response["ok"]:
+            return response
+        with self._tickets_lock:
+            self._prune_tickets()
+            if len(self._tickets) >= 8:
+                raise ExecutionError("limit", "The broker verification queue is full")
+            ticket = uuid.uuid4().hex
+            entry = browser.entry.removeprefix("./").strip("/")
+            entry = (f"{entry}/index.html" if entry != "." else "index.html") if browser.server == "static" else None
+            self._tickets[ticket] = (time.monotonic() + _TICKET_TTL, project, files, entry, screenshot)
+        return dict(response, ticket=ticket, source_sha256=fingerprint(files))
+
+    def _prune_tickets(self):
+        now = time.monotonic()
+        for key in tuple(self._tickets):
+            if self._tickets[key][0] <= now:
+                del self._tickets[key]
+
+    def _deliver(self, project, args):
+        if (set(args) != {"ticket"} or not isinstance(args.get("ticket"), str)
+                or re.fullmatch(r"[0-9a-f]{32}", args["ticket"]) is None):
+            raise ExecutionError("invalid_arguments", "A verified candidate ticket is required")
+        with self._tickets_lock:
+            self._prune_tickets()
+            record = self._tickets.get(args["ticket"])
+            if record is None or record[1] != project:
+                raise ExecutionError("review_expired", "The candidate needs fresh sandbox verification")
+            if len(record) == 3:
+                return record[2]
+            deadline, owner, files, entry, screenshot = record
+            result = self.delivery.publish(project, files, entry=entry, screenshot=screenshot)
+            result["source_sha256"] = fingerprint(files)
+            self._tickets[args["ticket"]] = (deadline, owner, result)
+            return result
+
+
+class UnixBroker:
+    def __init__(self, broker):
+        self.broker = broker
+        self._slots = asyncio.Semaphore(2)
+        self._connections = set()
+
+    async def handle(self, reader, writer):
+        if len(self._connections) >= 8:
+            writer.close()
+            return
+        task = asyncio.current_task()
+        self._connections.add(task)
+        work = disconnected = None
+        cancelled = threading.Event()
+        try:
+            async with asyncio.timeout(4):
+                payload = await reader.readline()
+                if not payload.endswith(b"\n"):
+                    return
+                request = Envelope.model_validate_json(payload)
+            async with self._slots:
+                work = asyncio.create_task(asyncio.to_thread(
+                    self.broker.dispatch, request.project, request.operation, request.arguments, cancel=cancelled,
+                ))
+                disconnected = asyncio.create_task(reader.read(1))
+                await asyncio.wait((work, disconnected), return_when=asyncio.FIRST_COMPLETED)
+                if disconnected.done():
+                    cancelled.set()
+                    return
+                reply = {"version": VERSION, "result": work.result()}
+        except (ValidationError, ValueError, TypeError, RecursionError, TimeoutError):
+            reply = {"version": VERSION, "error": {"code": "invalid_arguments", "message": "Invalid broker request"}}
+        except (ExecutionError, KeyError, PermissionError, OSError, RuntimeError) as error:
+            # Only structured broker and sandbox errors carry public messages.
+            code = error.code if hasattr(error, "code") else "execution_failed"
+            message = str(error) if hasattr(error, "code") else "The broker operation could not be completed"
+            reply = {"version": VERSION, "error": {"code": code, "message": message}}
+        finally:
+            if isinstance(disconnected, asyncio.Task):
+                disconnected.cancel()
+            if work is not None and (cancelled.is_set() or not work.done()):
+                cancelled.set()
+                await asyncio.gather(work, return_exceptions=True)
+            # The disconnect path returns without writing a reply.
+            if cancelled.is_set() or "reply" not in locals():
+                writer.close()
+                self._connections.discard(task)
+        if "reply" not in locals() or cancelled.is_set():
+            return
+        try:
+            async with asyncio.timeout(4):
+                try:
+                    frame = encode(reply)
+                except ExecutionError:
+                    frame = encode({"version": VERSION, "error": {"code": "limit", "message": "Broker reply exceeded its limit"}})
+                writer.write(frame)
+                await writer.drain()
+        except (OSError, TimeoutError):
+            pass
+        finally:
+            writer.close()
+            self._connections.discard(task)
+
+    async def shutdown(self):
+        tasks = tuple(self._connections)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def serve(broker, path):
+    parent = path.parent
+    if (not path.is_absolute() or len(os.fsencode(path)) > 100 or not parent.is_dir()
+            or parent.is_symlink() or parent.stat().st_uid != os.getuid() or parent.stat().st_mode & 0o077):
+        raise ValueError("Use a short absolute socket path inside an owner-only directory")
+    if os.path.lexists(path):
+        raise ValueError("Execution broker socket path already exists")
+    endpoint = UnixBroker(broker)
+    server = await asyncio.start_unix_server(endpoint.handle, str(path), limit=FRAME_LIMIT)
+    path.chmod(0o600)
+    original = path.stat().st_ino
+    finished = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, finished.set)
+    try:
+        async with server:
+            await finished.wait()
+    finally:
+        await endpoint.shutdown()
+        if path.exists() and path.stat().st_ino == original:
+            path.unlink()
+
+
+def main():
+    from .delivery import DeliveryService
+    from .sandbox import ContainerSandbox
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--socket", required=True, type=Path)
+    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--image", required=True)
+    parser.add_argument("--engine", choices=("docker", "podman"), default="docker")
+    args = parser.parse_args()
+    os.umask(0o077)
+    delivery = DeliveryService()
+    try:
+        sandbox = ContainerSandbox(engine=args.engine, image=args.image)
+        asyncio.run(serve(Broker(args.root, sandbox, delivery), args.socket))
+    finally:
+        delivery.close()
+
+
+if __name__ == "__main__":
+    main()
