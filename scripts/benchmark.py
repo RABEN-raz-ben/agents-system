@@ -64,8 +64,7 @@ async def one_case(case, gateway, engine, timeout):
         else:
             key = await engine.submit(question + " Make the summary field exactly the answer alone.",
                                       workers=["research", "software_engineer"])
-            while (job := engine.store.task(key))["status"] in {"queued", "running"}:
-                await asyncio.sleep(.01)
+            job = await engine.wait(key)
             usage = job["usage"]
             if job["status"] == "completed":
                 observed = job["result"].splitlines()[0]

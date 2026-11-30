@@ -15,7 +15,7 @@ import httpx
 from agents import AgentRegistry
 from memory.store import Store
 from models import Gateway
-from orchestration import Engine, EngineBusy, EngineLimits, InvalidTask
+from orchestration import Engine, EngineBusy, EngineLimits, EngineUnavailable, InvalidTask
 from orchestration.planning import plan
 from orchestration.reports import InvalidReport, Report
 from tools.registry import ToolRegistry
@@ -224,6 +224,23 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.tasks(), [])
         self.assertEqual(engine._jobs, {})
         self.assertEqual(gateway.calls, [])
+
+    async def test_wait_reports_unsaved_outcome_and_does_not_poll(self):
+        gateway = ObservedGateway(block=True)
+        engine = await self.boot(gateway, max_depth=1)
+        task_id = await engine.submit("compare", workers=["research"])
+        await gateway.entered.wait()
+        waiter = asyncio.create_task(engine.wait(task_id))
+        await asyncio.sleep(0)
+        waiter.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiter
+        self.assertEqual(gateway.active, 1)
+        with patch.object(self.store, "set_task", side_effect=sqlite3.OperationalError("write failed")), \
+             self.assertLogs("orchestration.engine", level="ERROR"), \
+             self.assertRaises(EngineUnavailable):
+            gateway.release.set()
+            await asyncio.wait_for(engine.wait(task_id), 1)
 
     async def test_close_and_recovery_preserve_history(self):
         finished_engine = await self.boot()

@@ -1,5 +1,14 @@
 # Task ledger
 
+## Current development cycle
+
+- **VERIFIED** · Serialize Compose restore against application startup, validate the streamed state, and refuse startup after interrupted publication. Exercise cutover and rollback with the previous release's task and workspace file.
+- **TESTED** · Close scheduler admission after an unsaved outcome, surface readiness HTTP 503, recover unfinished runs on restart, and make diagnostic commands stop polling failed jobs.
+- **VERIFIED** · Repeat the isolated Chrome operator flow after the scheduler changes.
+- **IN PROGRESS** · Check signed Debian patch floors on current clean builds and reassess the deployed image inventory (M9).
+- **IN PROGRESS** · Address the bilingual manager-quality gate with local evidence (H3).
+- **BLOCKED** · Repeat installer, NVIDIA inference, physical power recovery, encrypted media restore and tailnet checks on the target equipment and network.
+
 - [x] Phase 0 · Inventory and architecture decisions.
 - [x] Phase 1 · Runtime and setup.
 - [x] Phase 2 · Gateway.

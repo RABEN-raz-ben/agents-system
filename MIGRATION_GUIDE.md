@@ -50,7 +50,7 @@ curl --fail http://127.0.0.1:8780/healthz
 docker compose -p "$target" exec -T app python -m scripts.check_server
 ```
 
-Check the source task digest, known file and knowledge record, then run a new synthetic task, cancel another, reboot once and reopen the saved result. Check owner access and Viewer rejection. Keep real writes paused until the checks pass. Stage the selected model in **this project** and run its inference check. Ollama weights use project-specific volumes. For a vLLM model use its trusted local directory. Transfer original role credentials only when retaining them is necessary; newly generated keys suffice for restored data. Configure any extra profiles and scheduler entries privately. [Model management](MODEL_COMPATIBILITY.md) · [Startup and tailnet](SERVER_SETUP.md)
+Use the candidate release to build the target image before import. If import fails after acquiring the volume lock and placing the interruption marker, keep that volume for diagnosis and retry from the verified snapshot into a new project. Check the source task digest, known file and knowledge record, then run a new synthetic task, cancel another, reboot once and reopen the saved result. Check owner access and Viewer rejection. Keep real writes paused until the checks pass. Stage the selected model in **this project** and run its inference check. Ollama weights use project-specific volumes. For a vLLM model use its trusted local directory. Transfer original role credentials only when retaining them is necessary. Newly generated keys suffice for restored data. Configure any extra profiles and scheduler entries privately. [Model management](MODEL_COMPATIBILITY.md) · [Startup and tailnet](SERVER_SETUP.md)
 
 ## Upgrades and rollback
 

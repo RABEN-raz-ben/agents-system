@@ -62,8 +62,7 @@ async def run_case(case, gateway, capture, engine, timeout):
         capture.agent = engine.registry["manager"].model
         capture.text = None
         key = await engine.submit(case["prompt"], workers=[case["worker"]])
-        while (job := engine.store.task(key))["status"] in {"queued", "running"}:
-            await asyncio.sleep(.02)
+        job = await engine.wait(key)
         usage = job["usage"] or {}
         if job["status"] == "completed":
             answer = Report.parse(capture.text).display()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 import uuid
@@ -14,6 +15,9 @@ from memory.store import identifier
 from models import ModelError, RunBudget
 from orchestration.planning import EngineLimits, InvalidTask, Node, plan
 from orchestration.reports import Contribution, InvalidReport, Report, consolidated
+
+
+logger = logging.getLogger(__name__)
 
 
 _SYSTEM = """Response schema: agent-report-v1
@@ -27,6 +31,10 @@ tools. A proposed action must be described as a proposal."""
 
 
 class EngineBusy(RuntimeError):
+    pass
+
+
+class EngineUnavailable(RuntimeError):
     pass
 
 
@@ -60,8 +68,11 @@ class Engine:
         self._slots = asyncio.Semaphore(self.limits.max_active)
         self._jobs: dict[str, _Job] = {}
         self._started = False
+        self._faulted = False
 
     async def start(self) -> None:
+        if self._faulted:
+            raise EngineUnavailable("Restart the service to recover unfinished tasks")
         if not self._started:
             self.store.recover()
             self._started = True
@@ -70,7 +81,7 @@ class Engine:
         """Snapshot the bounded scheduler population and its committed SQLite states."""
         ids = tuple(self._jobs)
         counts = await asyncio.to_thread(self.store.task_counts, ids)
-        return {"ready": self._started, "running": counts.get("running", 0),
+        return {"ready": self._started and not self._faulted, "running": counts.get("running", 0),
                 "queued": counts.get("queued", 0), "active_limit": self.limits.max_active,
                 "queue_limit": self.limits.max_queued}
 
@@ -79,8 +90,8 @@ class Engine:
                      *, actor: str | None = None, recipe_id: str | None = None) -> str:
         if owner != "local":
             raise PermissionError("Unknown workspace owner")
-        if not self._started:
-            raise EngineBusy("Engine is unavailable")
+        if not self._started or self._faulted:
+            raise EngineUnavailable("Scheduler unavailable")
         if (not isinstance(prompt, str) or not prompt.strip() or "\x00" in prompt
                 or len(prompt) > self.limits.max_prompt_chars):
             raise InvalidTask("Task text is empty, invalid or too long")
@@ -108,8 +119,27 @@ class Engine:
                                actor=actor, recipe_id=recipe_id)
         run = asyncio.create_task(self._drive(task_id, project, prompt, graph, history), name=task_id)
         self._jobs[task_id] = _Job(run)
-        run.add_done_callback(lambda _: self._jobs.pop(task_id, None))
+        run.add_done_callback(self._finished)
         return task_id
+
+    def _finished(self, run: asyncio.Task) -> None:
+        task_id = run.get_name()
+        self._jobs.pop(task_id, None)
+        if not run.cancelled() and run.exception() is not None:
+            # _drive settles ordinary failures in SQLite. An escaping failure means
+            # the durable task state may still be active, even when reads succeed.
+            self._faulted = True
+            logger.error("Scheduler lost durable task state for %s. Restart required.", task_id)
+
+    async def wait(self, task_id: str) -> dict:
+        """Await an in-process job without polling SQLite or cancelling its work."""
+        job = self._jobs.get(task_id)
+        if job is not None:
+            await asyncio.wait((job.run,))
+        record = self.store.task(task_id)
+        if record["status"] in {"queued", "running"}:
+            raise EngineUnavailable("Task outcome could not be saved")
+        return record
 
     async def cancel(self, task_id: str, owner: str = "local", *, actor: str | None = None) -> bool:
         if owner != "local":
@@ -118,7 +148,11 @@ class Engine:
             identifier(actor)
         record = self.store.task(task_id)
         job = self._jobs.get(task_id)
-        if record["status"] not in {"running", "queued"} or job is None or job.stop_status is not None:
+        if record["status"] not in {"running", "queued"}:
+            return False
+        if job is None or job.run.done():
+            raise EngineUnavailable("Scheduler cannot stop this task")
+        if job.stop_status is not None:
             return False
         await self._stop(task_id, job, "cancelled", actor=actor)
         return True

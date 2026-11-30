@@ -18,7 +18,7 @@ from integrations.recipes import router as recipes
 from memory.store import Store
 from models import Gateway
 from monitoring.host import snapshot
-from orchestration import Engine, EngineBusy, EngineLimits
+from orchestration import Engine, EngineBusy, EngineLimits, EngineUnavailable
 from scripts.config import ROOT, load_env
 from security.ingress import Access, Ingress, writer
 from tools.registry import ToolRegistry
@@ -91,6 +91,8 @@ def create_app(env=None):
     app.add_exception_handler(FileExistsError, handler(409, "File already exists"))
     app.add_exception_handler(FileNotFoundError, handler(404, "File unavailable"))
     app.add_exception_handler(EngineBusy, handler(429, "Task queue is full"))
+    app.add_exception_handler(EngineUnavailable, handler(503, "Scheduler unavailable"))
+    app.add_exception_handler(sqlite3.Error, handler(503, "State database unavailable"))
 
     @app.get("/healthz")
     def health():
@@ -164,10 +166,7 @@ def create_app(env=None):
 
     @app.get("/api/readiness")
     async def readiness():
-        try:
-            queue = await app.state.engine.queue_status()
-        except sqlite3.Error:
-            raise HTTPException(503, "State database unavailable") from None
+        queue = await app.state.engine.queue_status()
         if not queue["ready"]:
             raise HTTPException(503, "Scheduler unavailable")
         return {"database": "readable", "scheduler": queue}

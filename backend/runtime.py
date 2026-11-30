@@ -4,6 +4,10 @@ import stat
 from pathlib import Path
 
 
+INSTANCE_LOCK = ".instance.lock"
+RESTORE_IN_PROGRESS = ".restore-in-progress"
+
+
 class InstanceLock:
     """One job scheduler or offline migration at a time for each data directory."""
 
@@ -13,7 +17,7 @@ class InstanceLock:
 
     def __enter__(self):
         fd = os.open(
-            self.root / ".instance.lock",
+            self.root / INSTANCE_LOCK,
             os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
             0o600,
         )
@@ -27,6 +31,8 @@ class InstanceLock:
                 raise RuntimeError(
                     "The data directory is in use. Stop the running workbench first."
                 ) from None
+            if os.path.lexists(self.root / RESTORE_IN_PROGRESS):
+                raise RuntimeError("The data directory has an incomplete import. Restore into a fresh destination.")
         except BaseException:
             os.close(fd)
             raise

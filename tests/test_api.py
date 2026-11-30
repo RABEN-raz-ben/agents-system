@@ -3,13 +3,16 @@ import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 import secrets
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import httpx
 
 from backend.app import create_app
 from backend.runtime import InstanceLock
+from memory.store import Store
 
 
 class APITests(unittest.IsolatedAsyncioTestCase):
@@ -127,6 +130,44 @@ class APITests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(current["running"] + current["queued"], 1)
             await c.post("/api/tasks/" + key + "/cancel", headers=self.auth())
             self.assertEqual((await c.get(route, headers=self.auth())).json()["scheduler"], idle["scheduler"])
+
+    async def test_terminal_write_failure_closes_admission_until_restart(self):
+        write = Store.set_task
+
+        def fail_terminal(store, task_id, status, *args, **kwargs):
+            if status in {"completed", "failed"}:
+                raise sqlite3.OperationalError("synthetic private storage detail")
+            return write(store, task_id, status, *args, **kwargs)
+
+        async with self.server() as c:
+            with patch.object(Store, "set_task", fail_terminal), self.assertLogs(
+                "orchestration.engine", level="ERROR"
+            ) as logged:
+                receipt = await c.post("/api/tasks", headers=self.auth(), json={"prompt": "Isolated test"})
+                self.assertEqual(receipt.status_code, 202)
+                task_url = f"/api/tasks/{receipt.json()['id']}"
+                async with asyncio.timeout(2):
+                    while (await c.get("/api/readiness", headers=self.auth())).status_code != 503:
+                        await asyncio.sleep(.02)
+            self.assertNotIn("private storage detail", " ".join(logged.output))
+            self.assertEqual((await c.get(task_url, headers=self.auth())).json()["status"], "running")
+            cancel = await c.post(task_url + "/cancel", headers=self.auth())
+            self.assertEqual(cancel.status_code, 503)
+            refused = await c.post("/api/tasks", headers=self.auth(), json={"prompt": "Refused"})
+            self.assertEqual(refused.status_code, 503)
+            self.assertEqual(refused.json(), {"detail": "Scheduler unavailable"})
+        async with self.server() as c:
+            self.assertEqual((await c.get("/api/readiness", headers=self.auth())).status_code, 200)
+            recovered = (await c.get(task_url, headers=self.auth())).json()
+            self.assertEqual(recovered["status"], "interrupted")
+
+    async def test_database_errors_return_redacted_service_unavailable(self):
+        async with self.server() as c:
+            with patch.object(Store, "create_task", side_effect=sqlite3.OperationalError("private database detail")):
+                refused = await c.post("/api/tasks", headers=self.auth(), json={"prompt": "Refused"})
+            self.assertEqual(refused.status_code, 503)
+            self.assertEqual(refused.json(), {"detail": "State database unavailable"})
+            self.assertEqual((await c.get("/api/tasks", headers=self.auth())).json(), [])
 
     async def test_cancel_and_roles(self):
         self.env["MODEL_MOCK_DELAY_MS"] = "900"

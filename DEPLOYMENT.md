@@ -14,7 +14,7 @@ sudo /opt/relay-admin-venv/bin/python -B -m scripts.check_server
 sudo /opt/relay-admin-venv/bin/python -B -m scripts.check_server --inference
 ```
 
-Set TASK_ACTIVE and TASK_QUEUED in the private configuration to bound admission. A saturated queue rejects submissions with HTTP 429. Also set per-model concurrency, context and residency within measured RAM/VRAM. The execution deadline starts when the scheduler admits a queued job to a running slot. Keep the single scheduler per data volume. [Model staging and switching](MODEL_COMPATIBILITY.md) · [Load, telemetry and quality](BENCHMARK_GUIDE.md)
+Set TASK_ACTIVE and TASK_QUEUED in the private configuration to bound admission. A saturated queue rejects submissions with HTTP 429. If the scheduler cannot persist a terminal state, readiness and new submissions return HTTP 503. Check logs and storage, then restart to mark unfinished tasks as interrupted. Compose health uses authenticated scheduler readiness. `/healthz` remains a process-liveness probe. Also set per-model concurrency, context and residency within measured RAM/VRAM. The execution deadline starts when the scheduler admits a queued job to a running slot. Keep the single scheduler per data volume. [Model staging and switching](MODEL_COMPATIBILITY.md) · [Load, telemetry and quality](BENCHMARK_GUIDE.md)
 
 Clean Ubuntu Server 24.04.5 on ARM64 passed the installer, local-only HTTP checks and a complete VM power cycle with persisted task verification. Physical power restoration, NVIDIA drivers, Tailscale device policy and the selected production model still need acceptance on the purchased machine. [Evidence](STATUS.md)
 
@@ -136,24 +136,13 @@ set -e
 umask 077
 target=relay-cutover
 snapshot="$HOME/relay-transfer/relay-snapshot"
-stage=$(mktemp -d)
-stage=$(cd "$stage" && pwd)
-.venv/bin/python -m scripts.archive restore "$snapshot" "$stage/state"
-# Build a local tar from the verified fresh tree. Only DB and workspace are selected.
-( cd "$stage/state" && python3.12 -m tarfile -c "$stage/verified-state.tar" workbench.sqlite3 workspace )
 docker compose -p "$target" build app
-docker compose -p "$target" run --rm --no-deps -T app sh -ec '
-  cd /data
-  test -z "$(ls -A)"
-  umask 077
-  tar --no-same-owner --keep-old-files -xpf -
-  test -r workbench.sqlite3 && test -d workspace
-' < "$stage/verified-state.tar"
+.venv/bin/python -m scripts.compose_state import --project "$target" "$snapshot"
 docker compose -p "$target" up -d --wait app
 curl --fail http://127.0.0.1:8780/healthz
 ```
 
-Perform the import using the image's default UID. The copy creates service-owned files with private modes without host bind-mount ownership changes. If the import stops midway, leave that volume unserved and retry into a new, empty project. Remove the private staging directory and spare tar using normal secure storage practices after acceptance. On rollback, stop the destination and start the original release with its original configuration and data. Retain the verified archive until the new deployment has passed history, document, recipe, cancellation and model checks.
+Build the target app from the release you intend to run. The importer runs in that image as the service UID. It locks the target volume, verifies the staged copy and leaves an interruption marker if publication fails. App startup refuses a marked volume. Preserve it for diagnosis and retry into a new, empty project. On rollback, stop the destination and start the original release with its original configuration and data. Retain the verified archive until the new deployment has passed history, document, recipe, cancellation and model checks.
 
 A Docker Desktop rehearsal exported and restored a completed task and a workspace file between two independent named volumes. The receiving app reopened the saved result and contents as UID/GID 10001, with mode 0700 on the state directory and 0600 on the database and file. A second import into the populated destination was refused. Physical Ubuntu, CUDA, model-volume provisioning and tailnet connectivity require checks on the target host.
 

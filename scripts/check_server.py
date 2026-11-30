@@ -39,6 +39,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8780)
     parser.add_argument("--inference", action="store_true", help="Submit one synthetic local task")
+    parser.add_argument("--quiet", action="store_true", help="Print only failures")
     parser.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args()
     if not 1 <= args.port <= 65535 or not 1 <= args.timeout <= 900:
@@ -50,7 +51,9 @@ def main():
     try:
         with httpx.Client(base_url=f"http://127.0.0.1:{args.port}", trust_env=False, timeout=8,
                           headers={"Authorization": "Bearer " + key}) as client:
-            print(json.dumps(check(client, args.inference, args.timeout), ensure_ascii=True))
+            result = check(client, args.inference, args.timeout)
+            if not args.quiet:
+                print(json.dumps(result, ensure_ascii=True))
     except (ValueError, httpx.HTTPError, TimeoutError) as error:
         parser.exit(1, f"Check failed: {error}\n")
 

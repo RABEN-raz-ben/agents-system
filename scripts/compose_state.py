@@ -1,15 +1,18 @@
 """Move Relay application state between a stopped Compose project and a verified archive."""
 import argparse
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import sys
 import tarfile
 from tempfile import TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 
+from backend.runtime import INSTANCE_LOCK, RESTORE_IN_PROGRESS, InstanceLock
 from scripts import archive
 from scripts.config import ROOT
 
@@ -71,19 +74,67 @@ def import_state(compose, path):
     app_stopped(compose, require_existing=False)
     with TemporaryDirectory(prefix="relay-import-") as tmp, TemporaryFile(dir=tmp) as stream:
         state = Path(tmp) / "state"
-        archive.restore(path, state)
-        # Build our own tar from the verified private tree. Only these two members enter /data.
+        inventory = archive.restore(path, state)
+        # Recreate the manifest from the verified tree and check it again after streaming.
+        (state / archive.MANIFEST).write_text(json.dumps(inventory, separators=(",", ":")), encoding="utf-8")
         with tarfile.open(fileobj=stream, mode="w") as tar:
-            for member in (archive.DATABASE, "workspace"):
+            for member in (archive.DATABASE, "workspace", archive.MANIFEST):
                 tar.add(state / member, arcname=member)
         stream.seek(0)
         run(*compose, "run", "--rm", "--no-deps", "--pull", "never", "-T", "app",
-            "sh", "-ec", 'cd /data; test -z "$(ls -A)" || { echo "State volume is occupied" >&2; exit 1; }; '
-            'umask 077; tar --no-same-owner --keep-old-files -xf -; test -r workbench.sqlite3 && test -d workspace',
-            stdin=stream)
+            "python", "-m", "scripts.compose_state", "receive", stdin=stream)
+
+
+def _sync(path, *, directory=False):
+    fd = os.open(path, os.O_RDONLY | (os.O_DIRECTORY if directory else 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _private_member(member, path):
+    if not (member.isfile() or member.isdir()):
+        raise ValueError("State transfer must contain only files and directories")
+    safe = tarfile.data_filter(member, path)
+    return safe.replace(mode=0o700 if safe.isdir() else 0o600)
+
+
+def receive_state(root, stream):
+    """Verify and publish state while holding the same volume lock as the app."""
+    with InstanceLock(root):
+        if any(p.name != INSTANCE_LOCK for p in root.iterdir()):
+            raise ValueError("State volume is occupied")
+        marker = root / RESTORE_IN_PROGRESS
+        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+        _sync(root, directory=True)
+        # Preserve the marker on every failure. In particular, a restart between the two
+        # renames must never initialize or serve partially published state.
+        with TemporaryDirectory(prefix=".relay-import-", dir=root) as tmp:
+            staged = Path(tmp)
+            with tarfile.open(fileobj=stream, mode="r|") as tar:
+                tar.extractall(staged, filter=_private_member)
+            archive.verify(staged)
+            for directory, _, files in os.walk(staged, topdown=False):
+                for name in files:
+                    _sync(Path(directory) / name)
+                _sync(directory, directory=True)
+            for name in (archive.DATABASE, "workspace"):
+                os.replace(staged / name, root / name)
+            _sync(staged, directory=True)
+            _sync(root, directory=True)
+        marker.unlink()
+        _sync(root, directory=True)
 
 
 def main():
+    if sys.argv[1:] == ["receive"]:
+        try:
+            receive_state(Path("/data"), sys.stdin.buffer)
+        except (ValueError, OSError, RuntimeError, tarfile.TarError, sqlite3.Error) as error:
+            raise SystemExit(f"State import stopped: {error}") from None
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("export", "import"))
     parser.add_argument("--project", required=True, help="Explicit Compose project owning the named volume")

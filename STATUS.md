@@ -1,5 +1,16 @@
 # Status
 
+## Development cycle · 2026-11-30
+
+| Status | Component | Evidence |
+|---|---|---|
+| VERIFIED | Compose state transfer | Upgraded from `708344a` into a separate named volume and returned to the old container and volume. The authenticated API returned the same task digest and file on both. The first run exposed a missing import in the sender. The corrected run and a sender-to-receiver regression passed. A fault-injection test interrupted publication between the database and workspace, and FastAPI refused startup against the marked volume. |
+| TESTED | Scheduler persistence and readiness | A terminal SQLite write failure leaves the task recoverable, makes admission and readiness return 503, and withholds the private error text. Restart marks the task interrupted. Local diagnostics await the supervised job instead of polling SQLite indefinitely. Compose probes authenticated readiness. |
+| VERIFIED | Browser console | The disposable Chrome run exercised RTL, worker graph, active cancellation, project switching, recipes, file approval and English mobile layout. The initial sandboxed run could not bind loopback. The isolated run with local networking passed. |
+| BLOCKED | Physical validation | NVIDIA inference, wall power, physical recovery and tailnet access still require the actual host, backup device or approved tailnet. |
+
+The milestone suite passed 124 tests on macOS. [Current work](TASKS.md) · [Restore procedure](BACKUP_AND_RECOVERY.md)
+
 ## Physical server handoff · 2026-11-30
 
 A new installation can start in Mock on Ubuntu 24.04 LTS, stage local weights, then select Ollama CPU/GPU or the private vLLM profile. The systemd unit uses the installed images at boot. The installer provisions a separate administrative Python environment. There is no Git remote configured. The existing branch can be cloned from a verified offline Git bundle. [Day-one commands](SERVER_SETUP.md) · [Transfer and rollback](MIGRATION_GUIDE.md)

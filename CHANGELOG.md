@@ -1,5 +1,9 @@
 # Changelog
 
+## Development hardening · 2026-11-30
+
+Compose restore now locks the destination and blocks startup after incomplete publication. The scheduler reports an unavailable state when it cannot persist a task outcome. Compose checks authenticated readiness, and the local evaluators await the supervised task. [Verification](STATUS.md)
+
 ## Physical server preparation · 2026-11-30
 
 Added an Ubuntu installer and systemd lifecycle, private Ollama and vLLM runtime profiles, model provisioning controls, scheduler readiness, explicit owner-reviewed hybrid handoffs, Compose state transfer and rollback rehearsal, portable capacity measurements and bilingual comparison fixtures. [First boot](SERVER_SETUP.md) · [Acceptance evidence](STATUS.md)
