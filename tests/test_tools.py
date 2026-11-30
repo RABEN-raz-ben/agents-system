@@ -38,6 +38,44 @@ class ToolTests(unittest.TestCase):
                 self.registry.invoke("research", "a", tool, args, allowed)
         self.assertEqual(sum(r["action"] == "tool.denied" for r in self.store.audits()), 4)
 
+    def test_model_receipt_contains_bounded_shared_evidence_and_audit_link(self):
+        for project, scope, body in (("a", "shared", "quartz " + "x" * 700),
+                                     ("a", "private", "quartz private"),
+                                     ("b", "shared", "quartz other project")):
+            self.store.create_note(project, scope, "user", "Quartz", body)
+        offered = self.registry.model_tools({"memory.search", "files.read"})
+        self.assertEqual([item["name"] for item in offered], ["memory.search"])
+        self.assertFalse(offered[0]["arguments"]["additionalProperties"])
+        call = {"version": 1, "id": "lookup-1", "name": "memory.search", "arguments": {"query": "quartz"}}
+        receipt = self.registry.dispatch_model("research", "a", call, allowed_tools={"memory.search"})
+        self.assertEqual((receipt["status"], receipt["call_id"], receipt["error"]), ("ok", "lookup-1", None))
+        item, = receipt["result"]["items"]
+        self.assertEqual(item["content"], ("quartz " + "x" * 700)[:640])
+        self.assertTrue(item["truncated"])
+        self.assertEqual(self.store.audits()[0]["detail"]["receipt_id"], receipt["id"])
+        self.assertNotIn("quartz", str(self.store.audits()[0]))
+
+    def test_model_denials_fail_closed_before_tool_execution(self):
+        call = {"version": 1, "id": "call-1", "name": "memory.search", "arguments": {"query": "test"}}
+        for payload, grants, code in (
+            (dict(call, version=2), {"memory.search"}, "invalid_call"),
+            (dict(call, version=True), {"memory.search"}, "invalid_call"),
+            (dict(call, project="other"), {"memory.search"}, "invalid_call"),
+            (dict(call, arguments={"query": 123}), {"memory.search"}, "invalid_arguments"),
+            (dict(call, arguments={"query": "test", "scope": "private"}), {"memory.search"}, "invalid_arguments"),
+            (dict(call, arguments={"query": "x" * 321}), {"memory.search"}, "invalid_arguments"),
+            (call, (), "capability_denied"),
+            (dict(call, name="files.read", arguments={"path": self.path}), {"files.read"}, "capability_denied"),
+            (dict(call, name="files.create", arguments={"path": "denied.txt", "content": "x"}),
+             {"files.create"}, "capability_denied"),
+        ):
+            with self.subTest(code=code, payload=payload):
+                receipt = self.registry.dispatch_model("research", "a", payload, allowed_tools=grants)
+                self.assertEqual((receipt["status"], receipt["result"], receipt["error"]["code"]), ("error", None, code))
+                self.assertEqual(self.store.audits()[0]["detail"]["receipt_id"], receipt["id"])
+        with self.assertRaises(KeyError):
+            self.read("denied.txt")
+
     def test_scope_and_paths(self):
         self.assertEqual(self.read(self.path)["content"], "file data")
         with self.assertRaises(KeyError):

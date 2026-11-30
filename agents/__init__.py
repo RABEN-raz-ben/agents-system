@@ -12,6 +12,7 @@ from pathlib import Path
 _PROFILE_ID = re.compile(r"[a-z][a-z0-9_]{0,47}")
 _BUILTINS = Path(__file__).with_name("profiles.json")
 _REPORT = "agent-report-v1"
+PROFILE_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,11 @@ def _read_profiles(path: Path) -> list[Agent]:
     if len(raw) > 160_000:
         raise ValueError("Agent profile file is too large")
     rows = json.loads(raw)
+    if isinstance(rows, dict):
+        if (set(rows) != {"version", "agents"} or type(rows["version"]) is not int
+                or rows["version"] != PROFILE_VERSION):
+            raise ValueError("Unsupported agent profile manifest")
+        rows = rows["agents"]
     if not isinstance(rows, list) or len(rows) > 64:
         raise ValueError("Expected an array of up to 64 agent profiles")
     profiles = []
