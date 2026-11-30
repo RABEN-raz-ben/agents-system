@@ -38,12 +38,41 @@ class Workspace:
                 raise ValueError("Invalid workspace path")
         return parts
 
+    @staticmethod
+    def _project_directory(root, project):
+        project = identifier(project)
+        # SQLite compares project IDs exactly. On filesystems that fold case
+        # (or normalize Unicode), an existing directory can match a different ID.
+        alternate = ".project-" + hashlib.sha256(project.encode()).hexdigest()
+        try:
+            os.stat(alternate, dir_fd=root, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            return alternate
+        folded = project.casefold()
+        collision = False
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if entry.name == project:
+                    return project
+                if entry.name.casefold() == folded:
+                    collision = True
+        if collision or not project.isascii():
+            return alternate
+        # Some volume-specific aliases go beyond Unicode case folding.
+        try:
+            os.stat(project, dir_fd=root, follow_symlinks=False)
+        except FileNotFoundError:
+            return project
+        return alternate
+
     @contextmanager
     def parent(self, project, path, create=False):
         parts = self.parts(path)
         fd = os.open(self.root, DIR_FLAGS)
         try:
-            for part in [identifier(project), *parts[:-1]]:
+            for part in [self._project_directory(fd, project), *parts[:-1]]:
                 if create:
                     try:
                         os.mkdir(part, 0o700, dir_fd=fd)
@@ -57,21 +86,25 @@ class Workspace:
             os.close(fd)
 
     def _read(self, parent, name):
-        with os.fdopen(os.open(name, READ_FLAGS, dir_fd=parent), "rb") as file:
-            info = os.fstat(file.fileno())
+        fd = os.open(name, READ_FLAGS, dir_fd=parent)
+        try:
+            info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 raise PermissionError("Only unlinked-from-other-paths regular files are allowed")
             if info.st_size > MAX_BYTES:
                 raise ValueError("File exceeds size limit")
-            data = file.read(MAX_BYTES + 1)
-            if len(data) > MAX_BYTES:
-                raise ValueError("File exceeds size limit")
-            if b"\x00" in data:
-                raise ValueError("Workspace accepts UTF-8 text only")
-            content = data.decode("utf-8")
-            fingerprint = {"device": info.st_dev, "inode": info.st_ino, "size": len(data),
-                           "mtime_ns": info.st_mtime_ns, "sha256": hashlib.sha256(data).hexdigest()}
-            return content, fingerprint
+            with open(fd, "rb", closefd=False) as file:
+                data = file.read(MAX_BYTES + 1)
+        finally:
+            os.close(fd)
+        if len(data) > MAX_BYTES:
+            raise ValueError("File exceeds size limit")
+        if b"\x00" in data:
+            raise ValueError("Workspace accepts UTF-8 text only")
+        content = data.decode("utf-8")
+        fingerprint = {"device": info.st_dev, "inode": info.st_ino, "size": len(data),
+                       "mtime_ns": info.st_mtime_ns, "sha256": hashlib.sha256(data).hexdigest()}
+        return content, fingerprint
 
     def read(self, project, path):
         with self.parent(project, path) as (parent, name):

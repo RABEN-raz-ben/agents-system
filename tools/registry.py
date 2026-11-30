@@ -17,7 +17,9 @@ class ToolRegistry:
             "files.create": (self.workspace.create, {"path", "content"}, set()),
         }
 
-    def _search(self, project, actor, query, scope=None):
+    def _search(self, project, actor, query, scope="shared"):
+        if scope != "shared":
+            raise PermissionError("This tool can only search shared project knowledge")
         return {"items": self.store.search(project, actor, query, scope=scope)}
 
     def invoke(self, agent, project, name, args, allowed_tools=()):

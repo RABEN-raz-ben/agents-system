@@ -27,7 +27,7 @@ def nvidia():
             result = subprocess.run(
                 [
                     binary,
-                    "--query-gpu=name,utilization.gpu,memory.used,memory.total",
+                    "--query-gpu=index,name,utilization.gpu,memory.used,memory.total",
                     "--format=csv,noheader,nounits",
                 ],
                 capture_output=True,

@@ -2,6 +2,8 @@
 
 A private, single-operator workbench for assigning tasks to a manager and a bounded team of specialists. The default model is deterministic and runs entirely on CPU.
 
+The independent audit verified the local task lifecycle, Chrome console and complete Docker restore. The local model still gives incorrect manager summaries, and deployment on the target server awaits acceptance. [Findings, evidence and remaining risks](AUDIT_REPORT.md)
+
 ## Run locally
 
 From this directory with Python 3.12 and its venv module installed:
@@ -29,9 +31,9 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | orchestration, agents | Task planning, execution and role definitions |
 | models | Routing, adapters and per-task budget |
 | memory, tools | SQLite, retrieval, scoped files and approvals |
-| integrations | Project task recipes and the local scheduler trigger |
+| integrations | Project recipes and a CLI for owner-managed scheduling |
 | frontend | Dependency-free bilingual operator console |
 | infrastructure, scripts, monitoring | Deployment, diagnostics and operations |
-| tests | Offline component and API acceptance tests |
+| tests | Offline component and API tests, plus a disposable Chrome E2E runner in tests/browser |
 
 See the [API and extension guide](docs/EXTENDING.md), [architecture](ARCHITECTURE.md), [decision record](DECISIONS.md), [current status](STATUS.md), [deployment](DEPLOYMENT.md), [test instructions](TESTING.md), [hardware planning](HARDWARE_REQUIREMENTS.md) and [security](SECURITY.md).

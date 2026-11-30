@@ -1,5 +1,7 @@
 # Decision record
 
+- **Post-release audit.** Keep one local scheduler and the existing database format. Move mutable preconditions, admission and provenance into SQLite transactions. Require the release schema for open and restore. Preserve existing project directories where spelling is unambiguous. Evaluate generated answers separately from infrastructure completion with an opt-in exact-answer gate. [Evidence and trade-offs](AUDIT_REPORT.md)
+
 - **Single process with asyncio.** One machine and one operator need bounded parallelism and durable results. A distributed queue adds recovery and ownership questions before it improves the first deployment.
 - **SQLite for the first release.** One local file with transactional updates and online backup simplifies installation on macOS and Linux. The database library is public domain. PostgreSQL and its pgvector extension (PostgreSQL License) are candidates for multiple writers or larger vector indexes. [SQLite](https://sqlite.org/copyright.html) · [pgvector](https://github.com/pgvector/pgvector)
 - **Python 3.12 and FastAPI.** Typed request validation, ASGI concurrency and a generated API schema. Pin the tested FastAPI/Starlette/Pydantic combination. FastAPI is MIT licensed, Uvicorn and HTTPX use BSD licenses. [FastAPI](https://fastapi.tiangolo.com/deployment/versions/) · [Uvicorn](https://pypi.org/project/uvicorn/) · [HTTPX](https://pypi.org/project/httpx/)

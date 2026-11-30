@@ -10,7 +10,7 @@ Run from the release checkout after setup.
 docker compose --profile cpu --profile gpu config --quiet
 ```
 
-The suite uses temporary data and injected HTTP transports. It requires no network, running model server, GPU or paid key. The manual GitHub Actions workflow runs the same Python suite and validates the Compose configuration on Ubuntu. It has not run on a remote repository.
+The suite uses temporary data and injected HTTP transports. It requires no network, running model server, GPU or paid key. The manual GitHub Actions workflow runs the Python suite on Ubuntu, validates Compose and checks a persisted task digest after replacing its container. Remote CI has not run.
 
 | Coverage | Test modules |
 |---|---|
@@ -21,7 +21,17 @@ The suite uses temporary data and injected HTTP transports. It requires no netwo
 | Operator recipes, local CLI triggers and viewer restrictions | test_recipes |
 | Manifest/SQLite validation, stopped service, fresh target, UTF-8 workspace and failed restores | test_archive |
 | Model quality scoring, parallel loads, local-only endpoints and unavailable telemetry | test_benchmark |
-| Bootstrap permissions and preservation of existing credentials | test_setup |
+| Private configuration, origin checks, duplicate credentials and error headers | test_setup, test_ingress |
+
+## Repeatable Chrome E2E
+
+With Google Chrome and the Playwright CLI installed, run the following from the checkout. Supply `--cli /path/to/playwright-cli` if the CLI is outside PATH. The audit used CLI 0.1.25.
+
+```sh
+.venv/bin/python tests/browser/run.py
+```
+
+The runner starts a disposable loopback server, creates ephemeral credentials and storage, and cleans up its own browser session and process. It checks Hebrew RTL sign-in, knowledge creation and pagination, the four-node graph, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API.
 
 ## Installed-service smoke
 
@@ -29,13 +39,24 @@ Start Relay with Mock, default routing and no fallback. The smoke creates a sepa
 
 ```sh
 .venv/bin/python -m scripts.smoke
-# Restart the same installation, then substitute the ID it printed.
-.venv/bin/python -m scripts.smoke --verify-task TASK_ID
+# Restart the installation or restore its archive into a fresh installation.
+# Substitute the task and result_sha256 printed by the first command.
+.venv/bin/python -m scripts.smoke --verify-task TASK_ID --result-sha256 ORIGINAL_DIGEST
 ```
 
 Supply --port for a different loopback port. The smoke reads credentials locally from the environment or .env. Repeat the archive restore drill in DEPLOYMENT.md on separate storage before cutover.
 
-## Live acceptance on the development machine
+## Independent audit measurements
+
+89/89 unit and integration tests passed on macOS and in the Linux ARM64 app image. The Python offline suite covered 89.55% of executable statements and 78.38% of branches. Browser, container and real-model E2E results, including the failed manager answers and the limits of the assessment, are in the [audit report](AUDIT_REPORT.md).
+
+```sh
+.venv/bin/python -m scripts.benchmark --provider local --model qwen2.5:7b --mode tasks --parallel 1,2 --require-exact
+```
+
+Run this with a trusted local inference server and installed weights. The default benchmark exit status checks operational completion. The optional flag additionally requires an exact answer on every local fixture and rejects Mock. Keep the JSON with per-case errors, expected and observed answers when comparing runs.
+
+## Original release measurements on the development machine
 
 - Chrome exercised Hebrew login, shared document creation, task submission, live progress, completed hierarchy, task recipe creation, operations and English navigation. A 390-pixel viewport fit without horizontal scrolling. The README screenshot uses synthetic data.
 - Docker built the pinned app image, admitted a connection on the host's loopback port, passed the deployment smoke and retained the same completed task ID and result after container replacement. A separate pair of named volumes exercised the documented offline migration and non-root ownership. An initial internal-only app network prevented host access; the app now also uses a dedicated console bridge.

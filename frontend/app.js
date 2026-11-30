@@ -181,7 +181,7 @@ function render() {
   const workspace = el("input", {
     value: project,
     required: true,
-    pattern: "[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}",
+    pattern: "[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,47}",
     dir: "ltr",
     "aria-label": t("Project", "פרויקט"),
   });
@@ -339,6 +339,7 @@ function taskPage(view) {
                   prompt: prompt.value,
                   ...(worker.value ? { workers: [worker.value] } : {}),
                 });
+                if (currentGeneration !== generation) return;
                 cursors.splice(1);
                 selected = job.id;
                 prompt.value = "";
@@ -377,8 +378,10 @@ function taskPage(view) {
     ),
   );
   view.append(el("div", { class: "cols" }, left, right));
-  let ticket = 0;
+  let ticket = 0,
+    displayedTerminalId = null;
   async function refresh() {
+    if (currentGeneration !== generation) return;
     clearTimeout(timer);
     const request = ++ticket,
       valid = () => currentGeneration === generation && request === ticket;
@@ -389,7 +392,8 @@ function taskPage(view) {
         (cursor ? "&before=" + encodeURIComponent(cursor) : ""),
     );
     if (!valid()) return;
-    selected = selected || jobs[0]?.id;
+    if (!jobs.some((job) => job.id === selected))
+      selected = jobs[0]?.id ?? null;
     history.replaceChildren(
       ...jobs.map((j) =>
         el(
@@ -450,7 +454,7 @@ function taskPage(view) {
           t("No tasks in this project yet.", "עדיין אין משימות בפרויקט הזה."),
         ),
       );
-    if (selected) {
+    if (selected && selected !== displayedTerminalId) {
       const [j, events] = await Promise.all([
         api("tasks/" + selected),
         api("tasks/" + selected + "/events"),
@@ -536,22 +540,35 @@ function taskPage(view) {
           maxlength: 1800,
           dir: "auto",
         });
+        const sendFollowup = el(
+          "button",
+          {},
+          t("Send follow-up", "שליחת שאלת המשך"),
+        );
         inner.append(
           el(
             "form",
             {
               class: "form",
               onsubmit: safe(async () => {
-                selected = (
-                  await api("tasks/" + j.id + "/followup", "POST", {
-                    prompt: msg.value,
-                  })
-                ).id;
-                await refresh();
+                sendFollowup.disabled = true;
+                try {
+                  const created = await api(
+                    "tasks/" + j.id + "/followup",
+                    "POST",
+                    { prompt: msg.value },
+                  );
+                  if (currentGeneration !== generation) return;
+                  cursors.splice(1);
+                  selected = created.id;
+                  await refresh();
+                } finally {
+                  sendFollowup.disabled = false;
+                }
               }),
             },
             field(t("Follow up on this result", "שאלת המשך על התוצאה"), msg),
-            el("button", {}, t("Send follow-up", "שליחת שאלת המשך")),
+            sendFollowup,
           ),
         );
       }
@@ -587,6 +604,7 @@ function taskPage(view) {
                   )
                     return;
                   await api(url + "/delete", "POST", { confirm_id: j.id });
+                  if (currentGeneration !== generation) return;
                   selected = null;
                   await refresh();
                 }),
@@ -602,8 +620,18 @@ function taskPage(view) {
           ),
         );
       }
+      // Cache only when the history read already saw this terminal state. A task
+      // can finish between the history, detail and event requests.
+      const listed = jobs.find((job) => job.id === j.id);
+      displayedTerminalId =
+        listed?.status === j.status && !["running", "queued"].includes(j.status)
+          ? j.id
+          : null;
       detail.replaceChildren(inner);
-    } else detail.replaceChildren();
+    } else if (!selected) {
+      displayedTerminalId = null;
+      detail.replaceChildren();
+    }
     if (valid() && jobs.some((j) => ["running", "queued"].includes(j.status)))
       timer = setTimeout(() => safe(refresh)(), 950);
   }

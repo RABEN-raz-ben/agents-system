@@ -61,3 +61,5 @@ with httpx.Client(base_url="http://127.0.0.1:8780", trust_env=False,
 | Inspect models, roles and resource measurements | /api/session, /api/agents, /api/metrics |
 
 A recipe can be invoked by its generated host CLI command. Scheduling frequency belongs to the owner's crontab. API keys, Shell, Git, Docker, general outbound HTTP, MCP dispatch and an arbitrary-code runner are outside the agent tool catalog.
+
+The knowledge list accepts `limit` (1–100, default 100) and `offset` (0–256). It orders by most recent update with the item ID as a tie breaker. With a nonblank `q`, the endpoint returns up to 20 ranked matches and requires an offset of zero. File deletion decisions require a JSON boolean in `approve`. A denied or malformed decision leaves a pending approval available for an explicit administrator decision.

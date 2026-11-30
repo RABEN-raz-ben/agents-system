@@ -2,37 +2,11 @@
 
 import asyncio
 from collections import OrderedDict
-from hmac import compare_digest
-import re
 import time
 
 from fastapi import HTTPException, Request
 from starlette.responses import JSONResponse
-
-
-class Access:
-    def __init__(self, env):
-        self.keys = {
-            role: env.get(role.upper() + "_TOKEN", "")
-            for role in ("admin", "operator", "viewer")
-        }
-        if any(
-            not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", key)
-            for key in self.keys.values()
-        ):
-            raise ValueError(
-                "Generate three role tokens using scripts/setup (32+ URL-safe characters each)"
-            )
-        if len(set(self.keys.values())) != 3:
-            raise ValueError("Role tokens must be distinct")
-
-    def identify(self, header):
-        prefix, _, key = header.partition(" ")
-        if prefix.lower() == "bearer" and key.isascii() and len(key) <= 256:
-            for role, configured in self.keys.items():
-                if compare_digest(key, configured):
-                    return role
-        return None
+from .credentials import Access
 
 
 class Windows:
@@ -64,25 +38,36 @@ class Ingress:
             return await self.app(scope, receive, send)
         request = Request(scope)
 
+        async def headers(message):
+            if message["type"] == "http.response.start":
+                message["headers"] += [
+                    (b"cache-control", b"no-store"),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"referrer-policy", b"no-referrer"),
+                    (b"x-frame-options", b"DENY"),
+                    (
+                        b"content-security-policy",
+                        b"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+                    ),
+                ]
+            await send(message)
+
         async def reject(status, detail):
             await JSONResponse({"detail": detail}, status_code=status)(
-                scope, receive, send
+                scope, receive, headers
             )
 
         if scope["path"].startswith("/api/"):
             peer = request.client.host if request.client else "local"
-            role = self.access.identify(request.headers.get("authorization", ""))
+            auth = request.headers.getlist("authorization")
+            role = self.access.identify(auth[0]) if len(auth) == 1 else None
             if not self.windows.allowed((peer, role), 360 if role else 20):
                 return await reject(429, "Request limit reached. Retry in one minute.")
             if not role:
                 return await reject(401, "A valid access key is required")
             scope.setdefault("state", {})["role"] = role
             if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-                origin = request.headers.get("origin")
-                if origin and origin not in (
-                    "https://" + request.headers["host"],
-                    "http://" + request.headers["host"],
-                ):
+                if not _same_origin(request):
                     return await reject(403, "Cross-origin request denied")
                 chunks = bytearray()
                 deadline = asyncio.get_running_loop().time() + 15
@@ -112,21 +97,25 @@ class Ingress:
 
                 receive = replay
 
-        async def headers(message):
-            if message["type"] == "http.response.start":
-                message["headers"] += [
-                    (b"cache-control", b"no-store"),
-                    (b"x-content-type-options", b"nosniff"),
-                    (b"referrer-policy", b"no-referrer"),
-                    (b"x-frame-options", b"DENY"),
-                    (
-                        b"content-security-policy",
-                        b"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-                    ),
-                ]
-            await send(message)
-
         await self.app(scope, receive, headers)
+
+
+def _same_origin(request):
+    site = request.headers.getlist("sec-fetch-site")
+    if site and site != ["same-origin"]:
+        return False
+    origin = request.headers.getlist("origin")
+    if not origin:
+        return True
+    host = request.headers.getlist("host")
+    if len(origin) != 1 or len(host) != 1 or not host[0]:
+        return False
+    if origin[0] == request.scope["scheme"] + "://" + host[0]:
+        return True
+    # Tailscale Serve terminates TLS and forwards plain HTTP. Modern browsers
+    # attest the original page origin without relying on proxy-provided headers.
+    return (site == ["same-origin"] and request.scope["scheme"] == "http"
+            and origin[0] == "https://" + host[0])
 
 
 def writer(request: Request):

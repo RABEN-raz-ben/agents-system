@@ -1,5 +1,13 @@
 # Status
 
+## Independent audit · 2026-11-30
+
+**Local development and supervised evaluation verified. Production acceptance remains open.** All 89 offline tests passed on macOS and on the patched Debian 12 arm64 image. Chrome exercised the bilingual console, active cancellation and changes of project during a request. Docker retained the exact result and workspace file across the migration drill. The audit fixed SQLite write races and schema validation, task admission and cancellation, project file separation, credential loading, memory browsing and packaging.
+
+In two real Qwen task benchmarks, 7/8 and 8/8 jobs completed, with 4/8 and 5/8 exact manager answers respectively. Direct inference scored 8/8 on the same questions. Five Debian CVEs with available fixes were patched. The image retains 159 package-level advisory matches pending deployment-specific review. The optional Docker CPU Ollama profile also completed a real two-call QA/manager task in 24.21 s using existing weights. The optional image lacks a verified package inventory in this audit. Next gates are a representative bilingual quality evaluation, image triage and acceptance on the intended hardware. [Independent audit](AUDIT_REPORT.md) · [Open work](TASKS.md)
+
+## Original delivery milestones · before the audit
+
 Phase 0 complete. This checkout began empty on an unborn main branch with no remote. Development branch codex/private-ai-foundation. Apple Silicon, Python 3.12, Chrome, Ollama model files and Docker Compose are available. The Docker daemon was stopped at initial inspection. No server hardware is present.
 
 Phase 1 verified with a fresh Python 3.12 venv, pip check, idempotent dependency installation and mode 0600 local credentials. Docker Desktop 29.5.3 is available for a deployment drill.

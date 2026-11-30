@@ -1,5 +1,9 @@
 # Changelog
 
+## After 0.1.0 · Independent audit · 2026-11-30
+
+Fixed SQLite cold-start and multi-connection races, schema checks on direct restore, atomic task admission, cancellation ordering and release of in-flight resources. Hardened credential loading, project file isolation, approval validation and the image build. Corrected stale console results, draft loss and knowledge library pagination. The audit added regression cases, a repeatable Chrome test, byte-for-byte restore verification and a local model quality gate. [Independent audit](AUDIT_REPORT.md)
+
 ## 0.1.0 · 2026-11-30
 
 First local-first release. The workbench includes bounded multi-agent tasks, durable history and contextual follow-ups, project knowledge, file approvals, saved task recipes, a Hebrew/English console, operator-reviewed external requests, local benchmarks and verified archive migration. Mock inference is the zero-dependency-on-models development default. Native Ollama inference was exercised on Apple Silicon.

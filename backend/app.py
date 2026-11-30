@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from agents import AgentRegistry
 from backend.history import router as history
 from backend.knowledge import router as knowledge
 from backend.runtime import InstanceLock
@@ -41,7 +42,8 @@ def create_app(env=None):
             store = Store(data / "workbench.sqlite3")
             try:
                 tools = ToolRegistry(store, data / "workspace")
-                engine = Engine(store, gateway, tools, limits=limits)
+                registry = AgentRegistry.load(env.get("WORKBENCH_AGENT_PROFILES"))
+                engine = Engine(store, gateway, tools, limits=limits, registry=registry)
                 app.state.engine, app.state.store, app.state.tools = (
                     engine,
                     store,
@@ -94,18 +96,17 @@ def create_app(env=None):
 
     @app.get("/api/schema", include_in_schema=False)
     def schema():
-        if not app.openapi_schema:
-            spec = app.openapi()
-            spec.setdefault("components", {})["securitySchemes"] = {
-                "roleKey": {
-                    "type": "http",
-                    "scheme": "bearer",
-                    "description": "Personal workspace role key",
-                }
-            }
-            spec["security"] = [{"roleKey": []}]
-            spec["paths"]["/healthz"]["get"]["security"] = []
-        return app.openapi_schema
+        spec = app.openapi()
+        spec.setdefault("components", {}).setdefault("securitySchemes", {})[
+            "roleKey"
+        ] = {
+            "type": "http",
+            "scheme": "bearer",
+            "description": "Personal workspace role key",
+        }
+        spec["security"] = [{"roleKey": []}]
+        spec["paths"]["/healthz"]["get"]["security"] = []
+        return spec
 
     @app.get("/api/session")
     def session(request: Request):
@@ -131,16 +132,12 @@ def create_app(env=None):
 
     @app.get("/api/tasks/{task_id}/events")
     def events(task_id: str, after: int = Query(default=0, ge=0)):
-        app.state.store.task(task_id)
         return app.state.store.events(task_id, after=after)
 
     @app.post("/api/tasks", status_code=202)
     async def submit(job: Job, role: str = Depends(writer)):
         task_id = await app.state.engine.submit(
-            job.prompt, project=job.project, workers=job.workers
-        )
-        app.state.store.audit(
-            role, "task.submit", {"id": task_id, "project": job.project}
+            job.prompt, project=job.project, workers=job.workers, actor=role
         )
         return {"id": task_id}
 
@@ -150,19 +147,17 @@ def create_app(env=None):
         if previous["status"] != "completed":
             raise HTTPException(409, "Wait for the previous response")
         new_id = await app.state.engine.submit(
-            message.prompt, project=previous["project"], history_task_id=task_id
-        )
-        app.state.store.audit(
-            role, "task.followup", {"id": new_id, "previous_task": task_id}
+            message.prompt,
+            project=previous["project"],
+            history_task_id=task_id,
+            actor=role,
         )
         return {"id": new_id}
 
     @app.post("/api/tasks/{task_id}/cancel")
     async def cancel(task_id: str, role: str = Depends(writer)):
-        app.state.store.task(task_id)
-        if not await app.state.engine.cancel(task_id, owner="local"):
-            raise HTTPException(409, "Task is already terminal")
-        app.state.store.audit(role, "task.cancel", {"id": task_id})
+        if not await app.state.engine.cancel(task_id, owner="local", actor=role):
+            raise HTTPException(409, "Task is already stopping or terminal")
         return {"id": task_id, "status": "cancelled"}
 
     @app.get("/api/metrics")

@@ -72,9 +72,8 @@ def remove(request: Request, project: Project, recipe_id: RecipeID, value: Confi
 async def run(request: Request, project: Project, recipe_id: RecipeID):
     store = request.app.state.store
     recipe = record(store.recipe(project, recipe_id))
-    task = await request.app.state.engine.submit(recipe["prompt"], project=project, workers=recipe["workers"])
-    store.add_event(task, "recipe.run", {"recipe_id": recipe_id})
-    store.audit(request.state.role, "recipe.run", {"recipe_id": recipe_id, "id": task, "project": project})
+    task = await request.app.state.engine.submit(recipe["prompt"], project=project, workers=recipe["workers"],
+                                                 actor=request.state.role, recipe_id=recipe_id)
     return {"id": task}
 
 

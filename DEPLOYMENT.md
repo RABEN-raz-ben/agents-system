@@ -11,12 +11,14 @@ On Ubuntu Server 24.04 LTS install Python 3.12 with its venv module. For contain
 .venv/bin/python -m unittest discover -s tests -q
 ```
 
-Setup creates independent random role tokens in the owner's mode-0600 `.env`. Retrieve the appropriate token from that file locally. Keep one running service for each data directory. The default Mock needs only the app.
+Pip verifies the release's SHA-256 hashes when downloading distributions. To refresh a dependency, review its release and advisories, replace its pinned version and hashes from PyPI, then test a clean installation. Setup creates independent random role tokens in the owner's mode-0600 `.env`. Retrieve the appropriate token from that file locally. Keep one running service for each data directory. The default Mock needs only the app.
 
 | Deployment | Start | Stop | State |
 | --- | --- | --- | --- |
 | Native | `./scripts/start` | Ctrl-C in its terminal | `DATA_DIR` from `.env`, initially `.data` |
 | Compose | `docker compose up --build -d --wait app` | `docker compose stop app` | Project's `state` volume mounted at `/data` |
+
+The image pins the Python base by digest and includes three subsequent Bookworm LTS updates for PAM, libzstd and zlib. When refreshing the base, check the installed Debian source-package versions and update the Dockerfile pins if Debian superseded a package. The November 30, 2026 arm64 build had 159 OSV matches across 28 of 73 Debian source-package versions after patching. Debian tracked 157 as open and two as undetermined. Application reachability needs separate assessment. [PAM update](https://security-tracker.debian.org/tracker/DLA-4941-1) · [libzstd update](https://security-tracker.debian.org/tracker/DLA-4946-1) · [zlib update](https://security-tracker.debian.org/tracker/DLA-4951-1) · [Debian tracker](https://security-tracker.debian.org/tracker/)
 
 Open `http://127.0.0.1:8780`. Check `curl --fail http://127.0.0.1:8780/healthz`, sign in with the operator key, then submit a synthetic task. Use automatic assignment for a generic task, or run the smoke script which explicitly selects Research and Software Engineer to exercise the QA delegate. Check the completed result and execution log. Restart and reopen the saved task.
 
@@ -27,6 +29,12 @@ The Compose app runs as UID/GID 10001 with a read-only root, writable `/data`, b
 Set `MODEL_PROVIDER=local` and `MODEL_LOCAL_NAME=qwen2.5:7b` in the private configuration. Native runs use `MODEL_LOCAL_URL=http://127.0.0.1:11434/v1`; start a loopback Ollama service with `OLLAMA_NO_CLOUD=1`. For vLLM, point the local URL at its loopback OpenAI-compatible server and select a model with a chat template. An operator must provision the exact model before the first task. Ollama's runtime uses MIT, and vLLM uses Apache-2.0. Check the specific weights' license and disk requirements when selecting a tag. [Ollama local-only mode](https://docs.ollama.com/faq) · [Ollama license](https://github.com/ollama/ollama/blob/main/LICENSE) · [vLLM serving](https://docs.vllm.ai/en/stable/serving/online_serving/) · [vLLM license](https://github.com/vllm-project/vllm/blob/main/LICENSE) · [Qwen 7B model](https://ollama.com/library/qwen2.5:7b) · [Qwen 7B license](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/main/LICENSE)
 
 Both Compose model profiles share a `weights` volume at `/root/.ollama` and the private service alias `ollama`. Activate one profile at a time. Stop any previously running model service before provisioning. The following examples use the default project. Supply the same `-p` project name throughout when running a migrated instance.
+
+Each inference container defaults to a quota of four CPUs, 8 GiB of system RAM and 256 processes/threads. To size the service for a larger model or context, set `OLLAMA_CPU_LIMIT`, `OLLAMA_MEMORY_LIMIT` and `OLLAMA_PIDS_LIMIT` in the deployment's private `.env`, then recreate the selected service. Reserve RAM and CPU time for the app and OS, including the Docker Desktop VM when applicable. The GPU profile requests one NVIDIA device. Its VRAM capacity and model placement are separate from the container's system RAM limit. Use `ollama ps`, `docker stats` and, on NVIDIA hosts, `nvidia-smi` during a representative task to verify the allocation.
+
+Check free storage on both the host and Docker's VM disk before pulling the runtime image. During the arm64 Docker Desktop rehearsal, the Ollama image layers totaled 2.35 GiB compressed. The host started with about 40 GiB free and had only 279 MiB free at one observation. After removal of the test image and volumes it had about 39 GiB free. The six required files for the existing 4.7 GB model were individually mounted read-only from the host. Allow for image extraction, Docker VM growth, weights and other active workloads on your own installation.
+
+The same rehearsal completed one HTTP task on Qwen2.5 7B using Ollama 0.40.19 with the default inference quotas. The QA worker and manager made two local calls totaling 542 provider-reported tokens in 24.21 seconds of client wall time. Ollama reported 100% CPU execution and a context of 4,096. An in-flight sample measured 4.748 GiB and 25 PIDs. The CPU task used the model's private network and an unexposed inference port.
 
 **Offline transfer.** From a trusted Ollama installation with a complete, idle model store, pack only its `models` directory. Use a private staging path with enough capacity; the example copies all installed models. Check the received archive's SHA-256 against the source over an authenticated channel. On a fresh target volume, import as below. This transfer excludes the source Ollama signing key.
 
@@ -53,18 +61,19 @@ docker compose -p "$project" --profile cpu create ollama-cpu
 docker volume inspect "${project}_weights" --format '{{.Name}}'
 docker run -d --name "$loader" --network bridge \
   -e OLLAMA_NO_CLOUD=1 -e OLLAMA_HOST=127.0.0.1:11434 \
-  -v "${project}_weights:/root/.ollama" ollama/ollama:0.40.19
+  -v "${project}_weights:/root/.ollama" \
+  ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
 docker exec "$loader" ollama pull qwen2.5:7b
 docker exec "$loader" ollama list
 docker stop "$loader"
 docker rm "$loader"
 ```
 
-Start and inspect the CPU deployment with `docker compose --profile cpu up --build -d --wait app ollama-cpu`, then `docker compose exec ollama-cpu ollama list`. For an NVIDIA server, first install the compatible host driver and the NVIDIA Container Toolkit, configure its Docker runtime, and verify `nvidia-smi`. Stop `ollama-cpu` if active, then use `docker compose --profile gpu up --build -d --wait app ollama-gpu`. Check `docker compose exec ollama-gpu ollama ps` during inference for actual execution placement, then run the benchmark in TESTING.md. A successful API health check covers the app process; use a completed task's `model.call` events to confirm the intended model did real inference. [NVIDIA setup](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) · [Compose GPU reservations](https://docs.docker.com/compose/how-tos/gpu-support/)
+Start and inspect the CPU deployment with `docker compose --profile cpu up --build -d --wait app ollama-cpu`, then `docker compose exec ollama-cpu ollama list`. For an NVIDIA server, first install the compatible host driver and the NVIDIA Container Toolkit, configure its Docker runtime, and verify `nvidia-smi`. Stop `ollama-cpu` if active, then use `docker compose --profile gpu up --build -d --wait app ollama-gpu`. Check `docker compose exec ollama-gpu ollama ps` during inference for actual execution placement, then run the benchmark in TESTING.md. Add `--require-exact` when the acceptance criterion is an exact answer on every local fixture. A successful API health check covers the app process; use a completed task's `model.call` events to confirm the intended model did real inference. [NVIDIA setup](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) · [Compose GPU reservations](https://docs.docker.com/compose/how-tos/gpu-support/)
 
 ## Back up a stopped installation
 
-Choose a fresh snapshot path on private storage outside the source tree. Wait for jobs to complete or cancel them, stop the app, and keep it stopped until the snapshot finishes. Archives contain task history, notes, recipes, approval/audit data and project workspace files. Configuration, access keys, extra agent-profile files and model weights travel separately. Preserve them using a private encrypted channel or generate new access keys at the destination. SHA-256 and SQLite integrity checks detect corruption. Authenticate the transfer separately, for example with SSH using a verified host key.
+Choose a fresh snapshot path on private storage outside the source tree. Wait for jobs and interactive owner CLI requests to finish or cancel them. Stop the app and keep the installation idle until the snapshot finishes. Archives contain task history, notes, recipes, approval/audit data and project workspace files. Configuration, access keys, extra agent-profile files and model weights travel separately. Preserve them using a private encrypted channel or generate new access keys at the destination. SHA-256 and SQLite integrity checks detect corruption. Authenticate the transfer separately, for example with SSH using a verified host key.
 
 **Native source.** Adjust the first path to the configured data directory.
 
@@ -134,7 +143,7 @@ A Docker Desktop rehearsal exported and restored a completed task and a workspac
 
 ## Optional owner operations
 
-For one external inference request, set the endpoint, model name, key and both positive USD-per-million-token prices in the host's private environment. The native owner terminal shows the exact payload and recipient for a one-time confirmation. The CLI records its decision in the host's `DATA_DIR` database. For Compose-only hosts, set a separate private native owner data directory for this CLI and include that directory's database in your backup policy. External keys are omitted from the Compose app environment. A dispatch that loses its receipt still consumes its reserved local allowance.
+For one external inference request, set the endpoint, model name, key and both positive USD-per-million-token prices in the host's private environment. The native owner terminal shows the exact payload and recipient for a one-time confirmation. The CLI records its decision in the host's `DATA_DIR` database. For Compose-only hosts, set a separate private native owner data directory for this CLI. To archive a standalone owner ledger which has never had a workspace, finish all owner requests and run `.venv/bin/python -m scripts.archive backup OWNER_DATA_DIR NEW_ARCHIVE_DIR --allow-missing-workspace`. The same verify and restore commands apply. External keys are omitted from the Compose app environment. A dispatch that loses its receipt still consumes its reserved local allowance.
 
 ```sh
 .venv/bin/python -m scripts.external --max-usd 0.01 --max-output-tokens 256

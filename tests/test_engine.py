@@ -2,10 +2,13 @@
 
 import asyncio
 import json
+import sqlite3
 import tempfile
+import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 
@@ -168,6 +171,59 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         gateway.release.set()
         third = await engine.submit("admitted")
         self.assertEqual((await self.result(third))["status"], "completed")
+
+    async def test_concurrent_cancel_and_shutdown_preserve_first_decision(self):
+        gateway = ObservedGateway(block=True)
+        engine = await self.boot(gateway)
+        key = await engine.submit("collect reports")
+        await gateway.entered.wait()
+        first, repeated, _ = await asyncio.gather(engine.cancel(key, actor="operator"),
+                                                  engine.cancel(key, actor="admin"), engine.close())
+        self.assertTrue(first)
+        self.assertFalse(repeated)
+        self.assertEqual(self.store.task(key)["status"], "cancelled")
+        terminal = [e["detail"]["status"] for e in self.store.events(key)
+                    if e["kind"] == "status" and e["detail"]["status"] in {"cancelled", "interrupted"}]
+        self.assertEqual(terminal, ["cancelled"])
+        decisions = [row["actor"] for row in self.store.audits() if row["action"] == "task.cancel"]
+        self.assertEqual(decisions, ["operator"])
+        self.assertEqual(gateway.active, 0)
+
+    async def test_cancel_during_retrieval_drains_read_before_reporting_terminal(self):
+        gateway = ObservedGateway()
+        engine = await self.boot(gateway, max_depth=1)
+        entered, release = threading.Event(), threading.Event()
+        lookup = self.tools.invoke
+
+        def reading(*args):
+            entered.set()
+            if not release.wait(2):
+                raise TimeoutError("test lookup was never released")
+            return lookup(*args)
+
+        with patch.object(self.tools, "invoke", side_effect=reading):
+            key = await engine.submit("search", workers=["research"])
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 1))
+                stop = asyncio.create_task(engine.cancel(key))
+                await asyncio.sleep(0)
+                self.assertFalse(stop.done())
+            finally:
+                release.set()
+            self.assertTrue(await stop)
+        self.assertEqual(self.store.task(key)["status"], "cancelled")
+        self.assertEqual(gateway.calls, [])
+        self.assertTrue(any(row["action"] == "tool.used" for row in self.store.audits()))
+
+    async def test_admission_rolls_back_when_audit_cannot_be_saved(self):
+        gateway = ObservedGateway()
+        engine = await self.boot(gateway)
+        with patch.object(self.store, "_audit", side_effect=sqlite3.OperationalError("write failed")):
+            with self.assertRaises(sqlite3.OperationalError):
+                await engine.submit("collect reports", actor="operator")
+        self.assertEqual(self.store.tasks(), [])
+        self.assertEqual(engine._jobs, {})
+        self.assertEqual(gateway.calls, [])
 
     async def test_close_and_recovery_preserve_history(self):
         finished_engine = await self.boot()

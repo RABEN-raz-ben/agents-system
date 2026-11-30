@@ -1,7 +1,9 @@
 import tempfile
 import unittest
+import os
 from pathlib import Path
-from scripts.config import initialize, ROLES
+from unittest.mock import patch
+from scripts.config import initialize, load_env, ROLES
 from security.ingress import Access
 
 
@@ -30,3 +32,42 @@ class SetupTest(unittest.TestCase):
             self.assertEqual(new["MODEL_PROVIDER"], "local")
             self.assertTrue(all(key in new for key in ROLES))
             Access(new)
+
+    def test_invalid_keys_and_ambiguous_configuration_fail_before_publication(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / ".env"
+            for original in (" ADMIN_TOKEN=\nADMIN_TOKEN=\n", "ADMIN_TOKEN=invalid\n",
+                             "ADMIN_TOKEN=" + "a" * 32 + "\nVIEWER_TOKEN=" + "a" * 32 + "\n"):
+                path.write_text(original)
+                with self.assertRaises(ValueError):
+                    initialize(root)
+                self.assertEqual(path.read_text(), original)
+
+    def test_private_regular_configuration_and_environment_precedence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / ".env"
+            source = root / "source"
+            source.write_text("RELAY_FIXTURE=from-file\n")
+            source.chmod(0o640)
+            with patch.dict(os.environ, {}, clear=True):
+                with self.assertRaisesRegex(ValueError, "permissions"):
+                    load_env(source)
+                for link in ("symbolic", "hard"):
+                    if link == "symbolic":
+                        path.symlink_to(source)
+                    else:
+                        os.link(source, path)
+                    with self.subTest(link=link):
+                        for operation in (lambda: initialize(root), lambda: load_env(path)):
+                            with self.assertRaises((ValueError, OSError)):
+                                operation()
+                    path.unlink()
+                self.assertEqual(source.stat().st_mode & 0o777, 0o640)
+                os.rename(source, path)
+                initialize(root)
+                os.environ["ADMIN_TOKEN"] = "owner-override"
+                load_env(path)
+                self.assertEqual(os.environ["ADMIN_TOKEN"], "owner-override")
+                self.assertEqual(os.environ["RELAY_FIXTURE"], "from-file")

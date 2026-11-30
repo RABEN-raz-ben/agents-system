@@ -70,8 +70,9 @@ def host_reading(gpu):
     if gpu:
         for line in nvidia():
             try:
+                index, line = line.split(",", 1)
                 name, utilization, used, total = line.rsplit(",", 3)
-                devices.append({"name": name.strip(), "utilization_pct": float(utilization),
+                devices.append({"index": int(index), "name": name.strip(), "utilization_pct": float(utilization),
                                 "used_mib": float(used), "total_mib": float(total)})
             except ValueError:
                 continue
@@ -97,9 +98,8 @@ def resources(samples):
             cpu_pct = round((1 - (last["cpu"][1] - first["cpu"][1]) / ticks) * 100, 1)
     devices = {}
     for sample in samples:
-        # Same-model GPUs may share a name; nvidia-smi rows are ordered by GPU index.
-        for index, gpu in enumerate(sample["gpus"]):
-            entry = devices.setdefault(index, {**gpu, "index": index})
+        for gpu in sample["gpus"]:
+            entry = devices.setdefault(gpu["index"], gpu.copy())
             for field in ("utilization_pct", "used_mib"):
                 entry[field] = max(entry[field], gpu[field])
     return {
@@ -110,7 +110,7 @@ def resources(samples):
         "system_cpu_busy_pct": cpu_pct,
         "system_peak_used_ram_mib": max((s["system_used_ram_mib"] for s in samples
                                          if s["system_used_ram_mib"] is not None), default=None),
-        "nvidia_observed_peaks": list(devices.values()),
+        "nvidia_observed_peaks": [devices[index] for index in sorted(devices)],
     }
 
 
@@ -238,14 +238,20 @@ def main():
     parser.add_argument("--repeat", type=int, choices=range(1, 6), default=1)
     parser.add_argument("--timeout", type=int, choices=range(1, 301), default=90, metavar="SECONDS")
     parser.add_argument("--gpu", action="store_true", help="Sample NVIDIA devices visible to nvidia-smi")
+    parser.add_argument("--require-exact", action="store_true",
+                        help="Fail the run if any local-model fixture answer is not an exact match")
     args = parser.parse_args()
+    if args.require_exact and args.provider != "local":
+        parser.error("--require-exact requires --provider local")
     try:
         gateway = make_gateway(args.provider, args.model, args.url, args.timeout)
     except ValueError as exc:
         parser.error(str(exc))
     report = asyncio.run(benchmark(gateway, args.mode, args.parallel, args.repeat, args.timeout, args.gpu))
     print(json.dumps(report, indent=2, ensure_ascii=False))
-    return int(any(row["completed"] < row["submitted"] for row in report["levels"]))
+    return int(any(row["completed"] != row["submitted"]
+                   or (args.require_exact and row["quality_exact"] != row["submitted"])
+                   for row in report["levels"]))
 
 
 if __name__ == "__main__":

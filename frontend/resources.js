@@ -86,10 +86,16 @@ export async function knowledgePage(view, { project, session, agents }) {
     save.textContent = t("Update item", "עדכון פריט");
     title.focus();
   };
-  async function refresh() {
-    const notes = await api(
-      base + "/knowledge?q=" + encodeURIComponent(q.value),
+  const pageSize = 10;
+  let requestNumber = 0;
+  async function refresh(offset = 0, query = q.value.trim()) {
+    const request = ++requestNumber;
+    const params = new URLSearchParams(
+      query ? { q: query } : { offset, limit: pageSize + 1 },
     );
+    const items = await api(base + "/knowledge?" + params);
+    if (request !== requestNumber) return;
+    const notes = query ? items : items.slice(0, pageSize);
     list.replaceChildren(
       ...notes.map((n) =>
         el(
@@ -133,6 +139,23 @@ export async function knowledgePage(view, { project, session, agents }) {
           "p",
           { class: "muted" },
           t("No matching items.", "לא נמצאו פריטים."),
+        ),
+      );
+    if (!query && (offset > 0 || items.length > pageSize))
+      list.append(
+        actions(
+          offset > 0
+            ? button(
+                t("Previous items", "פריטים קודמים"),
+                safe(() => refresh(offset - pageSize, query)),
+              )
+            : null,
+          items.length > pageSize
+            ? button(
+                t("Next items", "פריטים נוספים"),
+                safe(() => refresh(offset + pageSize, query)),
+              )
+            : null,
         ),
       );
   }
@@ -184,7 +207,7 @@ export async function knowledgePage(view, { project, session, agents }) {
         t("Project library", "ספריית הפרויקט"),
         el(
           "form",
-          { class: "actions", onsubmit: safe(refresh) },
+          { class: "actions", onsubmit: safe(() => refresh()) },
           q,
           el("button", {}, t("Search", "חיפוש")),
         ),

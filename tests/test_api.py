@@ -1,4 +1,5 @@
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 import secrets
@@ -42,6 +43,20 @@ class APITests(unittest.IsolatedAsyncioTestCase):
                 if row["status"] not in {"running", "queued"}:
                     return row
                 await asyncio.sleep(0.01)
+
+    async def test_preloaded_openapi_includes_the_runtime_bearer_requirement(self):
+        app = create_app(self.env)
+        app.openapi()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as c:
+            self.assertEqual((await c.get("/api/schema")).status_code, 401)
+            spec = (await c.get("/api/schema", headers=self.auth())).json()
+            self.assertEqual(spec["security"], [{"roleKey": []}])
+            self.assertEqual(
+                spec["components"]["securitySchemes"]["roleKey"]["scheme"], "bearer"
+            )
+            self.assertEqual(spec["paths"]["/healthz"]["get"]["security"], [])
 
     async def test_private_task_tree_followup_and_restart(self):
         async with self.server() as c:
@@ -162,6 +177,15 @@ class APITests(unittest.IsolatedAsyncioTestCase):
                 ).status_code,
                 403,
             )
+            for ambiguous in ("yes", "false", 1, 0, None):
+                invalid = await c.post(
+                    route, json={"approve": ambiguous}, headers=self.auth("admin")
+                )
+                self.assertEqual(invalid.status_code, 422)
+            pending = (
+                await c.get("/api/approvals?project=lab", headers=self.auth())
+            ).json()
+            self.assertEqual(pending[0]["status"], "pending")
             ok = await c.post(route, json={"approve": True}, headers=self.auth("admin"))
             self.assertEqual(ok.status_code, 200, ok.text)
             self.assertGreaterEqual(
@@ -183,6 +207,43 @@ class APITests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(
                 (await c.get("/api/audit", headers=self.auth("admin"))).json()
             )
+
+    async def test_every_knowledge_item_can_be_browsed_within_its_project(self):
+        async with self.server() as c:
+            base = "/api/projects/lab/knowledge"
+            auth = self.auth()
+            ids = set()
+            for index in range(101):
+                response = await c.post(
+                    base,
+                    headers=auth,
+                    json={
+                        "title": f"Note {index}",
+                        "content": "reference",
+                        "scope": "shared",
+                    },
+                )
+                self.assertEqual(response.status_code, 201)
+                ids.add(response.json()["id"])
+            first = (await c.get(base, headers=auth)).json()
+            last = (
+                await c.get(base, params={"limit": 10, "offset": 100}, headers=auth)
+            ).json()
+            self.assertEqual((len(first), len(last)), (100, 1))
+            self.assertEqual({row["id"] for row in first + last}, ids)
+            for params in (
+                {"offset": -1},
+                {"offset": 257},
+                {"limit": 101},
+                {"q": "reference", "offset": 10},
+            ):
+                self.assertEqual(
+                    (await c.get(base, params=params, headers=auth)).status_code, 422
+                )
+            other = await c.get(
+                "/api/projects/other/knowledge?offset=100", headers=auth
+            )
+            self.assertEqual(other.json(), [])
 
     async def test_knowledge_lifecycle_and_scoped_export(self):
         async with self.server() as c:
@@ -230,6 +291,18 @@ class APITests(unittest.IsolatedAsyncioTestCase):
                 ).status_code,
                 200,
             )
+
+    async def test_application_uses_its_supplied_profile_configuration(self):
+        profile = Path(self.directory.name) / "extra.json"
+        profile.write_text(
+            json.dumps(
+                [{"id": "editor", "label": "Editor", "role": "Edit supplied prose"}]
+            )
+        )
+        self.env["WORKBENCH_AGENT_PROFILES"] = str(profile)
+        async with self.server() as client:
+            agents = (await client.get("/api/agents", headers=self.auth())).json()
+            self.assertIn("editor", [agent["id"] for agent in agents])
 
     async def test_ingress_fails_closed(self):
         async with self.server() as c:

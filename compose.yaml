@@ -11,6 +11,9 @@ x-model: &model
     private:
       aliases: [ollama]
   security_opt: ["no-new-privileges:true"]
+  cpus: ${OLLAMA_CPU_LIMIT:-4.0}
+  mem_limit: ${OLLAMA_MEMORY_LIMIT:-8g}
+  pids_limit: ${OLLAMA_PIDS_LIMIT:-256}
   restart: unless-stopped
 
 services:

@@ -9,6 +9,7 @@ from backend.schemas import (
     NoteEdit,
     Project,
 )
+from memory.store import MAX_NOTES
 from security.ingress import administrator, writer
 
 router = APIRouter(prefix="/api", dependencies=[Depends(writer)])
@@ -16,14 +17,20 @@ router = APIRouter(prefix="/api", dependencies=[Depends(writer)])
 
 @router.get("/projects/{project}/knowledge")
 def knowledge(
-    request: Request, project: Project, q: str = Query(default="", max_length=500)
+    request: Request,
+    project: Project,
+    q: str = Query(default="", max_length=500),
+    limit: int = Query(default=100, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=MAX_NOTES),
 ):
     store = request.app.state.store
-    return (
-        store.search(project, "user", q, limit=20)
-        if q.strip()
-        else store.list_notes(project, "user")
-    )
+    if q.strip():
+        if offset:
+            raise HTTPException(
+                422, "Ranked search returns its best matches in one page"
+            )
+        return store.search(project, "user", q, limit=min(limit, 20))
+    return store.list_notes(project, "user", limit, offset=offset)
 
 
 @router.get("/projects/{project}/export")

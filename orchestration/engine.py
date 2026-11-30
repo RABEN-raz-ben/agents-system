@@ -45,7 +45,8 @@ def _public_error(error: Exception) -> str:
 @dataclass
 class _Job:
     run: asyncio.Task
-    stop_status: str = "cancelled"
+    stop_status: str | None = None
+    cancel_actor: str | None = None
 
 
 class Engine:
@@ -66,7 +67,8 @@ class Engine:
             self._started = True
 
     async def submit(self, prompt: str, project: str = "default", owner: str = "local",
-                     workers: list[str] | None = None, history_task_id: str | None = None) -> str:
+                     workers: list[str] | None = None, history_task_id: str | None = None,
+                     *, actor: str | None = None, recipe_id: str | None = None) -> str:
         if owner != "local":
             raise PermissionError("Unknown workspace owner")
         if not self._started:
@@ -94,35 +96,48 @@ class Engine:
                 "previous_response_excerpt": str(previous["result"])[:1050],
             }
         task_id = uuid.uuid4().hex
-        self.store.create_task(task_id, project, prompt, previous_task_id=history_task_id)
+        self.store.create_task(task_id, project, prompt, previous_task_id=history_task_id,
+                               actor=actor, recipe_id=recipe_id)
         run = asyncio.create_task(self._drive(task_id, project, prompt, graph, history), name=task_id)
         self._jobs[task_id] = _Job(run)
         run.add_done_callback(lambda _: self._jobs.pop(task_id, None))
         return task_id
 
-    async def cancel(self, task_id: str, owner: str = "local") -> bool:
+    async def cancel(self, task_id: str, owner: str = "local", *, actor: str | None = None) -> bool:
         if owner != "local":
             raise PermissionError("Unknown workspace owner")
+        if actor is not None:
+            identifier(actor)
         record = self.store.task(task_id)
         job = self._jobs.get(task_id)
-        if record["status"] not in {"running", "queued"} or job is None:
+        if record["status"] not in {"running", "queued"} or job is None or job.stop_status is not None:
             return False
-        await self._stop(task_id, job, "cancelled")
+        await self._stop(task_id, job, "cancelled", actor=actor)
         return True
 
     async def close(self) -> None:
         self._started = False
-        await asyncio.gather(*(
+        outcomes = await asyncio.gather(*(
             self._stop(key, job, "interrupted") for key, job in list(self._jobs.items())
-        ))
+        ), return_exceptions=True)
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException):
+                raise outcome
 
-    async def _stop(self, task_id: str, job: _Job, status: str) -> None:
-        job.stop_status = status
-        job.run.cancel()
-        await asyncio.gather(job.run, return_exceptions=True)
-        # A task cancelled before its first timeslice never enters _drive.
-        if self.store.task(task_id)["status"] in {"queued", "running"}:
-            self.store.set_task(task_id, job.stop_status)
+    async def _stop(self, task_id: str, job: _Job, status: str, *, actor: str | None = None) -> None:
+        if job.run.done():
+            return
+        if job.stop_status is None:
+            # Cancellation before the first timeslice never enters _drive. Persist it
+            # here while queued; a running job settles model usage during cleanup.
+            if self.store.task(task_id)["status"] == "queued":
+                self.store.set_task(task_id, status, cancel_actor=actor)
+            job.stop_status = status
+            job.cancel_actor = actor
+            job.run.cancel()
+        outcome, = await asyncio.shield(asyncio.gather(job.run, return_exceptions=True))
+        if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.CancelledError):
+            raise outcome
 
     async def _drive(self, task_id: str, project: str, prompt: str, graph: tuple[Node, ...], history: dict | None):
         budget = None
@@ -135,8 +150,10 @@ class Engine:
                     result = await _Run(self, task_id, project, prompt, budget, history).execute(graph)
                 self.store.set_task(task_id, "completed", result=result, usage=budget.snapshot())
         except asyncio.CancelledError:
-            self.store.set_task(task_id, self._jobs[task_id].stop_status,
-                                usage=budget.snapshot() if budget else None)
+            if budget is not None:
+                job = self._jobs[task_id]
+                self.store.set_task(task_id, job.stop_status or "interrupted",
+                                    usage=budget.snapshot(), cancel_actor=job.cancel_actor)
             raise
         except Exception as error:
             self.store.set_task(task_id, "failed", error=_public_error(error),
@@ -185,15 +202,7 @@ class _Run:
                     {"number": number, "objective": item} for number, item in node.focus
                 ]
             if "memory.search" in node.agent.tools:
-                response = self.engine.tools.invoke(
-                    node.agent.id, self.project, "memory.search",
-                    {"query": self.prompt, "scope": "shared"}, node.agent.tools,
-                )
-                # Private and agent-owned material must never enter a report relayed to others.
-                payload["shared_project_excerpts"] = [
-                    {"id": item["id"], "title": item["title"], "text": item["content"][:600]}
-                    for item in response["items"][:3] if item["scope"] == "shared"
-                ]
+                payload["shared_project_excerpts"] = await self.shared_excerpts(node)
             if parent:
                 payload["parent_report"] = parent.context()
             contribution = Contribution(node, await self.report(node, payload))
@@ -208,6 +217,23 @@ class _Run:
             raise
         self.event("node.completed", node)
         return reports
+
+    async def shared_excerpts(self, node: Node) -> list[dict]:
+        read = asyncio.create_task(asyncio.to_thread(
+            self.engine.tools.invoke, node.agent.id, self.project, "memory.search",
+            {"query": self.prompt, "scope": "shared"}, node.agent.tools,
+        ))
+        try:
+            response = await asyncio.shield(read)
+        except asyncio.CancelledError:
+            # The thread owns a bounded, read-only tool call and its usage audit.
+            # Keep its capacity slot and the Store alive until both have returned.
+            await asyncio.gather(read, return_exceptions=True)
+            raise
+        return [
+            {"id": item["id"], "title": item["title"], "text": item["content"][:600]}
+            for item in response["items"][:3] if item["scope"] == "shared"
+        ]
 
     async def report(self, node: Node, data: dict) -> Report:
         role_prompt = f"{node.agent.role}\n{_SYSTEM}"

@@ -3,6 +3,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from backend.runtime import InstanceLock
@@ -51,6 +52,44 @@ class ArchiveTests(unittest.TestCase):
         self.assertFalse((self.archive / ".env").exists())
         self.assertFalse((self.fresh / MANIFEST).exists())
 
+    def test_sqlite_statistics_survive_roundtrip(self):
+        with closing(sqlite3.connect(self.data / DATABASE)) as db:
+            db.execute("ANALYZE")
+            source_rows = db.execute("SELECT * FROM sqlite_stat1 ORDER BY tbl,idx").fetchall()
+        self.assertTrue(source_rows)
+        backup(self.data, self.archive)
+        restore(self.archive, self.fresh)
+        with closing(sqlite3.connect(self.fresh / DATABASE)) as db:
+            self.assertEqual(db.execute("SELECT * FROM sqlite_stat1 ORDER BY tbl,idx").fetchall(), source_rows)
+
+    def test_case_distinct_workspace_projects_survive_roundtrip(self):
+        originals = {"Team": "upper project", "team": "lower project"}
+        with closing(Store(self.data / DATABASE)) as store:
+            tools = ToolRegistry(store, self.data / "workspace")
+            for project, content in originals.items():
+                tools.invoke("user", project, "files.create", {"path": "shared.txt", "content": content},
+                             {"files.create"})
+        snapshot = backup(self.data, self.archive)
+        self.assertTrue(any(p.startswith(".project-") for p in snapshot["workspace"]["directories"]))
+        restore(self.archive, self.fresh)
+        with closing(Store(self.fresh / DATABASE)) as store:
+            tools = ToolRegistry(store, self.fresh / "workspace")
+            for project, content in originals.items():
+                result = tools.invoke("user", project, "files.read", {"path": "shared.txt"}, {"files.read"})
+                self.assertEqual(result["content"], content)
+
+    def test_standalone_owner_ledger_requires_explicit_missing_workspace(self):
+        owner = self.root / "owner"
+        with closing(Store(owner / DATABASE)) as ledger:
+            ledger.audit("owner", "external.declined", {"receipt": "synthetic"})
+        with self.assertRaises(FileNotFoundError):
+            backup(owner, self.archive)
+        backup(owner, self.archive, allow_missing_workspace=True)
+        restore(self.archive, self.fresh)
+        with closing(Store(self.fresh / DATABASE)) as ledger:
+            self.assertEqual(ledger.audits()[0]["action"], "external.declined")
+        self.assertEqual(list((self.fresh / "workspace").iterdir()), [])
+
     def test_stopped_service_and_absent_target_required(self):
         with InstanceLock(self.data):
             with self.assertRaises(RuntimeError):
@@ -91,6 +130,30 @@ class ArchiveTests(unittest.TestCase):
             restore(self.archive, self.fresh)
         self.assertFalse(outside.exists())
         self.assertFalse(self.fresh.exists())
+
+    def test_rejected_snapshot_members_release_descriptors(self):
+        backup(self.data, self.archive)
+        fd_directory = Path("/dev/fd")
+        for name in (MANIFEST, DATABASE):
+            member = self.archive / name
+            original = member.read_bytes()
+            member.unlink()
+            for kind in ("directory", "fifo"):
+                with self.subTest(member=name, kind=kind):
+                    if kind == "directory":
+                        member.mkdir()
+                    else:
+                        os.mkfifo(member)
+                    before = len(os.listdir(fd_directory))
+                    for _ in range(3):
+                        with self.assertRaises(ValueError):
+                            verify(self.archive)
+                    self.assertEqual(len(os.listdir(fd_directory)), before)
+                    if kind == "directory":
+                        member.rmdir()
+                    else:
+                        member.unlink()
+            member.write_bytes(original)
 
     def test_links_and_special_files_abort_without_writing(self):
         workspace = self.data / "workspace/demo"

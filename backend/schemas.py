@@ -1,5 +1,5 @@
 from typing import Annotated, Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 Project = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$")]
 Short = Annotated[str, Field(min_length=1, max_length=160)]
@@ -36,7 +36,7 @@ class FileWrite(FilePath):
 
 
 class Decision(Input):
-    approve: bool
+    approve: StrictBool
 
 
 class Confirm(Input):

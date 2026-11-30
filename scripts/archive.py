@@ -17,7 +17,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend.runtime import InstanceLock
-from memory.store import SCHEMA, SCHEMA_VERSION, Store, check_version
+from memory.store import SCHEMA_VERSION, Store, check_schema
 
 DATABASE = "workbench.sqlite3"
 MANIFEST = "manifest.json"
@@ -29,6 +29,18 @@ CHUNK = 1024 * 1024
 def _regular(info):
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise ValueError("Snapshot contains a special file, symbolic link or hard link")
+
+
+@contextmanager
+def _read_member(parent, name):
+    fd = os.open(name, READ, dir_fd=parent)
+    try:
+        info = os.fstat(fd)
+        _regular(info)
+        with open(fd, "rb", closefd=False) as stream:
+            yield stream, info
+    finally:
+        os.close(fd)
 
 
 def _check_directory(path):
@@ -68,9 +80,7 @@ def _publish(source, destination):
 def _file(parent, name, target=None):
     """Hash and optionally copy a regular file through its already-open parent descriptor."""
     digest = hashlib.sha256()
-    with os.fdopen(os.open(name, READ, dir_fd=parent), "rb") as src:
-        before = os.fstat(src.fileno())
-        _regular(before)
+    with _read_member(parent, name) as (src, before):
         sink = None
         total = 0
         try:
@@ -134,14 +144,9 @@ def _workspace(source, target=None):
 
 def _validate_db(path):
     """Accept the exact release schema and validate SQLite pages and references."""
-    query = "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name"
     with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
-        check_version(db)
-        with closing(sqlite3.connect(":memory:")) as expected:
-            expected.executescript(SCHEMA.read_text())
-            if db.execute(query).fetchall() != expected.execute(query).fetchall():
-                raise ValueError("Database schema does not match the application release")
+        check_schema(db)
         if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("Database integrity check failed")
         if db.execute("PRAGMA foreign_key_check").fetchone():
@@ -154,8 +159,7 @@ def _inspect(archive, target=None):
     try:
         if set(os.listdir(fd)) != {DATABASE, "workspace", MANIFEST}:
             raise ValueError("Archive has missing or unexpected entries")
-        with os.fdopen(os.open(MANIFEST, READ, dir_fd=fd), "rb") as manifest:
-            _regular(os.fstat(manifest.fileno()))
+        with _read_member(fd, MANIFEST) as (manifest, _):
             raw = manifest.read(32 * CHUNK + 1)
             if len(raw) > 32 * CHUNK:
                 raise ValueError("Snapshot manifest exceeds size limit")
@@ -175,7 +179,7 @@ def verify(archive):
     return _inspect(archive)
 
 
-def backup(data_dir, archive):
+def backup(data_dir, archive, *, allow_missing_workspace=False):
     root = Path(data_dir)
     with _publish(root, archive) as staged:
         # Never open a linked DB sidecar or instance lock under SQLite or flock.
@@ -185,10 +189,17 @@ def backup(data_dir, archive):
                 _regular(path.lstat())
         with InstanceLock(root):
             Store.restore(root / DATABASE, staged / DATABASE)
+            workspace = root / "workspace"
+            if allow_missing_workspace and not os.path.lexists(workspace):
+                # A native owner CLI can create its audit database before any app workspace.
+                (staged / "workspace").mkdir(0o700)
+                inventory = {"files": {}, "directories": []}
+            else:
+                inventory = _workspace(workspace, staged / "workspace")
             fd = os.open(staged, DIR)
             try:
                 snapshot = {"format": 1, "schema": SCHEMA_VERSION, "database": _file(fd, DATABASE),
-                            "workspace": _workspace(root / "workspace", staged / "workspace")}
+                            "workspace": inventory}
             finally:
                 os.close(fd)
         with os.fdopen(os.open(staged / MANIFEST, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
@@ -212,6 +223,8 @@ def main(argv=None):
     create = commands.add_parser("backup", help="Snapshot a stopped data directory")
     create.add_argument("data_dir")
     create.add_argument("archive")
+    create.add_argument("--allow-missing-workspace", action="store_true",
+                        help="Allow a database-only directory from a standalone owner CLI")
     check = commands.add_parser("verify", help="Validate snapshot checksums and database")
     check.add_argument("archive")
     load = commands.add_parser("restore", help="Restore into a fresh data directory")
@@ -220,7 +233,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "backup":
-            data = backup(args.data_dir, args.archive)
+            data = backup(args.data_dir, args.archive, allow_missing_workspace=args.allow_missing_workspace)
         elif args.command == "restore":
             data = restore(args.archive, args.destination)
         else:

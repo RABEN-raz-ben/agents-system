@@ -1,4 +1,5 @@
 import os
+import errno
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -70,6 +71,23 @@ class ToolTests(unittest.TestCase):
             self.create("dir-link/new", "no")
         self.assertFalse((self.directory / "new").exists())
 
+    def test_case_distinct_projects_keep_independent_files_and_approvals(self):
+        self.create("plan.txt", "first plan", "Lab")
+        with self.assertRaises(KeyError):
+            self.read("plan.txt", "lab")
+        self.create("plan.txt", "second plan", "lab")
+        approval = self.registry.request_delete("operator", "Lab", "plan.txt")
+        self.registry.decide(approval["id"], "admin", "admin", True)
+        self.assertEqual(self.read("plan.txt", "lab")["content"], "second plan")
+
+    def test_rejected_directory_read_releases_descriptor(self):
+        fd = os.open(self.directory, os.O_DIRECTORY | os.O_RDONLY)
+        with patch("tools.workspace.os.open", return_value=fd), self.assertRaises(PermissionError):
+            self.registry.workspace._read(None, "notes")
+        with self.assertRaises(OSError) as closed:
+            os.fstat(fd)
+        self.assertEqual(closed.exception.errno, errno.EBADF)
+
     def test_file_approval_one_shot_and_bound_to_identity(self):
         r = self.registry
         approval = r.request_delete("operator", "a", self.path)
@@ -132,3 +150,10 @@ class ToolTests(unittest.TestCase):
         result = self.registry.invoke("research", "a", "memory.search", {"query": "report", "scope": "shared"},
                                       {"memory.search"})
         self.assertEqual([n["id"] for n in result["items"]], [shared["id"]])
+        implicit = self.registry.invoke("research", "a", "memory.search", {"query": "report"},
+                                        {"memory.search"})
+        self.assertEqual(implicit, result)
+        for scope in (None, "agent", "private"):
+            with self.subTest(scope=scope), self.assertRaises(PermissionError):
+                self.registry.invoke("research", "a", "memory.search", {"query": "report", "scope": scope},
+                                     {"memory.search"})

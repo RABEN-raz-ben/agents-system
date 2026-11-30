@@ -9,7 +9,7 @@ import sqlite3
 import stat
 import threading
 import uuid
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -75,16 +75,47 @@ def check_version(connection):
         raise ValueError(f"Unsupported database schema version {version}")
 
 
+def _regular_db_file(info):
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("Database files must be regular files with a single link")
+
+
+def _sidecars(path):
+    return [Path(str(path) + suffix) for suffix in ("-journal", "-wal", "-shm")]
+
+
+def _check_sidecars(path):
+    for sidecar in _sidecars(path):
+        try:
+            info = sidecar.lstat()
+        except FileNotFoundError:
+            continue
+        _regular_db_file(info)
+
+
+def check_schema(connection):
+    check_version(connection)
+    query = """SELECT type,name,tbl_name,sql FROM sqlite_master
+               WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"""
+    with closing(sqlite3.connect(":memory:")) as expected:
+        expected.executescript(SCHEMA.read_text())
+        if [tuple(row) for row in connection.execute(query)] != expected.execute(query).fetchall():
+            raise ValueError("Database schema does not match the application release")
+
+
 def copy_snapshot(source, destination):
     """Publish a verified backup atomically; refuse to replace an existing path."""
     destination = Path(destination)
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.path.lexists(destination) or any(os.path.lexists(p) for p in _sidecars(destination)):
+        raise FileExistsError("Snapshot destination already has database files")
     with NamedTemporaryFile(dir=destination.parent, prefix=".snapshot-", delete=False) as f:
         temp = Path(f.name)
     try:
         with closing(sqlite3.connect(temp)) as target:
+            target.execute("PRAGMA trusted_schema=OFF")
             source.backup(target)
-            check_version(target)
+            check_schema(target)
             if target.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("Snapshot integrity check failed")
             if target.execute("PRAGMA foreign_key_check").fetchone():
@@ -102,11 +133,10 @@ class Store:
         if self.path != ":memory:":
             file = Path(path)
             file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _check_sidecars(file)
             fd = os.open(file, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
             try:
-                info = os.fstat(fd)
-                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                    raise ValueError("Database must be a regular file with a single link")
+                _regular_db_file(os.fstat(fd))
             finally:
                 os.close(fd)
         self._lock = threading.RLock()
@@ -115,12 +145,22 @@ class Store:
         try:
             self._db.execute("PRAGMA foreign_keys=ON")
             self._db.execute("PRAGMA trusted_schema=OFF")
+            with self._write():
+                version = self._db.execute("PRAGMA user_version").fetchone()[0]
+                if not version and not self._db.execute("SELECT 1 FROM sqlite_master").fetchone():
+                    # executescript implicitly commits an open transaction. Execute complete
+                    # statements inside this reservation so concurrent first opens share it.
+                    statement = ""
+                    for line in SCHEMA.read_text().splitlines(keepends=True):
+                        statement += line
+                        if sqlite3.complete_statement(statement):
+                            self._db.execute(statement)
+                            statement = ""
+                    if statement.strip():
+                        raise ValueError("Incomplete release schema")
+                    self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+                check_schema(self._db)
             self._db.execute("PRAGMA journal_mode=WAL")
-            version = self._db.execute("PRAGMA user_version").fetchone()[0]
-            if not version and not self._db.execute("SELECT 1 FROM sqlite_master").fetchone():
-                self._db.executescript("BEGIN;\n" + SCHEMA.read_text() +
-                                       f"\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
-            check_version(self._db)
         except BaseException:
             self._db.close()
             raise
@@ -129,6 +169,13 @@ class Store:
         with self._lock:
             self._db.close()
 
+    @contextmanager
+    def _write(self):
+        # Acquire the SQLite writer reservation before reading quotas, ownership or status.
+        with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            yield
+
     def backup(self, path):
         with self._lock:
             return copy_snapshot(self._db, path)
@@ -136,14 +183,14 @@ class Store:
     @staticmethod
     def restore(backup_path, new_db_path):
         path = Path(backup_path)
-        if path.is_symlink() or not path.is_file():
-            raise ValueError("Backup must be a regular file")
+        _regular_db_file(path.lstat())
+        _check_sidecars(path)
         with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as source:
             source.execute("PRAGMA trusted_schema=OFF")
             return copy_snapshot(source, new_db_path)
 
     def audit(self, actor, action, detail):
-        with self._lock, self._db:
+        with self._write():
             self._audit(actor, action, detail)
 
     def _audit(self, actor, action, detail):
@@ -156,11 +203,11 @@ class Store:
                                     (checked_limit(limit, 500),))
             return [decoded(r, "detail") for r in rows]
 
-    def create_task(self, task_id, project, prompt, previous_task_id=None):
+    def create_task(self, task_id, project, prompt, previous_task_id=None, *, actor=None, recipe_id=None):
         timestamp = now()
         values = (identifier(task_id), identifier(project), text_field(prompt, "prompt", 65536),
                   timestamp, timestamp)
-        with self._lock, self._db:
+        with self._write():
             self._db.execute("INSERT INTO tasks VALUES(?,?,?,'queued',NULL,NULL,'{}',?,?)", values)
             if previous_task_id is not None:
                 previous = self._db.execute(
@@ -170,6 +217,17 @@ class Store:
             self._add_event(task_id, "status", {"status": "queued"})
             if previous_task_id is not None:
                 self._add_event(task_id, "followup", {"previous_task": previous_task_id})
+            if recipe_id is not None:
+                if previous_task_id is not None or actor is None:
+                    raise ValueError("Recipe runs require an actor and a fresh task")
+                self.recipe(project, recipe_id)
+                self._add_event(task_id, "recipe.run", {"recipe_id": recipe_id})
+                self._audit(actor, "recipe.run", {"recipe_id": recipe_id, "id": task_id, "project": project})
+            elif actor is not None:
+                if previous_task_id is None:
+                    self._audit(actor, "task.submit", {"id": task_id, "project": project})
+                else:
+                    self._audit(actor, "task.followup", {"id": task_id, "previous_task": previous_task_id})
             return self.task(task_id)
 
     def task(self, task_id):
@@ -233,10 +291,8 @@ class Store:
     def export_task(self, project, task_id, actor):
         if actor not in {"admin", "operator"}:
             raise PermissionError("An operator is required to export task data")
-        with self._lock, self._db:
+        with self._write():
             keys = (identifier(project), identifier(task_id))
-            # The audit insert opens the transaction before either read. Missing
-            # resources roll it back, and a concurrent transition cannot split the snapshot.
             self._audit(actor, "history.export", {"id": task_id, "project": project})
             row = self._db.execute("SELECT * FROM tasks WHERE project=? AND id=?",
                                    keys).fetchone()
@@ -249,7 +305,7 @@ class Store:
     def delete_task(self, project, task_id, actor):
         if actor != "admin":
             raise PermissionError("An administrator is required to delete task data")
-        with self._lock, self._db:
+        with self._write():
             keys = (identifier(project), identifier(task_id))
             # Deleting the row and cascading its timeline are one SQLite transaction.
             # Follow-up events on surviving children retain the ancestor's historical ID.
@@ -261,8 +317,8 @@ class Store:
                 raise KeyError("Resource unavailable")
             self._audit(actor, "history.delete", {"id": task_id, "project": project})
 
-    def set_task(self, task_id, status, result=None, error=None, usage=None):
-        with self._lock, self._db:
+    def set_task(self, task_id, status, result=None, error=None, usage=None, *, cancel_actor=None):
+        with self._write():
             previous = self.task(task_id)
             if previous["status"] == status and status in TERMINAL:
                 return previous
@@ -274,6 +330,10 @@ class Store:
                              (status, None if result is None else packed(result, 524288), error,
                               packed(previous["usage"] if usage is None else usage), now(), task_id))
             self._add_event(task_id, "status", {"status": status})
+            if cancel_actor is not None:
+                if status != "cancelled":
+                    raise ValueError("Cancel audit requires a cancelled task")
+                self._audit(cancel_actor, "task.cancel", {"id": task_id})
             return self.task(task_id)
 
     def _add_event(self, task_id, kind, detail):
@@ -281,7 +341,7 @@ class Store:
                          (task_id, identifier(kind), packed(detail), now()))
 
     def add_event(self, task_id, kind, detail):
-        with self._lock, self._db:
+        with self._write():
             self._add_event(task_id, kind, detail)
 
     def events(self, task_id, after=0, limit=200):
@@ -296,7 +356,7 @@ class Store:
             return [decoded(r, "detail") for r in rows]
 
     def recover(self):
-        with self._lock, self._db:
+        with self._write():
             pending = self._db.execute("SELECT id FROM tasks WHERE status IN ('queued','running')").fetchall()
             for (task_id,) in pending:
                 self._db.execute("UPDATE tasks SET status='interrupted',error=?,updated_at=? WHERE id=?",
@@ -324,7 +384,7 @@ class Store:
         text_field(title, "title", 256)
         text_field(content, "content", 65536)
         note_id, timestamp = uuid.uuid4().hex, now()
-        with self._lock, self._db:
+        with self._write():
             count = self._db.execute(
                 "SELECT COUNT(*) FROM notes WHERE project=? AND kind IN ('note','document')",
                 (project,)).fetchone()[0]
@@ -341,10 +401,13 @@ class Store:
             return decoded(self._db.execute(f"SELECT n.* FROM notes n WHERE {VISIBLE} AND n.id=?",
                            (identifier(project), identifier(actor), actor, note_id)).fetchone())
 
-    def list_notes(self, project, actor, limit=100):
+    def list_notes(self, project, actor, limit=100, *, offset=0):
+        if type(offset) is not int or not 0 <= offset <= MAX_NOTES:
+            raise ValueError("Invalid knowledge offset")
         with self._lock:
-            rows = self._db.execute(f"SELECT n.* FROM notes n WHERE {VISIBLE} ORDER BY updated_at DESC LIMIT ?",
-                                    (identifier(project), identifier(actor), actor, checked_limit(limit, MAX_NOTES)))
+            rows = self._db.execute(f"""SELECT n.* FROM notes n WHERE {VISIBLE}
+                ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?""",
+                (identifier(project), identifier(actor), actor, checked_limit(limit, MAX_NOTES), offset))
             return [dict(r) for r in rows]
 
     def export_notes(self, project, actor):
@@ -365,7 +428,7 @@ class Store:
     def update_note(self, note_id, project, actor, title, content):
         text_field(title, "title", 256)
         text_field(content, "content", 65536)
-        with self._lock, self._db:
+        with self._write():
             record = self.note(note_id, project, actor)
             if actor not in {"user", record["owner"]}:
                 raise PermissionError("Knowledge item is read-only")
@@ -378,7 +441,7 @@ class Store:
     def delete_note(self, note_id, project, actor):
         if actor != "user":
             raise PermissionError("Human deletion required")
-        with self._lock, self._db:
+        with self._write():
             self.note(note_id, project, actor)
             self._db.execute("DELETE FROM notes WHERE id=?", (note_id,))
             self._audit(actor, "knowledge.delete", {"id": note_id, "project": project})
@@ -399,7 +462,7 @@ class Store:
 
     def save_recipe(self, project, title, content, actor, recipe_id=None):
         project, title = identifier(project), text_field(title, "title", 256)
-        with self._lock, self._db:
+        with self._write():
             timestamp = now()
             if recipe_id is None:
                 count = self._db.execute("SELECT COUNT(*) FROM notes WHERE project=? AND kind='automation'",
@@ -420,7 +483,7 @@ class Store:
             return self.recipe(project, recipe_id)
 
     def delete_recipe(self, project, recipe_id, actor):
-        with self._lock, self._db:
+        with self._write():
             self.recipe(project, recipe_id)
             self._db.execute("DELETE FROM notes WHERE id=?", (recipe_id,))
             self._audit(actor, "recipe.delete", {"id": recipe_id, "project": project})
@@ -430,7 +493,7 @@ class Store:
             raise ValueError("Invalid approval lifetime")
         request_id = uuid.uuid4().hex
         expires = datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
-        with self._lock, self._db:
+        with self._write():
             self._db.execute("INSERT INTO approvals VALUES(?,'files.delete',?,?,?,?, 'pending',NULL,?,?)",
                              (request_id, identifier(actor), identifier(project), path, packed(fingerprint),
                               now(), expires.isoformat(timespec="microseconds")))
@@ -443,7 +506,7 @@ class Store:
             return decoded(row, "fingerprint")
 
     def approvals(self, limit=100, project=None):
-        with self._lock, self._db:
+        with self._write():
             self._db.execute("UPDATE approvals SET status='expired' WHERE status='pending' AND expires_at<=?", (now(),))
             if project is not None:
                 identifier(project)
@@ -454,7 +517,7 @@ class Store:
             return [decoded(r, "fingerprint") for r in rows]
 
     def claim_delete(self, request_id, actor, approve):
-        with self._lock, self._db:
+        with self._write():
             record = self.approval(request_id)
             if record["status"] != "pending":
                 raise ValueError("Approval is no longer pending")
@@ -467,7 +530,7 @@ class Store:
             return self.approval(request_id)
 
     def finish_delete(self, request_id, success):
-        with self._lock, self._db:
+        with self._write():
             status = "executed" if success else "failed"
             cursor = self._db.execute("UPDATE approvals SET status=? WHERE id=? AND status='executing'",
                                       (status, request_id))

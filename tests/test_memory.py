@@ -1,9 +1,12 @@
 import os
 import sqlite3
 import tempfile
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from memory.store import Store
 
@@ -123,6 +126,46 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.list_notes("p", "user", -1)
 
+    def test_independent_connections_serialize_quota_and_approval_claims(self):
+        stores = [self.store, Store(self.directory / "state.db")]
+        self.addCleanup(stores[1].close)
+        approval = self.store.request_file_delete("user", "p", "old.txt", {"bytes": 0})
+
+        def race(operation):
+            ready = threading.Barrier(2, timeout=3)
+
+            def attempt(store):
+                ready.wait()
+                try:
+                    operation(store)
+                except ValueError as exc:
+                    return str(exc)
+                return "success"
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                return sorted(pool.map(attempt, stores))
+
+        with patch("memory.store.MAX_NOTES", 1):
+            self.assertEqual(race(lambda s: s.create_note("p", "shared", None, "one", "entry")),
+                             ["Project knowledge quota reached", "success"])
+        self.assertEqual(race(lambda s: s.claim_delete(approval["id"], "admin", True)),
+                         ["Approval is no longer pending", "success"])
+        self.assertEqual(len(self.store.list_notes("p", "user")), 1)
+
+    def test_concurrent_first_open_initializes_one_complete_database(self):
+        path = self.directory / "new.db"
+        ready = threading.Barrier(6, timeout=3)
+
+        def create(index):
+            ready.wait()
+            with closing(Store(path)) as store:
+                store.create_task(str(index), "p", "hello")
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(create, range(6)))
+        with closing(Store(path)) as store:
+            self.assertEqual({task["id"] for task in store.tasks()}, {str(i) for i in range(6)})
+
     def test_online_backup_roundtrip_refuses_overwrite_and_invalid_sources(self):
         s = self.store
         s.create_task("keep", "p", "snapshot")
@@ -154,3 +197,26 @@ class MemoryTests(unittest.TestCase):
         os.link(self.directory / "state.db", linked)
         with self.assertRaisesRegex(ValueError, "single link"):
             Store(linked)
+
+    def test_schema_number_alone_does_not_qualify_a_file_for_open_or_restore(self):
+        candidate = self.directory / "incomplete.db"
+        db = sqlite3.connect(candidate)
+        try:
+            db.executescript("CREATE TABLE sample(value TEXT); PRAGMA user_version=1;")
+        finally:
+            db.close()
+        with self.assertRaisesRegex(ValueError, "schema"):
+            Store(candidate)
+        target = self.directory / "restored.db"
+        with self.assertRaisesRegex(ValueError, "schema"):
+            Store.restore(candidate, target)
+        self.assertFalse(target.exists())
+
+    def test_restore_refuses_a_destination_with_leftover_sqlite_files(self):
+        dest = self.directory / "fresh.db"
+        sidecar = self.directory / "fresh.db-wal"
+        sidecar.write_bytes(b"leftover")
+        with self.assertRaises(FileExistsError):
+            self.store.backup(dest)
+        self.assertFalse(dest.exists())
+        self.assertEqual(sidecar.read_bytes(), b"leftover")

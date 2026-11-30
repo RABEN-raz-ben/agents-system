@@ -63,6 +63,9 @@ class RecipeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["usage"]["calls"], 4)
         self.assertIn(("recipe.run", recipe),
                       [(r["kind"], r["detail"].get("recipe_id")) for r in self.store.events(task)])
+        run_audit, = [r for r in self.store.audits() if r["action"] == "recipe.run"]
+        self.assertEqual((run_audit["actor"], run_audit["detail"]),
+                         ("operator", {"recipe_id": recipe, "id": task, "project": "one"}))
         self.assertEqual((await self.api("POST", url + "/delete", {"confirm_id": recipe})).status_code, 403)
         self.assertEqual((await self.api("POST", url + "/delete", {"confirm_id": "wrong"}, "admin")).status_code, 409)
         self.assertEqual((await self.api("POST", url + "/delete", {"confirm_id": recipe}, "admin")).status_code, 200)

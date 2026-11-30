@@ -2,55 +2,89 @@
 
 import fcntl
 import os
+from contextlib import contextmanager
 from pathlib import Path
+import re
 import secrets
+import stat
 import tempfile
+
+from security.credentials import Access
 
 ROOT = Path(__file__).resolve().parents[1]
 ROLES = ("ADMIN_TOKEN", "OPERATOR_TOKEN", "VIEWER_TOKEN")
 
 
+@contextmanager
+def _regular(path, flags):
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Configuration requires a regular file with a single link")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _entries(lines):
+    seen = set()
+    for index, raw in enumerate(lines):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, separator, value = line.partition("=")
+        if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name):
+            raise ValueError(f"Invalid configuration entry on line {index + 1}")
+        if name in seen:
+            raise ValueError(f"Duplicate configuration entry on line {index + 1}")
+        seen.add(name)
+        yield index, name, value
+
+
 def load_env(path=ROOT / ".env"):
-    if path.is_file():
-        for raw in path.read_text().splitlines():
-            line = raw.strip()
-            if line and not line.startswith("#"):
-                name, value = line.split("=", 1)
-                os.environ.setdefault(name, value)
+    try:
+        with _regular(path, os.O_RDONLY) as fd:
+            if os.fstat(fd).st_mode & 0o077:
+                raise ValueError("Run scripts/setup to restrict .env permissions")
+            with open(fd, encoding="utf-8", closefd=False) as config:
+                entries = list(_entries(config))
+    except FileNotFoundError:
+        return
+    for _, name, value in entries:
+        os.environ.setdefault(name, value)
 
 
 def initialize(root=ROOT):
     path = root / ".env"
-    lock = os.open(
-        root / ".env.setup-lock", os.O_NOFOLLOW | os.O_CREAT | os.O_RDWR, 0o600
-    )
-    try:
+    with _regular(root / ".env.setup-lock", os.O_CREAT | os.O_RDWR) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if path.is_symlink():
-            raise ValueError("Use a regular .env file in the release directory")
-        exists = path.exists()
-        original = (path if exists else root / ".env.example").read_text()
+        try:
+            with _regular(path, os.O_RDONLY) as fd:
+                os.fchmod(fd, 0o600)
+                with open(fd, encoding="utf-8", closefd=False) as config:
+                    original = config.read()
+            exists = True
+        except FileNotFoundError:
+            original = (root / ".env.example").read_text(encoding="utf-8")
+            exists = False
         lines = original.splitlines()
-        seen = set()
-        for index, line in enumerate(lines):
-            name, separator, value = line.partition("=")
-            if separator and name in ROLES:
-                if name in seen:
-                    raise ValueError(
-                        f"Duplicate entry for {name} in the local configuration"
-                    )
-                seen.add(name)
-                if not value.strip():
-                    lines[index] = name + "=" + secrets.token_urlsafe(32)
+        keys = {}
+        for index, name, value in _entries(lines):
+            if name in ROLES:
+                keys[name] = value or secrets.token_urlsafe(32)
+                if not value:
+                    lines[index] = name + "=" + keys[name]
         for role in ROLES:
-            if role not in seen:
-                lines.append(role + "=" + secrets.token_urlsafe(32))
+            if role not in keys:
+                keys[role] = secrets.token_urlsafe(32)
+                lines.append(role + "=" + keys[role])
+        Access(keys)
         content = "\n".join(lines) + "\n"
         if exists and original == content:
-            path.chmod(0o600)
             return
         with tempfile.NamedTemporaryFile(
-            mode="w", prefix=".env.setup-", dir=root, delete=False
+            mode="w", encoding="utf-8", prefix=".env.setup-", dir=root, delete=False
         ) as temp:
             staged = Path(temp.name)
             try:
@@ -60,8 +94,6 @@ def initialize(root=ROOT):
                 os.replace(staged, path)
             finally:
                 staged.unlink(missing_ok=True)
-    finally:
-        os.close(lock)
 
 
 if __name__ == "__main__":
