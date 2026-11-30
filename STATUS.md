@@ -9,3 +9,5 @@ Phase 2. 12 offline gateway tests passed. A loopback Qwen call returned the expe
 Phase 3. 10 engine tests passed against the integrated storage and registry. Manager, two workers and a second-level delegate finished a mock run.
 
 Phase 4. Durability, recovery, snapshot restore, indexing and visibility verified on file-backed SQLite.
+
+Phase 5. File traversal, unsafe links and raced or replayed approvals covered. The integrated core suite passed all 36 tests.

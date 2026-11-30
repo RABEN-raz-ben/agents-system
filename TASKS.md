@@ -5,7 +5,7 @@
 - [x] Phase 2 · Gateway.
 - [x] Phase 3 · Delegation.
 - [x] Phase 4 · Durable tasks and knowledge.
-- [ ] Phase 5 · Tool controls.
+- [x] Phase 5 · Tool controls.
 - [ ] Phase 6 · Operator console.
 - [ ] Phase 7 · Role catalog and model integration.
 - [ ] Phase 8 · Security, metrics and backups.
