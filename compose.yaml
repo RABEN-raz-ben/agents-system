@@ -1,0 +1,73 @@
+name: relay-workbench
+x-model: &model
+  image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
+  environment:
+    OLLAMA_NO_CLOUD: "1"
+    OLLAMA_NUM_PARALLEL: "1"
+    OLLAMA_MAX_LOADED_MODELS: "1"
+  volumes:
+    - weights:/root/.ollama
+  networks:
+    private:
+      aliases: [ollama]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: infrastructure/Dockerfile
+    ports: ["127.0.0.1:${RELAY_PORT:-8780}:8780"]
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Run scripts/setup first}
+      OPERATOR_TOKEN: ${OPERATOR_TOKEN:?Run scripts/setup first}
+      VIEWER_TOKEN: ${VIEWER_TOKEN:?Run scripts/setup first}
+      DATA_DIR: /data
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-mock}
+      MODEL_LOCAL_URL: http://ollama:11434/v1
+      MODEL_LOCAL_SERVICE: ollama
+      MODEL_LOCAL_NAME: ${MODEL_LOCAL_NAME:-qwen2.5:7b}
+      MODEL_LOCAL_MODELS: ${MODEL_LOCAL_MODELS:-}
+      MODEL_ROUTES: ${MODEL_ROUTES:-}
+      MODEL_FALLBACK: ${MODEL_FALLBACK:-}
+      MODEL_TIMEOUT_SECONDS: ${MODEL_TIMEOUT_SECONDS:-60}
+      MODEL_MOCK_DELAY_MS: ${MODEL_MOCK_DELAY_MS:-80}
+      TASK_TIMEOUT_SECONDS: ${TASK_TIMEOUT_SECONDS:-90}
+      TASK_ACTIVE: ${TASK_ACTIVE:-2}
+      TASK_TOKENS: ${TASK_TOKENS:-24000}
+    networks: [console, private]
+    volumes: ["state:/data"]
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,noexec,size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 768m
+    cpus: 2.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8780/healthz', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+  ollama-cpu:
+    <<: *model
+    profiles: [cpu]
+  ollama-gpu:
+    <<: *model
+    profiles: [gpu]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+networks:
+  console: {}
+  private:
+    internal: true
+volumes:
+  state:
+  weights:

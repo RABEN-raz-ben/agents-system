@@ -1,0 +1,153 @@
+# Install, move and operate Relay
+
+Commands below run from the release checkout. Record its Git commit and keep a private copy of the matching configuration. A native installation and a Compose installation can exchange the same archive.
+
+## First boot
+
+On Ubuntu Server 24.04 LTS install Python 3.12 with its venv module. For containers, install Docker Engine and its Compose plugin from Docker's Ubuntu repository. Give Docker administration to the deployment owner. Disk encryption and an encrypted backup destination protect the local SQLite database, workspace and role keys. [Ubuntu installation](https://ubuntu.com/server/docs/how-to/installation/) · [Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Moby engine license](https://github.com/moby/moby/blob/master/LICENSE)
+
+```sh
+./scripts/setup
+.venv/bin/python -m unittest discover -s tests -q
+```
+
+Setup creates independent random role tokens in the owner's mode-0600 `.env`. Retrieve the appropriate token from that file locally. Keep one running service for each data directory. The default Mock needs only the app.
+
+| Deployment | Start | Stop | State |
+| --- | --- | --- | --- |
+| Native | `./scripts/start` | Ctrl-C in its terminal | `DATA_DIR` from `.env`, initially `.data` |
+| Compose | `docker compose up --build -d --wait app` | `docker compose stop app` | Project's `state` volume mounted at `/data` |
+
+Open `http://127.0.0.1:8780`. Check `curl --fail http://127.0.0.1:8780/healthz`, sign in with the operator key, then submit a synthetic task. Use automatic assignment for a generic task, or run the smoke script which explicitly selects Research and Software Engineer to exercise the QA delegate. Check the completed result and execution log. Restart and reopen the saved task.
+
+The Compose app runs as UID/GID 10001 with a read-only root, writable `/data`, bounded tmpfs, CPU/memory/process limits and dropped capabilities. A host loopback port uses the console bridge. Ollama lives exclusively on a second, internal network. Only the app joins both networks. The console bridge can carry outbound traffic, so the application also enforces destination and approval checks. Running with `RELAY_PORT` changes the published Compose port; adjust health checks and the private proxy accordingly. The host recipe CLI uses the standard 8780 port.
+
+## Provision local weights
+
+Set `MODEL_PROVIDER=local` and `MODEL_LOCAL_NAME=qwen2.5:7b` in the private configuration. Native runs use `MODEL_LOCAL_URL=http://127.0.0.1:11434/v1`; start a loopback Ollama service with `OLLAMA_NO_CLOUD=1`. For vLLM, point the local URL at its loopback OpenAI-compatible server and select a model with a chat template. An operator must provision the exact model before the first task. Ollama's runtime uses MIT, and vLLM uses Apache-2.0. Check the specific weights' license and disk requirements when selecting a tag. [Ollama local-only mode](https://docs.ollama.com/faq) · [Ollama license](https://github.com/ollama/ollama/blob/main/LICENSE) · [vLLM serving](https://docs.vllm.ai/en/stable/serving/online_serving/) · [vLLM license](https://github.com/vllm-project/vllm/blob/main/LICENSE) · [Qwen 7B model](https://ollama.com/library/qwen2.5:7b) · [Qwen 7B license](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/main/LICENSE)
+
+Both Compose model profiles share a `weights` volume at `/root/.ollama` and the private service alias `ollama`. Activate one profile at a time. Stop any previously running model service before provisioning. The following examples use the default project. Supply the same `-p` project name throughout when running a migrated instance.
+
+**Offline transfer.** From a trusted Ollama installation with a complete, idle model store, pack only its `models` directory. Use a private staging path with enough capacity; the example copies all installed models. Check the received archive's SHA-256 against the source over an authenticated channel. On a fresh target volume, import as below. This transfer excludes the source Ollama signing key.
+
+```sh
+umask 077
+mkdir -p "$HOME/relay-transfer"
+# On the source host; substitute its actual Ollama models parent if different.
+tar -C "$HOME/.ollama" -cf "$HOME/relay-transfer/weights.tar" models
+# On the target, after verifying provenance and checksum.
+docker compose --profile cpu run --rm --no-deps -T --entrypoint sh ollama-cpu -ec '
+  cd /root/.ollama
+  test ! -e models
+  tar --no-same-owner --keep-old-files -xpf -
+  test -d models/manifests && test -d models/blobs
+' < "$HOME/relay-transfer/weights.tar"
+```
+
+**Operator-approved registry download.** To populate only one model from its official registry, use a temporary downloader with the standard Docker bridge and only the weights volume. It serves on its own loopback and receives no project data or application keys. The regular model container keeps its internal network. This operation contacts the registry and requires disk capacity and network access. Use the published release resolving to your platform and record the resulting image and model IDs. [Ollama Docker installation](https://docs.ollama.com/docker) · [Pinned Ollama release](https://github.com/ollama/ollama/releases/tag/v0.40.19)
+
+```sh
+project=relay-workbench
+loader="relay-weight-loader-$$"
+docker compose -p "$project" --profile cpu create ollama-cpu
+docker volume inspect "${project}_weights" --format '{{.Name}}'
+docker run -d --name "$loader" --network bridge \
+  -e OLLAMA_NO_CLOUD=1 -e OLLAMA_HOST=127.0.0.1:11434 \
+  -v "${project}_weights:/root/.ollama" ollama/ollama:0.40.19
+docker exec "$loader" ollama pull qwen2.5:7b
+docker exec "$loader" ollama list
+docker stop "$loader"
+docker rm "$loader"
+```
+
+Start and inspect the CPU deployment with `docker compose --profile cpu up --build -d --wait app ollama-cpu`, then `docker compose exec ollama-cpu ollama list`. For an NVIDIA server, first install the compatible host driver and the NVIDIA Container Toolkit, configure its Docker runtime, and verify `nvidia-smi`. Stop `ollama-cpu` if active, then use `docker compose --profile gpu up --build -d --wait app ollama-gpu`. Check `docker compose exec ollama-gpu ollama ps` during inference for actual execution placement, then run the benchmark in TESTING.md. A successful API health check covers the app process; use a completed task's `model.call` events to confirm the intended model did real inference. [NVIDIA setup](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) · [Compose GPU reservations](https://docs.docker.com/compose/how-tos/gpu-support/)
+
+## Back up a stopped installation
+
+Choose a fresh snapshot path on private storage outside the source tree. Wait for jobs to complete or cancel them, stop the app, and keep it stopped until the snapshot finishes. Archives contain task history, notes, recipes, approval/audit data and project workspace files. Configuration, access keys, extra agent-profile files and model weights travel separately. Preserve them using a private encrypted channel or generate new access keys at the destination. SHA-256 and SQLite integrity checks detect corruption. Authenticate the transfer separately, for example with SSH using a verified host key.
+
+**Native source.** Adjust the first path to the configured data directory.
+
+```sh
+umask 077
+.venv/bin/python -m scripts.archive backup .data "$HOME/relay-transfer/relay-snapshot"
+.venv/bin/python -m scripts.archive verify "$HOME/relay-transfer/relay-snapshot"
+```
+
+**Compose source.** Export using the installed release image. An anonymous volume at `/home/relay` inherits the image directory's UID 10001 ownership; it provides temporary disk capacity independently of the small `/tmp` tmpfs. Docker copies the finished snapshot to the host with the local operator's ownership. Run the final cleanup only after successful verification. It removes the stopped export helper and its anonymous scratch volume. The named `state` volume persists. [Docker volume initialization](https://docs.docker.com/engine/storage/volumes/)
+
+```sh
+set -e
+umask 077
+project=relay-workbench
+holder="relay-snapshot-export-$$"
+snapshot="$HOME/relay-transfer/relay-snapshot"
+test ! -e "$snapshot"
+test ! -L "$snapshot"
+mkdir -p "$(dirname "$snapshot")"
+docker compose -p "$project" stop app
+docker compose -p "$project" run --no-deps -T --name "$holder" -v /home/relay \
+  app python -m scripts.archive backup /data /home/relay/snapshot
+docker cp "$holder:/home/relay/snapshot" "$snapshot"
+.venv/bin/python -m scripts.archive verify "$snapshot"
+docker rm -v "$holder"
+```
+
+## Restore and cut over
+
+Transfer the snapshot to the same release on the new server. Run `./scripts/setup` there, restore the chosen model/routing settings locally, and verify the archive. A restored task that had been running when its service stopped is marked interrupted during recovery.
+
+**Native destination.** The destination directory must be absent. After restoration set `DATA_DIR` in `.env` to its absolute path, then start normally.
+
+```sh
+.venv/bin/python -m scripts.archive restore "$HOME/relay-transfer/relay-snapshot" "$HOME/relay-restored"
+DATA_DIR="$HOME/relay-restored" ./scripts/start
+```
+
+**Compose destination.** Start with a fresh Compose project and keep its app stopped during import. Choose a unique project name below. Retain that name in `COMPOSE_PROJECT_NAME` in `.env`, or supply its `-p` flag on every subsequent Compose command. This selects the destination project's state and weights volumes. Complete local smoke tests and keep the old instance stopped while both would use port 8780.
+
+```sh
+set -e
+umask 077
+target=relay-cutover
+snapshot="$HOME/relay-transfer/relay-snapshot"
+stage=$(mktemp -d)
+stage=$(cd "$stage" && pwd)
+.venv/bin/python -m scripts.archive restore "$snapshot" "$stage/state"
+# Build a local tar from the verified fresh tree. Only DB and workspace are selected.
+( cd "$stage/state" && python3.12 -m tarfile -c "$stage/verified-state.tar" workbench.sqlite3 workspace )
+docker compose -p "$target" build app
+docker compose -p "$target" run --rm --no-deps -T app sh -ec '
+  cd /data
+  test -z "$(ls -A)"
+  umask 077
+  tar --no-same-owner --keep-old-files -xpf -
+  test -r workbench.sqlite3 && test -d workspace
+' < "$stage/verified-state.tar"
+docker compose -p "$target" up -d --wait app
+curl --fail http://127.0.0.1:8780/healthz
+```
+
+Perform the import using the image's default UID. The copy creates service-owned files with private modes without host bind-mount ownership changes. If the import stops midway, leave that volume unserved and retry into a new, empty project. Remove the private staging directory and spare tar using normal secure storage practices after acceptance. On rollback, stop the destination and start the original release with its original configuration and data. Retain the verified archive until the new deployment has passed history, document, recipe, cancellation and model checks.
+
+A Docker Desktop rehearsal exported and restored a completed task and a workspace file between two independent named volumes. The receiving app reopened the saved result and contents as UID/GID 10001, with mode 0700 on the state directory and 0600 on the database and file. A second import into the populated destination was refused. Physical Ubuntu, CUDA, model-volume provisioning and tailnet connectivity require checks on the target host.
+
+## Optional owner operations
+
+For one external inference request, set the endpoint, model name, key and both positive USD-per-million-token prices in the host's private environment. The native owner terminal shows the exact payload and recipient for a one-time confirmation. The CLI records its decision in the host's `DATA_DIR` database. For Compose-only hosts, set a separate private native owner data directory for this CLI and include that directory's database in your backup policy. External keys are omitted from the Compose app environment. A dispatch that loses its receipt still consumes its reserved local allowance.
+
+```sh
+.venv/bin/python -m scripts.external --max-usd 0.01 --max-output-tokens 256
+```
+
+Saved recipes have an optional local command for crontab. Use the command displayed in Automations from the checkout's directory. Each invocation submits one new task and prints its ID. Role keys remain in the private environment. The host operator maintains scheduling, run frequency and any desired deduplication.
+
+For remote access, authenticate the server and owner device into the desired tailnet. Limit TCP 443 on this server to authorized identities/devices in its access policy, enable HTTPS certificates, and inspect existing Serve listeners before choosing a free port. Enable **Serve** for tailnet access. Keep public Funnel disabled. The web console still requires its role token.
+
+```sh
+tailscale serve status
+tailscale serve --bg --https=443 http://127.0.0.1:8780
+tailscale serve status
+```
+
+Open the HTTPS node URL from an approved device and verify sign-in. Check that an unapproved device cannot reach it. To remove this listener, use `tailscale serve --bg --https=443 http://127.0.0.1:8780 off`. Keep system switches, Docker administration and the model endpoint private. Tailscale's open-source client has a BSD-style license, and use of its hosted coordination service has separate terms. [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) · [Access grants](https://tailscale.com/docs/features/access-control/grants) · [Tailscale client license](https://github.com/tailscale/tailscale/blob/main/LICENSE)
