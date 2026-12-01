@@ -2,6 +2,8 @@
 
 ## Chat interface
 
+Run `.venv/bin/python tests/browser/run.py --flow chat-research` for the Hebrew automatic search flow, inline administrator approval and cited reply. This scenario uses Chrome, the real chat API, Mock inference and an offline web transport.
+
 Run `.venv/bin/python tests/browser/run.py --flow chat` for first-send recovery, keyboard navigation, responsive history, themes and Markdown rendering. The code fixture checks syntax colors, exact Unicode clipboard text, literal HTML and the direction of Python containing Hebrew identifiers. Use `--flow appearance` to exercise the tool screens in Hebrew and English across eight viewport sizes, including landscape and a shortened phone viewport, in both color schemes. The full runner also exercises task, conversation, integration, memory, scheduling, workspace, repository, development, managed application and skill workflows using disposable state. Use `--flow dashboards` for the console through workspace scenarios.
 
 ## Phase 12 project skills and recurring workflows

@@ -101,7 +101,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 app.state.conversation_runs = ConversationRuns(
                     store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity,
                     engineering=engineering, repository=repository, application=application, memory=app.state.memory,
-                    skills=app.state.skills)
+                    skills=app.state.skills, integrations=app.state.integrations)
                 app.state.automation_disabled = automation_disabled
                 app.state.automation_store = AutomationStore(store)
                 app.state.automation_webhook_vault = Vault(data / "automation-webhooks")

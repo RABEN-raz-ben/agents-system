@@ -1,0 +1,208 @@
+"""Exercise automatic chat research through the production API and an offline web fixture."""
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import secrets
+from tempfile import TemporaryDirectory
+from threading import Event
+import time
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend.app import create_app
+from tests.test_integrations import Fixture, WEB
+
+
+class ChatResearchTests(unittest.TestCase):
+    question = "What is the latest count in the brown bird census?"
+    project = "/api/projects/default"
+
+    def setUp(self):
+        data = self.enterContext(TemporaryDirectory())
+        self.roles = {role: secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
+        settings = {role + "_TOKEN": token for role, token in self.roles.items()}
+        self.web = Fixture()
+        self.settings = {**settings, "DATA_DIR": data, "MODEL_PROVIDER": "mock"}
+        self.server = self.enterContext(ExitStack())
+        self.start_server()
+        conversation = self.call("POST", "/conversations", {"title": "Bird counts"}, status=201)
+        self.chat = "/conversations/" + conversation["id"]
+
+    def start_server(self):
+        app = create_app(self.settings, integration_transport=self.web)
+        self.api = self.server.enter_context(TestClient(app))
+
+    def call(self, method, route, body=None, *, role="OPERATOR", status=200, project=None):
+        response = self.api.request(method, (project or self.project) + route, json=body,
+                                    headers={"Authorization": "Bearer " + self.roles[role]})
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def profile(self, enabled=True, *, project=None, config=WEB):
+        self.call("POST", "/integrations", {"id": "public-web", "kind": "web", "config": config},
+                  project=project, role="ADMIN", status=201)
+        if enabled:
+            self.call("POST", "/integrations/public-web/state", {"enabled": True}, project=project, role="ADMIN")
+
+    def send(self, text):
+        run = self.call("POST", self.chat + "/messages", {"prompt": text}, status=202)
+        return self.chat + "/runs/" + run["id"]
+
+    def wait_for(self, read, predicate):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            state = read()
+            if predicate(state):
+                return state
+            time.sleep(.02)
+        self.fail(f"Chat did not reach expected state. Last response: {state!r}")
+
+    def approvals(self):
+        return self.call("GET", "/integrations")["approvals"]
+
+    def pending(self):
+        approvals = self.wait_for(self.approvals, bool)
+        self.assertEqual(len(approvals), 1)
+        item = approvals[0]
+        self.assertEqual((item["capability"], item["status"]), ("research.run", "pending"))
+        self.assertEqual(item["arguments"]["query"], self.question)
+        self.assertEqual(item["integration"], "public-web")
+        self.assertEqual(self.web.calls, [])
+        return "/integrations/approvals/" + item["id"] + "/decision"
+
+    def finished(self, run):
+        return self.wait_for(lambda: self.call("GET", run),
+                             lambda item: item["status"] in {"completed", "failed", "cancelled"})
+
+    def test_exact_approved_query_returns_source_to_same_chat(self):
+        self.profile()
+        # Previous conversation content must stay out of the search provider's request.
+        self.finished(self.send("Remember my private nickname is Nightjar."))
+        run = self.send(self.question)
+        decision = self.pending()
+        stored = self.call("GET", run)
+        self.assertIn(stored["plan"]["approval"]["id"], decision)
+        self.call("POST", decision, {"approve": True}, status=403)
+        self.assertEqual(self.web.calls, [])
+        approval = self.call("POST", decision, {"approve": True}, role="ADMIN")
+        self.assertEqual(approval["status"], "completed")
+        self.assertIn("SHA-256", approval["result"]["report"])
+        self.assertEqual(self.finished(run)["status"], "completed")
+        history = self.call("GET", self.chat)["messages"]
+        self.assertEqual(history[-1]["run_id"], run.rsplit("/", 1)[1])
+        self.assertEqual(history[-1]["role"], "assistant")
+        self.assertIn("Source excerpts", history[-1]["content"])
+        self.assertNotIn("SHA-256", history[-1]["content"])
+        self.assertIn("exactly 17 birds", history[-1]["content"])
+        self.assertIn("https://en.wikipedia.org/wiki/Bird_census", history[-1]["content"])
+        self.call("POST", decision, {"approve": True}, role="ADMIN", status=409)
+        self.assertEqual(len(self.web.calls), 2)
+        self.assertNotIn("Nightjar", repr(self.web.calls))
+
+    def test_administrator_denial_does_not_fetch_or_publish_a_source(self):
+        self.profile()
+        run = self.send(self.question)
+        decision = self.pending()
+        denied = self.call("POST", decision, {"approve": False}, role="ADMIN")
+        self.assertEqual(denied["status"], "denied")
+        result = self.finished(run)
+        self.assertEqual(result["error"]["code"], "research_denied")
+        self.assertEqual(self.web.calls, [])
+        self.assertNotIn("exactly 17 birds", str(self.call("GET", self.chat)["messages"]))
+
+    def test_cancelling_pending_chat_invalidates_external_approval(self):
+        self.profile()
+        run = self.send(self.question)
+        decision = self.pending()
+        stopped = self.call("POST", run + "/cancel")
+        self.assertEqual(stopped["status"], "cancelled")
+        self.call("POST", decision, {"approve": True}, role="ADMIN", status=409)
+        self.assertEqual(self.web.calls, [])
+
+    def test_cancelling_after_approval_preserves_receipt_without_reviving_chat(self):
+        self.profile()
+        run = self.send(self.question)
+        decision = self.pending()
+        started, release = Event(), Event()
+        request = self.web.request
+
+        async def wait_for_cancel(*args, **kwargs):
+            started.set()
+            if not await asyncio.to_thread(release.wait, 5):
+                raise TimeoutError("The fixture request did not receive the cancellation signal")
+            return await request(*args, **kwargs)
+
+        with patch.object(self.web, "request", wait_for_cancel), ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(self.call, "POST", decision, {"approve": True}, role="ADMIN")
+            try:
+                self.assertTrue(started.wait(5))
+                self.assertEqual(self.call("POST", run + "/cancel")["status"], "cancelled")
+            finally:
+                release.set()
+            receipt = result.result(timeout=5)
+        self.assertEqual(receipt["status"], "completed")
+        self.assertTrue(receipt["result"]["note_id"])
+        self.assertEqual(self.finished(run)["status"], "cancelled")
+        self.assertEqual([msg["role"] for msg in self.call("GET", self.chat)["messages"]], ["user"])
+
+    def test_checking_named_source_fetches_only_the_approved_url(self):
+        url = "https://en.wikipedia.org/wiki/Bird_census"
+        self.profile(config={**WEB, "search_provider": "brave"})
+        run = self.send("בדוק כמה ציפורים נספרו לפי המקור " + url)
+        approvals = self.wait_for(self.approvals, bool)
+        self.assertEqual(len(approvals), 1)
+        item = approvals[0]
+        self.assertEqual(item["arguments"]["sources"], [url])
+        self.assertEqual(item["destinations"], [url])
+        self.assertEqual(self.web.calls, [])
+        decision = "/integrations/approvals/" + item["id"] + "/decision"
+        self.call("POST", decision, {"approve": True}, role="ADMIN")
+        result = self.finished(run)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertIn("קטעים מהמקורות", result["result"]["answer"])
+        self.assertIn("**מקורות**", result["result"]["answer"])
+        self.assertIn("exactly 17 birds", result["result"]["answer"])
+        self.assertEqual([call[1] for call in self.web.calls], [url])
+
+    def test_restart_invalidates_pending_search_without_resending_it(self):
+        self.profile()
+        run = self.send(self.question)
+        decision = self.pending()
+        self.server.close()
+        self.start_server()
+        record = self.finished(run)
+        self.assertEqual(record["error"]["code"], "research_invalidated")
+        self.call("POST", decision, {"approve": True}, role="ADMIN", status=409)
+        self.assertEqual(self.approvals()[0]["status"], "invalidated")
+        self.assertEqual(self.web.calls, [])
+
+    def test_expired_review_releases_chat_for_another_message(self):
+        self.profile()
+        run = self.send(self.question)
+        decision = self.pending()
+        with patch("memory.conversation_research.now", return_value="9999-01-01T00:00:00+00:00"):
+            expired = self.call("GET", run)
+        self.assertEqual(expired["error"]["code"], "research_expired")
+        self.call("POST", decision, {"approve": True}, role="ADMIN", status=409)
+        self.assertEqual(self.finished(self.send("Explain bird migration."))["status"], "completed")
+        self.assertEqual(self.web.calls, [])
+
+    def test_ordinary_chat_stays_local_with_search_enabled(self):
+        self.profile()
+        self.assertEqual(self.finished(self.send("Explain why birds have feathers."))["status"], "completed")
+        self.assertEqual(self.approvals(), [])
+        self.assertEqual(self.web.calls, [])
+
+    def test_disabled_profile_never_uses_another_projects_enabled_search(self):
+        other = self.call("POST", "/projects", {"id": "other", "title": "Other"}, project="/api", status=201)
+        foreign_project = "/api/projects/" + other["id"]
+        self.profile(project=foreign_project)
+        self.profile(enabled=False)
+        result = self.finished(self.send(self.question))
+        self.assertEqual(result["error"]["code"], "research_unavailable")
+        self.assertEqual(self.approvals(), [])
+        self.assertEqual(self.call("GET", "/integrations", project=foreign_project)["approvals"], [])
+        self.assertEqual(self.web.calls, [])

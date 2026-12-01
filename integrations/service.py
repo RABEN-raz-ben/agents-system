@@ -105,9 +105,9 @@ class IntegrationService:
             raise IntegrationError("destination_denied", "Use approved public HTTPS destinations")
         return replace(capability, destinations=tuple(dict.fromkeys(urls)))
 
-    def request(self, project, integration, name, arguments, actor, *, idempotency_key=None):
+    def request(self, project, integration, name, arguments, actor, *, idempotency_key=None, chat_run_id=None):
         profile, _, _, capability = self._configured_action(project, integration, name, arguments)
-        return self.state.request(profile, capability, arguments, actor, idempotency_key=idempotency_key)
+        return self.state.request(profile, capability, arguments, actor, idempotency_key=idempotency_key, chat_run_id=chat_run_id)
 
     def _configured_action(self, project, integration, name, arguments):
         profile = self.state.get(project, integration)
@@ -217,7 +217,7 @@ class IntegrationService:
                 private = variants(secret)
                 async with asyncio.timeout(capability.timeout):
                     if capability.name == "research.run":
-                        result = await research.run(
+                        result, chat_answer = await research.run(
                             provider, item["arguments"], credential=secret, transport=self.transport,
                             private=private, gateway=self.gateway,
                         )
@@ -232,7 +232,7 @@ class IntegrationService:
                 result = redact(result, private)
                 canonical(result, max_bytes=capability.max_bytes)
                 if capability.name == "research.run":
-                    return self.state.finish(item, actor, result=result, note=result)
+                    return self.state.finish(item, actor, result=result, note=result, chat_answer=redact(chat_answer, private))
                 if capability.name == "browser.snapshot" and result["observation"].get("passed") is not True:
                     return self.state.finish(item, actor, result=result, error={
                         "code": "browser_verification_failed", "message": "The isolated browser checks did not pass",

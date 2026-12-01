@@ -5,6 +5,7 @@ from hashlib import sha256
 import re
 import uuid
 
+from memory.conversation_research import review_changed
 from memory.store import decoded, now
 from security.integration_vault import redact, variants
 
@@ -30,9 +31,12 @@ class IntegrationState:
         with self.store._write():
             error = canonical({"code": "interrupted", "message": "Service stopped before the action receipt was recorded",
                                "dispatch": "unknown"})
-            self.db.execute("""UPDATE integration_approvals SET status='interrupted',
-                               error=CASE WHEN effect!='read' THEN ? ELSE error END WHERE status='executing'""", (error,))
-            self.db.execute("UPDATE integration_approvals SET status='invalidated' WHERE status='pending'")
+            for row in self.db.execute("""UPDATE integration_approvals SET status='interrupted',
+                    error=CASE WHEN effect!='read' THEN ? ELSE error END WHERE status='executing' RETURNING *""", (error,)):
+                review_changed(self.store.conversations, self._approval(row))
+            for row in self.db.execute("""UPDATE integration_approvals SET status='invalidated'
+                    WHERE status='pending' RETURNING *"""):
+                review_changed(self.store.conversations, self._approval(row))
 
     def _project(self, project):
         self.store.conversations.project(project)
@@ -69,10 +73,12 @@ class IntegrationState:
             return self._get(project, key)
 
     def _invalidate(self, project, key):
-        self.db.execute(
+        rows = self.db.execute(
             """UPDATE integration_approvals SET status='invalidated'
-               WHERE project=? AND integration=? AND status='pending'""", (project, key),
+               WHERE project=? AND integration=? AND status='pending' RETURNING *""", (project, key),
         )
+        for row in rows:
+            review_changed(self.store.conversations, self._approval(row))
 
     def _audit(self, actor, action, project, key, **fields):
         self.store._audit(actor, "integration." + action, {"project": project, "integration": key, **fields})
@@ -177,9 +183,9 @@ class IntegrationState:
                LIMIT 1""", (project, branch, target, timestamp),
         ).fetchone() is not None
 
-    def request(self, profile, capability, arguments, actor, *, idempotency_key=None):
+    def request(self, profile, capability, arguments, actor, *, idempotency_key=None, chat_run_id=None):
         project, key = profile["project"], profile["id"]
-        identifier = uuid.uuid4().hex
+        identifier = chat_run_id or uuid.uuid4().hex
         with self.store._write():
             current = self._get(project, key)
             if (not current["enabled"] or current["epoch"] != profile["epoch"]
@@ -241,7 +247,10 @@ class IntegrationState:
             if key_hash is not None:
                 self.db.execute("INSERT INTO integration_action_keys VALUES(?,?,?,?,?)", (project, key, key_hash, scope_hash, identifier))
             self._audit(actor, "request", project, key, approval=identifier, capability=capability.name)
-            return self.approval(project, identifier)
+            receipt = self.approval(project, identifier)
+            if chat_run_id:
+                review_changed(self.store.conversations, receipt)
+            return receipt
 
     def claim(self, project, key, approve, actor):
         with self.store._write():
@@ -275,9 +284,10 @@ class IntegrationState:
             self.db.execute("UPDATE integration_approvals SET status=? WHERE id=?", (state, key))
             self._audit(actor, state, project, raw["integration"], approval=key)
             item["status"] = state
+            review_changed(self.store.conversations, item)
             return item, destination, secret
 
-    def finish(self, item, actor, *, result=None, error=None, note=None, uncertain=False):
+    def finish(self, item, actor, *, result=None, error=None, note=None, uncertain=False, chat_answer=None):
         project, key = item["project"], item["id"]
         state = "uncertain" if uncertain else "failed" if error else "completed"
         with self.store._write():
@@ -292,4 +302,6 @@ class IntegrationState:
             if not row.rowcount:
                 raise IntegrationError("conflict", "The integration receipt could not be recorded")
             self._audit(actor, state, project, item["integration"], approval=key)
-        return self.approval(project, key)
+            receipt = self.approval(project, key)
+            review_changed(self.store.conversations, receipt, answer=chat_answer)
+            return receipt

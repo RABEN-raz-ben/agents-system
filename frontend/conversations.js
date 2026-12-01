@@ -6,6 +6,7 @@ import { projectInstructions, repositoryProgress, repositoryReview } from "./rep
 import { developmentEnvironment } from "./development.js";
 import { managedApplication } from "./application.js";
 import { renderAnswer } from "./message-format.js";
+import { chatError, researchPlan, updateWebReview } from "./chat-research.js";
 import { historyEntries } from "./chat-history.js";
 
 const active = (run) => ["queued", "running"].includes(run?.status);
@@ -721,7 +722,8 @@ export function conversationsPage(
       }, "chat-review-notice");
       reviewNotice.hidden = true;
       const runRow = el("div", {class:"chat-run-row"}, progress, resume, reviewNotice);
-      const runPanel = el("li", { class: "chat-run", "data-run-id": run.id }, runRow, runDetails, runError, streamIssue);
+      const webReview = el("section", { hidden: true, "aria-label": t("Web research", "בדיקה באינטרנט") });
+      const runPanel = el("li", { class: "chat-run", "data-run-id": run.id }, webReview, runRow, runDetails, runError, streamIssue);
       let runRecord = run;
       let controller;
       let wasActive = active(run);
@@ -759,6 +761,7 @@ export function conversationsPage(
 
         function renderRun() {
           const executing = active(runRecord);
+          updateWebReview(webReview, runRecord, project, session.role === "admin", request.signal);
           if (executing !== wasActive) {
             if (!executing && runDetails.contains(document.activeElement)) planSummary.focus({preventScroll:true});
             runDetails.open = executing;
@@ -785,7 +788,7 @@ export function conversationsPage(
             progress.replaceChildren(badge(runRecord.status));
             if (stage) progress.append(el("span", {}, stage));
           }
-          runError.textContent = runRecord.error?.message ?? "";
+          runError.textContent = chatError(runRecord.error);
           runError.dir = "auto";
           runError.hidden = !runRecord.error?.message;
           if (latest()) updateControls();
@@ -797,7 +800,7 @@ export function conversationsPage(
           const focusedSection = plan.contains(focused) && focused.matches("summary")
             ? focused.parentElement.dataset.planSection : null;
           const focusedLink = plan.contains(focused) && focused.matches("a[href]") ? focused.href : null;
-          plan.replaceChildren(executionPlan(runRecord, events, agents));
+          plan.replaceChildren(researchPlan(runRecord) ?? executionPlan(runRecord, events, agents));
           if (runRecord.mode === "repository" || runRecord.strategy === "repository") {
             const details = repositoryProgress(runRecord, events);
             if (details) plan.append(details);
@@ -854,7 +857,7 @@ export function conversationsPage(
               }
               await readEvents(path, cursor, signal, async (event) => {
                 if (!attached() || event.id <= cursor) return;
-                if (event.kind === "run.planned" && !runRecord.plan) {
+                if ((event.kind === "run.planned" && !runRecord.plan) || event.kind === "research.review") {
                   const planned = await read(path, signal);
                   if (!attached()) return;
                   runRecord = planned;

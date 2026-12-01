@@ -9,6 +9,9 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 
+from backend.chat_research import submit_research
+from memory.conversation_research import cancel_review
+from orchestration.web_intent import needs_web_research
 from execution.protocol import ExecutionError, source_path
 from memory.conversations import ACTIVE, INTERRUPTED, MAX_NODE_ATTEMPTS, AttemptLimit, ConversationConflict
 from memory.continuity import compact
@@ -98,13 +101,14 @@ def _failure(error):
 
 
 class ConversationRuns:
-    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, repository=None, application=None, memory=None, skills=None):
+    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, repository=None, application=None, memory=None, skills=None, integrations=None):
         self.database = store
         self.store = store.conversations
         self.orchestrator = orchestrator
         self.engineering = engineering
         self.repository = repository
         self.application = application
+        self.integrations = integrations
         self.skills = skills
         self.memory = memory
         self.limits = limits
@@ -165,6 +169,10 @@ class ConversationRuns:
                 raise InvalidTask("Select up to 24 editable paths in repository mode")
             if len({source_path(path).casefold() for path in editable_paths}) != len(editable_paths):
                 raise InvalidTask("Editable paths must be distinct")
+        if mode == "auto" and self.integrations and needs_web_research(prompt):
+            if not self._started or not self.capacity.ready:
+                raise EngineUnavailable("Scheduler unavailable")
+            return submit_research(self.store, self.integrations, project, conversation, prompt, self.limits.max_tokens, actor)
         if repository:
             if self.repository is None:
                 raise ExecutionError("broker_unavailable", "Repository tasks require the local execution broker")
@@ -226,6 +234,8 @@ class ConversationRuns:
         if self.store.status(project, conversation, run_id) not in ACTIVE:
             raise ConversationConflict("Run is already terminal")
         job = self._jobs.get(run_id)
+        if job is None and cancel_review(self.store, project, conversation, run_id, actor):
+            return self.store.run(project, conversation, run_id)
         if job is None or job.task.done():
             raise EngineUnavailable("Scheduler cannot stop this run")
         if job.stop_status is not None:

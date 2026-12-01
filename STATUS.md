@@ -2,6 +2,8 @@
 
 ## Chat interface · 2026-12-01
 
+Automatic chat can propose a web check for changing facts and public links. Chrome exercised the Hebrew chat, inline review and cited reply with an offline transport. A separate run with the installed Qwen 2.5 7B produced a cited Hebrew answer from the fixture. Live provider availability for this chat route remains unverified. [Research setup](docs/INTEGRATIONS.md#web-and-cited-research)
+
 The web console opens a project conversation for operators and administrators. The sidebar, composer and work-tool pages adapt to viewport size, reading direction and device appearance. Model answers use locally bundled Markdown and syntax highlighting. The local Linux ARM64 offline gates passed 80 unit and 409 integration tests on disposable state. Chrome checked 416 combinations of screen, language, appearance and viewport from 320 to 1920 pixels. The browser scenarios use Mock inference or scripted transport fixtures. All eleven browser scenarios completed on Linux Chromium. The managed-application scenario used an actual private worker. The frontend and browser harness are recorded at `352f130`. Physical phone and software-keyboard validation remains open. [Browser scenarios](TESTING.md#chat-interface)
 
 ## Phase 12 · Skills, integrations and project intelligence · 2026-12-01

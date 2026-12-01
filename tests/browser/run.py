@@ -51,7 +51,7 @@ def main():
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
-    parser.add_argument("--flow", choices=("all", "dashboards", "chat", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
+    parser.add_argument("--flow", choices=("all", "dashboards", "chat", "chat-research", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
                         help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
@@ -293,6 +293,10 @@ def main():
                   "Hebrew equipment CRUD, search and filters, editor/reader roles, restart persistence, "
                   "and desktop/mobile reader screenshots.")
 
+        def verify_chat_research():
+            verify_flow("chat-research.js", "RELAY_CHAT_RESEARCH_PASS", FIXTURE_ROLE_KEY=key)
+            print("Chrome E2E passed: ordinary Hebrew chat, exact search approval and linked evidence (fixture transport).")
+
         def verify_skills():
             verify_flow("skills.js", "RELAY_SKILL_BROWSER_PASS", FIXTURE_ADMIN_KEY=key,
                         FIXTURE_OPERATOR_KEY=operator, FIXTURE_VIEWER_KEY=viewer)
@@ -320,6 +324,9 @@ def main():
 
         try:
             open_chrome()
+            if args.flow == "chat-research":
+                verify_chat_research()
+                return
             if args.flow == "plan":
                 verify_plan()
                 return
@@ -406,6 +413,8 @@ def main():
                 raise RuntimeError("Denied or unexpected calls reached the fixture transport")
             print("Chrome E2E passed: project integration lifecycle, credential rotation and redaction, role boundaries, "
                   "approve and deny, cited research saved to the project library, and mobile Hebrew and English (fixture transport).")
+            open_chrome(fresh=True)
+            verify_chat_research()
             open_chrome(fresh=True)
             verify_flow(
                 "knowledge.js", "RELAY_MEMORY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,

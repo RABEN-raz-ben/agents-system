@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 
+from .conversation_research import expire_review
 from .store import checked_limit, decoded, identifier, now, packed, text_field
 
 ACTIVE = {"queued", "running"}
@@ -160,6 +161,8 @@ class ConversationStore:
             (conversation,)).fetchone()
 
     def _resumable(self, record, latest):
+        if record.get("strategy") == "research":
+            return False
         eligible = (record["id"] == latest and record["dispatches"] < MAX_DISPATCHES
                     and (record["status"] in {"cancelled", "interrupted"}
                          or record["status"] == "failed" and record["error"]["retryable"]))
@@ -173,7 +176,7 @@ class ConversationStore:
         data["project"] = project
         if self._db.execute("SELECT 1 FROM engineering_conversation_runs WHERE run_id=?", (run_id,)).fetchone():
             data["strategy"] = "engineering"
-        elif data["plan"] and data["plan"].get("strategy") in {"repository", "application", "skill"}:
+        elif data["plan"] and data["plan"].get("strategy") in {"repository", "application", "skill", "research"}:
             data["strategy"] = data["plan"]["strategy"]
         data["resumable"] = self._resumable(data, self._latest(conversation)["id"])
         data["steps"] = {row["node_id"]: decoded(row, "checkpoint") for row in self._db.execute(
@@ -181,14 +184,17 @@ class ConversationStore:
         return data
 
     def run(self, project, conversation, run_id):
+        expire_review(self, project, conversation)
         with self._store._lock:
             return self._run(project, conversation, run_id)
 
     def status(self, project, conversation, run_id):
+        expire_review(self, project, conversation)
         with self._store._lock:
             return self._run_row(project, conversation, run_id, "r.status")["status"]
 
     def conversation(self, project, conversation, *, before=None, limit=100):
+        expire_review(self, project, conversation)
         limit = checked_limit(limit, 100)
         boundary = 2**63 - 1 if before is None else _cursor(before) - 1
         with self._store._lock:
@@ -215,7 +221,7 @@ class ConversationStore:
                 plan_strategy = info.pop("plan_strategy")
                 if info.pop("engineering"):
                     info["strategy"] = "engineering"
-                elif plan_strategy in {"repository", "application", "skill"}:
+                elif plan_strategy in {"repository", "application", "skill", "research"}:
                     info["strategy"] = plan_strategy
                 info["resumable"] = self._resumable(info, latest["id"])
                 data["runs"].append(info)
@@ -248,6 +254,7 @@ class ConversationStore:
             self._event(run_id, kind, detail)
 
     def events(self, project, conversation, run_id, *, after=0, limit=100):
+        expire_review(self, project, conversation)
         with self._store._lock:
             self._run_row(project, conversation, run_id, "r.id")
             rows = self._db.execute("""
@@ -263,6 +270,7 @@ class ConversationStore:
             (timestamp, conversation))
 
     def create_run(self, project, conversation, prompt, mode, max_tokens, *, actor, engineering=False, plan=None):
+        expire_review(self, project, conversation)
         prompt = text_field(prompt, "prompt", 64_000)
         if mode not in MODES:
             raise ValueError("Unknown execution mode")

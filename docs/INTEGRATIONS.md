@@ -16,6 +16,10 @@ Relay has a personal workspace shared by the operator and administrator. Project
 
 ## Web and cited research
 
+In an ordinary conversation, **Automatic** mode checks the latest message for English or Hebrew requests for public sources, changing facts and explicit source URLs. For example, ask “מה הגרסה האחרונה של פייתון?” or “Summarize https://docs.python.org/3/”. When a rule matches, chat shows the exact research request for administrator approval. The search uses only the current question (up to 360 characters) and retrieves up to three allowed sources. A request with up to four supported HTTPS URLs (500 characters total) reads those pages directly. The first eligible enabled Web integration in integration ID order handles the request. The returned answer includes its sources, and the full report is saved to the project library.
+
+Phrasing such as “בלי לבדוק באינטרנט” keeps the turn local. The rules also skip common signs of project-private content. Review the displayed arguments before approving any transfer. If a question needs verification and no compatible integration is enabled, chat displays the setup needed. A declined or expired approval ends that check. Submit a new message to request a fresh review.
+
 Install a `web` integration. This example allows source retrieval from two public domains and uses credential-free English Wikimedia search.
 
 ```json
