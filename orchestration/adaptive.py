@@ -226,7 +226,7 @@ class AdaptiveRun:
         if memory_requested(goal) and not any(item["kind"] in {"note", "memory"} for item in sources):
             system += "\nNo project note evidence is available. Say so when answering the request."
         capability = "synthesis" if synthesis else "analysis" if specialist else "conversation"
-        maximum = min(agent.max_output_tokens, 512)
+        maximum = agent.max_output_tokens
         original_count = len(history)
         prompt = self._answer_prompt(plan, step, goal, history, sources, replies)
         while history and not self.gateway.local_route_available(

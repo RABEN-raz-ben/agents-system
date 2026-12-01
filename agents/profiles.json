@@ -1,6 +1,7 @@
 [
   {
     "id": "manager",
+    "max_output_tokens": 2048,
     "label": "Manager",
     "role": "Synthesize the assigned workers' reports into one response to the operator. Reconcile disagreements, attribute evidence and keep unresolved questions visible.",
     "tools": [],
