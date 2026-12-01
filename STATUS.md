@@ -1,5 +1,11 @@
 # Status
 
+## Following sources in public research · 2026-12-02
+
+The isolated Linux offline suite passed all 110 unit tests and 578 integration tests. A chat API fixture reached a publication two links beyond the search result, retained its digest and parent URL, and cited the publication in the reopened chat. Chrome verified the Hebrew project permission, mobile citations and retrieval from chat history using fixture egress. Existing standing grants require an explicit change to enable linked reads. [Research setup](docs/INTEGRATIONS.md#web-and-cited-research)
+
+Two local Qwen 3.6 27B runs asked which comedy show inspired the name of the Python programming language. With a fixed initial result pointing to the live Python FAQ index, Relay followed the link to the General Python FAQ, quoted the naming passage, and answered *Monty Python’s Flying Circus*. In a separate run starting with a live DuckDuckGo query, Relay searched Wikipedia, read a longer article and followed external references. It returned excerpts with an insufficient-evidence notice. Those runs used disposable project state. Coverage across questions and languages remains unmeasured. [Passage in the official FAQ](https://docs.python.org/3/faq/general.html#why-is-it-called-python) · [Reproducible API fixtures](tests/test_research_traversal.py)
+
 ## Managed CRM model qualification
 
 The CRM gate accepts an explicit local Ollama profile and reports readiness independently of generation. On the Cloud Linux host the process controls and pinned browser dependencies passed. The configured Ollama endpoint was unavailable. The real-model CRM gate remains **BLOCKED**. [Operator procedure](docs/MODEL_EVALUATION.md#reproduce-a-managed-crm-acceptance-profile) · [Checkpoint and receipts](docs/NEXT_ITERATION_STATUS.md)

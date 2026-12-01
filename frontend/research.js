@@ -57,7 +57,7 @@ export function researchPage(view, { project, session, openConversations }) {
     toolOptions(t("Source settings", "הגדרות מקורות"),
       field(t("Web integration", "אינטגרציית אינטרנט"), provider),
       field(t("Source URLs, one per line (optional)", "כתובות מקור, אחת בכל שורה (לא חובה)"), urls),
-      field(t("Maximum sources", "מספר מקורות מרבי"), limit)),
+      field(t("Maximum cited sources", "מספר מקורות מרבי לציטוט"), limit)),
     muted("An administrator reviews the query and destinations before Relay fetches sources.",
       "מנהל בודק את השאילתה והיעדים לפני ש־Relay אוסף מקורות."),
     actions(review),

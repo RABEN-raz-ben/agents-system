@@ -27,7 +27,8 @@ _PERSONAL_CONTEXT = re.compile(
     r"\b(?:\+?1[- .]?)?\(?\d{3}\)?[- .]\d{3}[- .]\d{4}\b"
 )
 _EXPLICIT = re.compile(
-    r"^(?:please )?(?:look up|search for)\b|"
+    r"^(?:please )?(?:look up|search for|research (?:whether|why|how|the)|find sources (?:on|for|about))\b|"
+    r"^(?:בבקשה )?(?:חקור|חקרי|תחקור|תחקרי|(?:מצא|מצאי|תמצא|תמצאי|חפש|חפשי) (?:לי )?מקורות)\s+|"
     r"\b(?:search|check|verify|look up|find) (?:.{0,64}? )?(?:online|on (?:the )?(?:web|internet)|"
     r"(?:the )?(?:web|internet)|official (?:sources?|docs|documentation))\b|\b(?:browse the web|cite (?:your |the )?sources)\b|"
     r"(?:חפש|חפשי|בדוק|בדקי|תבדוק|תבדקי|לחפש|לבדוק|תמצא|אמת) (?:.{0,64}? )?"

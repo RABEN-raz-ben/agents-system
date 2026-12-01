@@ -15,6 +15,7 @@ from .adapter_support import (
 )
 from . import search_discovery
 from .net import NetworkDenied, domain, host_of
+from .research_links import ResearchLinks
 from .sdk import Capability, IntegrationError, validate_value
 
 
@@ -41,8 +42,9 @@ _SOURCE = object_schema(
 
 
 class _PageText(HTMLParser):
-    def __init__(self):
+    def __init__(self, links=None):
         super().__init__(convert_charrefs=True)
+        self.links = links
         self._excluded = []
         self._title_depth = 0
         self.title = []
@@ -56,11 +58,13 @@ class _PageText(HTMLParser):
                 self.body.append("\n")
             return
         if self._excluded or tag in _SKIP or any(
-            name == "hidden" or (name == "aria-hidden" and value == "true") for name, value in attrs
+            name == "hidden" or (name == "aria-hidden" and (value or "").lower() == "true") for name, value in attrs
         ):
             if len(self._excluded) >= 128:
                 raise ValueError("Excessive hidden HTML nesting")
             self._excluded.append(tag)
+        elif tag == "a" and self.links is not None:
+            self.links.start(attrs)
         elif tag in _BLOCK:
             self.body.append("\n")
 
@@ -76,6 +80,8 @@ class _PageText(HTMLParser):
                 closed = len(self._excluded) - 1 - self._excluded[::-1].index(tag)
                 del self._excluded[closed:]
             return
+        if tag == "a" and self.links is not None:
+            self.links.end()
         if tag in _BLOCK:
             self.body.append("\n")
 
@@ -84,6 +90,8 @@ class _PageText(HTMLParser):
             self.title.append(text)
         elif not self._excluded:
             self.body.append(text)
+            if self.links is not None:
+                self.links.text(text)
 
 
 def _lines(text):
@@ -213,12 +221,15 @@ class WebProvider:
             items.append({"url": result_url, "title": title, "snippet": snippet})
         return {"items": items}
 
-    async def read_research_source(self, url, *, transport=None):
+    async def read_research_source(self, url, *, transport=None, include_links=False, select_text=None):
         """Credential-free GET of one selected URL within an approved research run."""
-        source, _ = await self._read(url, transport, research=True)
+        links = ResearchLinks(url, lambda candidate: self._source_host(candidate, research=True)) if include_links else None
+        source, _ = await self._read(url, transport, research=True, links=links, select_text=select_text)
+        if links is not None:
+            source["links"] = links.items
         return source
 
-    async def _read(self, url, transport, *, research=False):
+    async def _read(self, url, transport, *, research=False, links=None, select_text=None):
         host = self._source_host(url, research=research)
         capability = replace(self.capabilities["fetch"], destinations=(host,))
         response = await http_request(
@@ -232,7 +243,7 @@ class WebProvider:
         text = response.body.decode("utf-8", errors="replace")
         try:
             if media in {"text/html", "application/xhtml+xml"}:
-                parser = _PageText()
+                parser = _PageText(links)
                 parser.feed(text)
                 parser.close()
                 title = _lines(" ".join(parser.title))
@@ -242,13 +253,18 @@ class WebProvider:
                 title = visible.split("\n", 1)[0]
         except (ValueError, RecursionError):
             raise IntegrationError("invalid_response", "The document could not be extracted safely") from None
-        visible = clean_text(visible, _TEXT_LIMIT + 1)
+        visible = clean_text(visible, capability.max_bytes if select_text is not None else _TEXT_LIMIT + 1)
         if not visible:
             raise IntegrationError("empty_source", "The approved page had no extractable text")
+        truncated = len(visible) > _TEXT_LIMIT
+        if truncated and select_text is not None:
+            passage = select_text(visible)
+            if isinstance(passage, str) and passage.strip() and passage in visible:
+                visible = passage
         source = {
             "url": url, "title": clean_text(title, _TITLE_LIMIT) or host, "text": visible[:_TEXT_LIMIT],
             "retrieved_at": datetime.now(timezone.utc).isoformat(), "sha256": hashlib.sha256(response.body).hexdigest(),
-            "media_type": media, "truncated": len(visible) > _TEXT_LIMIT,
+            "media_type": media, "truncated": truncated,
         }
         return source, text
 

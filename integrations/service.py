@@ -7,7 +7,7 @@ from execution.protocol import ExecutionError
 from security.integration_vault import redact, variants
 
 from . import browsing, research, sports, weather
-from .research_destinations import fallback_routes, wiki_endpoint
+from .research_destinations import LINKED_SOURCE_SCOPE, fallback_routes, wiki_endpoint
 from .net import NetworkDenied, host_of
 from .providers import ProviderRegistry
 from .sdk import Capability, IntegrationError, SDK_VERSION, WriteNotSent, canonical, mutating_action, validate_value
@@ -35,7 +35,7 @@ class IntegrationService:
             domains = tuple(dict.fromkeys([*sources, *(search.destinations if search else ())]))
             capabilities["research.run"] = Capability(
                 "research.run", "Gather and save a cited research report", research.INPUT, research.OUTPUT,
-                timeout=85, max_bytes=30_000, destinations=domains,
+                timeout=85, max_bytes=96_000, destinations=domains,
                 description="Send the approved public query to the configured search provider or read supplied URLs, then save a private document.",
             )
             if self.broker is not None:
@@ -60,7 +60,8 @@ class IntegrationService:
     def overview(self, project):
         return {"version": SDK_VERSION, "providers": list(self.providers.kinds),
                 "features": {"browser": self.broker is not None, "automatic_chat_search": self.state.automatic_chat_search(project),
-                             "expanded_discovery": self.state.automatic_chat_search(project, expanded=True)},
+                             "expanded_discovery": self.state.automatic_chat_search(project, expanded=True),
+                             "follow_links": self.state.automatic_chat_search(project, follow_links=True)},
                 "integrations": [self.describe(item) for item in self.state.list(project)],
                 "approvals": self.state.approvals(project)}
 
@@ -90,7 +91,7 @@ class IntegrationService:
                 and profile["config"].get("search_provider") == "duckduckgo")
 
     @staticmethod
-    def _review_action(provider, capability, arguments, *, builtin=False, expanded=True):
+    def _review_action(provider, capability, arguments, *, builtin=False, expanded=True, follow_links=True):
         if capability.name == "research.run" and arguments.get("sources"):
             urls = arguments["sources"]
         elif capability.name == "research.run":
@@ -115,10 +116,14 @@ class IntegrationService:
                         endpoint = wiki_endpoint(language)
                         destinations += (f"GET {endpoint}", f"GET up to {limit} Wikipedia articles from that search")
                         description += " If those pages are unavailable, search Wikipedia using public keywords and read matching articles."
-                return replace(capability, effect="external_communication", destinations=destinations, description=description)
-            allowed = provider.capabilities["fetch"].destinations
-            return replace(capability, effect="external_communication",
-                           destinations=tuple(dict.fromkeys([*search_targets, *allowed])))
+            else:
+                allowed = provider.capabilities["fetch"].destinations
+                destinations = tuple(dict.fromkeys([*search_targets, *allowed]))
+                description = "Send the query to the search provider and read results on the listed source hosts."
+            if follow_links:
+                destinations += (LINKED_SOURCE_SCOPE,)
+                description += " When more evidence is needed, follow relevant links within the listed scope."
+            return replace(capability, effect="external_communication", destinations=destinations, description=description)
         elif capability.name == "browser.snapshot":
             browsing.browser_check(arguments)
             urls = [arguments["url"], *arguments.get("additional_urls", [])]
@@ -146,14 +151,15 @@ class IntegrationService:
         automatic = (self.state.automatic_chat_search(project) and self._builtin_chat_web(profile)
                      and not arguments["sources"] and arguments["limit"] <= 3)
         expanded = automatic and self.state.automatic_chat_search(project, expanded=True)
+        follow_links = automatic and self.state.automatic_chat_search(project, follow_links=True)
         if automatic and not expanded:
             official, language = fallback_routes(provider, arguments["query"])
             if official or (repeated_search and language):
                 automatic = False
-            else:
-                capability = self._review_action(provider, base, arguments, builtin=True, expanded=False)
         if not automatic:
             return self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
+        capability = self._review_action(provider, base, arguments, builtin=True, expanded=expanded,
+                                         follow_links=follow_links)
 
         # Reserve capacity before staging. The revision check in request binds this
         # standing permission to the untouched, credential-free built-in profile.

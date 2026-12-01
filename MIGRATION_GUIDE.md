@@ -2,6 +2,8 @@
 
 Run the source and target privately. Assign a unique Compose project, snapshot directory and acceptance port for each trial. Record the release SHA, active model names/digests, profile, role mappings and the operator who owns the cutover. Keep the source available for rollback. One data directory supports one scheduler.
 
+SQLite schema v13 adds a separate link-following permission for automatic public research. Existing search grants keep their prior scope on upgrade. Administrators can enable or revoke link following under Project integrations. To return to v12, restore a verified pre-upgrade archive.
+
 SQLite schema v12 records the scope of automatic search consent. Existing grants retain their DuckDuckGo, Open-Meteo and ESPN permissions. Administrators can enable official product pages and Wikipedia discovery under Project integrations. Returning to v11 requires a verified pre-upgrade archive.
 
 SQLite schema v11 adds a per-project administrator grant for automatic public searches. Fresh and upgraded projects start with per-request review. Returning to v10 requires a verified pre-upgrade archive.

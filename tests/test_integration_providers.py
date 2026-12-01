@@ -148,6 +148,15 @@ class BuiltinProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(excerpt), 900)
         self.assertEqual(relevance, 2)
 
+    def test_long_page_prioritizes_distinctive_question_terms(self):
+        from integrations.research import extract_excerpt
+
+        text = ("Station water pressure report. " * 70
+                + "The pressure surge occurred when a cracked valve froze shut. "
+                + "Maintenance records. " * 75)
+        excerpt, _ = extract_excerpt({"text": text}, "Which valve caused the station water pressure surge?")
+        self.assertIn("cracked valve froze shut", excerpt)
+
     async def test_comparison_binds_both_commits_and_returns_only_bounded_change_counts(self):
         provider = build_provider("github", {"repository": "owner/demo"})
         base, head = "ab" * 20, "de" * 20

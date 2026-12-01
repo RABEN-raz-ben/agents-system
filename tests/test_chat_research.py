@@ -19,7 +19,8 @@ from fastapi.testclient import TestClient
 from backend.app import create_app
 from integrations import sports
 from integrations.net import HTTPResponse, NetworkDenied
-from integrations.research import _model_claims
+from integrations.research import _model_claims, _supports_answer
+from integrations.research_destinations import LINKED_SOURCE_SCOPE
 from tests.test_integrations import Fixture, WEB
 from tests.test_sports_research import schedule
 
@@ -333,6 +334,26 @@ class ChatResearchTests(unittest.TestCase):
         self.assertEqual(self.call("GET", latest)["plan"]["approval"]["status"], "pending")
         self.assertEqual(self.web.calls, [])
 
+    def test_revoking_link_permission_before_claim_keeps_search_pending(self):
+        policy = "/integrations/chat-search/policy"
+        grant = {"enabled": True, "expanded_discovery": True, "follow_links": True}
+        self.call("POST", policy, grant, role="ADMIN")
+        state = self.api.app.state.integrations.state
+        claim = state.claim
+
+        def revoke_then_claim(project, *args, **kwargs):
+            state.set_automatic_chat_search(project, True, "admin", expanded=True, follow_links=False)
+            return claim(project, *args, **kwargs)
+
+        with patch.object(state, "claim", side_effect=revoke_then_claim):
+            record = self.call("GET", self.send(self.question))
+        self.assertEqual(record["plan"]["approval"]["status"], "pending")
+        self.assertIn(LINKED_SOURCE_SCOPE, record["plan"]["approval"]["destinations"])
+        self.assertEqual(self.web.calls, [])
+        features = self.call("GET", "/integrations")["features"]
+        self.assertEqual([features[key] for key in ("automatic_chat_search", "expanded_discovery", "follow_links")],
+                         [True, True, False])
+
     def test_concurrent_fresh_chats_share_a_profile_and_get_distinct_approvals(self):
         other = self.call("POST", "/conversations", {"title": "Another check"}, status=201)
         chats = [self.chat, "/conversations/" + other["id"]]
@@ -595,6 +616,26 @@ class ChatResearchTests(unittest.TestCase):
 
 
 class GroundedAnswerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_which_question_requires_the_requested_kind_of_answer(self):
+        gateway = SimpleNamespace(generate=AsyncMock())
+        for returned, expected in (("person", False), ("building", True), (None, False)):
+            answer = "City Hall won." if expected else "The architect was Maya."
+            claim = {"text": answer, "quote": answer}
+            verdict = {"supported": True, "requested_kind": "building", "answered_kind": returned}
+            gateway.generate.return_value = SimpleNamespace(text=json.dumps(verdict), simulated=False)
+            self.assertEqual(await _supports_answer(gateway, "Which building won?", [claim], None), expected)
+
+    async def test_wrapped_source_restores_verbatim_quote_only_for_matching_words(self):
+        gateway = SimpleNamespace(settings=SimpleNamespace(routes={}, provider="local"), generate=AsyncMock())
+        source = {"id": "S1", "excerpt": "Published figures show\nseventeen arrivals.", "retrieved_at": "2026-12-01"}
+        for quote, accepted in (("figures show seventeen arrivals", True), ("figures show eleven arrivals", False)):
+            row = {"text": "Seventeen arrivals.", "source": "S1", "quote": quote}
+            gateway.generate.return_value = SimpleNamespace(text=json.dumps({"claims": [row]}), simulated=False)
+            result = await _model_claims(gateway, "How many arrivals?", [source])
+            self.assertEqual(bool(result), accepted)
+            if result:
+                self.assertEqual(result[0]["quote"], "figures show\nseventeen arrivals")
+
     async def test_changed_score_requires_evidence_for_the_reported_number(self):
         quote = "Barcelona conceded 2 goals in their last match on December 1."
         gateway = SimpleNamespace(settings=SimpleNamespace(routes={}, provider="local"), generate=AsyncMock())

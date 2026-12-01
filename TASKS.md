@@ -118,6 +118,8 @@
 - [x] Add Wikimedia, Brave, GitHub, fixed HTTPS, infrastructure and MCP adapters. Exercise successful and denied operations with deterministic transport fixtures.
 - [x] Verify public search, public GitHub reads, public retrieval, locally generated cited synthesis and private project persistence. Verify the real browser broker with public pages and an inert form fixture.
 - [x] Verify bilingual integration and research workflows in Chrome using the local Relay API and fixture egress.
+- [x] Verify two-hop citation provenance, early stopping and link permissions with controlled chat API fixtures.
+- [ ] Measure multi-hop answer accuracy across independent Hebrew and English questions and publishers.
 - [ ] Qualify an authorized live MCP server and account-backed GitHub, Brave and deployment credentials against dedicated test resources.
 - [ ] Review the requirements for dynamic isolated websites, authenticated sessions and any remote form submissions. The staged browser phase supports public static replay.
 - [ ] Rehearse migration and independent credential recovery on the target operating system. Add an explicit approval history retention policy.

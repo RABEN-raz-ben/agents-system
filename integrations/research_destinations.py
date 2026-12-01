@@ -5,6 +5,12 @@ import re
 from . import sports, weather
 from .source_routes import official_sources
 
+MAX_LINK_READS = 4
+MAX_LINK_DEPTH = 2
+LINKED_SOURCE_SCOPE = (f"GET up to {MAX_LINK_READS} additional public HTTPS reads in total for linked pages "
+                       f"({MAX_LINK_DEPTH} link levels within the integration's source host policy) "
+                       "and optionally a longer extract of one Wikipedia search result")
+
 
 def fallback_routes(provider, query):
     if provider.search_provider != "duckduckgo" or not provider.discover_sources:

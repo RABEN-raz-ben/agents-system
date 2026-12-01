@@ -8,13 +8,33 @@ from urllib.parse import quote, urlencode
 from .adapter_support import clean_text, http_request, json_response
 from .net import host_of
 from .research_destinations import wiki_endpoint
+from .research_links import linked_url
 from .sdk import IntegrationError
 
 
 _EXTRACT_CHARS = 1200
+_EXTLINK_LIMIT = 8
+_RESEARCH_EXTRACT_CHARS = 6000
+_FULL_TEXT_CHARS = 96_000
+_FULL_RESPONSE_BYTES = 192_000
 
 
-async def read(language, item, capability, transport, activity):
+def _references(article_url, rows):
+    if not isinstance(rows, list):
+        return []
+    links = []
+    seen = {article_url}
+    for row in rows[:_EXTLINK_LIMIT]:
+        if not isinstance(row, dict):
+            continue
+        url = linked_url("", row.get("url"), host_of)
+        if url and url not in seen:
+            links.append({"url": url, "title": "External reference"})
+            seen.add(url)
+    return links
+
+
+async def read(language, item, capability, transport, activity, *, include_links=False, full_text=False):
     endpoint = wiki_endpoint(language)
     host = host_of(endpoint)
     title = item["title"]
@@ -24,14 +44,30 @@ async def read(language, item, capability, transport, activity):
     url = f"https://{host}/wiki/" + quote(title.replace(" ", "_"), safe="()")
     if item["url"] != url:
         raise IntegrationError("invalid_response", "The Wikipedia article did not match the selected result")
-    request_url = endpoint + "?" + urlencode({
+    pageid = item.get("pageid")
+    if full_text and (include_links or type(pageid) is not int or pageid <= 0):
+        raise IntegrationError("invalid_arguments", "A longer read requires the previously retrieved Wikipedia page ID")
+    max_bytes = 32_768
+    params = {
         "action": "query", "format": "json", "formatversion": 2, "prop": "extracts",
-        "explaintext": 1, "exchars": _EXTRACT_CHARS, "titles": title,
-    })
+        "explaintext": 1, "titles": title,
+    }
+    if full_text:
+        length = _FULL_TEXT_CHARS
+        max_bytes = _FULL_RESPONSE_BYTES
+    elif include_links:
+        length = _RESEARCH_EXTRACT_CHARS
+        params.update(prop="extracts|extlinks", exintro=1, ellimit=_EXTLINK_LIMIT, elprotocol="https")
+    else:
+        length = _EXTRACT_CHARS
+        params["exchars"] = length
+    request_url = endpoint + "?" + urlencode(params)
     if activity:
         activity("fetch", host)
-    response = await http_request(transport, replace(capability, destinations=(host,), max_bytes=32_768),
+    response = await http_request(transport, replace(capability, destinations=(host,), max_bytes=max_bytes),
                                   "GET", request_url, headers={"Accept": "application/json"})
+    if len(response.body) > max_bytes:
+        raise IntegrationError("invalid_response", "The Wikipedia article exceeded the approved response size")
     if response.headers.get("content-type", "").partition(";")[0].lower().strip() != "application/json":
         raise IntegrationError("invalid_response", "Wikipedia did not return an article extract")
     payload = json_response(response)
@@ -41,15 +77,21 @@ async def read(language, item, capability, transport, activity):
             raise ValueError
         page = pages[0]
         if (page["title"] != title or type(page["pageid"]) is not int or page["pageid"] <= 0
+                or (full_text and page["pageid"] != pageid)
                 or type(page["ns"]) is not int or page["ns"] != 0 or "missing" in page):
             raise ValueError
-        text = clean_text(page["extract"], _EXTRACT_CHARS).strip()
+        cleaned = clean_text(page["extract"], length + 1)
+        text = cleaned[:length].strip()
         if not text:
             raise ValueError
     except (KeyError, TypeError, ValueError):
         raise IntegrationError("invalid_response", "Wikipedia returned no matching readable article") from None
-    return {
-        "url": url, "title": title, "text": text, "truncated": True,
+    source = {
+        "url": url, "title": title, "pageid": page["pageid"], "text": text,
+        "truncated": not full_text or len(cleaned) > length,
         "sha256": hashlib.sha256(response.body).hexdigest(),
         "retrieved_at": datetime.now(timezone.utc).isoformat(), "media_type": "application/json",
     }
+    if include_links:
+        source["links"] = _references(url, page.get("extlinks"))
+    return source
