@@ -278,6 +278,22 @@ class ValidationEvidenceTests(unittest.TestCase):
 
 
 class ResearchEvaluatorTests(unittest.IsolatedAsyncioTestCase):
+    def test_minimized_approval_requires_one_verbatim_public_question(self):
+        from scripts.accept_research_questions import approval_scope
+
+        selected = "What are the published museum hours?"
+        other = "האם קיימים תעריפים מיוחדים בשבת?"
+        text = f"My travel schedule is personal. {selected} {other}"
+        self.assertEqual(approval_scope(text, text), "full_question")
+        for allowed in (selected, other):
+            self.assertEqual(approval_scope(text, allowed), "minimized_public_sentence")
+        for denied in ("the published museum hours?", selected + " " + other, selected.lower(),
+                       "What are the published museum hours in June?", "My travel schedule is personal."):
+            self.assertIsNone(approval_scope(text, denied))
+        for sensitive in ("What is my member ID?", "What about member 239228?",
+                          "האם כתובת הדוא״ל שלי מוכרת?", "What about https://example.org/private?"):
+            self.assertIsNone(approval_scope("An unrelated sentence. " + sensitive, sensitive))
+
     def test_only_id_and_rendered_question_leave_cohort_reader(self):
         from scripts.accept_research_questions import selected_cases
 

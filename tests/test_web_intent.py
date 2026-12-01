@@ -28,6 +28,7 @@ class ChatWebIntentTests(unittest.TestCase):
         self.assertFalse(needs_web_research("As of 2031-04-06, calculate 7 times 20."))
         self.assertTrue(needs_web_research("Calculate the bill using the current tariff for the Northport ferry."))
         self.assertTrue(needs_web_research("What is the published tariff for vehicles on the Northport ferry?"))
+        self.assertTrue(needs_web_research("Reconcile the published tide tables with the harbour authority's correction."))
         for suffix in (" Do not browse.", " The account password is hidden.", " See our internal memo.",
                        "\nPasted code", " " + "a" * 80):
             with self.subTest(suffix=suffix):

@@ -83,6 +83,20 @@ _CREDENTIAL_PARAM = re.compile(r"auth|token|key|secret|password|sign|credential|
 MAX_RESEARCH_QUESTION = 1200
 SEARCH_QUERY_LIMIT = 360
 _OPAQUE = re.compile(r"\S{65,}|\b(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|[A-Fa-f0-9]{32,})\b")
+_SENTENCES = re.compile(r"(?<=[.!?])\s+")
+_FIRST_PERSON = re.compile(r"\b(?:i|we|my|our|mine|ours|אני|אנחנו|אנו|שלי|שלנו|לנו)\b", re.I)
+_NARRATIVE = re.compile(
+    r"(?:^|[,;.!?]\s*|\b(?:because|since|as)\s+)(?:i|we)\b|\b(?:i['’]m|we['’]re|אני|אנחנו|אנו)\b|"
+    r"\b(?:i|we)\s+(?:\w+ed|have|had|own|lost|took|bought|hold|paid)\b|"
+    r"\b(?:[וכבמל]?[כש][א-ת]{2,}תי|[ובכלמ]?(?:חשבוני|דרכוני|כתובתי|כרטיסי|הזמנתי))\b|"
+    r"\b[וכש]*(?:הזמנתי|שילמתי|רכשתי|נסעתי|קיבלתי|הגשתי|הגעתי|שילמנו|רכשנו|הזמנו)\b", re.I)
+_DEPENDENT = re.compile(r"\b(?:this|that|those|these|there|here|it|they|them|above|nearby|"
+                        r"שם|כאן|הזה|הזאת|האלה|שלה|שלו|עבורו|אותה|אותו|אצלם|הנ[״\"]ל)\b", re.I)
+_PUBLIC_HE_NAME = re.compile(r"(?:מוזיאון|ספריית|אוניברסיטת|עיריית|תחנת|רכבת|נמל|משרד)\s+[א-ת]{2,}")
+_DOCUMENT_REQUEST = re.compile(
+    r"\b(?:according to|reconcile|cross[- ]check|verify (?:against|using)|confirmed by)\b.{0,100}?"
+    r"\b(?:official|published|reports?|records?|tables?|filings?|schedules?|revisions?)\b|"
+    r"\b(?:לפי|על פי|השווה|הצלב|אמת)\b.{0,65}?(?:הדוח|הדוחות|הטבלה|המסמך הרשמי|הפרסום הרשמי|הודעת התיקון)")
 _AS_OF = re.compile(r"^(?:(?:as (?:of|at)|נכון ל(?:מועד|תאריך)?)[־\s-]*)[^,;?]{0,55}[,;]\s*", re.I)
 _DATED = re.compile(r"\bas (?:of|at)\s+(?:\d|[a-z]+\s+\d)|נכון ל(?:מועד|תאריך)?[־\s-]*\d|"
                     r"(?<!\w)\d{4}-\d{2}-\d{2}(?!\d)")
@@ -154,7 +168,39 @@ def public_question_private(question: str) -> bool:
     if "://" in text and not public_source_urls(question):
         return True
     return bool(not question.isprintable() or _OPT_OUT.search(text) or _PRIVATE_CONTEXT.search(text)
-                or _PERSONAL_CONTEXT.search(prose) or _OPAQUE.search(prose))
+                or _PERSONAL_CONTEXT.search(prose) or _NARRATIVE.search(prose) or _OPAQUE.search(prose))
+
+
+def individual_query_review(message: str) -> bool:
+    """A standing grant covers a short, impersonal request, not arbitrary surrounding prose."""
+    return bool(_FIRST_PERSON.search(message) or _NARRATIVE.search(message)
+                or _SENTENCES.search(message) or len(message.strip()) > SEARCH_QUERY_LIMIT)
+
+
+def reviewed_public_subquestion(message: str) -> str | None:
+    """Pick one intact, separately reviewable public question from a mixed personal turn."""
+    text = message.strip()
+    folded = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
+    if (len(text) > MAX_RESEARCH_QUESTION or not text.isprintable() or "://" in text
+            or _OPT_OUT.search(folded) or _PRIVATE_CONTEXT.search(folded) or _OPAQUE.search(text)
+            or any(any(ch.isdigit() for ch in m[0]) for m in _PERSONAL_CONTEXT.finditer(folded))):
+        return None
+    sentences = _SENTENCES.split(text)
+    intro = _AS_OF.sub("", sentences[0].casefold())
+    if len(sentences) < 2 or _LOCAL_TASK.search(intro):
+        return None
+    if not (_FIRST_PERSON.search(text) or _NARRATIVE.search(text)) and (
+            _INFORMATION_REQUEST.match(intro) or _EXPLICIT.search(intro)):
+        return None
+    for sentence in sentences[1:]:
+        if (not sentence.endswith("?") or not _INFORMATION_REQUEST.match(sentence.casefold())
+                or _DEPENDENT.search(sentence) or _FIRST_PERSON.search(sentence) or public_question_private(sentence)):
+            continue
+        # A generic follow-up would require silently moving the private context into search.
+        subject = re.search(r"\b[A-Z][A-Za-z0-9_-]{2,}\b", sentence.partition(" ")[2]) or _PUBLIC_HE_NAME.search(sentence)
+        if subject and web_intent(sentence) == "current":
+            return sentence
+    return None
 
 
 def web_intent(message: str) -> Literal["local", "current", "followup", "ambiguous"]:
@@ -176,7 +222,8 @@ def web_intent(message: str) -> Literal["local", "current", "followup", "ambiguo
         return "current" if sources and requests_sources else "local"
     if len(query) > SEARCH_QUERY_LIMIT and not public_search_text(query):
         return "local"
-    if cost_lookup or _EXPLICIT.search(text) or _TOPIC_QUERY.search(text) or _PRODUCT_DISCOVERY.search(text):
+    if (cost_lookup or _EXPLICIT.search(text) or _DOCUMENT_REQUEST.search(text)
+            or _TOPIC_QUERY.search(text) or _PRODUCT_DISCOVERY.search(text)):
         return "current"
     if _FOLLOW_UP.search(text):
         return "followup"

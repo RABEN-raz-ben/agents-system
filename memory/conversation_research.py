@@ -34,6 +34,13 @@ def review_changed(conversations, receipt, *, answer=None):
         result = {"answer": answer, "sources": report["sources"], "simulated": False,
                   "research": {"method": report["method"], "note_id": report["note_id"], "approval": run_id}}
         result["research"].update({key: report[key] for key in ("trace", "assessment") if key in report})
+        if plan.get("public_subquestion"):
+            result["research"]["scope"] = "public_subquestion"
+            result["research"]["request_coverage"] = "partial"
+            notice = ("נבדקה השאלה הציבורית שאושרה. התאמת הממצאים לנסיבות האישיות נותרה פתוחה."
+                      if any("\u0590" <= ch <= "\u05ff" for ch in plan["public_subquestion"]) else
+                      "This check covers the approved public question. Its application to your circumstances remains open.")
+            result["answer"] = notice + "\n\n" + answer
         conversations._finish(run_id, "completed", result, None, None, None)
     else:
         message = (receipt.get("error") or {}).get("message") or _FAILURES.get(status, "The web check failed.")

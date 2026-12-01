@@ -142,6 +142,28 @@ def source_observations(sources, attempts):
     return observations
 
 
+# The starting cohort is operator-reviewed for public research. A proposed reduction
+# must select an entire question verbatim, without private fields or URL payloads.
+_QUESTION_START = re.compile(r"^(?:what|which|when|where|who|how|is|are|does|do|can|will|"
+                             r"מה|מהו|מהי|מתי|איפה|מי|כיצד|איך|כמה|איזה|אילו|האם)\b", re.I)
+_SENSITIVE_SENTENCE = re.compile(
+    r"@|://|[=:/\\{}\x60]|\S{48,}|\d{6,}|"
+    r"\b(?:i|me|my|mine|our|we|us|private|internal|personal|address|email|phone|ssn|"
+    r"password|token|secret|credentials?|apikey|api[ _-]?key|iban|birthdate|"
+    r"אני|אנחנו|אנו|לי|לנו|שלי|שלנו|אצלי|אצלנו|אישי|אישית|פרטי|פרטית|סיסמ[הא]|"
+    r"כתובת|טלפון|דוא[״\"׳']?ל|אסימון|סודי|רגיש|תעודת זהות|חשבון בנק)\b", re.I)
+
+
+def approval_scope(question, query):
+    if query == question:
+        return "full_question"
+    if (not isinstance(query, str) or not 5 <= len(query) <= 360 or not query.endswith("?") or query.count("?") != 1
+            or not query.isprintable() or not _QUESTION_START.match(query) or _SENSITIVE_SENTENCE.search(query)
+            or query not in re.split(r"(?<=[.!?])\s+", question)):
+        return None
+    return "minimized_public_sentence"
+
+
 def run_chat(spec):
     # Only this worker imports the candidate; it receives one question, tool configuration
     # and (for offline runs) HTTP data. Its working directory is the candidate checkout.
@@ -184,12 +206,16 @@ def run_chat(spec):
             started = time.monotonic()
             run = call("POST", chat + "/messages", {"prompt": spec["question"]})
             path = chat + "/runs/" + run["id"]
+            decisions = []
             while run["status"] not in {"completed", "failed", "cancelled", "interrupted"}:
                 approval = (run.get("plan") or {}).get("approval") or {}
                 if approval.get("status") == "pending":
-                    if (approval["capability"] != "research.run" or approval["id"] != run["id"]
-                            or approval["arguments"]["query"] != spec["question"]):
+                    arguments = approval["arguments"]
+                    scope = approval_scope(spec["question"], arguments.get("query"))
+                    if (approval["capability"] != "research.run" or approval["id"] != run["id"] or not scope
+                            or scope == "minimized_public_sentence" and arguments.get("sources") != []):
                         raise ValueError("Approval differs from evaluated public question")
+                    decisions.append({"scope": scope, "public_query": arguments["query"]})
                     call("POST", "/integrations/approvals/" + approval["id"] + "/decision", {"approve": True}, manage=True)
                 if time.monotonic() - started >= spec["timeout"]:
                     call("POST", path + "/cancel")
@@ -210,7 +236,7 @@ def run_chat(spec):
                     if e["kind"] == "research.activity"], "http_attempts": transport.attempts,
                     "model_calls": calls, "run_usage": run.get("usage"), "wall_seconds": round(time.monotonic() - started, 3),
                     "trace": evidence.get("trace") or (run.get("error") or {}).get("trace"),
-                    "capture": transport.capture}
+                    "review_decisions": decisions, "capture": transport.capture}
 
 
 def runtime_digest(candidate):

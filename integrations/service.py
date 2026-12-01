@@ -162,9 +162,10 @@ class IntegrationService:
         profile, _, _, capability = self._configured_action(project, integration, name, arguments)
         return self.state.request(profile, capability, arguments, actor, idempotency_key=idempotency_key, chat_run_id=chat_run_id)
 
-    async def request_chat_research(self, project, integration, arguments, actor, run_id, *, repeated_search=False):
+    async def request_chat_research(self, project, integration, arguments, actor, run_id, *,
+                                    repeated_search=False, individual_review=False):
         profile, provider, base, capability = self._configured_action(project, integration, "research.run", arguments)
-        automatic = (self.state.automatic_chat_search(project) and self._builtin_chat_web(profile)
+        automatic = (not individual_review and self.state.automatic_chat_search(project) and self._builtin_chat_web(profile)
                      and not arguments["sources"] and arguments["limit"] <= 3 and len(arguments["query"]) <= 360)
         expanded = automatic and self.state.automatic_chat_search(project, expanded=True)
         follow_links = automatic and self.state.automatic_chat_search(project, follow_links=True)

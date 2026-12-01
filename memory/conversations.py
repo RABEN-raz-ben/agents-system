@@ -292,6 +292,7 @@ class ConversationStore:
                 WHERE r.id=(SELECT id FROM conversation_runs WHERE conversation=? ORDER BY sequence DESC LIMIT 1)
                 AND r.status='completed' AND a.status='completed' AND a.capability='research.run'
                 AND json_array_length(a.arguments, '$.sources')=0
+                AND COALESCE(json_extract(r.plan,'$.individual_query_review'), 0)=0
                 """, (project, conversation)).fetchone()
             return row["query"] if row else None
 

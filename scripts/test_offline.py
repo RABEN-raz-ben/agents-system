@@ -30,6 +30,7 @@ SELECTORS = {
     },
     "integration": {
         "test_research_workflow",
+        "test_research_privacy",
         "test_chat_research", "test_research_traversal",
         "test_capability_workflows", "test_memory_patterns", "test_skill_acceptance", "test_skills",
         "test_app_package", "test_app_runtime", "test_managed_model_proof", "test_app_schema", "test_app_server",

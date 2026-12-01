@@ -196,6 +196,10 @@ operator-selected model configuration. It rejects paid inference and permits a l
 endpoint. It uses disposable authentication and an empty SQLite project for each question.
 The project enables approved built-in search, expanded discovery and linked reads for
 public questions. Requests are limited to credential-free GET. Runs are serial with default
+settings. When a one-use approval proposes a reduced query, the evaluator checks that it
+matches a complete public question sentence in the submitted text, rejects private-field
+markers or added URLs, and records the approved query in the private receipt. This check
+is implemented independently of the candidate router. Runs have default
 ceilings of eight attempted reads and 45 seconds per case, plus eight seconds of worker
 start/termination allowance. `--max-reads` and `--timeout` adjust these ceilings within
 the evaluator's bounds. Candidate limits may be tighter.
