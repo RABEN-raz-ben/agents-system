@@ -2,7 +2,7 @@
 
 A private, single-operator workbench for continuing project conversations and running bounded plans with local models. The default Mock provider runs on CPU and labels simulated responses.
 
-Operators and administrators land in a new chat and can send the first message immediately. Choose **Work tools → Workspace** for the project overview. Viewers land in the overview when available.
+Operators and administrators land in a new chat and can send the first message immediately. Choose **Work tools → Workspace** for the project overview. **Back to chat** returns to the conversation and its unsent draft, even after viewing another project’s tools. Viewers land in the overview when available.
 
 ![New Hebrew chat in Relay](docs/chat-home-he.png)
 
@@ -53,13 +53,13 @@ Send a message in the default project or choose another project in the sidebar. 
 
 Select a passage in a Relay answer and choose **Reply to selection** (תגובה לקטע). A small editor opens beside the highlighted passage. Type your comment and choose **Done**, or click outside to keep it in your draft. The passage stays marked. Click or tap it to reopen its comment, or select another passage to add a separate reply. Removing a reply clears its mark. Sending clears the submitted marks. Each draft reply has **Edit** and **Remove** controls above the general message box. Send the comments together, with an optional message about the whole answer. [Hebrew example](docs/chat-quote-he.png)
 
-**Chat depth** is shown in the message composer. Click the track, drag its handle in either direction, scroll, or use the arrow keys to choose Quick, Light, Medium (default), Deep, or High. This controls Relay’s execution plan and team size.
+The **Chat options** button shows the current depth. Open it and click the track, drag its handle in either direction, scroll, or use the arrow keys to choose Quick, Light, Medium (default), Deep, or High. This controls Relay’s execution plan and team size.
 
 Automatic mode answers a simple question directly at every strength. “נתח את הנתונים” can go to one analyst. “סקור את הקוד ואז בדוק את התיקון” gives an engineer the code review and passes the result to quality assurance. Independent assignments can run in parallel. If the budget or team ceiling is tight, Relay combines work. The execution plan shows the chosen route, assigned team and each objective. Explicit build requests can select available engineering tools automatically. The advanced options also let you choose a route yourself. Starter prompts can be edited before sending. Live status and Stop are available while Relay works. A completed turn appears when the server saves the answer. Sent messages have a copy button that appears on hover or keyboard focus and stays visible on touchscreens. Answers support formatted Markdown, including lists, tables and highlighted code. Code blocks keep their original indentation, use left-to-right layout, and have a copy button.
 
-Each **Execution plan** appears between your message and Relay’s reply. It opens while Relay works and collapses when the reply is ready, showing the run outcome and verification status. Reopen any turn’s plan to inspect its steps and expand **Verification** to see which checks passed, failed or still need review. The screenshots show a synthetic saved run in the Hebrew interface. [Desktop](docs/chat-plan-he.png) · [Phone](docs/chat-plan-mobile-he.png)
+While Relay works, the composer shows current activity and any action required. A finished reply appears above its collapsed **Execution plan**, with the run outcome and verification status visible. Open any turn’s plan to inspect its steps and expand **Verification** to see which checks passed, failed or still need review. The screenshots show a synthetic saved run in the Hebrew interface. [Desktop](docs/chat-plan-he.png) · [Phone](docs/chat-plan-mobile-he.png)
 
-**Work tools** opens the task desk, knowledge library, automations and other available tools. Hebrew RTL is the default. **Settings** controls language and appearance. Appearance follows the device unless you select light or dark. On phones and compact tablets the header offers one-touch access to the sidebar and a new chat. When a reply arrives while you read an older turn, use the down arrow to jump to it.
+**Work tools** groups daily project work, reusable tools and management. Use **Work templates** for tasks you want to repeat and **Scheduled workflows** for reviewed runs on a schedule. Hebrew RTL is the default. **Settings** controls language and appearance. Appearance follows the device unless you select light or dark. On phones and compact tablets the header offers one-touch access to the sidebar and a new chat. When a reply arrives while you read an older turn, use the down arrow to jump to it.
 
 [Phone layout](docs/chat-mobile-he.png) · [Hebrew answer with highlighted Python](docs/chat-code-he.png) · [Hebrew workspace overview](docs/workspace-he.png) · [Completed conversation with Mock inference](docs/conversations-he.png) · [Hebrew research workspace and cited report from the Chrome fixture](docs/research-he.png)
 

@@ -31,7 +31,7 @@ async (page) => {
   };
   async function selectProject(project, label, title) {
     await field(label).fill(project);
-    await field(label).press("Tab");
+    await field(label).press("Enter");
     await heading(title).waitFor();
     await page.locator(".workspace-grid:not([aria-busy])").waitFor();
   }

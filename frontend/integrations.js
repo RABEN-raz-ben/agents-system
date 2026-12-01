@@ -114,7 +114,8 @@ function integrationCard(entry, admin, change) {
     confirmRemoval.onclick = guarded(confirmRemoval, () => change(path, "DELETE", { confirm: entry.id }));
     const cancelRemoval = button(t("Cancel removal", "ביטול ההסרה"), null);
     const removal = el("div", { hidden: true, class: "integration-request" },
-      el("p", {}, t("Remove this integration and its stored credential?", "להסיר את האינטגרציה ואת פרטי הגישה השמורים שלה?")),
+      el("p", {}, t("Remove the integration and its stored credential?", "להסיר את האינטגרציה ואת פרטי הגישה השמורים שלה?"),
+        " ", el("bdi", {}, entry.id)),
       actions(cancelRemoval, confirmRemoval));
     const remove = button(t("Remove integration", "הסרת אינטגרציה"), () => {
       removal.hidden = false;
@@ -246,7 +247,9 @@ export function integrationsPage(view, { project, session, openConversations }) 
     const installations = data.integrations.map((item) => integrationCard(item, isAdmin, change));
     configuration.replaceChildren(
       ...(isAdmin ? [installForm(data.providers, (value) => change("", "POST", value))] : []),
-      ...(installations.length ? installations : [muted("No integrations installed.", "אין אינטגרציות מותקנות.")]),
+      ...(installations.length ? installations : [isAdmin
+        ? muted("Choose “Install an integration” to connect a service to this project.", "לחיבור שירות לפרויקט, בחרו ב״התקנת אינטגרציה״.")
+        : muted("An administrator can connect a service to this project.", "מנהל יכול לחבר שירות לפרויקט הזה.")]),
     );
     capabilities.replaceChildren(invokeForm(data.integrations, invoke, data.features?.browser));
     renderApprovals(data.approvals);

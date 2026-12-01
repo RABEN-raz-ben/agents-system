@@ -1,7 +1,7 @@
 import { el, field, panel, actions, button, facts } from "./dom.js";
 import { api, safe, t, notify } from "./app.js";
 import { mountProjectMemory } from "./knowledge-memory.js";
-import { toolAction } from "./tool-panels.js";
+import { toolAction, toolOptions } from "./tool-panels.js";
 
 export function knowledgePage(view, options) {
   const { session } = options;
@@ -130,12 +130,14 @@ async function documentLibrary(view, { project, agents, session }) {
     const items = await api(base + "/knowledge?" + params);
     if (request !== requestNumber) return;
     const notes = query ? items : items.slice(0, pageSize);
+    if (!query && offset > 0 && !notes.length) return refresh(offset - pageSize, query);
     list.replaceChildren(
       ...notes.map((n) =>
         el(
           "details",
           { class: "note" },
-          el("summary", { dir: "auto" }, n.title + " · " + n.scope),
+          el("summary", {}, el("bdi", {}, n.title), " · ",
+            Array.from(scope.options).find((option) => option.value === n.scope)?.textContent || n.scope),
           el("pre", { class: "report", dir: "auto" }, n.content),
           actions(
             button(t("Edit", "עריכה"), () => edit(n)),
@@ -172,7 +174,9 @@ async function documentLibrary(view, { project, agents, session }) {
         el(
           "p",
           { class: "muted" },
-          t("No matching items.", "לא נמצאו פריטים."),
+          query
+            ? t("No items match this search. Try a different word.", "לא נמצאו פריטים מתאימים. אפשר לנסות מילת חיפוש אחרת.")
+            : t("Add a note or import a document with “New library item”.", "אפשר לשמור הערה או לטעון מסמך דרך ״פריט חדש במאגר״."),
         ),
       );
     if (!query && (offset > 0 || items.length > pageSize))
@@ -281,6 +285,8 @@ export async function operationsPage(view, { project, session, redraw }) {
       facts([
         [t("Default provider", "ספק ברירת מחדל"), cfg.provider],
         [t("Local model", "מודל מקומי"), cfg.models.local],
+      ]),
+      toolOptions(t("Model routing and limits", "ניתוב מודלים ומגבלות"), facts([
         [t("Role models", "מודלים לפי סוכן"), JSON.stringify(cfg.local_models)],
         [t("Fallback", "ספק גיבוי"), cfg.fallback || "—"],
         [t("Routing overrides", "דריסות ניתוב"), JSON.stringify(cfg.routes)],
@@ -297,7 +303,7 @@ export async function operationsPage(view, { project, session, redraw }) {
           "Edit .env on the host and restart to apply model settings.",
           "הגדרות המודל נקבעות בקובץ ‎.env ונכנסות לתוקף בהפעלה מחדש.",
         ),
-      ),
+      )),
     ),
   );
   view.append(el("div", { class: "stack operations-layout" }, service,
@@ -359,7 +365,14 @@ export async function operationsPage(view, { project, session, redraw }) {
       "div",
       { class: "note" },
       el("strong", { dir: "auto" }, a.path),
-      el("div", { class: "muted" }, a.status + " · " + a.actor),
+      el("div", { class: "muted" }, ({
+        pending: t("Awaiting review", "ממתין לבדיקה"),
+        executing: t("Deleting", "בתהליך מחיקה"),
+        executed: t("Deleted", "נמחק"),
+        expired: t("Expired", "פג תוקף"),
+        failed: t("Deletion failed", "המחיקה נכשלה"),
+        rejected: t("Rejected", "נדחה"),
+      })[a.status] || a.status, " · ", el("bdi", {}, a.actor)),
       a.status === "pending" && session.role === "admin"
         ? actions(
             ...[true, false].map((approve) =>

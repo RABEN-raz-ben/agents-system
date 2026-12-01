@@ -39,6 +39,17 @@ async (page) => {
   await shell.conversation(missing.title);
   await page.getByRole("heading", {name: missing.title, exact: true}).waitFor();
   ensure(await rows.count() === 106, "Loading more chats lost or duplicated history");
+  const composer = page.getByRole("textbox", {name:"הודעה ל־Relay", exact:true});
+  const unsent = "טיוטה לשיחה שבחרתי";
+  await composer.fill(unsent);
+  await page.setViewportSize({width:390, height:844});
+  await shell.navigate("סביבת עבודה");
+  await shell.project(sibling);
+  await page.getByRole("heading", {name:"פרויקט נוסף", exact:true}).waitFor();
+  await button("חזרה לשיחה").click();
+  await page.getByRole("heading", {name:missing.title, exact:true}).waitFor();
+  ensure(await composer.inputValue() === unsent, "Returning from another project's tools lost the original chat or draft");
+  await page.setViewportSize({width:1440, height:900});
   await filter.fill("טיוטה לעיון");
   const duplicated = rows.filter({hasText: "טיוטה לעיון"});
   ensure(await duplicated.count() === 4 && await duplicated.locator("time[datetime]").count() === 4,

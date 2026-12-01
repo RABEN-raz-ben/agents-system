@@ -81,6 +81,35 @@
 .tool-action > :not(summary) {
   margin-block-start: 1rem;
 }
+.tool-options {
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--line);
+}
+.tool-options > summary {
+  width: fit-content;
+  max-inline-size: 100%;
+  padding-block: .65rem;
+  cursor: pointer;
+  font-size: .9rem;
+  font-weight: 600;
+}
+.tool-options > .form {
+  padding-block-end: .75rem;
+}
+.panel summary,
+.panel dd {
+  overflow-wrap: anywhere;
+}
+.panel a:focus-visible {
+  outline: 3px solid var(--sea);
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  .panel :is(button, select, summary),
+  .knowledge-switch button {
+    min-block-size: 44px;
+  }
+}
 .panel .tool-action > .panel {
   padding: 0;
   border: 0;

@@ -77,11 +77,14 @@ export function createShell({
   role,
   choose,
   chooseProject,
+  returnToChat,
+  loadProjectChoices,
   languageButton,
   logout,
   view,
   recents,
 }) {
+  const lifetime = new AbortController();
   const rail = el("div", { class: "chat-rail" });
   const historyRail = el("div", { class: "rail-history" });
   const tools = el("nav", {
@@ -89,9 +92,15 @@ export function createShell({
     class: "tool-nav",
     "aria-label": t("Sections", "אזורים"),
   });
-  for (const [id, label] of Object.entries(titles)) {
-    if (id !== "conversations")
-      tools.append(
+  const sections = [
+    [t("Project work", "עבודה בפרויקט"), ["workspace", "tasks", "research", "knowledge"]],
+    [t("Reusable tools", "כלים לשימוש חוזר"), ["recipes", "automations", "skills"]],
+    [t("Management", "ניהול"), ["agents", "integrations", "operations"]],
+  ];
+  for (const [name, ids] of sections) {
+    const group = el("div", {class:"tool-group", role:"group", "aria-label":name});
+    for (const id of ids.filter(id => titles[id])) {
+      group.append(
         el(
           "button",
           {
@@ -100,9 +109,14 @@ export function createShell({
             onclick: () => choose(id),
           },
           icon(id),
-          label,
+          titles[id],
         ),
       );
+    }
+    if (group.childElementCount) {
+      group.prepend(el("span", {class:"tool-group-label", "aria-hidden":"true"}, name));
+      tools.append(group);
+    }
   }
   const toggleTools = el(
     "button",
@@ -262,7 +276,9 @@ export function createShell({
       "div",
       { class: "top-start" },
       open,
-      el(
+      page !== "conversations" && titles.conversations
+        ? button(t("Back to chat", "חזרה לשיחה"), returnToChat, "return-chat")
+        : el(
         "span",
         { class: "top-location" },
         page === "conversations" ? "Relay" : t("Work tools", "כלי עבודה"),
@@ -281,21 +297,38 @@ export function createShell({
       ),
     );
   } else {
+    const apply = el("button", {type:"submit", class:"project-submit", hidden:true},
+      t("Switch project", "מעבר לפרויקט"));
+    const choices = el("datalist", {id:"project-options"});
+    let requested = false;
     const input = el("input", {
       value: project,
       required: true,
       dir: "ltr",
       pattern: "[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,47}",
       "aria-label": t("Project", "פרויקט"),
-      onchange: () => {
-        if (input.reportValidity()) chooseProject(input.value);
+      list: loadProjectChoices ? choices.id : null,
+      oninput: () => { apply.hidden = input.value === project; },
+      onfocus: async () => {
+        if (!loadProjectChoices || requested) return;
+        requested = true;
+        try {
+          const records = await loadProjectChoices(lifetime.signal);
+          if (!lifetime.signal.aborted) choices.replaceChildren(...records.map(record =>
+            el("option", {value:record.id, label:record.title})));
+        } catch {
+          requested = false;
+        }
       },
     });
     top.append(
-      el("label", { class: "project" }, t("Project", "פרויקט"), input),
+      el("form", { class: "project", onsubmit: event => {
+        event.preventDefault();
+        if (input.value !== project) chooseProject(input.value);
+      }}, el("label", {}, t("Project", "פרויקט"), input), choices, apply),
     );
   }
-  if (titles.conversations) {
+  if (titles.conversations && page === "conversations") {
     const label = t("Start new chat", "פתיחת שיחה חדשה");
     top.append(
       el(
@@ -444,6 +477,7 @@ export function createShell({
       if (sidebar.hidden) setSidebar(true);
     },
     dispose() {
+      lifetime.abort();
       cancelMotion();
       narrow.removeEventListener("change", resize);
       document.removeEventListener("keydown", keys);

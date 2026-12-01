@@ -2,7 +2,7 @@ import { actions, button, el, field, panel } from "./dom.js";
 import { safe, t } from "./app.js";
 import { approvalCard, researchResult } from "./integration-approvals.js";
 import { guarded, missingProject, muted, projectIntegrations, submit } from "./integration-view.js";
-import { toolAction } from "./tool-panels.js";
+import { toolAction, toolOptions } from "./tool-panels.js";
 
 export function researchPage(view, { project, session, openConversations }) {
   if (session.role === "viewer") {
@@ -53,10 +53,11 @@ export function researchPage(view, { project, session, openConversations }) {
     }
   }
   const form = el("form", { class: "form", onsubmit: guarded(review, ask) },
-    field(t("Web integration", "אינטגרציית אינטרנט"), provider),
     field(t("Research question", "שאלת המחקר"), query),
-    field(t("Source URLs, one per line (optional)", "כתובות מקור, אחת בכל שורה (לא חובה)"), urls),
-    field(t("Maximum sources", "מספר מקורות מרבי"), limit),
+    toolOptions(t("Source settings", "הגדרות מקורות"),
+      field(t("Web integration", "אינטגרציית אינטרנט"), provider),
+      field(t("Source URLs, one per line (optional)", "כתובות מקור, אחת בכל שורה (לא חובה)"), urls),
+      field(t("Maximum sources", "מספר מקורות מרבי"), limit)),
     muted("An administrator reviews the query and destinations before Relay fetches sources.",
       "מנהל בודק את השאילתה והיעדים לפני ש־Relay אוסף מקורות."),
     actions(review),
@@ -79,12 +80,14 @@ export function researchPage(view, { project, session, openConversations }) {
     history.replaceChildren(...reports.map((item) => approvalCard(
       item, isAdmin, decide, researchResult, opened.has(item.id) || item.status === "pending",
     )));
-    if (!reports.length) history.append(muted("No research requests yet.", "עדיין אין בקשות מחקר."));
+    if (!reports.length) history.append(entries.length
+      ? muted("Choose “Start research” to submit your first question.", "כדי לשלוח שאלה ראשונה, בחרו ב״התחלת מחקר״.")
+      : muted("Research requires an enabled web integration for this project.", "כדי להתחיל מחקר נדרש חיבור אינטרנט פעיל במסך האינטגרציות של הפרויקט."));
   }
   refresh.onclick = guarded(refresh, () => load());
   compose.append(muted("Loading research…", "המחקר נטען…"));
   view.append(el("div", { class: "stack" },
-    panel(t("Reports and approvals", "דוחות ואישורים"), actions(refresh), start, history),
+    panel(t("Reports and approvals", "דוחות ואישורים"), start, history, actions(refresh)),
   ));
   void safe(async () => {
     try {

@@ -112,6 +112,7 @@ async (page) => {
   await shell.navigate("Research");
   await shell.details(/^Start research$/);
   await input("Research question").fill("What did the brown bird census count?");
+  await shell.details(/^Source settings$/);
   await page.getByRole("combobox", { name: "Maximum sources", exact: true }).selectOption("1");
   await button("Request research").click();
   await page.getByText("An administrator must review this request.").waitFor();

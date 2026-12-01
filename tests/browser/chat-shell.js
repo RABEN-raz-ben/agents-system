@@ -19,10 +19,16 @@ async (page) => {
     }
   });
 
+  const accessKey = page.getByLabel("מפתח גישה", {exact:true});
+  await accessKey.fill("invalid-fixture-key");
+  await button("כניסה לסביבת העבודה").click();
+  await page.getByText("יש לבדוק את מפתח הגישה ולנסות שוב.", {exact:true}).waitFor();
+  ensure(await accessKey.evaluate(node => node === document.activeElement && node.getAttribute("aria-invalid") === "true"),
+    "Access-key error did not identify and focus the field");
   await page.getByLabel("מפתח גישה", {exact: true}).fill(FIXTURE_ROLE_KEY);
   await button("כניסה לסביבת העבודה").click();
   await message.waitFor();
-  ensure((await button("אפשרויות שיחה").innerText()).trim() === "בינוני", "The composer should show the current depth");
+  ensure((await button("אפשרויות שיחה").innerText()).trim() === "אפשרויות שיחה · בינוני", "The composer should name the settings action and show the current depth");
   async function checkDepthDrag(slider, rtl) {
     const box = await slider.boundingBox();
     const x = fraction => box.x + box.width * (rtl ? 1 - fraction : fraction);
@@ -54,6 +60,7 @@ async (page) => {
   if (screenshot) {
     await page.emulateMedia({colorScheme: "light"});
     await page.setViewportSize({width: 1440, height: 900});
+    await message.focus();
     await page.screenshot({path: screenshot});
   }
   const starter = button("תכנון משימה");
@@ -63,6 +70,16 @@ async (page) => {
     "A starter did not place a draft in the focused composer");
   ensure(!posts.some(path => path.endsWith("/conversations") || path.endsWith("/messages")),
     "Choosing a starter sent or persisted the prompt");
+  const starterDraft = await message.inputValue();
+  await shell.navigate("סביבת עבודה");
+  const projectField = page.getByLabel("פרויקט", {exact:true});
+  await projectField.fill("another-project");
+  await projectField.press("Tab");
+  ensure(await projectField.inputValue() === "another-project" && await page.locator(".shell").getAttribute("data-page") === "workspace",
+    "Leaving the project field unexpectedly navigated");
+  await button("חזרה לשיחה").click();
+  await message.waitFor();
+  ensure(await message.inputValue() === starterDraft, "Returning from tools lost the draft");
   await button("שיחה חדשה").click();
   ensure(!posts.some(path => path.endsWith("/conversations")), "New chat eagerly created a history entry");
   await button("הגדרות").click();
@@ -137,7 +154,7 @@ async (page) => {
   await strength.hover();
   await page.mouse.wheel(0, 100);
   await page.waitForFunction(() => document.querySelector(".depth-picker input").getAttribute("aria-valuetext") === "Deep");
-  ensure((await options.innerText()).trim() === "Deep", "Wheel selection did not update the composer");
+  ensure((await options.innerText()).trim() === "Chat options · Deep", "Wheel selection did not update the composer");
   await strength.press("End");
   await page.getByText("Choose a specific mode", {exact:true}).click();
   const picker = page.getByRole("combobox", {name: "Execution mode", exact: true});
@@ -193,7 +210,7 @@ async (page) => {
   const activity = page.locator('.run-status[data-active="true"]');
   await activity.waitFor();
   const activePlan = page.locator(".chat-run-details").nth(1);
-  ensure(await activePlan.evaluate(node => node.open), "Execution plan did not open for the active turn");
+  ensure(!await activePlan.evaluate(node => node.open), "Technical details opened without a request");
   ensure(await activity.evaluate(node => getComputedStyle(node, "::before").animationName !== "none"),
     "An active run did not show its working indicator");
   await page.emulateMedia({reducedMotion: "reduce"});
@@ -203,8 +220,8 @@ async (page) => {
   ensure(!await activePlan.evaluate(node => node.open), "Execution plan stayed open after the reply arrived");
   const panels = page.locator(".transcript > .chat-run");
   ensure(await panels.count() === 2 && await panels.evaluateAll(nodes => nodes.every(node =>
-    node.previousElementSibling?.matches(".user-message") && node.nextElementSibling?.matches(".assistant-message"))),
-  "Each completed turn should contain its own plan between the prompt and reply");
+    node.previousElementSibling?.matches(".assistant-message") && node.previousElementSibling.previousElementSibling?.matches(".user-message"))),
+  "Each completed turn should contain its own plan after the reply");
   await page.emulateMedia({reducedMotion: "no-preference"});
   ensure(await transcript.evaluate(node => node.scrollHeight > node.clientHeight &&
     node.scrollHeight - node.clientHeight - node.scrollTop <= 80), "Transcript did not follow the latest reply");
@@ -235,6 +252,28 @@ async (page) => {
     document.documentElement.scrollWidth <= innerWidth && node.getBoundingClientRect().bottom <= innerHeight),
     "English mobile composer overflowed or was outside the viewport");
   await shell.account("עברית");
+  // The server accepts the message but its response and the first transcript check are lost.
+  // Retrying must recover the accepted turn without a second POST.
+  const recoveryPrompt = "סיכום לאחר ניתוק";
+  const sendCount = () => posts.filter(path => path.endsWith("/messages")).length;
+  const beforeRecovery = sendCount();
+  await page.route("**/conversations/*/messages", async route => {
+    const accepted = await route.fetch();
+    ensure(accepted.status() === 202, "The lost-response fixture did not accept the turn");
+    await page.route(route.request().url().replace(/\/messages$/, ""),
+      check => check.fulfill({status:503, json:{detail:"Temporary read failure"}}), {times:1});
+    await route.abort("failed");
+  }, {times:1});
+  await message.fill(recoveryPrompt);
+  await message.press("Enter");
+  const retry = button("ניסיון חוזר");
+  await retry.waitFor();
+  await retry.click();
+  await page.locator(".user-message").getByText(recoveryPrompt, {exact:true}).waitFor();
+  ensure(await message.inputValue() === recoveryPrompt, "A matching message must not silently clear another writer's draft");
+  await button("שימוש בהודעה הקיימת").click();
+  await page.waitForFunction(() => !document.querySelector(".conversation-composer textarea").value);
+  ensure(sendCount() === beforeRecovery + 1, "Retry sent an already accepted message twice");
   await shell.account("יציאה");
   ensure(!errors.length, "Conversation shell raised errors: " + errors.join(" | "));
   return "RELAY_CHAT_SHELL_PASS";

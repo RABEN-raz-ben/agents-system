@@ -1,4 +1,5 @@
 import { strengthPicker } from "./strength.js";
+import { toolOptions } from "./tool-panels.js";
 import { el, field, panel, actions, button, facts } from "./dom.js";
 import { brand, createShell, resetNavigation } from "./shell.js";
 import { executionTree } from "./activity.js";
@@ -23,6 +24,7 @@ let token = "",
   noticeTimer,
   disposePage;
 const conversationState = new Map();
+let lastChatProject = null;
 const main = document.querySelector("#app");
 export const t = (en, he) => (language === "he" ? he : en);
 const pages = () => ({
@@ -36,7 +38,7 @@ const pages = () => ({
   agents: t("Agents", "סוכנים"),
   ...(session.features?.skills && { skills:t("Skills","מיומנויות") }),
   knowledge: t("Knowledge", "מאגר הידע"),
-  recipes: t("Automations", "אוטומציות"),
+  recipes: t("Work templates", "תבניות עבודה"),
   ...(session.features?.automations && {
     automations: t("Scheduled workflows", "תהליכים מתוזמנים"),
   }),
@@ -103,18 +105,25 @@ function logout() {
   selected = null;
   agents = [];
   conversationState.clear();
+  lastChatProject = null;
   resetNavigation();
   project = "default";
   page = "tasks";
   render();
 }
 function login() {
+  const error = el("p", {class:"login-error", id:"login-error", role:"alert", hidden:true});
   const key = el("input", {
     type: "password",
     required: true,
     autocomplete: "off",
     spellcheck: "false",
     id: "access-key",
+    oninput: () => {
+      error.hidden = true;
+      key.removeAttribute("aria-invalid");
+      key.removeAttribute("aria-describedby");
+    },
   });
   const submit = el(
     "button",
@@ -126,7 +135,10 @@ function login() {
     {
       class: "form",
       onsubmit: safe(async () => {
+        if (submit.disabled) return;
         submit.disabled = true;
+        error.hidden = true;
+        submit.textContent = t("Connecting…", "מתבצעת כניסה…");
         token = key.value.trim();
         try {
           const info = await api("session");
@@ -137,23 +149,35 @@ function login() {
           render();
         } catch (e) {
           token = "";
-          throw e;
+          const denied = e.status === 401 || e.status === 403;
+          error.textContent = denied
+            ? t("Check your access key and try again.", "יש לבדוק את מפתח הגישה ולנסות שוב.")
+            : t("Could not connect to Relay. Check the server connection and try again.", "החיבור ל־Relay נכשל. יש לבדוק את החיבור לשרת ולנסות שוב.");
+          error.hidden = false;
+          key.setAttribute("aria-describedby", error.id);
+          if (denied) {
+            key.setAttribute("aria-invalid", "true");
+            key.focus();
+            key.select();
+          }
         } finally {
           submit.disabled = false;
+          submit.textContent = t("Open workbench", "כניסה לסביבת העבודה");
         }
       }),
     },
     field(t("Access key", "מפתח גישה"), key),
+    error,
     submit,
   );
   return el("main", {class:"login"},
     el("div", {class:"login-header"}, brand(), langButton()),
     el("section", {class:"entry"},
       el("h1", {}, t("Connect to Relay", "כניסה ל־Relay")),
-      el("p", {class:"muted"}, t(
-        "Enter the role key from your server’s .env file.",
-        "כדי להיכנס, יש להזין את מפתח הגישה מקובץ ‎.env בשרת שלך.",
-      )), form));
+      form,
+      el("details", {class:"login-help"}, el("summary", {}, t("Where can I find my key?", "איפה מוצאים את המפתח?")),
+        el("p", {}, t("Ask the person who manages your Relay server for an access key. If you run the server, use the key for your role from its .env file.",
+          "אפשר לקבל מפתח גישה ממנהל שרת Relay. בהתקנה עצמית, המפתח המתאים להרשאה שלך נמצא בקובץ ‎.env בשרת.")))));
 
 }
 function choose(next, target) {
@@ -165,13 +189,27 @@ function choose(next, target) {
     conversationState.set(project, saved);
   }
   page = next;
+  if (next === "conversations") resetNavigation();
   render();
+  focusDestination();
+}
+function focusDestination() {
+  const destination = main.querySelector(".content > h1") || main.querySelector(".content");
+  destination?.focus({preventScroll: true});
+}
+function returnToChat() {
+  if (lastChatProject && lastChatProject !== project) {
+    project = lastChatProject;
+    selected = null;
+  }
+  choose("conversations");
 }
 function chooseProject(next) {
   if (next === project) return;
   project = next;
   selected = null;
   render();
+  focusDestination();
 }
 let disposeShell;
 function render() {
@@ -187,19 +225,22 @@ function render() {
     return;
   }
   const titles = pages(),
-    view = el("main", { class: "content" });
+    view = el("main", { class: "content", tabindex:"-1", "aria-label":titles[page] });
   const {shell, rail, titleSlot, historyRail, closeDrawer, openSidebar, dispose} = createShell({
     t, titles, page, project, role:session.role, choose, chooseProject, languageButton:langButton, logout, view,
     recents:conversationState.get(project)?.recents ?? [],
+    returnToChat,
+    loadProjectChoices: titles.conversations ? (signal) => api("projects", "GET", undefined, signal) : null,
   });
   disposeShell = dispose;
   main.replaceChildren(shell);
-  if (page !== "conversations") view.append(el("h1", {class:"title"}, titles[page]));
+  if (page !== "conversations") view.append(el("h1", {class:"title", tabindex:"-1"}, titles[page]));
   const state = { session, agents, project, redraw: render };
   const openConversations = titles.conversations ? () => choose("conversations") : null;
   if (page === "workspace") disposePage = workspacePage(view, { ...state, choose });
   if (page === "tasks") taskPage(view);
   if (page === "conversations") {
+    lastChatProject = project;
     if (!conversationState.has(project)) conversationState.set(project, {});
     disposePage = conversationsPage(view, {
       ...state,
@@ -296,7 +337,7 @@ function taskPage(view) {
       el(
         "section",
         { class: "panel hero" },
-        el("h2", {}, t("Message the manager", "הודעה לסוכן המנהל")),
+        el("h2", {}, t("New task", "משימה חדשה")),
         el(
           "form",
           {
@@ -321,7 +362,9 @@ function taskPage(view) {
             }),
           },
           prompt,
-          el("div", { class: "row" }, strength, submit),
+          strength && toolOptions(t("Task options", "אפשרויות משימה"),
+            field(t("Execution strength", "עוצמת ביצוע"), strength)),
+          actions(submit),
         ),
       ),
     );
@@ -430,7 +473,9 @@ function taskPage(view) {
         el(
           "p",
           { class: "muted" },
-          t("No tasks in this project yet.", "עדיין אין משימות בפרויקט הזה."),
+          session.role === "viewer"
+            ? t("No tasks in this project yet.", "עדיין אין משימות בפרויקט הזה.")
+            : t("Describe your first task in the new task form.", "אפשר להתחיל בתיאור העבודה בשדה המשימה החדשה."),
         ),
       );
     if (selected && selected !== displayedTerminalId) {

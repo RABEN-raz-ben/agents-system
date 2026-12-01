@@ -7,7 +7,7 @@ async (page) => {
     ["agents", "Agents", "סוכנים", ".agent-entry > summary"],
     ["skills", "Skills", "מיומנויות", ".skill-controls:not([disabled]) input[type=search]"],
     ["knowledge", "Knowledge", "מאגר הידע", ".tool-search input"],
-    ["recipes", "Automations", "אוטומציות", ".tool-action > summary"],
+    ["recipes", "Work templates", "תבניות עבודה", ".tool-action > summary"],
     ["automations", "Scheduled workflows", "תהליכים מתוזמנים", ".schedule-switch"],
     ["integrations", "Integrations", "אינטגרציות", ".integration-details.tool-action > summary"],
     ["research", "Research", "מחקר", ".tool-action > summary"],

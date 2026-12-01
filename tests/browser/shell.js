@@ -28,13 +28,13 @@
     await target.click();
   }
   async function project(value) {
-    const input = page.getByRole("textbox", { name: /^(Project|פרויקט)$/ });
+    const input = page.getByLabel(/^(Project|פרויקט)$/);
     if (!await input.isVisible()) {
       const english = await page.locator('html').getAttribute('lang') === 'en';
       await navigate(english ? 'Workspace' : 'סביבת עבודה');
     }
     await input.fill(value);
-    await input.press("Tab");
+    await input.press("Enter");
   }
   async function projects() {
     await openRail();

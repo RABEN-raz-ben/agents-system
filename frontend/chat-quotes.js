@@ -74,7 +74,8 @@ export function selectionReply(scroller, signal, t, attach, notify) {
     if (event.key === "Escape") {
       hide();
     } else if (event.key === "Tab" && !event.shiftKey && document.activeElement !== action &&
-        (document.activeElement === document.body || scroller.contains(document.activeElement))) {
+        (document.activeElement === document.body || document.activeElement === scroller.closest("main") ||
+          scroller.contains(document.activeElement))) {
       event.preventDefault();
       action.focus({preventScroll:true});
     }

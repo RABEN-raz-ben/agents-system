@@ -29,14 +29,14 @@ async (page) => {
   await input("הודעה ל־Relay").waitFor();
   await shell.navigate("סביבת עבודה");
   await page.getByRole("heading", { name: "סביבת עבודה", exact: true }).waitFor();
-  const project = input("פרויקט");
+  const project = page.getByLabel("פרויקט", {exact:true});
   await project.fill("wrong name");
   ensure(
     await project.evaluate((el) => el.validity.patternMismatch),
     "Project field accepted a space",
   );
   await project.fill("audit-lab");
-  await project.press("Tab");
+  await project.press("Enter");
 
   await shell.navigate("מאגר הידע");
   await shell.details(/^פריט חדש במאגר$/);
@@ -46,7 +46,7 @@ async (page) => {
     .getByRole("combobox", { name: "הרשאת קריאה" })
     .selectOption("shared");
   await button("שמירה במאגר").click();
-  await page.getByText("בדיקת מעבדה · shared", { exact: true }).waitFor();
+  await page.getByText("בדיקת מעבדה · משותף לצוות", { exact: true }).waitFor();
   // Add ten fixtures via the real authenticated endpoint, then page through the library in Chrome.
   for (let i = 0; i < 10; i++) {
     const response = await page.request.post(
@@ -60,11 +60,12 @@ async (page) => {
   }
   await button("חיפוש").click();
   await button("פריטים נוספים").click();
-  await page.getByText("בדיקת מעבדה · shared", { exact: true }).waitFor();
+  await page.getByText("בדיקת מעבדה · משותף לצוות", { exact: true }).waitFor();
   await button("פריטים קודמים").click();
   await button("פריטים נוספים").waitFor();
 
   await shell.navigate("שולחן המשימות");
+  await shell.details(/^אפשרויות משימה$/);
   await page.getByRole("combobox", { name: "עוצמת ביצוע" }).selectOption("medium");
   await input("תוכן המשימה").fill("השווה מקורות ותכנן מימוש תוכנה.");
   await button("הפעלת משימה").click();
@@ -114,9 +115,9 @@ async (page) => {
   await button("הפעלת משימה").click();
   await submitted;
   await project.fill("empty-project");
-  await project.press("Tab");
+  await project.press("Enter");
   await page
-    .getByText("עדיין אין משימות בפרויקט הזה.", { exact: true })
+    .getByText("אפשר להתחיל בתיאור העבודה בשדה המשימה החדשה.", { exact: true })
     .waitFor();
   const receipt = page.waitForResponse(
     (r) => r.url().endsWith("/api/tasks") && r.status() === 202,
@@ -223,7 +224,7 @@ async (page) => {
     (await page.locator(".user-message").count()) === 2,
     "Persisted conversation lost its turns",
   );
-  await shell.navigate("אוטומציות");
+  await shell.navigate("תבניות עבודה");
   await shell.project("empty-project");
   await shell.details(/^תבנית חדשה$/);
   await input("שם").fill("בדיקה");

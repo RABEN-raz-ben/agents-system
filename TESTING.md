@@ -2,6 +2,8 @@
 
 ## Chat interface
 
+The chat browser flow checks inline sign-in errors, the first editable draft, and recovery when a message is saved but its response is lost. The history scenario switches projects from a tool on a narrow screen and returns to the original conversation and draft.
+
 The `chat-markdown` browser flow covers mouse selection, keyboard activation and emulated touch. It checks persistent passage highlights, reopening a reply directly from its text, the floating editor's placement, editing and removal, an optional general message, draft recovery and the saved transcript. Run `.venv/bin/python tests/browser/run.py --flow chat-markdown` and optionally add `--quote-screenshot docs/chat-quote-he.png` to refresh the Hebrew example.
 
 Run `.venv/bin/python tests/browser/run.py --flow chat-research` to exercise Hebrew automatic search, in-progress source indicators and the cited reply without a review click. This scenario uses Chrome, the real chat API, Mock inference and an offline web transport.

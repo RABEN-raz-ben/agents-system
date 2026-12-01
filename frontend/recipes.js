@@ -6,7 +6,7 @@ export async function recipesPage(view, { project, session, agents }) {
   if (session.role === "viewer") {
     view.append(
       panel(
-        t("Saved tasks", "משימות שמורות"),
+        t("Saved templates", "תבניות שמורות"),
         t("An operator key is required.", "נדרש מפתח מפעיל."),
       ),
     );
@@ -40,20 +40,20 @@ export async function recipesPage(view, { project, session, agents }) {
   const save = el("button", { type: "submit", class: "primary" });
   const items = el("div");
   const result = el("p", { role: "status", class: "muted" });
-  const editor = toolAction(t("New recipe", "תבנית חדשה"));
+  const editor = toolAction(t("New template", "תבנית חדשה"));
   let editing = null;
 
   function edit(recipe = null) {
     editing = recipe?.id || null;
     editor.querySelector("summary").textContent = editing
-      ? t("Edit recipe", "עריכת תבנית") : t("New recipe", "תבנית חדשה");
+      ? t("Edit template", "עריכת תבנית") : t("New template", "תבנית חדשה");
     title.value = recipe?.title || "";
     prompt.value = recipe?.prompt || "";
     for (const check of checks)
       check.checked = recipe?.workers?.includes(check.value) || false;
     save.textContent = editing
-      ? t("Update recipe", "עדכון התבנית")
-      : t("Save recipe", "שמירת תבנית");
+      ? t("Update template", "עדכון התבנית")
+      : t("Save template", "שמירת תבנית");
     if (editing) {
       editor.open = true;
       title.focus();
@@ -89,7 +89,7 @@ export async function recipesPage(view, { project, session, agents }) {
                   if (
                     !confirm(
                       t(
-                        "Delete this saved recipe?",
+                        "Delete this saved template?",
                         "למחוק את התבנית השמורה?",
                       ) +
                         "\n" +
@@ -142,8 +142,8 @@ export async function recipesPage(view, { project, session, agents }) {
           "p",
           { class: "muted" },
           t(
-            "No saved tasks in this project.",
-            "אין משימות שמורות בפרויקט הזה.",
+            "Save a task you often repeat with “New template”.",
+            "כדי לשמור משימה לשימוש חוזר, בחרו ב״תבנית חדשה״.",
           ),
         ),
       );
@@ -180,7 +180,7 @@ export async function recipesPage(view, { project, session, agents }) {
           editor.open = false;
           editor.querySelector("summary").focus();
           await refresh();
-          notify(t("Recipe saved", "התבנית נשמרה"));
+          notify(t("Template saved", "התבנית נשמרה"));
         } finally {
           save.disabled = false;
         }
@@ -195,6 +195,6 @@ export async function recipesPage(view, { project, session, agents }) {
     ),
   );
   editor.append(form);
-  view.append(panel(t("Saved tasks", "משימות שמורות"), editor, result, items));
+  view.append(panel(t("Saved templates", "תבניות שמורות"), editor, result, items));
   await refresh();
 }

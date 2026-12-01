@@ -126,6 +126,22 @@
   padding: 6px 9px;
   font-weight: 400;
 }
+.tool-group + .tool-group { margin-block-start: .5rem; }
+.tool-group-label {
+  display: block;
+  padding: 4px 9px;
+  color: var(--muted);
+  font-size: .76rem;
+  font-weight: 650;
+}
+.return-chat {
+  background: transparent;
+  color: var(--sea);
+  border: 0;
+  padding-inline: .5rem;
+  white-space: nowrap;
+}
+.return-chat:hover { background: var(--tint); }
 .tool-nav [aria-current="page"] {
   background: var(--tint);
   color: var(--sea);
@@ -191,6 +207,8 @@
   gap: 8px;
   color: var(--muted);
 }
+.project label { display:flex; align-items:center; gap:8px; }
+.project-submit { white-space:nowrap; font-size:.85rem; }
 .project input {
   width: clamp(105px, 16vw, 185px);
   padding: 5px 9px;
@@ -246,7 +264,7 @@
   font-size: clamp(2rem, 4vw, 2.75rem);
   line-height: 1.15;
   letter-spacing: -0.045em;
-  margin: 0 0 12px;
+  margin: 0 0 24px;
 }
 .entry p {
   margin: 0 0 24px;
@@ -254,6 +272,17 @@
 .entry .form {
   gap: 17px;
 }
+.entry .login-error {
+  color: var(--danger);
+  margin: 0;
+}
+.login-help {
+  margin-block-start: 20px;
+  color: var(--muted);
+  font-size: .9rem;
+}
+.login-help summary { width:fit-content; }
+.login-help p { margin: 8px 0 0; }
 .entry input {
   direction: ltr;
 }
@@ -455,6 +484,9 @@ summary {
   scrollbar-width: thin;
   overscroll-behavior-y: contain;
 }
+.rail-history:has(.chat-history:not([hidden])) {
+  min-height: min(20dvh, 8rem);
+}
 .rail-history .chat-history .conversation-list {
   max-height: none;
   overflow: visible;
@@ -512,6 +544,11 @@ summary {
 .top-start:has(.chat-header-title .chat-title:not([hidden])) .top-location {display:none;}
 .mobile-new-chat,.top-start > .icon-button {flex:none;}
 @media (max-width:600px) {
+  .shell:not([data-page="conversations"]) .top { flex-wrap:wrap; }
+  .shell:not([data-page="conversations"]) .top-start { flex:1 0 auto; }
+  .project { max-width:100%; flex-wrap:wrap; }
+  .project input { min-height:40px; }
+  .project-submit, .return-chat { min-height:44px; }
   .top:has(.chat-header-title .chat-title:not([hidden])) .header-project {display:none;}
   .chat-header-title .chat-title {font-size:.95rem;}
   .top {padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right));}

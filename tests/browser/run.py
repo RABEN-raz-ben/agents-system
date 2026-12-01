@@ -326,6 +326,8 @@ def main():
                         FIXTURE_HOME_SCREENSHOT_PATH=str(args.home_screenshot.resolve()) if args.home_screenshot else None)
             verify_flow("chat-history.js", "RELAY_CHAT_HISTORY_PASS", FIXTURE_ROLE_KEY=key)
             verify_plan()
+            # Markdown creates its own project and exercises fresh browser permissions.
+            open_chrome(fresh=True)
             verify_markdown()
             print("Chrome E2E passed: chat-first entry, accessible motion, keyboard navigation, clipboard, "
                   "safe code rendering from a fixture answer, themes, multiline draft "
@@ -396,7 +398,7 @@ def main():
                     )
                 cli("run-code", approve)
                 cli("dialog-accept")
-                cli("run-code", "async page => page.getByText(/executed ·/).waitFor()")
+                cli("run-code", "async page => page.getByText(/^Deleted ·/).waitFor()")
                 if (
                     client.post(file_path, json={"path": "audit-proof.txt"}).status_code
                     != 404

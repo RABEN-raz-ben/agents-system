@@ -74,6 +74,7 @@ async (page) => {
   await button("Ingest document", importing).click();
   await importing.getByText("Document stored as an untrusted source.", { exact: true }).waitFor();
   await field("Search query").fill("warehouse location markers");
+  await shell.details(/^Search filters$/);
   await choice("Trust filter").selectOption("untrusted");
   await button("Search memory").click();
   const imported = result("inventory-context|Inventory notes");

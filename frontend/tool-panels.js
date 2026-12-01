@@ -7,3 +7,9 @@ export function toolAction(label, ...content) {
     ...content,
   );
 }
+
+export function toolOptions(label, ...fields) {
+  return el("details", { class: "tool-options" },
+    el("summary", {}, label),
+    el("div", { class: "form" }, ...fields));
+}

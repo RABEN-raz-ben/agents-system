@@ -1,6 +1,6 @@
 import { actions, button, el, facts, field, panel } from "./dom.js";
 import { api, notify, safe, t } from "./app.js";
-import { toolAction } from "./tool-panels.js";
+import { toolAction, toolOptions } from "./tool-panels.js";
 
 const PAGE_SIZE = 16;
 const UPLOAD_BYTES = 192 * 1024;
@@ -376,7 +376,12 @@ export function mountProjectMemory(view, { project, session }) {
         item.excerpt && el("span", { class: "muted memory-hit-excerpt", dir: "auto" }, item.excerpt.slice(0, 240)),
       );
     }));
-    if (!data.items.length) list.append(muted("No matching memories.", "לא נמצאו רשומות זיכרון מתאימות."));
+    if (!data.items.length) {
+      const filtered = filters.q || filters.category || filters.trust || (filters.status && filters.status !== "active");
+      list.append(filtered
+        ? muted("No matching memories. Try another word or change the filters.", "לא נמצאו רשומות מתאימות. אפשר לנסות מילה אחרת או לשנות את המסננים.")
+        : muted("No active memories. Add a memory or import a project document.", "אין רשומות זיכרון פעילות. אפשר להוסיף רשומה או לייבא מסמך מהפרויקט."));
+    }
     previous.hidden = offset === 0;
     next.hidden = offset + data.items.length >= data.total || !data.items.length;
     renderTools(data.capabilities || {});
@@ -486,12 +491,12 @@ export function mountProjectMemory(view, { project, session }) {
     await load();
   }) },
     field(t("Search query", "שאילתת חיפוש"), query),
-    el("div", { class: "memory-filters" },
-      field(t("Category filter", "סינון קטגוריה"), category),
-      field(t("Trust filter", "סינון רמת אמון"), trust),
-      field(t("Status filter", "סינון מצב"), status),
-    ),
-    rerankField,
+    toolOptions(t("Search filters", "מסנני חיפוש"),
+      el("div", { class: "memory-filters" },
+        field(t("Category filter", "סינון קטגוריה"), category),
+        field(t("Trust filter", "סינון רמת אמון"), trust),
+        field(t("Status filter", "סינון מצב"), status)),
+      rerankField),
     actions(search),
   );
   const browser = panel(t("Project memory records", "רשומות זיכרון בפרויקט"),

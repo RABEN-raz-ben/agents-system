@@ -895,12 +895,22 @@ details.plan-criteria > summary { padding-block: .4rem; }
 }
 
 .chat-send-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
   margin-block: 0 .5rem;
   color: var(--ink);
-  border-inline-start: 3px solid var(--sea);
-  padding-inline-start: .65rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--warn);
+  border-radius: .65rem;
+  padding: .45rem .65rem;
   overflow-wrap: anywhere;
 }
+.chat-send-error > span { min-width: 0; flex: 1 1 12rem; }
+.chat-send-error button { flex: none; }
 
 @media (max-width: 680px) {
   .chat-dock {
@@ -922,6 +932,9 @@ details.plan-criteria > summary { padding-block: .4rem; }
   .chat-history-filter { font-size:1rem; }
   .chat-send { width:2.75rem; height:2.75rem; }
   .chat-options-toggle { height:2.75rem; }
+  .chat-options-popover { max-height: min(19rem, 48dvh, 44cqh); }
+  .chat-options-popover :is(select, summary) { min-height: 2.75rem; }
+  .chat-routing-options summary { align-content: center; }
   .chat-thread { padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-right); }
 }
 .chat-thread.is-fresh { overflow-y:auto; }
