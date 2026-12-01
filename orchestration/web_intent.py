@@ -33,6 +33,12 @@ _EXPLICIT = re.compile(
     r"(?:חפש|חפשי|בדוק|בדקי|תבדוק|תבדקי|לחפש|לבדוק|תמצא|אמת) (?:.{0,64}? )?"
     r"(?:באינטרנט|ברשת|בגוגל|בוויקיפדיה|מול מקורות)\b|(?:צרף|הבא|תן) מקורות\b"
 )
+_PRODUCT_DISCOVERY = re.compile(
+    r"^(?:(?:please |בבקשה )?(?:find|list|compare|show me|what are|which .*? are|"
+    r"תמצא|מצא|מצאי|חפש|חפשי|הצג|תן|מהם|מהן|מי|אילו|איזה)\s+)"
+    r"(?:.{0,48}?\s+)?(?:alternatives (?:to|for)|competitors (?:to|of|for)|"
+    r"(?:ה)?(?:מתחרים|מתחרות|חלופות|אלטרנטיבות) (?:של |ל))"
+)
 _INFORMATION_REQUEST = re.compile(
     r"^(?:(?:please|בבקשה)\s+)?(?:what|which|who|when|where|how|is|are|has|have|does|did|will|"
     r"show|give|tell|find|compare|list|check|מה(?:ו|י|ם|ן)?|כמה|איז[הו]|אילו|מתי|איפה|מי|האם|"
@@ -114,7 +120,7 @@ def web_intent(message: str) -> Literal["local", "current", "followup", "ambiguo
         return "current" if sources and requests_sources else "local"
     if len(query) > 360:
         return "local"
-    if _EXPLICIT.search(text) or _TOPIC_QUERY.search(text):
+    if _EXPLICIT.search(text) or _TOPIC_QUERY.search(text) or _PRODUCT_DISCOVERY.search(text):
         return "current"
     if _FOLLOW_UP.search(text):
         return "followup"

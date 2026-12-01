@@ -7,6 +7,7 @@ from execution.protocol import ExecutionError
 from security.integration_vault import redact, variants
 
 from . import browsing, research, sports, weather
+from .research_destinations import fallback_routes, wiki_endpoint
 from .net import NetworkDenied, host_of
 from .providers import ProviderRegistry
 from .sdk import Capability, IntegrationError, SDK_VERSION, WriteNotSent, canonical, mutating_action, validate_value
@@ -58,7 +59,8 @@ class IntegrationService:
 
     def overview(self, project):
         return {"version": SDK_VERSION, "providers": list(self.providers.kinds),
-                "features": {"browser": self.broker is not None, "automatic_chat_search": self.state.automatic_chat_search(project)},
+                "features": {"browser": self.broker is not None, "automatic_chat_search": self.state.automatic_chat_search(project),
+                             "expanded_discovery": self.state.automatic_chat_search(project, expanded=True)},
                 "integrations": [self.describe(item) for item in self.state.list(project)],
                 "approvals": self.state.approvals(project)}
 
@@ -88,7 +90,7 @@ class IntegrationService:
                 and profile["config"].get("search_provider") == "duckduckgo")
 
     @staticmethod
-    def _review_action(provider, capability, arguments, *, builtin=False):
+    def _review_action(provider, capability, arguments, *, builtin=False, expanded=True):
         if capability.name == "research.run" and arguments.get("sources"):
             urls = arguments["sources"]
         elif capability.name == "research.run":
@@ -104,6 +106,15 @@ class IntegrationService:
                 if builtin and (club := sports.selection(arguments["query"])):
                     destinations += (f"GET {club.url}",)
                     description += " If the search cannot verify the score, check the club’s public ESPN schedule."
+                if builtin and expanded:
+                    official, language = fallback_routes(provider, arguments["query"])
+                    if official:
+                        destinations += tuple(f"GET {url}" for url in official[:limit])
+                        description = "Read the listed official sources first. If none are readable, send the query to the search provider and read results."
+                    elif language:
+                        endpoint = wiki_endpoint(language)
+                        destinations += (f"GET {endpoint}", f"GET up to {limit} Wikipedia articles from that search")
+                        description += " If those pages are unavailable, search Wikipedia using public keywords and read matching articles."
                 return replace(capability, effect="external_communication", destinations=destinations, description=description)
             allowed = provider.capabilities["fetch"].destinations
             return replace(capability, effect="external_communication",
@@ -131,9 +142,16 @@ class IntegrationService:
         return self.state.request(profile, capability, arguments, actor, idempotency_key=idempotency_key, chat_run_id=chat_run_id)
 
     async def request_chat_research(self, project, integration, arguments, actor, run_id):
-        profile, _, _, capability = self._configured_action(project, integration, "research.run", arguments)
+        profile, provider, base, capability = self._configured_action(project, integration, "research.run", arguments)
         automatic = (self.state.automatic_chat_search(project) and self._builtin_chat_web(profile)
                      and not arguments["sources"] and arguments["limit"] <= 3)
+        expanded = automatic and self.state.automatic_chat_search(project, expanded=True)
+        if automatic and not expanded:
+            official, _ = fallback_routes(provider, arguments["query"])
+            if official:
+                automatic = False
+            else:
+                capability = self._review_action(provider, base, arguments, builtin=True, expanded=False)
         if not automatic:
             return self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
 
@@ -144,7 +162,8 @@ class IntegrationService:
         await self.slots.acquire()
         try:
             self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
-            item, claimed, secret = self.state.claim(project, run_id, True, "chat-search-policy")
+            item, claimed, secret = self.state.claim(project, run_id, True, "chat-search-policy",
+                                                     expanded_discovery=expanded)
             if claimed is None:
                 self.slots.release()
                 return item

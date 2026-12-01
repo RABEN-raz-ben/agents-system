@@ -12,12 +12,13 @@ from threading import Event
 import time
 import unittest
 from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qs, quote, urlsplit
 
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from integrations import sports
-from integrations.net import HTTPResponse
+from integrations.net import HTTPResponse, NetworkDenied
 from integrations.research import _model_claims
 from tests.test_integrations import Fixture, WEB
 from tests.test_sports_research import schedule
@@ -157,6 +158,122 @@ class ChatResearchTests(unittest.TestCase):
                                              {"stage": "fetch", "host": "forecast.example.com"},
                                              {"stage": "synthesize"}])
 
+    def test_codex_competitors_read_official_pages_after_approval(self):
+        question = "תמצא מתחרים לאפליקציה קודקס"
+        run = self.send(question)
+        receipt = self.call("GET", run)["plan"]["approval"]
+        self.assertEqual(receipt["status"], "pending")
+        self.assertEqual(self.web.calls, [])
+        urls = [f"https://raw.githubusercontent.com/{repo}/main/README.md" for repo in
+                ("anthropics/claude-code", "github/copilot-cli", "google-gemini/gemini-cli")]
+        for url in urls:
+            self.assertIn("GET " + url, receipt["destinations"])
+        calls = []
+
+        async def read(method, target, *, allowed_hosts, headers, **limits):
+            self.assertEqual((method, tuple(allowed_hosts)), ("GET", ("raw.githubusercontent.com",)))
+            self.assertIn(target, urls)
+            self.assertNotIn("Authorization", headers)
+            calls.append(target)
+            # The first publisher is unavailable. The next published pages still provide evidence.
+            status = 503 if target == urls[0] else 200
+            return HTTPResponse(status, {"content-type": "text/plain"}, b"A coding assistant for the terminal.", target)
+
+        with patch.object(self.web, "request", read):
+            self.call("POST", "/integrations/approvals/" + receipt["id"] + "/decision", {"approve": True}, role="ADMIN")
+            result = self.finished(run)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(calls, urls)
+        self.assertEqual({s["url"] for s in result["result"]["sources"]}, set(urls[1:]))
+        self.assertNotIn(urls[0], result["result"]["answer"])
+
+    def test_unknown_hebrew_topic_recovers_through_language_matched_search(self):
+        self.call("POST", "/integrations/chat-search/policy",
+                  {"enabled": True, "expanded_discovery": True}, role="ADMIN")
+        question = "חפש באינטרנט מידע על נדידת חסידות"
+        wiki_host = "he.wikipedia.org"
+        article_title = "נדידת חסידות"
+        page = f"https://{wiki_host}/wiki/" + quote("נדידת_חסידות")
+        for status in (200, 202):
+            calls = []
+
+            async def read(method, target, *, allowed_hosts, headers, **limits):
+                host = urlsplit(target).hostname
+                self.assertEqual((method, tuple(allowed_hosts)), ("GET", (host,)))
+                self.assertNotIn("Authorization", headers)
+                calls.append(target)
+                if host == "html.duckduckgo.com":
+                    self.assertEqual(parse_qs(urlsplit(target).query)["q"], [question])
+                    return HTTPResponse(status, {"content-type": "text/html"}, b"<p>No results</p>", target)
+                self.assertEqual((host, urlsplit(target).path), (wiki_host, "/w/api.php"))
+                params = parse_qs(urlsplit(target).query)
+                if params.get("list") == ["search"]:
+                    payload = {"query": {"search": [{"title": article_title, "snippet": "Unverified preview"}]}}
+                else:
+                    self.assertEqual(params["prop"], ["extracts"])
+                    self.assertEqual(params["titles"], [article_title])
+                    self.assertEqual(params["explaintext"], ["1"])
+                    self.assertLessEqual(int(params["exchars"][0]), 1200)
+                    payload = {"query": {"pages": [{"pageid": 42, "ns": 0, "title": article_title,
+                                                    "extract": "חסידות נודדות בלהקות."}]}}
+                return HTTPResponse(200, {"content-type": "application/json"}, json.dumps(payload).encode(), target)
+
+            with self.subTest(status=status), patch.object(self.web, "request", read):
+                run = self.send(question)
+                result = self.finished(run)
+                self.assertEqual(result["status"], "completed", result)
+                self.assertEqual(len(calls), 3)
+                self.assertEqual([s["url"] for s in result["result"]["sources"]], [page])
+                self.assertIn("חסידות נודדות בלהקות", result["result"]["answer"])
+                self.assertNotIn("Unverified preview", result["result"]["answer"])
+
+    def test_wikipedia_requires_an_extract_for_the_selected_article(self):
+        self.call("POST", "/integrations/chat-search/policy",
+                  {"enabled": True, "expanded_discovery": True}, role="ADMIN")
+        for page in ({"ns": 0, "title": "Storks", "missing": True},
+                     {"pageid": 42, "ns": 0, "title": "Storks", "extract": ""},
+                     {"pageid": 42, "ns": 0, "title": "Cranes", "extract": "A different bird."}):
+            with self.subTest(page=page):
+                read = AsyncMock(side_effect=[
+                    HTTPResponse(202, {"content-type": "text/html"}, b"", ""),
+                    HTTPResponse(200, {"content-type": "application/json"},
+                                 b'{"query":{"search":[{"title":"Storks","snippet":"A preview."}]}}', ""),
+                    HTTPResponse(200, {"content-type": "application/json"},
+                                 json.dumps({"query": {"pages": [page]}}).encode(), ""),
+                ])
+                with patch.object(self.web, "request", read):
+                    result = self.finished(self.send("Search for stork migration"))
+                self.assertEqual(result["error"]["code"], "research_no_sources")
+                self.assertIsNone(result["result"])
+                self.assertEqual(read.await_count, 3)
+                self.assertEqual(parse_qs(urlsplit(read.await_args.args[1]).query)["titles"], ["Storks"])
+
+    def test_unreadable_primary_results_and_empty_fallback_finish_without_citations(self):
+        self.call("POST", "/integrations/chat-search/policy",
+                  {"enabled": True, "expanded_discovery": True}, role="ADMIN")
+        read = AsyncMock(side_effect=[
+            HTTPResponse(200, {"content-type": "text/html"},
+                         b'<a class="result__a" href="https://archive.example.org/storks">Storks</a>', ""),
+            HTTPResponse(503, {}, b"", ""),
+            HTTPResponse(200, {"content-type": "application/json"}, b'{"query":{"search":[]}}', ""),
+        ])
+        with patch.object(self.web, "request", read):
+            result = self.finished(self.send("Search for stork migration"))
+        self.assertEqual(result["error"]["code"], "research_no_sources")
+        self.assertIsNone(result["result"])
+        self.assertEqual([urlsplit(call.args[1]).hostname for call in read.await_args_list],
+                         ["html.duckduckgo.com", "archive.example.org", "en.wikipedia.org"])
+
+    def test_search_egress_denial_does_not_trigger_secondary_search(self):
+        self.call("POST", "/integrations/chat-search/policy",
+                  {"enabled": True, "expanded_discovery": True}, role="ADMIN")
+        with patch.object(self.web, "request", side_effect=NetworkDenied("policy rejected request")) as read:
+            result = self.finished(self.send("Search for stork migration"))
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(self.approvals()[0]["error"]["code"], "destination_denied")
+        self.assertEqual(read.await_count, 1)
+        self.assertEqual(urlsplit(read.await_args.args[1]).hostname, "html.duckduckgo.com")
+
     def test_operator_installed_chat_web_with_default_settings_still_requires_review(self):
         config = {"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True}
         self.call("POST", "/integrations", {"id": "chat-web", "kind": "web", "config": config},
@@ -165,6 +282,29 @@ class ChatResearchTests(unittest.TestCase):
         run = self.send(self.question)
         self.assertEqual(self.call("GET", run)["plan"]["approval"]["status"], "pending")
         self.assertEqual(self.web.calls, [])
+
+    def test_existing_consent_keeps_generic_search_scoped_and_reviews_official_sources(self):
+        policy = "/integrations/chat-search/policy"
+        self.call("POST", policy, {"enabled": True}, role="ADMIN")
+        async def challenged(method, url, **options):
+            self.assertTrue(url.startswith("https://html.duckduckgo.com/html/?"))
+            self.web.calls.append(url)
+            return HTTPResponse(202, {"content-type": "text/html"}, b"", url)
+
+        with patch.object(self.web, "request", challenged):
+            record = self.finished(self.send(self.question))
+            self.assertEqual(record["status"], "failed")
+        self.assertEqual(len(self.web.calls), 1)
+        run = self.send("תמצא מתחרים לאפליקציה קודקס")
+        review = self.call("GET", run)["plan"]["approval"]
+        self.assertEqual(review["status"], "pending")
+        self.assertTrue(any("raw.githubusercontent.com/" in url for url in review["destinations"]))
+        self.assertEqual(len(self.web.calls), 1)
+        self.call("POST", "/integrations/approvals/" + review["id"] + "/decision", {"approve": False}, role="ADMIN")
+        self.assertEqual(self.finished(run)["error"]["code"], "research_denied")
+        self.assertEqual(len(self.web.calls), 1)
+        self.call("POST", policy, {"enabled": True, "expanded_discovery": True}, role="ADMIN")
+        self.assertTrue(self.call("GET", "/integrations")["features"]["expanded_discovery"])
 
     def test_public_search_requires_project_consent_and_can_be_revoked(self):
         policy = "/integrations/chat-search/policy"

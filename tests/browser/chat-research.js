@@ -93,6 +93,12 @@ async (page) => {
   ensure((await match.innerText()).includes("30 בנובמבר") && (await match.innerText()).includes("סביליה"),
     "The football answer omitted the match date or opponent");
   await match.locator('.chat-citation[href="https://sport.example.org/match"]').waitFor();
+  await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
+  await draft.fill("תמצא מתחרים לאפליקציה קודקס");
+  await draft.press("Enter");
+  const competitor = page.locator(".assistant-message").last();
+  await competitor.getByText(/Claude Code/).first().waitFor();
+  await competitor.locator('.chat-citation[href="https://raw.githubusercontent.com/anthropics/claude-code/main/README.md"]').waitFor();
   await shell.conversation(prompt);
   await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
   await shell.account("English");

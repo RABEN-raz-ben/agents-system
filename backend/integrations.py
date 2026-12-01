@@ -28,6 +28,10 @@ class State(Input):
     enabled: StrictBool
 
 
+class SearchPolicy(State):
+    expanded_discovery: StrictBool = False
+
+
 class Credential(Input):
     secret: Annotated[str, Field(min_length=1, max_length=4096)] | None
 
@@ -78,8 +82,8 @@ def install(request: Request, project: Project, value: Install, role: str = Depe
 
 
 @router.post("/chat-search/policy")
-def chat_search_policy(request: Request, project: Project, value: State, role: str = Depends(administrator)):
-    return service(request).state.set_automatic_chat_search(project, value.enabled, role)
+def chat_search_policy(request: Request, project: Project, value: SearchPolicy, role: str = Depends(administrator)):
+    return service(request).state.set_automatic_chat_search(project, value.enabled, role, value.expanded_discovery)
 
 
 @router.put("/{key}")

@@ -35,6 +35,17 @@ class IntegrationTransport:
             else:
                 raise AssertionError("Unexpected search query")
             media = "text/html; charset=utf-8"
+        elif parts.hostname == "raw.githubusercontent.com":
+            names = {
+                "/anthropics/claude-code/main/README.md": "Claude Code",
+                "/github/copilot-cli/main/README.md": "GitHub Copilot CLI",
+                "/google-gemini/gemini-cli/main/README.md": "Gemini CLI",
+            }
+            body = names[parts.path] + " is a coding assistant."
+            media = "text/plain"
+        elif (parts.hostname, parts.path) == ("site.api.espn.com", "/apis/site/v2/sports/soccer/all/teams/83/schedule"):
+            # The synthetic match page remains the cited source when no schedule is available.
+            return HTTPResponse(503, {"content-type": "application/json"}, b"{}", url)
         elif (parts.hostname, parts.path) == ("sport.example.org", "/match"):
             body = ('<html><head><title>תוצאות ברצלונה</title></head><body>'
                     '<p>במשחק האחרון מול סביליה ב־30 בנובמבר 2026 ברצלונה ספגה שני שערים.</p></body></html>')

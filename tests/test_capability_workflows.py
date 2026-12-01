@@ -17,6 +17,20 @@ from memory.store import (SCHEMA, CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, INTEG
 
 
 class CapabilityMigrationTests(unittest.TestCase):
+    def test_v11_preserves_existing_search_grant_at_its_original_scope(self):
+        with TemporaryDirectory() as root:
+            path = Path(root) / "state.sqlite"
+            with closing(Store(path)):
+                pass
+            with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE chat_search_policy DROP COLUMN expanded_discovery")
+                previous.execute("INSERT INTO chat_search_policy VALUES('default')")
+                previous.execute("PRAGMA user_version=11")
+                self.assertEqual(check_schema(previous), 11)
+            with closing(Store(path)) as current:
+                grant = current._db.execute("SELECT expanded_discovery FROM chat_search_policy WHERE project='default'").fetchone()
+                self.assertEqual(grant[0], 0)
+
     def test_v8_run_keeps_legacy_policy_and_new_run_strength_survives_backup(self):
         with TemporaryDirectory() as root:
             path = Path(root) / "state.sqlite"

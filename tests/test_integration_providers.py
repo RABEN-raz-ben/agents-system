@@ -15,6 +15,7 @@ import httpcore
 from integrations.net import HTTPResponse, NetworkDenied, NetworkUnavailable, PublicHTTP, host_of
 from integrations.providers import build_provider
 from integrations.sdk import IntegrationError, validate_value
+from integrations.source_routes import fallback_query
 
 
 class _RecordingStream(httpcore.AsyncMockStream):
@@ -369,6 +370,19 @@ class BuiltinProviderTests(unittest.IsolatedAsyncioTestCase):
 
 
 class KeylessDiscoveryTests(unittest.IsolatedAsyncioTestCase):
+    def test_fallback_query_preserves_the_topic_and_qualifiers(self):
+        examples = {
+            "חפש באינטרנט מידע על נדידת חסידות": "נדידת חסידות",
+            "Search the web for information on bird migration": "bird migration",
+            "Please search online for bird migration in 2025?": "bird migration in 2025",
+            "חפש לי ברשת מידע על נדידת חסידות בישראל": "נדידת חסידות בישראל",
+            "Search engine history": "Search engine history",
+            "Find My iPhone": "Find My iPhone",
+        }
+        for question, expected in examples.items():
+            with self.subTest(question=question):
+                self.assertEqual(fallback_query(question), expected)
+
     async def test_ranked_results_use_fixed_endpoint_and_filtered_public_links(self):
         provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": ["weather.example"]})
         page = b"""
