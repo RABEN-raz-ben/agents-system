@@ -4,6 +4,8 @@ A private, single-operator workbench for continuing project conversations and ru
 
 Operators and administrators land in a new chat and can send the first message immediately. Choose **Work tools → Workspace** for the project overview. **Back to chat** returns to the conversation and its unsent draft, even after viewing another project’s tools. Viewers land in the overview when available.
 
+For Hebrew chat requests, Relay checks generated prose for joined Hebrew and Latin letters and asks the model to revise within the existing retry budget. Markdown code, web links and exact terms in the request are exempt.
+
 ![New Hebrew chat in Relay](docs/chat-home-he.png)
 
 The bilingual **Workspace** brings recent project work, runtime health and usage, pending approvals, scheduled work, and lab reviews into one place. It links directly to saved chats and task evidence. [Platform acceptance](docs/PLATFORM_ACCEPTANCE.md)

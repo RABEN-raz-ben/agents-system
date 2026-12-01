@@ -51,6 +51,19 @@ class AdaptiveTest(unittest.IsolatedAsyncioTestCase):
             )
         return plan, done
 
+    async def test_hebrew_answer_repairs_mixed_word_and_preserves_literals(self):
+        fixed = "השערת קולץ (Collatz), 3n+1, ב־Python, `שםVar`"
+        answers = iter(["משוערת קולץatz", fixed])
+
+        def handler(req):
+            messages = json.loads(req.content)["messages"]
+            if "previous_candidate" in messages[-1]["content"]:
+                self.assertIn('"mixed_script_words":["קולץatz"]', messages[-1]["content"])
+            return response(next(answers))
+
+        _, done = await self.run_plan(self.runtime(handler), "הסבר את ההשערה", "direct")
+        self.assertEqual(done["answer"]["answer"], fixed)
+
     async def test_direct_carries_history_and_repairs_checkable_arithmetic(self):
         requests = []
 
