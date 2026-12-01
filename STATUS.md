@@ -1,5 +1,18 @@
 # Status
 
+## Phase 6 · Controlled improvement laboratory · 2026-12-01
+
+| Area | Observed evidence |
+|---|---|
+| Complete reviewed experiment | Relay interpreted a Sunday workflow in `Asia/Jerusalem`. The administrator reviewed it and the harness ran it manually for the rehearsal. A separate process consumed exactly one typed intent, reproduced the legacy Hebrew tokenization weakness and generated a patch in a private Git worktree. It produced a scored report, learning record and local PR draft. The original checkout's retrieval file remained byte-identical. |
+| Independent held-out software comparison | Both arms completed all nine retrieval cases in a real networkless Linux ARM64 OCI image. The pinned incumbent scored 4/9 and the candidate scored 9/9, with five gains and no regressions on the matched cohort. Six additional trusted software, tool-use and security controls passed. A repeat preserved the incumbent and reproduced both scores. The selected fix came from the visible split. Expected held-out values remained outside the candidate job. |
+| Release rehearsal | Verified a stopped v5 archive, migrated a disposable staging copy to v6, applied exact approvals to fresh stage and rollback destinations, confirmed state preservation and held automation in the stage. The rollback copy remained schema v5. No live service cutover was part of the experiment. |
+| Actual model comparison | Installed Qwen 2.5 7B completed and answered 4/4 held-out cases correctly in both the compact/general and grounded/evidence-reviewer profiles. Reported usage was 371 and 452 tokens respectively, with no flagged fixture contradictions and zero provider cost. The sample did not establish a quality gain. Host telemetry was aggregate and should not be attributed to one arm. |
+| Actual public metadata | The opt-in Hugging Face Qwen and BAAI metadata feeds and GitHub dependency advisory feed each returned eight bounded records. The lab captured declared data and labeled unknown compatibility. No weights were downloaded and no project data was sent. |
+| Regression | All 301 tests passed with the three OCI opt-in tests enabled. Chrome passed the earlier workflows and the new lab schedule review. |
+
+The pilot qualifies the isolated retrieval patch for review on its fixture cohort. Existing pointed notes may need a separately reviewed lexical reindex because their stored terms predate the tokenizer change. The lab currently implements one reviewed software recipe. Other hypotheses remain proposals. Target-host staging startup, production index migration and live activation remain separate gates. [Lab guide](docs/LAB.md) · [Acceptance commands](TESTING.md)
+
 ## Phase 5 · Durable scheduling and background workflows · 2026-12-01
 
 | Area | Observed evidence |

@@ -121,6 +121,29 @@ The reviewed definition is immutable. The app maps its sequential steps to a hos
 
 The out-of-process broker and model gateway retain their own boundaries. The global kill switch persists in SQLite and cancels active work. It can also be forced off on a restore target. Notifications live in the same database and work independently of an open browser. [Operator guide](docs/AUTOMATIONS.md)
 
+## Controlled improvement laboratory
+
+```mermaid
+flowchart LR
+    Schedule[Reviewed Relay schedule] --> Outbox[Typed local outbox]
+    Operator[Lab owner and reviewed settings] --> Lab[Separate lab process]
+    Outbox --> Lab
+    Lab --> Ledger[(Private experiment ledger)]
+    Lab --> Git[Private pinned Git worktree]
+    Git --> OCI[Networkless candidate job]
+    Public[Protected fixture inputs] --> OCI
+    OCI --> Grade[Independent host evaluator]
+    Labels[Protected expected results] --> Grade
+    Grade --> Ledger
+    Grade --> Review[Patch, report and local PR draft]
+    Review --> Owner[Operator release decision]
+    Owner --> Stage[Verified stage and rollback copies]
+```
+
+The application contributes a small reviewed maintenance intent. The lab owns profiles, local model allowances, fixed metadata URLs, repository and base commit, expected outcomes and release state. The candidate is copied into an existing bounded execution image with synthetic inputs only. Its output is an observation. The trusted evaluator alone decides correctness, evidence comparability and regressions.
+
+The ledger stores frozen dataset bytes and hashes, incumbent evidence, experiment checkpoints, learned outcomes and durable delivery identities. A worker restart marks active attempts interrupted. Identical requests cannot silently trigger a second experiment. A candidate comparison and control checks can qualify a patch for review. Release rehearsal verifies stopped-state archives and checks a fresh staged migration and rollback. A separate exact decision materializes fresh data and patch artifacts. The live service lifecycle remains operator-controlled. [Lab guide](docs/LAB.md)
+
 ## Existing task desk and recipes
 
 1. The API authenticates a personal role key and validates the project and task. The engine checks queue capacity before committing a new task.

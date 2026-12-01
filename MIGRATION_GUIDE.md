@@ -2,6 +2,8 @@
 
 Run the source and target privately. Assign a unique Compose project, snapshot directory and acceptance port for each trial. Record the release SHA, active model names/digests, profile, role mappings and the operator who owns the cutover. Keep the source available for rollback. One data directory supports one scheduler.
 
+Phase 6 keeps production data at SQLite v6 and creates a separate lab ledger. The lab can rehearse a release with verified archives and fresh destinations. Review a candidate, its independent evaluation and any required index migration before opening staged service. [Lab release rehearsal](docs/LAB.md)
+
 ## 1. Move the reviewed code
 
 If a trusted private remote is configured, clone it and check out the reviewed commit in /opt/relay. This checkout has no configured remote. The following alternative uses the existing repository history and works with encrypted removable media or an authenticated private SSH transfer.

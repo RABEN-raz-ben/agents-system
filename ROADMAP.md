@@ -7,7 +7,7 @@
 | 3 · Tool ecosystem, MCP and research | Exercise registered providers, exact-action approvals, credential lifecycle, pinned public HTTPS, isolated Chromium and persistent research. Qualify live account-backed providers and agreed dynamic browser requirements in a separate acceptance pass. |
 | 4 · Persistent memory and project intelligence | Verify SQLite memories and provenance, project isolation, bounded ingestion, incremental indexing, retrieval and continuation across restart. Qualify a dedicated multilingual embedding model against the cross-language gate. |
 | 5 · Durable scheduling and background workflows | Verify persistent time and event triggers, exact scope review, bounded replay-safe jobs, missed-run handling and restart recovery. Qualify schedule and ledger capacity on the target host before extending providers or notifications. |
-| 6 · Controlled improvement | Evaluate candidate models, prompts and strategies offline against stable gates. Require operator review and versioned rollback for changes to the live system. |
+| 6 · Controlled improvement laboratory | Isolate candidate construction and execution, compare cohorts independently, preserve an incumbent and rehearse reviewed release and rollback. Expand beyond the reviewed retrieval recipe after qualification and validate staging on the target host. |
 
 The Phase 1 and 2 follow-ups remain open. Score a Hebrew/English corpus with the owner, qualify rootless Linux and recovery on target equipment, and add approval-bound adoption of verified source.
 

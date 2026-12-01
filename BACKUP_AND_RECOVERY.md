@@ -10,6 +10,8 @@ SQLite v5 archives contain project memories, versions, source digests, compactio
 
 SQLite v6 archives include automation definitions, paused state, run checkpoints, notices and delivery history. Store webhook signing files separately under `DATA_DIR/automation-webhooks` or issue replacement keys after restore. Use `RELAY_AUTOMATIONS_DISABLED=1` on a rehearsal target and keep the original scheduler stopped when activating the restored copy. Replace the source's schedule state only after reviewing uncertain runs and deciding how to handle catch-up on the target.
 
+The lab ledger and report directories are separate from the Relay state archive. Stop the lab worker when copying its owner-only home. Preserve the outbox and its ledger together when moving the worker so consumed requests remain deduplicated. Pin a reviewed release bundle to its digests and keep a verified incumbent state archive for rollback. Use a fresh, held stage and verify any candidate-specific migration independently. [Lab guide](docs/LAB.md)
+
 ## Take a snapshot
 
 Finish or cancel active work and wait for terminal status. Finish interactive provider requests. Stop the application for the whole copy. The helper refuses live apps and occupied output paths. Run from the installed checkout with access to its Docker daemon. On a root-owned installation use a trusted administrator shell. Set the actual project name and mounted backup directory first.

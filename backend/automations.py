@@ -119,6 +119,16 @@ def _definition(spec):
 
 def _suggestion(text):
     lowered = text.casefold()
+    if any(word in lowered for word in ("improv", "examine your recent failures", "שיפור")):
+        return "lab-improvement"
+    if any(word in lowered for word in ("advisories", "dependency audit", "עדכוני אבטחה")):
+        return "lab-dependency-advisories"
+    if any(word in lowered for word in ("model releases", "new model releases", "השקות מודלים")):
+        return "lab-model-discovery"
+    if any(word in lowered for word in ("model evaluation", "benchmark models", "הערכת מודלים")):
+        return "lab-model-evaluation"
+    if any(word in lowered for word in ("code quality", "איכות קוד")):
+        return "lab-code-quality"
     if any(word in lowered for word in ("github", "pull request", "open issues", "גיטהאב")):
         return "github"
     if any(word in lowered for word in ("logs", "לוג", "יומן", "deploy status", "metrics")):

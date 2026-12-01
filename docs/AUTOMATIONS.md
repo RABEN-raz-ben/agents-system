@@ -73,4 +73,6 @@ with urlopen(request, timeout=5) as response:
     print(response.read().decode())
 ```
 
+A reviewed lab profile can send a maintenance intent to a separately configured worker. The lab owns candidate evaluation and release review. [Lab schedules](LAB.md)
+
 Relay stores workflow definitions, run checkpoints and notifications in SQLite. Keep webhook credentials with the installation's protected credential backups, outside standard data archives. Reissue a key after restoring when its original file is unavailable. [Backup and recovery](../BACKUP_AND_RECOVERY.md)

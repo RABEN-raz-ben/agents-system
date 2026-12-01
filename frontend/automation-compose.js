@@ -14,18 +14,25 @@ const LABELS = {
   "integration.review": ["Request integration approval", "בקשת אישור לאינטגרציה"],
   "conversation.resume": ["Resume saved conversation run", "המשך ריצה שמורה בשיחה"],
   "model.summarize": ["Summarize with a local model", "סיכום במודל מקומי"],
+  "lab.enqueue": ["Queue a reviewed lab experiment", "שליחת ניסוי מאושר למעבדה"],
 };
 const TEMPLATES = {
   "host-check": ["Host health and project activity", "תקינות השרת ופעילות בפרויקט"],
   "project-digest": ["Project digest", "תקציר הפרויקט"],
   "model-catalog": ["Local model catalog", "קטלוג מודלים מקומי"],
   "source-review": ["Managed source status", "מצב קוד המקור המנוהל"],
+  "lab-improvement": ["Controlled improvement experiment", "ניסוי שיפור מבוקר"],
+  "lab-model-evaluation": ["Lab model evaluation", "הערכת מודלים במעבדה"],
+  "lab-model-discovery": ["Model release monitoring", "מעקב אחר השקות מודלים"],
+  "lab-dependency-advisories": ["Dependency advisories", "התראות אבטחה על תלויות"],
+  "lab-code-quality": ["Independent code quality checks", "בדיקות איכות קוד עצמאיות"],
 };
 const ARGUMENT_EXAMPLES = {
-  "integration.read": { integration: "servers", capability: "health", arguments: {} },
+  "integration.read": { integration: "servers", capability: "health", arguments: {}, confirm_no_cost: false },
   "integration.review": { integration: "github", capability: "repo.info", arguments: {} },
   "conversation.resume": { conversation: "<conversation ID>", run_id: "<run ID>" },
   "model.summarize": { instruction: "Summarize the verified activity.", include: ["summary"] },
+  "lab.enqueue": { profile: "improvement" },
 };
 const DEFAULT_BUDGET = {
   max_tokens: 4000,
@@ -104,7 +111,7 @@ function triggerFields(initial, defaultZone, edited) {
   const detail = el("div", { class: "schedule-fields" });
   const at = input(initial.at || "", { required: true, maxlength: 35, placeholder: "2026-12-01T08:00:00+02:00" });
   const anchor = input(initial.anchor || new Date().toISOString(), { required: true, maxlength: 35 });
-  const seconds = input(initial.seconds || 3600, { required: true, type: "number", min: 5, max: 31622400, step: 1 });
+  const seconds = input(initial.seconds || 3600, { required: true, type: "number", min: 30, max: 31622400, step: 1 });
   const time = input(initial.time || "08:00", { required: true, type: "time" });
   const zone = input(initial.timezone || defaultZone, { required: true, maxlength: 64 });
   const monthDay = input(initial.day || 1, { required: true, type: "number", min: 1, max: 31, step: 1 });

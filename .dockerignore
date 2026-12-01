@@ -18,6 +18,7 @@
 !monitoring/*.py
 !orchestration/*.py
 !scripts/*.py
+scripts/accept_lab.py
 !scripts/fixtures/bilingual_tasks.json
 !scripts/fixtures/knowledge_retrieval.json
 !security/*.py

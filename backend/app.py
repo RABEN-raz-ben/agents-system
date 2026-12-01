@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from agents import AgentRegistry
 from automation.actions import AutomationActions
+from automation.lab_intents import LabOutbox
 from automation.runner import AutomationRunner
 from automation.state import AutomationError, AutomationStore, utc_now
 from automation.webhooks import router as automation_webhooks
@@ -55,6 +56,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     socket_path = env.get("RELAY_EXECUTION_SOCKET")
     broker = BrokerClient(socket_path) if socket_path else None
     automation_disabled = env.get("RELAY_AUTOMATIONS_DISABLED", "0") == "1"
+    lab_path = env.get("RELAY_LAB_OUTBOX")
     limits = EngineLimits(
         max_active=int(env.get("TASK_ACTIVE", 2)),
         max_queued=int(env.get("TASK_QUEUED", 8)),
@@ -88,7 +90,8 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 app.state.automation_store = AutomationStore(store)
                 app.state.automation_webhook_vault = Vault(data / "automation-webhooks")
                 app.state.automation_actions = AutomationActions(
-                    store, app.state.integrations, app.state.conversation_runs, gateway, broker, capacity)
+                    store, app.state.integrations, app.state.conversation_runs, gateway, broker, capacity,
+                    LabOutbox(lab_path) if lab_path else None)
                 app.state.automations = AutomationRunner(app.state.automation_store, app.state.automation_actions.execute)
                 app.state.progress_streams = set()
                 app.state.engine, app.state.store, app.state.tools = (
@@ -151,7 +154,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         status = {"approval_required": 403, "capability_denied": 403, "conflict": 409, "expired": 409,
                   "scope_changed": 409, "disabled": 409, "global_disabled": 409, "paused": 409,
                   "overlap": 409, "duplicate": 409, "limit": 429, "queue_full": 429, "delivery_limit": 429,
-                  "broker_unavailable": 503}.get(error.code, 422)
+                  "broker_unavailable": 503, "lab_unavailable": 503}.get(error.code, 422)
         return JSONResponse({"detail": str(error), "code": error.code}, status)
 
     @app.exception_handler(ExecutionError)

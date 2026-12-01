@@ -1,5 +1,18 @@
 # Verification
 
+## Phase 6 laboratory acceptance
+
+The fixture tests cover data and digest validation, withheld expectations, evidence classes, comparisons, outbox scope, interrupted ledger records, fixed metadata feeds, isolated source and release tampering. The workspace opt-in test uses an existing immutable image. The live acceptance exercises the Sunday draft through the normal API, manually triggers it for the rehearsal, hands off to a separate process, compares a real candidate in OCI, and checks fresh stage and rollback copies.
+
+```sh
+.venv/bin/python -m unittest discover -s tests -q
+RELAY_LAB_TEST_IMAGE=sha256:IMAGE_ID .venv/bin/python -m unittest tests.test_lab_workspace -v
+.venv/bin/python -m scripts.accept_lab --output output/lab-acceptance \
+  --base FULL_TRUSTED_COMMIT --image sha256:IMAGE_ID
+```
+
+The acceptance leaves the original repository source untouched. Use the local receipt, independent evaluation and source patch to review the candidate. Separate real local model and public metadata runs are recorded in the status ledger. [Results](STATUS.md) · [Lab guide](docs/LAB.md)
+
 ## Phase 5 automation acceptance
 
 The offline suite covers clock movement, calendar transitions, interval and event deduplication, overlap, restart recovery, checkpointing, cancellation, scope and budget denials, unknown effects and receipt retention. External integration tests use deterministic injected HTTP transport. Saved conversation continuation in the API suite uses the Mock provider and normal conversation scheduler.

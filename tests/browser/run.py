@@ -40,8 +40,11 @@ def main():
         old_secret = secrets.token_urlsafe(32)
         rotated_secret = secrets.token_urlsafe(32)
         transport_log = root / "transport.jsonl"
+        lab_outbox = root / "lab-outbox"
+        lab_outbox.mkdir(mode=0o700)
         settings = dict(
             DATA_DIR=str(root / "state"),
+            RELAY_LAB_OUTBOX=str(lab_outbox),
             MODEL_PROVIDER="mock",
             MODEL_ROUTES="{}",
             MODEL_FALLBACK="",
@@ -134,7 +137,8 @@ def main():
                                                     if args.automation_screenshot else None),
             )
             print("Chrome E2E passed: reviewed schedules, conditional checkpoints, notifications, per-workflow "
-                  "and global controls, signed webhook deduplication, unattended timer, and Hebrew/English mobile.")
+                  "and global controls, signed webhook deduplication, unattended timer, lab schedule review, "
+                  "and Hebrew/English mobile.")
 
         try:
             with httpx.Client(trust_env=False, timeout=0.6) as client:

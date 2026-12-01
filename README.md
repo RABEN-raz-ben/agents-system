@@ -10,6 +10,8 @@ The **Integrations** and **Research** pages let the administrator configure publ
 
 **Scheduled workflows** runs administrator-reviewed one-time, recurring and signed-event jobs in the background. Plans have fixed permissions and budgets, recover safe work from SQLite checkpoints, and leave receipts and alerts in the bilingual dashboard. [Schedule setup and controls](docs/AUTOMATIONS.md) · [Hebrew dashboard](docs/scheduled-workflows-he.png)
 
+The separate **engineering laboratory** tracks benchmark cohorts, evaluates local model configurations, and prepares isolated software candidates with patch, evaluation and release evidence. Scheduled workflows can hand off a reviewed intent to an operator-configured worker. [Lab setup and release review](docs/LAB.md)
+
 The original audit verified the task lifecycle, Chrome console and Docker restore. The status ledger records browser, local model and provider results with their open gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md)
 
 ## Install on a private server
@@ -61,6 +63,7 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | security/integration_vault.py | Owner-only credential storage and response redaction |
 | integrations/recipes.py | Legacy project recipes and manual execution |
 | automation, backend/automations.py | Reviewed schedules, time and webhook triggers, durable dispatch, scoped actions and notifications |
+| lab | Separate evaluation ledger, benchmark fixtures, improvement proposals, isolated worktrees and review-bound releases |
 | frontend | Dependency-free bilingual operator console |
 | infrastructure/host, scripts/server-install, scripts/server_host.py | Ubuntu installer and systemd lifecycle |
 | scripts/model_admin.py, scripts/check_server.py | Provision/select models and verify authenticated readiness or local inference |

@@ -2,7 +2,9 @@
 
 import asyncio
 from hashlib import sha256
+import json
 
+from automation.lab_intents import PROFILES
 from automation.state import AutomationError
 from execution.protocol import ExecutionError
 from integrations.sdk import IntegrationError, canonical
@@ -20,6 +22,7 @@ _POLICIES = (
     ("integration.review", "Request one-use administrator approval", False),
     ("conversation.resume", "Resume one exact saved conversation run", False),
     ("model.summarize", "Summarize selected previous receipts with a local model", False),
+    ("lab.enqueue", "Send a reviewed maintenance intent to the separate lab", False),
 )
 ACTIONS = {name: {"action": name, "title": title, "replay_safe": replay_safe}
            for name, title, replay_safe in _POLICIES}
@@ -34,6 +37,12 @@ TEMPLATES = [{"id": name, "title": title, "steps": [
     {"id": "step_" + str(index), "action": action, "arguments": {}}
     for index, action in enumerate(steps, 1)
 ]} for name, title, steps in _TEMPLATES]
+TEMPLATES.extend({"id": "lab-" + profile, "title": "Lab · " + profile.replace("-", " "), "steps": [
+    {"id": "lab", "action": "lab.enqueue", "arguments": {"profile": profile}},
+]} for profile in sorted(PROFILES))
+
+_FAILURE_SIGNALS = {"budget_exhausted", "checks_failed", "model_unavailable", "deadline", "attempt_limit",
+                    "verification_failed", "sandbox_unavailable", "invalid_plan", "denied", "execution_failed"}
 
 
 def plan_digest(plan):
@@ -46,13 +55,14 @@ def _fields(value, fields):
 
 
 class AutomationActions:
-    def __init__(self, store, integrations, conversations, gateway, broker, capacity):
+    def __init__(self, store, integrations, conversations, gateway, broker, capacity, lab_outbox=None):
         self.database = store
         self.integrations = integrations
         self.conversations = conversations
         self.gateway = gateway
         self.broker = broker
         self.capacity = capacity
+        self.lab_outbox = lab_outbox
 
     def review(self, project, name, arguments, visited):
         if name not in ACTIONS:
@@ -89,6 +99,16 @@ class AutomationActions:
                     or any(type(key) is not str or key not in visited for key in sources)
                     or len(set(sources)) != len(sources)):
                 raise AutomationError("invalid_arguments", "Supply a bounded instruction and exact earlier step IDs")
+        elif name == "lab.enqueue":
+            _fields(arguments, ("profile",))
+            if type(arguments["profile"]) is not str or arguments["profile"] not in PROFILES:
+                raise AutomationError("invalid_arguments", "Choose a registered lab maintenance profile")
+            if self.lab_outbox is None:
+                raise AutomationError("lab_unavailable", "The administrator has not configured a lab outbox")
+            try:
+                scope["outbox"] = self.lab_outbox.binding()
+            except (OSError, ValueError):
+                raise AutomationError("lab_unavailable", "The reviewed lab outbox is unavailable") from None
         else:
             _fields(arguments, ())
             if name == "project.source_status" and self.broker is None:
@@ -152,7 +172,31 @@ class AutomationActions:
             return {"healthy": True, "data": result}
         if name == "conversation.resume":
             return await self._resume(project, arguments, grant, spec["budget"])
+        if name == "lab.enqueue":
+            return self._enqueue_lab(project, schedule, run, step, grant)
         return await self._summarize(arguments, checkpoints, spec["budget"])
+
+    def _enqueue_lab(self, project, schedule, run, step, grant):
+        if self.lab_outbox is None:
+            raise AutomationError("lab_unavailable", "The reviewed lab outbox is unavailable")
+        with self.database._lock:
+            rows = self.database._db.execute("""
+                SELECT r.error FROM conversation_runs r JOIN conversations c ON c.id=r.conversation
+                WHERE c.project=? AND r.status='failed' ORDER BY r.updated_at DESC LIMIT 100
+            """, (project,)).fetchall()
+        counts = {}
+        for row in rows:
+            code = json.loads(row["error"] or "{}").get("code")
+            if code in _FAILURE_SIGNALS:
+                counts[code] = counts.get(code, 0) + 1
+        identity = plan_digest([project, schedule["id"], run["id"], step["id"]])[:32]
+        payload = {"version": 1, "id": identity, "profile": step["arguments"]["profile"], "project": project,
+                   "schedule_id": schedule["id"], "issued_at": run["scheduled_for"], "failure_signals": counts}
+        try:
+            self.lab_outbox.publish(payload, binding=grant["outbox"])
+        except (OSError, ValueError):
+            raise AutomationError("lab_unavailable", "The lab handoff could not be confirmed", uncertain=True) from None
+        return {"status": "queued_for_lab", "request_id": identity, "profile": payload["profile"]}
 
     def _project_activity(self, project):
         with self.database._lock:

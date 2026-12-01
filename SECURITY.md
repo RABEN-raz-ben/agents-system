@@ -64,6 +64,12 @@ Signed webhook intake authenticates the project, schedule, timestamp, delivery I
 
 Pause prevents admission. Cancellation and the global switch stop tracked active work. Uncertain dispatches are retained and pause the schedule for review. SQLite history and backups can contain provider-derived reports. Keep archives protected, keep webhook keys separately encrypted and disable automation during restore validation to avoid two schedulers for the same logical workload. [Operator guide](docs/AUTOMATIONS.md) · [State recovery](BACKUP_AND_RECOVERY.md)
 
+## Improvement laboratory boundary
+
+The production app exposes a typed outbox action bound to a reviewed project, profile and directory identity. Its payload is limited to delivery identity and selected error counts. The lab runs as a separate host process with its own protected state. Its controller keeps the reference labels, budget and permissions, and stages only the authorized source file and bounded public test inputs in the OCI job. The candidate receives no service credentials or deployment control. Retain host and broker isolation when provisioning a lab worker.
+
+Proposal text and provider metadata have no execution authority. A known software recipe changes a permitted path in a private worktree. An independent evaluator gates release rehearsal using exact comparison evidence. The local model route spends zero provider dollars, and named public metadata is opt-in in the lab. The reviewed installer binds a release digest to a fresh destination and preserves the incumbent archive. Production cutover and source publication are operator actions. [Lab operation and review](docs/LAB.md)
+
 ## Persistence and audit
 
 The database contains prompts, replies, document text, timestamps, plans, checkpoints, usage, approvals and audit events. Model keys live in the environment. Conversation routes require an operator or admin key and bind conversation and run IDs to the requested project. Progress streams use an Authorization header, a bounded connection count and event cursors. The audit table is local and can be modified by a database administrator. Data, model output, backup bundles and exported JSON are plaintext. Use FileVault or LUKS and encrypt removable or off-site backups. Keep the configuration and secrets in a separately protected backup. Limit storage at the volume/OS level for long-running use. Retention and tamper-evident logging are future work.

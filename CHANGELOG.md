@@ -1,5 +1,9 @@
 # Changelog
 
+## Controlled improvement laboratory · 2026-12-01
+
+Added a separate protected benchmark ledger, independent evaluation, bounded model comparisons, named metadata monitors, typed workflow handoff, isolated retrieval candidate generation and review-bound release rehearsal. [Lab guide](docs/LAB.md) · [Observed results](STATUS.md)
+
 ## Durable scheduled workflows · 2026-12-01
 
 Added reviewed Hebrew and English scheduling, one-time and recurring triggers, signed events, scoped background steps, persisted checkpoints, alerts and global controls. SQLite v6 tracks approved definitions, run history and delivery deduplication. The original project recipes remain available. [Operator guide](docs/AUTOMATIONS.md) · [Verification](STATUS.md)

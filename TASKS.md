@@ -1,5 +1,16 @@
 # Task ledger
 
+## Phase 6 · Controlled improvement laboratory
+
+- [x] Add a separate durable lab ledger and protected, versioned bilingual cohort with independent held-out checks.
+- [x] Measure local model and prompt profiles, trusted application controls and networkless software candidates with separate evidence labels.
+- [x] Record measured baselines, compare across matching cohorts, classify failures and retain reviewed experiment learning records.
+- [x] Verify named public metadata discovery and dependency feeds without provisioning models or installing software.
+- [x] Verify the Sunday schedule draft, typed handoff, separate lab worker, isolated fix, measured held-out improvement and local PR artifact.
+- [x] Rehearse verified backup, staged migration and exact-approval materialization of disposable stage and rollback copies.
+- [ ] Rehearse a separate reindex for existing pointed notes before any production promotion of the retrieval candidate.
+- [ ] Qualify additional reviewed software recipes and larger representative cohorts. Exercise the final operator-controlled service cutover on target infrastructure.
+
 ## Phase 5 · Durable scheduling and background workflows
 
 - [x] Persist reviewed definitions, trigger cursors, per-step attempts, run receipts, deduplication keys and notifications in SQLite v6.

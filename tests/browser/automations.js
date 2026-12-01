@@ -142,6 +142,10 @@ async (page) => {
   await waitForRun(timedID, "scheduled");
   await button("Scheduled workflows").click();
   await pane("Run history").getByRole("button", { name: /Unattended project report/ }).waitFor();
+  await interpret("Every Sunday, examine your recent failures and prepare an improvement", "Sunday lab experiment");
+  const labReview = await review();
+  await labReview.getByText("Queue a reviewed lab experiment", { exact: true }).waitFor();
+  ensure((await labReview.innerText()).includes("Sunday"), "The lab review lost the requested weekly trigger");
   await page.setViewportSize({ width: 390, height: 844 });
   ensure(await page.evaluate(() => document.documentElement.dir === "ltr" &&
     document.documentElement.scrollWidth === window.innerWidth), "English mobile scheduler overflowed");
