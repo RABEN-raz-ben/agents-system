@@ -21,13 +21,36 @@ async page => {
   await page.getByRole("heading",{name:"Equipment inventory",exact:true}).waitFor();
   await shell.mode("application");
   await field("Message Relay").fill(FIXTURE_GOAL);
+  const streams = new Set();
+  const trackStream = req => {
+    const match = new URL(req.url()).pathname.match(/\/runs\/([a-f0-9]{32})\/stream$/);
+    if (match) streams.add(match[1]);
+  };
+  page.on("request", trackStream);
   const submitted = page.waitForResponse(r=>r.url().endsWith("/messages") && r.request().method()==="POST");
   await button("Send message").click();
   const submission = await submitted;
   ensure(submission.status()===202,"Application mode was not accepted");
   const id = (await submission.json()).id;
   const run=page.locator('.chat-run[data-run-id="'+id+'"]');
-  await run.locator(".run-status .badge").filter({hasText:/completed/i}).waitFor();
+  try {
+    await run.locator(".run-status .badge").filter({hasText:/completed/i}).waitFor();
+  } catch {
+    const statuses = ["queued","running","completed","failed","cancelled","interrupted"];
+    const status = value => statuses.includes(value) ? value : "unknown";
+    const path = submission.url().replace(/\/messages$/, "/runs/"+id);
+    const response = await page.request.get(path,{headers:{Authorization:"Bearer "+key}, timeout:2000}).catch(()=>null);
+    const snapshot = response?.ok() ? await response.json() : {};
+    const shown = await run.locator(".run-status .badge").allTextContents();
+    const codes = ["app_busy","invalid_spec","conflict","verification_failed","budget_exhausted","deadline",
+      "denied","broker_unavailable","execution_failed","model_error"];
+    const code = codes.includes(snapshot.error?.code) ? snapshot.error.code : "unclassified";
+    throw Error("Application completion timeout: http="+(response?.status() ?? 0)+", stored="+status(snapshot.status)+
+      ", panel="+await run.count()+", badge="+status(shown[0]?.trim().toLowerCase())+
+      ", stream="+streams.has(id)+", error="+code);
+  } finally {
+    page.off("request", trackStream);
+  }
   await shell.plan();
   await text("Design source: simulated model").waitFor();
   const revision=await page.locator("p.code.break").filter({hasText:/^[0-9a-f]{64}$/}).textContent();
