@@ -1,0 +1,46 @@
+{
+  "suite": "historical-report-baseline",
+  "scope": "Operations on the two pinned, reviewed versions of Relay Report.parse in clean Cloud worktrees",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "date_utc": "2026-12-01",
+  "model": null,
+  "actor": "Codex checked historical source; no generated patches were executed on the host",
+  "source_blob_before": "adc67063add324de016ace946f8f6ce19fce48f8",
+  "command": [
+    "python",
+    "-c",
+    "from orchestration.reports import Report, InvalidReport\nimport json\nbody = json.dumps({'summary': 'ok', 'findings': [], 'limitations': []})\naccepted = []\nfor opening in ('```json', '```JSON', '```'):\n    try:\n        accepted.append(Report.parse(opening + '\\n' + body + '\\n```').summary == 'ok')\n    except InvalidReport:\n        accepted.append(False)\nprint(json.dumps(accepted))"
+  ],
+  "cases": [
+    "lowercase JSON fence",
+    "uppercase JSON fence",
+    "bare fence"
+  ],
+  "history": [
+    {
+      "commit_sha": "c0f6c9667efbad51335ba7a94914da3e01ec110d",
+      "clean": true,
+      "accepted": [
+        true,
+        false,
+        false
+      ],
+      "exit_code": 0
+    },
+    {
+      "commit_sha": "959b05730c26d06264428df0fb08e7261b8a405b",
+      "clean": true,
+      "accepted": [
+        true,
+        true,
+        true
+      ],
+      "exit_code": 0
+    }
+  ],
+  "status": "VERIFIED"
+}

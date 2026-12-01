@@ -1,0 +1,60 @@
+{
+  "suite": "cloud-capabilities",
+  "commit_sha": "3bad870e3477bf5af1b4a1b0fd96208af8a3e2c6",
+  "date_utc": "2026-12-01T09:45:53+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14",
+    "docker": "29.9.2"
+  },
+  "dirty": false,
+  "model": null,
+  "actor": "Codex inspected the Cloud engine and ran the host checks",
+  "host_checks": [
+    {
+      "argv": [
+        ".venv/bin/python",
+        "-m",
+        "pip",
+        "check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "argv": [
+        ".venv/bin/python",
+        "-m",
+        "scripts.check_validation_inputs"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "engine_command": [
+    "docker",
+    "--host=unix:///var/run/docker.sock",
+    "info",
+    "--format",
+    "{{json .}}"
+  ],
+  "capabilities": {
+    "MemoryLimit": false,
+    "SwapLimit": false,
+    "CpuCfsQuota": false,
+    "PidsLimit": false,
+    "CgroupDriver": "none",
+    "CgroupVersion": "2"
+  },
+  "image_command": [
+    "docker",
+    "--host=unix:///var/run/docker.sock",
+    "image",
+    "inspect",
+    "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+    "--format",
+    "{{.Id}}"
+  ],
+  "installed_execution_image": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+  "status": "VERIFIED",
+  "scope": "host dependency and input checks, image availability and daemon capability inventory"
+}

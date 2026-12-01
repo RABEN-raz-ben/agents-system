@@ -1,0 +1,36 @@
+{
+  "suite": "development-offline",
+  "status": "FAILED",
+  "commit_sha": "866d130bafe39dec2f7143a29390b246de06ef1f",
+  "dirty_before": true,
+  "dirty_after": true,
+  "date_utc": "2026-12-01",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "actor": "Codex ran the offline suite during development",
+  "model": {
+    "provider": "offline/fixtures",
+    "live_inference": false
+  },
+  "command": [
+    ".venv/bin/python",
+    "-m",
+    "scripts.test_offline",
+    "all"
+  ],
+  "counts": {
+    "run": 360,
+    "skipped": 0,
+    "errors": 1,
+    "failures": 1
+  },
+  "duration_seconds": 16.435,
+  "case": "test_reported_count_must_equal_the_sealed_methods_and_dynamic_suites_are_refused",
+  "observations": [
+    "static fixture eligibility failed at discovery",
+    "zero command calls observed instead of three"
+  ]
+}

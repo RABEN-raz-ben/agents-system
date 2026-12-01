@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "suite": "repository-fixture",
+  "commit_sha": "3bad870e3477bf5af1b4a1b0fd96208af8a3e2c6",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T09:44:41+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "repository message API, durable controller and broker with scripted model and command results",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_repository_workflow.RepositoryWorkflowTests"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "repository-fixture",
+    "--output",
+    "output/validation/repository-fixture.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "counts": {
+    "run": 6,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 2.891
+}

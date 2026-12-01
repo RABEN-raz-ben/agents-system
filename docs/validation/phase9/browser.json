@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "suite": "browser",
+  "commit_sha": "3bad870e3477bf5af1b4a1b0fd96208af8a3e2c6",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T09:44:41+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "actual browser and loopback API with Mock or scripted model generation, fixture egress and simulated repository checks",
+  "command": [
+    "python",
+    "tests/browser/run.py"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "browser",
+    "--output",
+    "output/validation/browser.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "runtime": {
+    "browser": "Chromium",
+    "browser_version": "156.0.8078.79",
+    "playwright_cli": "0.1.25"
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 106.483
+}
