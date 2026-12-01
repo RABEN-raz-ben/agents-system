@@ -7,7 +7,7 @@ import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
 import { developmentEnvironment } from "./development.js";
 import { managedApplication } from "./application.js";
-import { copyText } from "./message-format.js";
+import { copyText, renderAnswer } from "./message-format.js";
 import { renderChatAnswer } from "./chat-sources.js";
 import { historyEntries } from "./chat-history.js";
 import { quotedPassage, replyCards, selectionReply } from "./chat-quotes.js";
@@ -888,25 +888,26 @@ export function conversationsPage(
       let runRecord = run;
       let controller;
       let preview = null;
-      let partialText;
+      let previewBody;
       let interrupted;
       let answerCursor = 0;
-      let pendingText = "";
+      let answerText = "";
       let paintFrame = 0;
       let finished = run.status === "completed";
       function paintAnswer() {
         paintFrame = 0;
-        if (finished || request.signal.aborted || !pendingText) return;
+        if (finished || request.signal.aborted || !answerText) return;
         const follow = nearLatest();
+        const body = renderAnswer(answerText, t);
         if (!preview) {
-          partialText = document.createTextNode("");
           interrupted = el("small", {class:"muted", hidden:true}, t("Response interrupted", "התשובה נקטעה"));
           preview = el("li", {class:"message assistant-message", "data-streaming-answer":runId},
-            el("strong", {}, "Relay"), el("div", {class:"message-text", dir:"auto"}, partialText), interrupted);
+            el("strong", {}, "Relay"), body, interrupted);
           runPanel.after(preview);
+        } else {
+          previewBody.replaceWith(body);
         }
-        partialText.appendData(pendingText);
-        pendingText = "";
+        previewBody = body;
         interrupted.hidden = active(runRecord) || runRecord.status === "completed";
         if (follow) scroller.scrollTop = scroller.scrollHeight;
         else jump.hidden = false;
@@ -914,7 +915,8 @@ export function conversationsPage(
       function clearPreview() {
         cancelAnimationFrame(paintFrame);
         paintFrame = 0;
-        pendingText = "";
+        answerText = "";
+        previewBody = null;
         preview?.remove();
         preview = null;
       }
@@ -922,8 +924,8 @@ export function conversationsPage(
         if (finished || !(snapshot.answer_cursor > answerCursor)) return;
         clearPreview();
         answerCursor = snapshot.answer_cursor;
-        pendingText = snapshot.partial_answer || "";
-        if (pendingText) paintFrame = requestAnimationFrame(paintAnswer);
+        answerText = snapshot.partial_answer || "";
+        if (answerText) paintFrame = requestAnimationFrame(paintAnswer);
       }
       restoreAnswer(run);
       let wasActive = active(run);
@@ -941,7 +943,8 @@ export function conversationsPage(
       return {node: runPanel, get preview() { return preview; }, finishAnswer() {
         finished = true;
         cancelAnimationFrame(paintFrame);
-        pendingText = "";
+        answerText = "";
+        previewBody = null;
         const node = preview;
         preview = null;
         if (node) delete node.dataset.streamingAnswer;
@@ -1078,7 +1081,7 @@ export function conversationsPage(
                     answerCursor = event.id;
                     if (event.kind === "answer_reset") clearPreview();
                     else {
-                      pendingText += event.detail.text;
+                      answerText += event.detail.text;
                       if (!paintFrame) paintFrame = requestAnimationFrame(paintAnswer);
                     }
                   }

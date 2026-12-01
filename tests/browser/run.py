@@ -308,7 +308,7 @@ def main():
 
         def verify_streaming():
             verify_flow("chat-streaming.js", "RELAY_CHAT_STREAMING_PASS", FIXTURE_ROLE_KEY=key)
-            print("Chrome E2E passed: gated synthetic provider, visible first chunk, reconnect, Markdown finalization and interruption.")
+            print("Chrome E2E passed: gated synthetic provider, formatted first chunk, reconnect, Markdown finalization and interruption.")
 
         def verify_chat_research():
             verify_flow("chat-research.js", "RELAY_CHAT_RESEARCH_PASS", FIXTURE_ROLE_KEY=key,

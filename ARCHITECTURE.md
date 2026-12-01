@@ -48,7 +48,7 @@ The shell remembers the last chat project for the current session. Tool navigati
 
 The chat router recognizes explicit broker requests and reviewed skill triggers before adaptive planning. The planner assigns registered roles to the current objectives and enforces the selected worker ceiling when creating and restoring the plan. The manager is outside the ceiling. SQLite v9 records the strength per conversation run. Task desk clients can pass the same ceiling to the standalone task planner.
 
-For ordinary direct and specialist answers, the model gateway forwards content fragments to the run event log. The authenticated SSE endpoint wakes on new events. The browser appends text once per animation frame and replaces it with the saved Markdown on completion. Run snapshots include the current partial answer and its event cursor so replay can skip fragments already displayed. A retry or resumed attempt resets the preview.
+For ordinary direct and specialist answers, the model gateway forwards content fragments to the run event log. The authenticated SSE endpoint wakes on new events. The browser renders the accumulated Markdown at most once per animation frame and displays the saved answer in the same bubble on completion. Run snapshots include the current partial answer and its event cursor so replay can skip fragments already displayed. A retry or resumed attempt resets the preview.
 
 The composer sends an optional ordered `replies` array alongside the general `prompt`. Each item pairs a selected passage with the operator's comment. SQLite persists the items with the user turn. Local models receive the pairs as structured input, with quotes treated as reference material. Annotated messages in Automatic mode stay in the local conversation flow.
 
