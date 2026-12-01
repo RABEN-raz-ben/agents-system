@@ -1,3 +1,4 @@
+import { reportError } from "./error-report.js";
 import { actions, brokerLink, button, el, facts } from "./dom.js";
 import { t } from "./app.js";
 import { engineeringRequest } from "./engineering.js";
@@ -78,6 +79,7 @@ export function developmentEnvironment(project, admin, signal) {
         feedback.textContent = "";
       } catch (error) {
         if (!signal.aborted) {
+          reportError(error, "Development action");
           feedback.textContent = error.message;
           controls.replaceChildren();
         }

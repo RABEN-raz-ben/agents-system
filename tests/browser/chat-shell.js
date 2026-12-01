@@ -19,10 +19,22 @@ async (page) => {
     }
   });
 
+  const dialog = page.getByRole("dialog", {name:"דוח שגיאה לקודקס"});
+  const report = dialog.getByRole("textbox");
+  const dismiss = () => dialog.getByRole("button", {name:"סגירה"}).click();
   const accessKey = page.getByLabel("מפתח גישה", {exact:true});
   await accessKey.fill("invalid-fixture-key");
   await button("כניסה לסביבת העבודה").click();
   await page.getByText("יש לבדוק את מפתח הגישה ולנסות שוב.", {exact:true}).waitFor();
+  await dialog.waitFor();
+  const loginReport = await report.inputValue();
+  ensure(loginReport.includes("GET /api/session") && loginReport.includes("HTTP 401") &&
+    loginReport.includes("Submit sign-in") && !loginReport.includes("invalid-fixture-key"), "Incorrect sign-in report");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {origin:new URL(page.url()).origin});
+  await dialog.getByRole("button", {name:"העתקת הפרומפט"}).click();
+  ensure(await page.evaluate(() => navigator.clipboard.readText()) === loginReport, "Clipboard lost the diagnostic prompt");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
   ensure(await accessKey.evaluate(node => node === document.activeElement && node.getAttribute("aria-invalid") === "true"),
     "Access-key error did not identify and focus the field");
   await page.getByLabel("מפתח גישה", {exact: true}).fill(FIXTURE_ROLE_KEY);
@@ -185,6 +197,14 @@ async (page) => {
   await message.press("Enter");
   releaseCreation();
   await page.getByText("Fixture temporarily unavailable", {exact: true}).waitFor();
+  await dialog.waitFor();
+  const sendReport = await report.inputValue();
+  ensure(sendReport.includes("POST /api/projects/{id}/conversations/{id}/messages") && sendReport.includes("HTTP 503") &&
+    sendReport.includes("Send chat message") && !sendReport.includes(prompt) && !sendReport.includes(FIXTURE_ROLE_KEY) &&
+    !sendReport.includes("Fixture temporarily unavailable"), "Missing context or private text in the default report");
+  await dialog.getByRole("checkbox").check();
+  ensure((await report.inputValue()).includes("Fixture temporarily unavailable"), "Could not include the original error");
+  await dismiss();
   ensure(await message.inputValue() === prompt, "First submission failure discarded the draft");
   ensure(posts.filter(path => path.endsWith("/conversations")).length === 1,
     "The first submission created more than one conversation");
@@ -235,6 +255,14 @@ async (page) => {
   await page.locator(".assistant-message").nth(2).waitFor();
   ensure(await transcript.evaluate(node => node.scrollTop < 80), "Incoming reply displaced the reader");
   ensure(modes.at(-1) === "auto" && strengths.at(-1) === "strong", "Automatic route lost its team cap");
+  // Mock can stream a partial third answer before its final verification fails.
+  const thirdRun = page.locator(".chat-run").nth(2);
+  await thirdRun.locator('.run-status[data-active="false"]').waitFor({state:"attached"});
+  if (await thirdRun.locator(".badge.failed").count()) {
+    await dialog.waitFor();
+    ensure((await report.inputValue()).includes("verification_failed"), "Missing final verification error");
+    await dismiss();
+  }
   await button("מעבר להודעה האחרונה").click();
   ensure(await transcript.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop <= 80),
     "Jump to latest did not reveal the newest reply");
@@ -252,6 +280,7 @@ async (page) => {
     document.documentElement.scrollWidth <= innerWidth && node.getBoundingClientRect().bottom <= innerHeight),
     "English mobile composer overflowed or was outside the viewport");
   await shell.account("עברית");
+  await page.locator('.chat-run').nth(2).locator('.run-status[data-active="false"]').waitFor({state:"attached"});
   // The server accepts the message but its response and the first transcript check are lost.
   // Retrying must recover the accepted turn without a second POST.
   const recoveryPrompt = "סיכום לאחר ניתוק";
@@ -267,14 +296,50 @@ async (page) => {
   await message.fill(recoveryPrompt);
   await message.press("Enter");
   const retry = button("ניסיון חוזר");
-  await retry.waitFor();
+  await dialog.waitFor();
+  await page.waitForFunction(() => document.querySelector(".error-report textarea")?.value.includes("HTTP 503"));
+  ensure((await report.inputValue()).includes("Network request"), "The lost send and failed read should share one dialog");
+  await dismiss();
   await retry.click();
+  // The recovered Mock run can also reach its terminal verification failure while the draft is open.
+  await page.addLocatorHandler(dialog, async () => {
+    ensure((await report.inputValue()).includes("Conversation run failed · verification_failed"), "Unexpected recovery error");
+    await dismiss();
+  });
   await page.locator(".user-message").getByText(recoveryPrompt, {exact:true}).waitFor();
   ensure(await message.inputValue() === recoveryPrompt, "A matching message must not silently clear another writer's draft");
   await button("שימוש בהודעה הקיימת").click();
   await page.waitForFunction(() => !document.querySelector(".conversation-composer textarea").value);
   ensure(sendCount() === beforeRecovery + 1, "Retry sent an already accepted message twice");
   await shell.account("יציאה");
+  await page.removeLocatorHandler(dialog);
   ensure(!errors.length, "Conversation shell raised errors: " + errors.join(" | "));
+  await page.route("**/api/session", route => route.fulfill({contentType:"application/json", body:"{"}), {times:1});
+  await accessKey.fill(FIXTURE_ROLE_KEY);
+  await button("כניסה לסביבת העבודה").click();
+  await dialog.waitFor();
+  ensure((await report.inputValue()).includes("Reading JSON response · SyntaxError · HTTP 200"), "Missing JSON failure");
+  await dismiss();
+
+  await page.evaluate(() => { setTimeout(() => { throw new TypeError("private runtime fixture"); }); });
+  await dialog.waitFor();
+  ensure((await report.inputValue()).includes("JavaScript · TypeError") &&
+    !(await report.inputValue()).includes("private runtime fixture"), "Incorrect runtime error report");
+  await dismiss();
+  await page.evaluate(() => { void Promise.reject(new RangeError("private rejection fixture")); });
+  await dialog.waitFor();
+  ensure((await report.inputValue()).includes("Unhandled promise rejection · RangeError"), "Missing rejected promise");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {value:undefined, configurable:true});
+    document.execCommand = () => false;
+  });
+  await dialog.getByRole("button", {name:"העתקת הפרומפט"}).click();
+  await dialog.getByText("הפרומפט מסומן. אפשר להעתיק אותו ידנית.").waitFor();
+  ensure(await report.evaluate(node => node.selectionStart === 0 && node.selectionEnd === node.value.length),
+    "Manual copy fallback did not select the report");
+  await dismiss();
+  await page.evaluate(() => { void Promise.reject(new DOMException("Cancelled", "AbortError")); });
+  await page.waitForFunction(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+  ensure(!await dialog.isVisible(), "Expected cancellation opened an error report");
   return "RELAY_CHAT_SHELL_PASS";
 }

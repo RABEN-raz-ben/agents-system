@@ -1,3 +1,4 @@
+import { reportError } from "./error-report.js";
 import { actions, brokerLink, button, el, facts } from "./dom.js";
 import { t } from "./app.js";
 import { engineeringRequest } from "./engineering.js";
@@ -26,7 +27,7 @@ export function managedApplication(project, admin, signal) {
       if (busy || signal.aborted) return;
       busy = true; notice.textContent = t("Working…", "הפעולה מתבצעת…");
       try { await fn(); notice.textContent = ""; }
-      catch (e) { if (!signal.aborted) notice.textContent = e.message; }
+      catch (e) { if (!signal.aborted) { reportError(e, "Application control"); notice.textContent = e.message; } }
       finally { busy = false; }
     }, cls);
   }

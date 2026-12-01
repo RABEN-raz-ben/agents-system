@@ -1,5 +1,9 @@
 # Status
 
+## Workbench error reports · 2026-12-01
+
+Chromium exercised the Hebrew copyable Codex prompt, clipboard denial, network and server errors, failed chat runs and draft recovery using a disposable Relay instance and fixture responses. [Browser checks](TESTING.md#chat-interface)
+
 ## Combined chat and platform release · 2026-12-01
 
 The chat-first branch integrates the five mainline updates through `27166ec`. On the combined source, 614 Linux unit and integration tests passed on disposable state. Chrome exercised chat, platform workspace and automations with synthetic data. The local service passed authenticated readiness with database schema 10.

@@ -1,3 +1,4 @@
+import { reportError } from "./error-report.js";
 import { actions, button, el, facts, field, panel } from "./dom.js";
 import { api, t } from "./app.js";
 
@@ -33,7 +34,7 @@ export function skillsPage(view, {session, project}) {
       busy = true; body.disabled = true;
       notice.textContent = "";
       try { await fn(); }
-      catch (error) { if (!page.signal.aborted) notice.textContent = error.message; }
+      catch (error) { if (!page.signal.aborted) { reportError(error, "Skill action"); notice.textContent = error.message; } }
       finally { busy = false; body.disabled = false; }
     };
   }

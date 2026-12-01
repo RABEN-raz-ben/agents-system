@@ -4,6 +4,8 @@ A private, single-operator workbench for continuing project conversations and ru
 
 Operators and administrators land in a new chat and can send the first message immediately. Choose **Work tools → Workspace** for the project overview. **Back to chat** returns to the conversation and its unsent draft, even after viewing another project’s tools. Viewers land in the overview when available.
 
+When a workbench request or run fails, the error dialog prepares a prompt for Codex with the screen, last observed action and available diagnostics. Review the prompt, select **Copy prompt**, then paste it into Codex. You can include the original error message after reviewing it for private details.
+
 The built-in manager can generate up to 2,048 output tokens for a chat answer, subject to the remaining run budget.
 
 Ordinary chat replies appear as the local model generates text. You can scroll back while the answer grows, refresh to recover it, or stop generation and keep the visible part. Replies that require an evidence or acceptance review appear after that check.

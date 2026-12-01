@@ -84,6 +84,7 @@ async (page) => {
   await field("Message Relay").fill(FIXTURE_REPAIR + " Only edit the selected module.");
   await button("Send message").click();
   await page.locator(".run-error").filter({ hasText: /scope/i }).waitFor();
+  await page.getByRole("dialog", {name:"Error report for Codex"}).getByRole("button", {name:"Close"}).click();
   await shell.plan();
   await heading("Remaining tasks").waitFor();
   ensure(!(await page.locator(".chat-run").last().getByRole("button", {name: "Review candidate diff"}).count()),

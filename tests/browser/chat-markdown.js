@@ -306,6 +306,7 @@ async (page) => {
   }), {times: 1});
   await message.press("Enter");
   await page.getByText("Quote retry fixture", {exact: true}).waitFor();
+  await page.getByRole("dialog", {name:"דוח שגיאה לקודקס"}).getByRole("button", {name:"סגירה"}).click();
   await checkDraft();
   await page.waitForFunction(() => !document.querySelector(".chat-send").disabled);
   const sending = sendRequest();

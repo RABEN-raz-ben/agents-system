@@ -1,5 +1,7 @@
 # Security model
 
+Workbench error prompts are assembled in browser memory. The default prompt uses diagnostic categories, masked API paths, known error reasons and local source locations. The operator can opt into including a bounded original error message, inspect the text and copy it for manual sharing. Treat that optional text as private workspace data.
+
 ## Phase 14 independent review
 
 | Finding | Control and remaining exposure |
