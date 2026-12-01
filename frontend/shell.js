@@ -3,23 +3,10 @@
 import { button, el, field } from "./dom.js";
 import { historyEntries } from "./chat-history.js";
 
-const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 const narrow = matchMedia("(max-width: 960px)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const storedTheme = localStorage.getItem("relay-theme");
-let theme = ["light", "dark"].includes(storedTheme) ? storedTheme : "system";
 let collapsed = localStorage.getItem("relay-sidebar") === "collapsed";
 let toolsOpen = false;
-
-function applyTheme() {
-  const resolved =
-    theme === "system" ? (systemTheme.matches ? "dark" : "light") : theme;
-  document.documentElement.dataset.theme = resolved;
-  document.querySelector('meta[name="theme-color"]').content =
-    resolved === "dark" ? "#202322" : "#ffffff";
-}
-applyTheme();
-systemTheme.addEventListener("change", applyTheme);
 
 const paths = {
   workspace: "M3 9l9-6 9 6v11h-6v-7H9v7H3z",
@@ -144,9 +131,8 @@ export function createShell({
     "select",
     {
       onchange: (event) => {
-        theme = event.target.value;
-        localStorage.setItem("relay-theme", theme);
-        applyTheme();
+        localStorage.setItem("relay-theme", event.target.value);
+        window.dispatchEvent(new Event("relay-theme-change"));
       },
     },
     [
@@ -155,7 +141,7 @@ export function createShell({
       ["dark", t("Dark", "כהה")],
     ].map(([value, label]) => el("option", { value }, label)),
   );
-  themeSelect.value = theme;
+  themeSelect.value = document.documentElement.dataset.themePreference;
   const settings = el(
     "section",
     { id: "settings-menu", class: "shell-settings", hidden: true },
