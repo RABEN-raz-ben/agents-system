@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 
 from .retrieval import index_terms, rank
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 MAX_NOTES = 256
 # Project/actor identifiers are portable URL and directory components.
 SLUG = re.compile(r"[\w][\w.-]{0,63}", re.UNICODE)
@@ -28,6 +28,8 @@ ENGINEERING_SCHEMA = Path(__file__).with_name("engineering.sql")
 INTEGRATION_SCHEMA = Path(__file__).with_name("integrations.sql")
 KNOWLEDGE_SCHEMA = Path(__file__).with_name("knowledge.sql")
 AUTOMATION_SCHEMA = Path(__file__).with_name("automations.sql")
+CHAT_SEARCH_POLICY = ("CREATE TABLE chat_search_policy (project TEXT PRIMARY KEY REFERENCES projects(id) "
+                     "ON DELETE CASCADE) WITHOUT ROWID")
 REPLIES_COLUMN = "ALTER TABLE conversation_messages ADD COLUMN replies TEXT"
 STRENGTH_COLUMN = ("ALTER TABLE conversation_runs ADD COLUMN strength TEXT "
                    "CHECK(strength IN ('weak','medium','strong'))")
@@ -124,6 +126,8 @@ def check_schema(connection):
             expected.execute(REPLIES_COLUMN)
         if version >= 9:
             expected.execute(STRENGTH_COLUMN if version == 9 else DEPTH_COLUMN)
+        if version >= 11:
+            expected.execute(CHAT_SEARCH_POLICY)
         if [tuple(row) for row in connection.execute(query)] != expected.execute(query).fetchall():
             raise ValueError("Database schema does not match the application release")
     return version
@@ -219,6 +223,8 @@ class Store:
                     self._db.execute("ALTER TABLE conversation_runs DROP COLUMN previous_strength")
                 elif 1 <= version < 9:
                     self._db.execute(DEPTH_COLUMN)
+                if 1 <= version < 11:
+                    self._db.execute(CHAT_SEARCH_POLICY)
                 if 1 <= version < SCHEMA_VERSION:
                     self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 check_schema(self._db)

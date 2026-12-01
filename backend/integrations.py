@@ -77,6 +77,11 @@ def install(request: Request, project: Project, value: Install, role: str = Depe
     return service(request).install(project, value.id, value.kind, value.config, role)
 
 
+@router.post("/chat-search/policy")
+def chat_search_policy(request: Request, project: Project, value: State, role: str = Depends(administrator)):
+    return service(request).state.set_automatic_chat_search(project, value.enabled, role)
+
+
 @router.put("/{key}")
 def configure(request: Request, project: Project, key: ID, value: Configure, role: str = Depends(administrator)):
     return service(request).configure(project, key, value.config, role)

@@ -23,6 +23,14 @@ async (page) => {
   await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
   await signIn();
   await shell.savedProject(project);
+  await shell.navigate("אינטגרציות");
+  const policy = page.getByRole("checkbox", {name:"חיפוש אוטומטי כשצריך", exact:true});
+  await policy.waitFor();
+  ensure(!await policy.isChecked(), "A new project consented to automatic search without operator action");
+  const updated = page.waitForResponse(reply => reply.url().endsWith("/integrations/chat-search/policy") && reply.request().method() === "POST");
+  await policy.check();
+  ensure((await updated).ok(), "Automatic search permission was not saved");
+  await page.getByRole("button", {name:"חזרה לשיחה", exact:true}).click();
   const prompt = "מהן התוצאות העדכניות של מפקד הציפורים?";
   const draft = page.getByRole("textbox", {name: "הודעה ל־Relay", exact: true});
   await page.setViewportSize({width:390, height:844});
@@ -72,6 +80,20 @@ async (page) => {
     await summary.evaluate(el => el.blur());
     await page.screenshot({path: screenshot, animations:"disabled", style:"#notice {visibility:hidden}"});
   }
+  await page.setViewportSize({width:1280, height:920});
+  await page.locator("#relay-sidebar").waitFor({state:"visible"});
+  await shell.navigate("אינטגרציות");
+  ensure(await policy.isChecked(), "Project search permission disappeared after reload");
+  await page.getByRole("button", {name:"חזרה לשיחה", exact:true}).click();
+  await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
+  await draft.fill("כמה גולים ברצלונה קיבלה במשחק האחרון?");
+  await draft.press("Enter");
+  const match = page.locator(".assistant-message").last();
+  await match.getByText(/ספגה שני שערים/).first().waitFor();
+  ensure((await match.innerText()).includes("30 בנובמבר") && (await match.innerText()).includes("סביליה"),
+    "The football answer omitted the match date or opponent");
+  await match.locator('.chat-citation[href="https://sport.example.org/match"]').waitFor();
+  await shell.conversation(prompt);
   await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
   await shell.account("English");
   await summary.getByText(/2 sources/i).waitFor();

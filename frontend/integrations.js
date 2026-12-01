@@ -285,7 +285,23 @@ export function integrationsPage(view, { project, session, openConversations }) 
     profiles = data.integrations.filter((item) => item.kind === "github" && item.enabled && item.config.write
       && item.capabilities.some((cap) => cap.name === "compare.inspect"));
     const installations = data.integrations.map((item) => integrationCard(item, isAdmin, change));
+    const search = el("input", { type: "checkbox", checked: data.features.automatic_chat_search, disabled: !isAdmin });
+    search.onchange = safe(async () => {
+      const enabled = search.checked;
+      search.disabled = true;
+      try {
+        await request("/chat-search/policy", "POST", { enabled });
+      } catch (error) {
+        search.checked = !enabled;
+        throw error;
+      } finally {
+        search.disabled = !isAdmin;
+      }
+    });
     configuration.replaceChildren(
+      field(t("Search automatically when needed", "חיפוש אוטומטי כשצריך"), search),
+      muted("Send short public queries to DuckDuckGo. For supported weather or match questions, Relay can also check Open-Meteo or ESPN. Custom providers and pasted links require review.",
+        "שאילתות ציבוריות קצרות יישלחו ל־DuckDuckGo. לתחזית או לתוצאת משחק נתמכת, Relay יכול לבדוק גם ב־Open-Meteo או ב־ESPN. ספקים אחרים וקישורים שהודבקו דורשים אישור."),
       ...(isAdmin ? [installForm(data.providers, (value) => change("", "POST", value))] : []),
       ...(installations.length ? installations : [isAdmin
         ? muted("Choose “Install an integration” to connect a service to this project.", "לחיבור שירות לפרויקט, בחרו ב״התקנת אינטגרציה״.")

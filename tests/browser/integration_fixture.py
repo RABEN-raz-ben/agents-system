@@ -26,11 +26,18 @@ class IntegrationTransport:
             body = "Fixture response <b>plain text</b> " + headers["Authorization"]
             media = "text/plain"
         elif parts.hostname == "html.duckduckgo.com" and parts.path == "/html/":
-            if query.get("q") != ["מהן התוצאות העדכניות של מפקד הציפורים?"]:
-                raise AssertionError("Unexpected search query")
             await asyncio.sleep(1.5)
-            body = ('<a class="result__a" href="https://atlas.example.org/census">מפקד הציפורים</a>'
-                    '<a class="result__a" href="https://field.example.org/observations">יומן תצפיות</a>')
+            if query.get("q") == ["מהן התוצאות העדכניות של מפקד הציפורים?"]:
+                body = ('<a class="result__a" href="https://atlas.example.org/census">מפקד הציפורים</a>'
+                        '<a class="result__a" href="https://field.example.org/observations">יומן תצפיות</a>')
+            elif query.get("q") == ["כמה גולים ברצלונה קיבלה במשחק האחרון?"]:
+                body = '<a class="result__a" href="https://sport.example.org/match">תוצאת המשחק האחרון</a>'
+            else:
+                raise AssertionError("Unexpected search query")
+            media = "text/html; charset=utf-8"
+        elif (parts.hostname, parts.path) == ("sport.example.org", "/match"):
+            body = ('<html><head><title>תוצאות ברצלונה</title></head><body>'
+                    '<p>במשחק האחרון מול סביליה ב־30 בנובמבר 2026 ברצלונה ספגה שני שערים.</p></body></html>')
             media = "text/html; charset=utf-8"
         elif parts.hostname == "api.search.brave.com" and parts.path == "/res/v1/web/search":
             if not headers.get("X-Subscription-Token"):

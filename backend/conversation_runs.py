@@ -9,9 +9,8 @@ import sqlite3
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from backend.chat_research import submit_research
+from backend.chat_research import select_research_query, submit_research
 from memory.conversation_research import cancel_review
-from orchestration.web_intent import needs_web_research
 from execution.protocol import ExecutionError, source_path
 from memory.conversations import ACTIVE, INTERRUPTED, MAX_NODE_ATTEMPTS, AttemptLimit, ConversationConflict
 from memory.continuity import compact
@@ -179,11 +178,14 @@ class ConversationRuns:
                 raise InvalidTask("Select up to 24 editable paths in repository mode")
             if len({source_path(path).casefold() for path in editable_paths}) != len(editable_paths):
                 raise InvalidTask("Editable paths must be distinct")
-        if mode == "auto" and not replies and self.integrations and needs_web_research(prompt):
+        if mode == "auto" and not replies and self.integrations:
             if not self._started or not self.capacity.ready:
                 raise EngineUnavailable("Scheduler unavailable")
-            return await submit_research(self.store, self.integrations, project, conversation, prompt, self.limits.max_tokens, actor,
-                                   strength=strength)
+            query = await select_research_query(self.store, self.integrations.gateway, self.capacity,
+                                                project, conversation, prompt)
+            if query:
+                return await submit_research(self.store, self.integrations, project, conversation, prompt,
+                                             self.limits.max_tokens, actor, query=query, strength=strength)
         if repository:
             if self.repository is None:
                 raise ExecutionError("broker_unavailable", "Repository tasks require the local execution broker")

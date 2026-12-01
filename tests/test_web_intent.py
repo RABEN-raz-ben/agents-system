@@ -1,4 +1,9 @@
+from types import SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock, Mock
+
+from backend.chat_research import select_research_query
+from orchestration.capacity import JobCapacity
 
 from orchestration.web_intent import needs_web_research, public_source_urls
 
@@ -53,3 +58,42 @@ class ChatWebIntentTests(unittest.TestCase):
                 self.assertFalse(needs_web_research(question))
                 self.assertEqual(public_source_urls(question), [])
         self.assertFalse(needs_web_research("Without browsing, explain https://docs.python.org/3/"))
+
+    def test_relative_events_across_topics(self):
+        for prompt in (
+            "כמה גולים ברצלונה קיבלה במשחק האחרון?", "How many goals did Barcelona concede in their last match?",
+            "מי ניצח בבחירות האחרונות?", "מתי הרכבת הבאה לאשדוד?",
+            "Does the vaccine guidance still apply?", "Which phones are in stock?",
+            "Who won the last election in Brazil?", "מתי ההשקה הקרובה?",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertTrue(needs_web_research(prompt))
+
+
+class LocalClassificationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_model_can_classify_but_cannot_supply_the_search_terms_or_bypass_privacy(self):
+        store = Mock()
+        capacity = JobCapacity(SimpleNamespace(max_active=1, max_queued=0))
+        gateway = SimpleNamespace(settings=SimpleNamespace(routes={}, provider="local"), generate=AsyncMock())
+        prompt = "Would the Louvre admit visitors on a Tuesday?"
+        async def classify(text, output):
+            gateway.generate.return_value = SimpleNamespace(text=output, simulated=False)
+            return await select_research_query(store, gateway, capacity, "default", "chat", text)
+
+        self.assertEqual(await classify(prompt, '{"intent":"current"}'), prompt)
+        args = gateway.generate.call_args.kwargs
+        self.assertEqual(args["prompt"], prompt)
+        self.assertFalse(args["allow_external"])
+        self.assertEqual(args["budget"].max_cost_usd, 0)
+        self.assertIsNone(await classify(prompt, '{"intent":"current","query":"different destination"}'))
+        self.assertIsNone(await classify("What is photosynthesis?", '{"intent":"local"}'))
+        gateway.generate.reset_mock()
+        for private in ("Are our salaries competitive?", "מי זכה היום? קוראים לי רז.", "What is the rate? Don't browse.",
+                        "What about 050-1234567?", "What about https://localhost/secret?"):
+            self.assertIsNone(await classify(private, '{"intent":"current"}'), private)
+        gateway.generate.assert_not_awaited()
+        store.previous_public_search.assert_not_called()
+        gateway.settings.provider = "external"
+        self.assertIsNone(await classify(prompt, '{"intent":"current"}'))
+        gateway.generate.assert_not_awaited()
+        capacity.require_space()

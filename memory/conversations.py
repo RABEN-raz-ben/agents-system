@@ -266,6 +266,19 @@ class ConversationStore:
                 data["runs"].append(info)
             return data
 
+    def previous_public_search(self, project, conversation):
+        """Reuse only the immediately preceding successfully dispatched public search."""
+        with self._store._lock:
+            self._conversation(project, conversation)
+            row = self._db.execute("""
+                SELECT json_extract(a.arguments, '$.query') AS query FROM conversation_runs r
+                JOIN integration_approvals a ON a.id=r.id AND a.project=?
+                WHERE r.id=(SELECT id FROM conversation_runs WHERE conversation=? ORDER BY sequence DESC LIMIT 1)
+                AND r.status='completed' AND a.status='completed' AND a.capability='research.run'
+                AND json_array_length(a.arguments, '$.sources')=0
+                """, (project, conversation)).fetchone()
+            return row["query"] if row else None
+
     def context(self, conversation, run_id, *, max_chars=6000, max_messages=12):
         """Return a bounded prefix snapshot ordered before the current user turn."""
         with self._store._lock:

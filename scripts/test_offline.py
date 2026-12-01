@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Use names relative to the tests package, matching unittest's case IDs.
 SELECTORS = {
     "unit": {
-        "test_web_intent",
+        "test_web_intent", "test_sports_research",
         "test_bilingual_memory",
         "test_automation_triggers",
         "test_engine.ProfileTest",
