@@ -1,127 +1,289 @@
-# Relay · Personal AI Workbench
+# Relay · סביבת AI אישית
 
-A private, single-operator workbench for continuing project conversations and running bounded plans with local models. The default Mock provider runs on CPU and labels simulated responses.
+Relay מקבל מטרות בעברית ובאנגלית, מנהל שיחות לפי פרויקט ומציג מי ביצע כל שלב, אילו כלים הופעלו ומה אומת. התקנה ראשונה מפעילה ממשק דפדפן, API, מתזמן ומסד SQLite עם ספק **Mock** שמחזיר תשובות מדומות. כך אפשר לבדוק את הכניסה, שליחת המשימות ושמירת התוצאות לפני שבוחרים מודל. לשיחה עם מודל אמיתי מחברים מודל מותקן. לפיתוח ולהפעלת יישומים מחברים גם את שירות הביצוע המקומי (broker).
 
-Operators and administrators land in a new chat and can send the first message immediately. Choose **Work tools → Workspace** for the project overview. **Back to chat** returns to the conversation and its unsent draft, even after viewing another project’s tools. Viewers land in the overview when available.
+[התחלה מהירה](#run-locally) · [עבודה בממשק](#what-you-can-do) · [מודלים](#models) · [שרת ו־Compose](#server) · [יישומים ופיתוח](#engineering) · [אוטומציה ומעבדה](#automation) · [API](#api) · [בדיקות ופתרון תקלות](#checks) · [גיבוי ומפת התיעוד](#reference)
 
-When a workbench request or run fails, the error dialog prepares a prompt for Codex with the screen, last observed action and available diagnostics. Review the prompt, select **Copy prompt**, then paste it into Codex. You can include the original error message after reviewing it for private details.
+English documentation is available for [installation and operation](DEPLOYMENT.md), [the API](docs/EXTENDING.md) and [architecture](ARCHITECTURE.md).
 
-The built-in manager can generate up to 2,048 output tokens for a chat answer, subject to the remaining run budget.
+<a id="run-locally"></a>
 
-Ordinary chat replies appear as the local model generates text. You can scroll back while the answer grows, refresh to recover it, or stop generation and keep the visible part. Replies that require an evidence or acceptance review appear after that check.
+## התחלה מהירה על המחשב
 
-For Hebrew chat requests, Relay checks generated prose for joined Hebrew and Latin letters and asks the model to revise within the existing retry budget. Markdown code, web links and exact terms in the request are exempt.
+להתקנה מקומית נדרשים Git, דפדפן ו־Python 3.12 עם `venv`. ב־Ubuntu 24.04 שמות החבילות הם `git`, `python3.12` ו־`python3.12-venv`. ב־macOS אפשר להשתמש ב־Python 3.12 שמותקן עבור ארכיטקטורת המחשב. להפעלה ראשונה ב־Mock מספיק CPU. בהתקנה נדרשת גישה למקור חבילות Python או לתיקייה מקומית עם הגלגלים הנעולים. [התקנה ללא אינטרנט](DEPLOYMENT.md#choose-an-installation)
 
-![New Hebrew chat in Relay](docs/chat-home-he.png)
-
-The bilingual **Workspace** brings recent project work, runtime health and usage, pending approvals, scheduled work, and lab reviews into one place. It links directly to saved chats and task evidence. [Platform acceptance](docs/PLATFORM_ACCEPTANCE.md)
-
-In **Work tools → Workspace**, choose a project and enter a goal in Hebrew or English. Relay saves the conversation and shows the plan, selected agents, progress, tool results and available artifacts. Project tools opens managed source, bounded terminal checks, downloads and private app controls when the broker is connected. The workspace summarizes recorded usage separately for tasks and conversations. [Phase 14 capability matrix](docs/PHASE14_ACCEPTANCE.md)
-
-For installation, startup, shutdown, status, diagnostics and recovery, use the [installation and operations guide](DEPLOYMENT.md). The physical Ubuntu/NVIDIA server still requires commissioning. Rehearsals used disposable Codex Cloud services. [Current checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Security review](SECURITY.md) · [Model evaluation](docs/MODEL_EVALUATION.md)
-
-The local-model qualification gate checks four public task answers against the entire manager summary, verifies call accounting and pins the installed model before and after execution. The Cloud audit includes offline replay commands and the outstanding autonomous coding gate. [Engineering audit](docs/audits/2026-12-01-model-evidence/REPORT.md)
-
-The optional software engineering mode creates a design, source candidate and browser test plan from a natural-language request. A separate host broker builds and verifies the candidate in disposable network-disabled sandboxes. Completed runs expose the project ZIP, screenshot and a local preview for static sites. [Engineering setup and workflows](docs/ENGINEERING.md)
-
-**Repository engineering** works on an existing managed Python project. In Conversations, open Chat options, expand **Choose a specific mode**, choose Repository engineering, optionally select editable paths, and describe the change. Relay can inspect source, revise its plan and propose edits against frozen tests. The console streams progress and presents the diff for administrator adoption or rollback. The current Cloud evidence covers scripted decisions, browser interaction and recovery. [Supported projects and review flow](docs/REPOSITORY_ENGINEERING.md) · [Autonomous acceptance gate](docs/NEXT_ITERATION_STATUS.md)
-
-In **Conversations → Projects → Project tools → Development environment**, inspect the managed project, review its dependency lock and run a supported build, test, lint or temporary development server. The first full-stack profile uses Bottle, Python and browser JavaScript. Project-scoped approvals bind registry downloads to exact wheel hashes. [Supported profiles and package workflow](docs/DEVELOPMENT_ENVIRONMENTS.md)
-
-In the chat composer, open **Chat options → Choose a specific mode → Managed application** and describe a database-backed application in English or Hebrew. Relay requests a typed design from the selected local model, checks it against SQLite, and presents it for administrator review. The supported profile delivers one collection with a dashboard, forms, search, filters, reader/editor login, REST endpoints and a downloadable offline release. A follow-up works from the approved schema. The tested Hebrew example uses scripted equipment designs. Autonomous CRM creation has an open model gate. [Operator guide](docs/MANAGED_APPLICATIONS.md) · [Cloud checkpoint](docs/NEXT_ITERATION_STATUS.md)
-
-**Skills** lets administrators review and test versioned workflows and lets operators run them on the selected project. Compose steps for project summaries, indexed source status, local memory retrieval and text normalization. Conversations can select a skill from English or Hebrew trigger phrases. Schedules pin and recheck the exact version. [Skill management](docs/PROJECT_SKILLS.md)
-
-The **Integrations** and **Research** pages let the administrator configure public web search, GitHub, HTTP services and reviewed MCP tools per project. An exact-action approval gates each invocation. Research checks source citations and saves the report to the project library. [Integration setup](docs/INTEGRATIONS.md)
-
-In **Automatic** chat, a question such as “What is the latest Python release?” or “מה מזג האוויר בחיפה?” can request a source check in the same conversation. In **Integrations → Search automatically when needed**, an administrator can approve future public searches for that project. Until then, each request waits for review. This covers questions such as “How many goals did Barcelona concede in their last game?” and short follow-ups to a completed public search. For supported football clubs, if search results are missing, unreadable or insufficient to verify the score, Relay checks the approved ESPN schedule for the latest completed match. Checks of URLs pasted into chat and searches through project-configured profiles wait for administrator approval. One line above the composer shows the provider or site Relay is reading. The reply has numbered citations. Open **Sources** below it to see page titles, domains and excerpts. A new project can search DuckDuckGo and read public HTTPS results without an API key or a predefined list of sites. Existing project Web settings take precedence. [Hebrew chat with sources expanded](docs/chat-research-sources-he.png)
-
-Click **Save to memory** beside a message to recall it in later conversations in the same project. Its title, author and source are recorded automatically.
-
-**Project memory** records decisions, requirements, approved preferences and verified engineering lessons with provenance and revisions. Relay can retrieve opted-in records, compact older conversation turns and continue from existing checkpoints. The dashboard imports bounded documents and indexes managed source. [Project memory guide](docs/KNOWLEDGE.md) · [Hebrew dashboard](docs/project-memory-he.png)
-
-**Scheduled workflows** starts disabled on a fresh or restored installation. After an administrator enables scheduling and authorizes a plan, it runs reviewed one-time, recurring and signed-event jobs in the background. Plans have fixed permissions and budgets, recover safe work from SQLite checkpoints, and leave receipts and alerts in the bilingual dashboard. [Schedule setup and controls](docs/AUTOMATIONS.md) · [Hebrew dashboard](docs/scheduled-workflows-he.png)
-
-The **Laboratory** dashboard shows evidence-driven planning and routing experiments, regressions and proposals awaiting review. In the Phase 13 Cloud rehearsal the lab rejected a workflow regression, staged one specialist-routing candidate and restored the incumbent. [Controlled improvement guide](docs/GENERAL_IMPROVEMENT.md)
-
-The separate **engineering laboratory** tracks benchmark cohorts, evaluates local model configurations, and prepares isolated software candidates with patch, evaluation and release evidence. Scheduled workflows can hand off a reviewed intent to an operator-configured worker. [Lab setup and release review](docs/LAB.md)
-
-The Phase 7 audit records browser, local model, OCI, restore and public provider evidence alongside the remaining target gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md) · [Threat model](docs/THREAT_MODEL.md)
-
-Development for phases 8–14 uses separate offline, browser, container and real-model gates. The Cloud checkpoint names the tested revision, who performed the work and which capabilities still need evidence. [Development contract](docs/NEXT_ITERATION_CONTRACT.md) · [Current Cloud results](docs/NEXT_ITERATION_STATUS.md)
-
-## Install on a private server
-
-Use the [Ubuntu 24.04 first-boot instructions](SERVER_SETUP.md) for the reviewed release, Mock acceptance, optional NVIDIA setup and private Tailscale access. The [migration guide](MIGRATION_GUIDE.md) includes an offline Git bundle path for this checkout and a rollback procedure. [Server acceptance steps](docs/SERVER_ACCEPTANCE.md) · [Model administration](MODEL_COMPATIBILITY.md) · [Benchmark and host diagnostics](BENCHMARK_GUIDE.md) · [Snapshots](BACKUP_AND_RECOVERY.md) · [Recovery](DISASTER_RECOVERY.md)
-
-## Run locally
-
-To check whether an installed Ollama model can take the two-turn Hebrew CRM challenge, run the read-only preflight. Its receipt identifies the selected model, host prerequisites and the first blocker. [Managed CRM commands](docs/MODEL_EVALUATION.md#reproduce-a-managed-crm-acceptance-profile)
-
-From this directory with Python 3.12 and its venv module installed:
+**1. מורידים ומתקינים.** אם כבר יש עותק של המאגר, נכנסים לתיקייה שלו ומתחילים מ־`./scripts/setup`. כל הפקודות במדריך מורצות משורש המאגר, אלא אם מצוין אחרת.
 
 ```sh
+git clone https://github.com/RABEN-raz-ben/agents-system.git
+cd agents-system
 ./scripts/setup
 ./scripts/start
 ```
 
-Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the generated local .env file. Use ADMIN_TOKEN for approvals. Role keys stay in browser memory until logout or reload. Use an authorized package source or stage the locked wheelhouse for offline setup.
+ההתקנה יוצרת סביבה מקומית ב־`.venv` וקובץ `.env` פרטי עם שלושה מפתחות גישה שונים. שמרו את המפתחות מחוץ ל־Git, לתמונות מסך ולשיחות עם מודלים. אין צורך להפעיל את הסביבה ידנית. אם הפקודה `python3.12` אינה ב־PATH, אפשר לבחור את המפרש בהתקנה הראשונה באמצעות `PYTHON=/absolute/path/to/python3.12 ./scripts/setup`. הסקריפט `start` מריץ תהליך אחד בחזית ומאזין ב־`127.0.0.1:8780`. השאירו את הטרמינל פתוח.
 
-## What you can do
+**2. נכנסים ושולחים הודעה.** פתחו בדפדפן [את Relay המקומי](http://127.0.0.1:8780). פתחו את `.env` בעורך מקומי, העתיקו את **הערך** שבשורת `OPERATOR_TOKEN` לשדה מפתח הגישה ולחצו על **כניסה לסביבת העבודה**. בשיחה החדשה אפשר לשלוח למשל ״הצע שלושה צעדים לארגון מסמכי הפרויקט״. יופיעו הודעת המשתמש, תוכנית הביצוע והתשובה. במצב Mock התשובה מסומנת כהדמיה. חזרו לאותה שיחה מהיסטוריית הפרויקט כדי להמשיך. מפתח הגישה מוחזק בזיכרון הלשונית ונדרש שוב אחרי רענון או יציאה.
 
-Send a message in the default project or choose another project in the sidebar. The first message names the conversation. Enter sends and Shift+Enter starts a new line. New chat opens a draft. Reopen a thread from its project history to continue. Long histories include a filter for loaded conversations and dates for repeated titles. Drafts stay available while you navigate within the signed-in session.
-
-From **Workspace**, select a project and start a goal. Automatic mode recognizes explicit requests such as “Build a responsive website”, “Create a database-backed app” and “בנה אפליקציה לניהול ציוד”. Delivery requests go through the same broker capability and approval checks as the corresponding explicit mode. Ordinary questions use the existing conversation planner. You can request a single specialist, independent specialists or a sequence of dependent steps. The plan shows the chosen roles, step status, acceptance criteria and any verification limits. Stop or resume eligible work and reopen a conversation to send a follow-up.
-
-Select a passage in a Relay answer and choose **Reply to selection** (תגובה לקטע). A small editor opens beside the highlighted passage. Type your comment and choose **Done**, or click outside to keep it in your draft. The passage stays marked. Click or tap it to reopen its comment, or select another passage to add a separate reply. Removing a reply clears its mark. Sending clears the submitted marks. Each draft reply has **Edit** and **Remove** controls above the general message box. Send the comments together, with an optional message about the whole answer. [Hebrew example](docs/chat-quote-he.png)
-
-The **Chat options** button shows the current depth. Open it and click the track, drag its handle in either direction, scroll, or use the arrow keys to choose Quick, Light, Medium (default), Deep, or High. This controls Relay’s execution plan and team size.
-
-![Phase 14 Hebrew workspace showing goal entry, project analytics and approvals with disposable Mock data](docs/validation/phase14/workspace-he.png)
-
-Automatic mode answers a simple question directly at every strength. “נתח את הנתונים” can go to one analyst. “סקור את הקוד ואז בדוק את התיקון” gives an engineer the code review and passes the result to quality assurance. Independent assignments can run in parallel. If the budget or team ceiling is tight, Relay combines work. The execution plan shows the chosen route, assigned team and each objective. Explicit build requests can select available engineering tools automatically. The advanced options also let you choose a route yourself. Starter prompts can be edited before sending. Live status and Stop are available while Relay works. Each turn shows your message, its execution plan, and then the answer. The plan stays in place when the answer arrives and when you reopen the chat. Sent messages have a copy button that appears on hover or keyboard focus and stays visible on touchscreens. Answers display formatted Markdown as they stream, including lists, tables and highlighted code. Code blocks keep their original indentation, use left-to-right layout, and have a copy button.
-
-While Relay works, the composer shows current activity and any action required. A finished reply appears below its collapsed **Execution plan**, with the run outcome and verification status visible. Open any turn’s plan to inspect its steps and expand **Verification** to see which checks passed, failed or still need review. The screenshots show a synthetic saved run in the Hebrew interface. [Desktop](docs/chat-plan-he.png) · [Phone](docs/chat-plan-mobile-he.png)
-
-**Work tools** groups daily project work, reusable tools and management. Use **Work templates** for tasks you want to repeat and **Scheduled workflows** for reviewed runs on a schedule. Hebrew RTL is the default. **Settings** controls language and appearance. Appearance follows the device unless you select light or dark. On phones and compact tablets the header offers one-touch access to the sidebar and a new chat. When a reply arrives while you read an older turn, use the down arrow to jump to it.
-
-[Phone layout](docs/chat-mobile-he.png) · [Hebrew answer with highlighted Python](docs/chat-code-he.png) · [Hebrew workspace overview](docs/workspace-he.png) · [Completed conversation with Mock inference](docs/conversations-he.png) · [Hebrew research workspace and cited report from the Chrome fixture](docs/research-he.png)
-
-[Legacy task desk screenshot](docs/workbench-he.png)
-
-[Field Notes generated and tested by Relay in Phase 2](docs/field-notes-phase2.png)
-
-The default CPU path needs no model files, GPU or paid credentials. Earlier hardware measurements are documented in [the historical hardware report](HARDWARE_REQUIREMENTS.md). Current-revision inference and GPU qualification are tracked in the [model evaluation report](docs/MODEL_EVALUATION.md). To use local weights, set MODEL_PROVIDER=local and MODEL_LOCAL_NAME to an installed model, start a trusted loopback inference server and restart Relay. The administrator can choose weights per role via MODEL_LOCAL_MODELS.
-
-## Repository map
-
-| Path | Responsibility |
+| המפתח מתוך `.env` | מתי להשתמש בו |
 |---|---|
-| backend/conversations.py, backend/conversation_runs.py | Project/conversation API, live progress and checkpoint scheduler |
-| backend, security | Legacy API, lifecycle, roles and ingress limits |
-| orchestration, agents | Goal planning, verification, shared admission, legacy task engine and role definitions |
-| orchestration/engineering.py, backend/engineering.py | Engineering strategy, project actions and administrator approval |
-| execution | Unix broker, managed source and Git, constrained OCI, Chromium and delivery |
-| models | Capability routing, adapters and model-call budget |
-| memory/conversations.py, memory/continuity.py | Durable projects, transcripts, run checkpoints and extractive compaction |
-| memory/knowledge.py, memory/hybrid.py, backend/project_memory.py | Versioned evidence, filtered hybrid retrieval and project memory API |
-| memory/ingestion.py, execution/document_parser.py | Bounded text ingestion and networkless PDF and DOCX extraction |
-| tools | Typed model-call receipts, scoped files and approvals |
-| integrations, backend/integrations.py | Versioned adapters, public HTTPS gate, researcher, project administration and approvals |
-| security/integration_vault.py | Owner-only credential storage and response redaction |
-| integrations/recipes.py | Legacy project recipes and manual execution |
-| automation, backend/automations.py | Reviewed schedules, time and webhook triggers, durable dispatch, scoped actions and notifications |
-| lab | Separate evaluation ledger, benchmark fixtures, improvement proposals, isolated worktrees and review-bound releases |
-| frontend/app.js, frontend/shell.js | Session, bilingual navigation, appearance, task desk and agent directory |
-| frontend/conversations.js, frontend/chat.css | First message, project history, drafts, transcript, run stream and composer |
-| frontend/chat-quotes.js, frontend/chat-passages.js | Selection action, draft replies, passage anchors and highlights |
-| frontend/message-format.js, scripts/ui-format | Safe Markdown DOM rendering and reproducible offline syntax-highlighting bundle |
-| frontend/workspace.js, frontend | Project overview and individual tool screens |
-| infrastructure/host, scripts/server-install, scripts/server_host.py | Ubuntu installer and systemd lifecycle |
-| scripts/model_admin.py, scripts/check_server.py | Provision/select models and verify authenticated readiness or local inference |
-| scripts/compose_state.py, scripts/archive.py | Move and verify private state |
-| scripts/accept_*.py, docs/PLATFORM_ACCEPTANCE.md | Disposable acceptance rehearsals and capability matrix |
-| monitoring, scripts/benchmark.py, scripts/evaluate.py | Host readings, load tests and model quality comparisons |
-| tests | Offline component and API tests, plus a disposable Chrome E2E runner in tests/browser |
+| `VIEWER_TOKEN` | לצפייה בסטטוס ובתוצאות שהמערכת מאפשרת לקורא ולבדיקת מוכנות. |
+| `OPERATOR_TOKEN` | לעבודה היומית, לשיחות, לשליחת משימות ולהפעלת פעולות שאושרו לפרויקט. |
+| `ADMIN_TOKEN` | לניהול חיבורים וסודות, אישור פעולות, אימוץ גרסת יישום והפעלת תזמונים. |
 
-See the [API and extension guide](docs/EXTENDING.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [current status](STATUS.md), [deployment](DEPLOYMENT.md), [test instructions](TESTING.md), [hardware planning](HARDWARE_REQUIREMENTS.md) and [security](SECURITY.md).
+**3. בודקים שהשירות עובד.** פתחו טרמינל שני באותה תיקייה והשאירו את השרת פעיל בזמן הבדיקה.
+
+```sh
+.venv/bin/python -m scripts.check_server
+.venv/bin/python -m scripts.smoke
+```
+
+הפקודה הראשונה משתמשת במפתח הצופה ובודקת גישה למסד ולתורים. חפשו `"database": "readable"` ומצב מתזמן מוכן. השנייה יוצרת פרויקט בדיקה סינתטי במופע הנוכחי, מוודאת שניסיון כתיבה של צופה נדחה, ושולחת משימה דרך ה־API ב־Mock. הצלחה כוללת `"status": "completed"`, מזהה `task` וגיבוב `result_sha256`. שמרו את שני הערכים אם תרצו לבדוק התמדה.
+
+**4. עוצרים וממשיכים.** לחצו Ctrl+C בטרמינל של השרת. להפעלה הבאה מאותה תיקייה מספיקה `./scripts/start`. השיחות והמשימות נשמרות ב־`DATA_DIR`, כברירת מחדל `.data`. כדי לוודא שגם תוכן תוצאת הבדיקה נשמר, הציבו בפקודה את המזהה והגיבוב מהפלט המקורי.
+
+```sh
+.venv/bin/python -m scripts.smoke --verify-task TASK_ID --result-sha256 RESULT_SHA256
+```
+
+<a id="what-you-can-do"></a>
+
+## עבודה בממשק
+
+| מה רוצים לעשות | איפה מתחילים ואיך רואים את התוצאה |
+|---|---|
+| לעבוד על מטרה | פותחים **שיחה חדשה** בפרויקט הרצוי. במצב אוטומטי Relay בוחר תשובה ישירה, מומחה או כמה שלבים לפי הבקשה. תפריט **אפשרויות שיחה** מאפשר לבחור עומק ומצב מפורש. פותחים את תוכנית הביצוע ואת סעיף האימות כדי לראות תוצאות, כשל או צורך בביקורת. |
+| להמשיך עבודה | חוזרים לשיחה מהסרגל הצדדי ושולחים בקשת המשך. אפשר לעצור ריצה פעילה ולחדש ריצות שתומכות בכך. Enter שולח, Shift+Enter מוסיף שורה. סימון קטע בתשובה מאפשר להגיב אליו בתוך הטיוטה. [דוגמה בעברית](docs/chat-quote-he.png) |
+| לבדוק פרויקט | **כלי עבודה → סביבת עבודה** מציג שיחות, משימות, שימוש במשאבים, אישורים ותוצרים. כלי הפרויקט מציגים מקור מנוהל, בדיקות והורדות לפי יכולות ה־broker המחובר. [סביבת העבודה](docs/validation/phase14/workspace-he.png) |
+| לזכור החלטה או מסמך | בוחרים **שמירה בזיכרון** ליד הודעה, או מוסיפים רשומה במסך זיכרון הפרויקט. אפשר לבדוק מקור, גרסה והרשאה לשימוש בהקשר של המודל. זיכרון, מסמכים, אינדוקס מקור וחיפוש היברידי מתועדים במדריך. [זיכרון וידע](docs/KNOWLEDGE.md) |
+| לחקור עם מקורות | שאלה עדכנית בשיחה אוטומטית יכולה לבקש חיפוש ציבורי. מאשרים את הבקשה ובודקים את הציטוטים תחת **מקורות**. מנהל יכול לאשר מראש חיפושים עתידיים בתחום שהוגדר לפרויקט. פרופיל החיפוש המובנה משתמש ב־DuckDuckGo ויכול לבדוק מקורות ייעודיים לשאלות נתמכות. [מחקר וחיבורים](docs/INTEGRATIONS.md) |
+| להשתמש שוב בתהליך | **תבניות עבודה** למשימות חוזרות, **Skills** להגדרה ולבדיקה של שלבים מורשים בגרסה קבועה, ו־**Scheduled workflows** להרצות רקע. [מיומנויות פרויקט](docs/PROJECT_SKILLS.md) · [תזמון](docs/AUTOMATIONS.md) |
+
+ב־**אפשרויות שיחה** בוחרים מהיר, קל, בינוני, מעמיק או גבוה. ברירת המחדל בינונית. הבקשה ״סקור את הקוד ואז בדוק את התיקון״ יכולה ליצור שני שלבים תלויים, ובקשות בלתי תלויות יכולות לרוץ במקביל בתוך תקציב המשימה. לשאלות פשוטות ניתן לקבל מענה ישיר גם בעומק גבוה. **אימות התוצאה** מציג אילו בדיקות עברו ואילו דורשות בדיקה נוספת. במסכי **שולחן המשימות**, **סוכנים** ו־**תפעול** אפשר לעבור מהשיחה למשימות המנוע, לתפקידי הסוכנים ולמדדי המארח.
+
+הממשק תומך בעברית מימין לשמאל ובאנגלית. השפה והמראה זמינים בהגדרות. בזמן הרצה אפשר לעקוב אחר ההתקדמות ובשיחה רגילה לקרוא טקסט תוך כדי יצירתו. במקרה שגיאה אפשר לעיין בפרטי האבחון ובנוסח המוצע להעתקה ידנית ל־Codex. [תוכנית ביצוע בטלפון](docs/chat-plan-mobile-he.png)
+
+<details>
+<summary>כך נראה מסך השיחה הראשון בעברית</summary>
+
+![מסך השיחה החדשה של Relay בעברית](docs/chat-home-he.png)
+
+</details>
+
+<a id="models"></a>
+
+## מעבר מ־Mock למודל מקומי
+
+בהתקנה המקומית Relay פונה לשרת היסק שמפעיל בעל המחשב. הדוגמה משתמשת ב־Ollama ובמודל **שכבר מותקן**. אם Ollama כבר רץ, בדקו את המלאי באמצעות `ollama list`. אם הוא מותקן אך כבוי, הפעילו בטרמינל נפרד `OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 ollama serve` ואז בדקו את הרשימה. רשימה ריקה פירושה שצריך לספק משקלים לפני בדיקת היסק. [Ollama](https://ollama.com/download) · [ייבוא ובחירת משקלים](MODEL_COMPATIBILITY.md)
+
+1. עצרו את Relay לאחר סיום המשימות הפעילות.
+2. ערכו את **השורות הקיימות** ב־`.env`. החליפו `qwen2.5:7b` בתג המדויק שהופיע ברשימה. הדוגמה מיועדת למסלול מקומי עם מודל יחיד. משתנים שכבר יוצאו בטרמינל קודמים לערכי הקובץ.
+
+```dotenv
+MODEL_PROVIDER=local
+MODEL_LOCAL_URL=http://127.0.0.1:11434/v1
+MODEL_LOCAL_NAME=qwen2.5:7b
+MODEL_LOCAL_MODELS={}
+MODEL_LOCAL_CATALOG=
+MODEL_ROUTES={}
+MODEL_FALLBACK=
+```
+
+3. הפעילו שוב `./scripts/start`. בטרמינל השני אפשר כעת להריץ בדיקת היסק אחת עם המודל שאישרתם.
+
+```sh
+.venv/bin/python -m scripts.check_server --inference
+```
+
+הבדיקה שולחת משימה המבקשת לחבר 12 ו־3, ממתינה לסיום ומוודאת שנרשמו קריאות מקומיות. בדקו בפלט את שם המודל ומספר הקריאות, ואת התשובה הצפויה **15**. לחזרה ל־Mock בהגדרת המודל היחיד משנים `MODEL_PROVIDER=mock` ומפעילים את Relay מחדש. לבחירה לפי תפקיד, קטלוג מודלים, התאמת חלון הקשר והגבלת זיכרון עיינו במדריכי התצורה. [מודלים ומשאבים](MODEL_COMPATIBILITY.md) · [ניתוב לפי תפקיד](docs/EXTENDING.md#agents-and-model-selection)
+
+**ספק חיצוני בתשלום.** בקשה חיצונית מורשית נשלחת מכלי בעלים נפרד בטרמינל. לאחר הגדרה פרטית של כתובת HTTPS, שם מודל, מפתח ותעריפי קלט ופלט, `.venv/bin/python -m scripts.external --max-usd 0.01 --max-output-tokens 256` מציגה את היעד ואת המטען המלא, עם תקרה של 0.01 דולר בדוגמה זו. רק אישור חד־פעמי של בעל המופע שולח את הבקשה. [הפעלה ואישור הוצאה](DEPLOYMENT.md#optional-owner-operations)
+
+### הגדרות שכדאי להכיר
+
+הערכים הבאים הם ברירות המחדל בקובץ הדוגמה של התקנה חדשה. עורכים שורת `KEY=value` אחת לכל משתנה ומפעילים מחדש את המופע לאחר סיום משימות פעילות. הגדרות ה־API, המודל והביצוע מפורטות במקורות שבטבלה. [כל המשתנים בקובץ הדוגמה](.env.example)
+
+| הגדרה | שימוש |
+|---|---|
+| `TASK_ACTIVE=2`, `TASK_QUEUED=8` | מספר המשימות שיכולות לרוץ במקביל ומספר הממתינות בתור. התחילו עם ערכים שמתאימים לזיכרון המארח. |
+| `TASK_TOKENS=24000`, `TASK_TIMEOUT_SECONDS=90`, `MODEL_TIMEOUT_SECONDS=60` | תקציב טוקנים למשימה, מגבלת זמן למשימה וזמן המתנה לקריאת מודל. לשערי הקבלה המתועדים יש תקציבים משלהם. |
+| `MODEL_LOCAL_MODELS`, `MODEL_LOCAL_CATALOG`, `MODEL_LOCAL_MAX_MEMORY_MIB` | מיפוי תג לתפקיד או בחירה מתוך קטלוג ששייך למפעיל. ההגדרות נוגעות למודלים שכבר זמינים בשרת ההיסק. [ניתוב ומגבלות](docs/EXTENDING.md#agents-and-model-selection) |
+| `MEMORY_EMBED_URL`, `MEMORY_EMBED_MODEL` | אופציונלי לחיפוש היברידי עם מודל הטמעה מקומי מותקן. חיפוש טקסט בסיסי זמין גם בלעדיו. [חיפוש בזיכרון](docs/KNOWLEDGE.md) |
+
+<a id="install-on-a-private-server"></a>
+<a id="server"></a>
+
+## Docker Compose ושרת פרטי
+
+**Compose עם Mock.** זהו מסלול חלופי להפעלה המקומית. נדרשים Docker עם תוסף Compose, פורט 8780 פנוי ו־`.env` עם שלושת המפתחות. לאחר `./scripts/setup` הקובץ כבר קיים. בהתקנת Compose חדשה אפשר ליצור אותו בלבד באמצעות `python3.12 -m scripts.config`. בנייה ראשונה דורשת תמונת בסיס ותלויות זמינות.
+
+```sh
+docker compose up --build -d --wait app
+docker compose ps
+docker compose exec -T app python -m scripts.check_server
+docker compose exec -T app python -m scripts.smoke
+```
+
+נכנסים לאותה כתובת עם המפתח של מופע Compose. עצירה באמצעות `docker compose stop app` והפעלה חוזרת באמצעות `docker compose up -d --wait app` שומרות את הנתונים בכרך `state` של אותו פרויקט Compose. כרך זה נפרד מ־`.data` המקומי. שינוי `RELAY_PORT` משנה את פורט המארח ב־Compose. [הפעלה, יומנים והעברת מצב](DEPLOYMENT.md)
+
+| פריסת מודל | איך מפעילים |
+|---|---|
+| Ollama ב־Compose | בוחרים פרופיל אחד, `cpu` או `gpu`. מכינים את תמונת השירות ואת המשקלים בכרך `weights`, בודקים מלאי עם `python3 -m scripts.model_admin list --profile cpu` ובוחרים תג עם `switch`. מפעילים את `app` ואת שירות המודל של אותו פרופיל. כתובת שרת ההיסק מנקודת המבט של מכולת האפליקציה היא `http://ollama:11434/v1`. [פקודות CPU ו־GPU לפי סדר](MODEL_COMPATIBILITY.md#stage-and-select-ollama-models) |
+| vLLM ב־Compose | מכינים NVIDIA ועותק מקומי מאומת של safetensors עם tokenizer ותבנית שיחה, מבצעים `model_admin stage` ו־`switch` ומפעילים את פרופיל `vllm`. [הכנת vLLM](MODEL_COMPATIBILITY.md#stage-and-select-vllm) |
+| שרת Ubuntu 24.04 עם systemd | מעמידים גרסה בדוקה בבעלות root ב־`/opt/relay`. משם `./scripts/server-install --dry-run --profile mock` מציגה את התוכנית. לאחר אישור מנהל שרת, `sudo ./scripts/server-install --apply --profile mock` מתקינה ומפעילה. לבדיקת הסטטוס משתמשים ב־`sudo systemctl status relay-workbench.service`. [מדריך השרת בעברית, כולל עצירה, אתחול ו־NVIDIA](SERVER_SETUP.md) |
+
+לדוגמה, ב־Compose עצמאי עם תמונת CPU מוכנה ותג המודל `qwen2.5:7b` שכבר נמצא בכרך `weights`, מסיימים משימות פעילות ועוברים למודל עם הפקודות הבאות. השתמשו בשם המדויק שמופיע ב־`list`. אחרי העלייה אפשר לבדוק היסק מורשה עם `docker compose exec -T app python -m scripts.check_server --inference`. עצירה מסודרת של הפרופיל נעשית עם `docker compose --profile cpu stop app ollama-cpu`.
+
+```sh
+docker compose --profile cpu up -d --pull never --wait ollama-cpu
+python3 -m scripts.model_admin list --profile cpu
+python3 -m scripts.model_admin switch --profile cpu --model qwen2.5:7b
+docker compose --profile cpu up -d --pull never --wait app ollama-cpu
+```
+
+לכניסה ממחשב אחר אפשר לפתוח מנהרת SSH בחשבון המורשה, להשאיר את הפקודה רצה ולפתוח בדפדפן המקומי `http://127.0.0.1:18780`. החליפו `user@server` בחשבון ובכתובת השרת שלכם. שירותי המודל נשארים ברשת הפרטית. [בדיקות גישה ופריסה פרטית](docs/SERVER_ACCEPTANCE.md)
+
+```sh
+ssh -N -L 127.0.0.1:18780:127.0.0.1:8780 user@server
+```
+
+<a id="engineering"></a>
+
+## הפעלת יישומים וכלי פיתוח
+
+ה־broker הוא תהליך מקומי נפרד שמבצע פעולות עבור Relay. בוחרים מסלול לפי סוג העבודה. פריסת Compose הרגילה מפעילה את ליבת המערכת. ההוראות כאן מחברות את ה־broker למופע **מקומי** של Relay דרך Unix socket.
+
+### יישום מנוהל עם מסד נתונים
+
+נדרשים Linux, משתמש רגיל, SQLite עם תמיכת STRICT, מנגנוני פיקוח תהליכים של Linux ומודל מקומי ליצירת התכנון. ה־broker במסלול הזה מפעיל יישום מתיאור מובנה. מסלול זה עצמאי מ־Docker. עבודה ממק אפשרית מול סביבת Linux מאושרת שבה Relay וה־broker רצים יחד. תצוגת היישום צריכה גישה ל־loopback של אותו מארח. [דרישות המארח והגישה](docs/MANAGED_APPLICATIONS.md#start-a-managed-application)
+
+פתחו טרמינל בשורש המאגר והפעילו את ה־broker בחזית.
+
+```sh
+umask 077
+relay_dir="$HOME/.relay-managed-apps"
+install -d -m 700 "$relay_dir"
+.venv/bin/python -m execution.broker --managed-apps-only \
+  --socket "$relay_dir/relay.sock" --root "$relay_dir/state"
+```
+
+לאחר הגדרת המודל המקומי ועצירת מופע Relay הקודם, פתחו טרמינל שני משורש המאגר והפעילו בו את Relay עם אותו שקע.
+
+```sh
+RELAY_EXECUTION_SOCKET="$HOME/.relay-managed-apps/relay.sock" ./scripts/start
+```
+
+1. בחרו פרויקט, פתחו **אפשרויות שיחה → בחירת מצב ביצוע ידני → יישום מנוהל** ובקשו למשל ״בנה יישום בעברית לניהול ציוד, עם שם פריט, כמות וחיפוש״.
+2. בכלי הפרויקט בחנו את המועמד ואת תוצאות הבדיקות. מנהל מאשר אימוץ של הגרסה והפעלתה. פתחו את קישור הגישה ובדקו את ההתנהגות כקורא וכעורך.
+3. בקשו שינוי באותה שיחה. בדקו את ההפרש מול הגרסה שאומצה. לפני אימוץ שינוי עוצרים את היישום הפעיל. ניתן לייצא ZIP ולהתקין את המהדורה עם מצב פרטי נפרד. [פעולות, אישורים והתקנת חבילה](docs/MANAGED_APPLICATIONS.md)
+
+### כתיבה ובדיקת קוד מריפו או מאתר
+
+לפיתוח תוכנה כללי נדרש ה־broker המלא, מודל מקומי התומך בפלט JSON, תמונת ביצוע מזוהה לפי `sha256` ומנוע OCI שאוכף את מגבלות המשאבים. במדריך קיימים מסלולי rootless Docker או Podman ב־Linux ו־Docker Desktop במק. במדריך המלא מפורטים בניית התמונה, שליפת המזהה, פקודת הפעלת ה־broker והחיבור ל־Relay. [הקמת סביבת הביצוע המלאה](docs/ENGINEERING.md#start-the-private-runtime)
+
+אם תמונת `relay-execution:phase2` כבר הוכנה לפי המדריך, אלה פקודות ההפעלה עם Docker. בטרמינל אחר מפעילים את Relay עם `RELAY_EXECUTION_SOCKET="$HOME/.relay-execution/relay.sock" ./scripts/start` ועם המודל המקומי שהוגדר קודם. בסיום עוצרים יישומים פעילים, את Relay ואז את ה־broker.
+
+```sh
+umask 077
+relay_dir="$HOME/.relay-execution"
+install -d -m 700 "$relay_dir"
+relay_image="$(docker image inspect --format '{{.Id}}' relay-execution:phase2)" && \
+  .venv/bin/python -m execution.broker --engine docker --image "$relay_image" \
+    --socket "$relay_dir/relay.sock" --root "$relay_dir/state"
+```
+
+| משימה | מסלול בממשק | מה בודקים בסוף |
+|---|---|---|
+| אתר או פרויקט חדש | שיחה במצב **Software engineering** עם דרישות התנהגות מפורשות. | תוצאות בנייה ובדיקות, בדיקת Chromium, ZIP ותצוגה מקומית לאתר סטטי. [פיתוח תוכנה](docs/ENGINEERING.md) |
+| תיקון פרויקט Python קיים | מייבאים מקור מנוהל ובוחרים **Repository engineering**. ניתן להגביל נתיבים מותרים לעריכה. | הכשל המקורי, הבדיקות הקבועות, ההפרש והחלטת המנהל על אימוץ או חזרה. [עבודה על ריפו](docs/REPOSITORY_ENGINEERING.md) |
+| פקודות פיתוח ותלויות | בכלי הפרויקט פותחים **Development environment**, בודקים את קובץ הנעילה ובוחרים פעולה נתמכת. | פלט build/test/lint, והתאמה לגיבוב של תלות שאושרה. [סביבות פיתוח](docs/DEVELOPMENT_ENVIRONMENTS.md) |
+
+<a id="automation"></a>
+
+## חיבורים, אוטומציות ומעבדת שיפור
+
+| רכיב | הפעלה | בקרה ותוצאה |
+|---|---|---|
+| מחקר, GitHub, שירות HTTP ו־MCP | מנהל פותח **Integrations** בפרויקט, בוחר חיבור, מגדיר יעד והרשאות, מזין אישורים אם נדרשים ומפעיל אותו. ב־MCP מבצעים גילוי ואז בוחרים את הכלים והסכמות שנבדקו. | בודקים יעד וארגומנטים לפני אישור פעולה. דוח מחקר שומר מקורות וציטוטים בספריית הפרויקט. [חיבורים](docs/INTEGRATIONS.md) · [הגדרת MCP](docs/MCP.md) |
+| מיומנות חוזרת | ב־**Skills** יוצרים טיוטה, מגדירים שלבים, קלטים ודוגמאות, בודקים ומפעילים את הגרסה המדויקת. | מפעיל יכול להריץ גרסה מאושרת בפרויקט. לוח זמנים יכול להצמיד את אותה גרסה. [מחזור החיים של מיומנות](docs/PROJECT_SKILLS.md) |
+| משימה מתוזמנת | ב־**Scheduled workflows** בוחרים פרויקט, הוראה, טריגר ואזור זמן כגון `Asia/Jerusalem`. מנהל בודק ומפעיל את ההגדרה ואת מתג התזמון הכללי. מופע חדש או משוחזר מתחיל עם שיגור כבוי. | משאירים את שירות Relay פעיל. בודקים מועד הריצה הבאה, היסטוריית צעדים והתראות. `RELAY_AUTOMATIONS_DISABLED=1` משהה שיגור ברמת המארח. [לוחות זמנים, אירועים וביטול](docs/AUTOMATIONS.md) |
+| מעבדת שיפור | המעבדה רצה ב־CLI נפרד. מתחילים ב־`.venv/bin/python -m lab --help`. לבדיקת תכנון וניתוב מקומית משתמשים בפקודה `.venv/bin/python -m lab --home "$lab_home" investigate` אחרי הגדרת `lab_home="$(mktemp -d)"` לניסוי זמני. תזמון ניסויים דורש `RELAY_LAB_OUTBOX` ו־worker נפרד. | למנהל אפשר להציג בדשבורד סיכום קריאה בלבד באמצעות `export-reviews` ו־`RELAY_LAB_REVIEW_FILE`. בדיקה, אישור שחרור וחזרה לגרסה קודמת מבוצעים בנפרד. [הפעלה וניסויים](docs/LAB.md) · [שיפור מבוקר](docs/GENERAL_IMPROVEMENT.md) |
+
+<a id="api"></a>
+
+## שימוש ב־API
+
+הממשק והלקוחות המקומיים משתמשים באותו API. `GET /healthz` בודק שהתהליך חי. `GET /api/readiness` בודק את המסד והמתזמן עם מפתח גישה. `GET /api/schema` מחזיר את סכמת OpenAPI העדכנית לאחר הזדהות. הדוגמה קוראת את המפתח המקומי בלי להדפיס אותו ומציגה רק את תפקיד המשתמש וספק המודל הפעיל.
+
+```sh
+.venv/bin/python - <<'PY'
+import os
+import httpx
+from scripts.config import load_env
+
+load_env()
+with httpx.Client(base_url="http://127.0.0.1:8780", trust_env=False, timeout=5,
+                  headers={"Authorization": "Bearer " + os.environ["OPERATOR_TOKEN"]}) as client:
+    session = client.get("/api/session").raise_for_status().json()
+    print(session["role"], session["models"]["provider"])
+PY
+```
+
+בהתקנה ראשונה הפלט הצפוי הוא `operator mock`. לשיחה תכנותית יוצרים פרויקט ב־`POST /api/projects`, פותחים שיחה ב־`POST /api/projects/{project}/conversations` ושולחים בקשה ל־`POST /api/projects/{project}/conversations/{conversation}/messages`. שומרים את מזהה הריצה שהוחזר ועוקבים אחר `/runs/{id}` ו־`/runs/{id}/events` תחת אותה שיחה. מסלול המשימות הוותיק זמין גם ב־`/api/tasks`. [נקודות קצה, הרשאות ודוגמת לקוח](docs/EXTENDING.md#api-entry-points)
+
+<a id="checks"></a>
+
+## בדיקות ופתרון תקלות
+
+| מה רואים | איך בודקים ומה עושים |
+|---|---|
+| כתובת הדפדפן לא נפתחת | בדקו שהטרמינל של `scripts/start` עדיין רץ, או ש־`docker compose ps` מציג `app` בריא. נסו `curl --fail http://127.0.0.1:8780/healthz`. שגיאת פורט תפוס מצריכה לבדוק אם כבר פועל מופע אחר. |
+| המפתח נדחה או הפעולה מחזירה 403 | ודאו שזהו הערך מהמפתח של המופע שאליו התחברתם. למשימות נדרש מפעיל, ולאישורי אימוץ וניהול נדרש מנהל. אם קובץ ההגדרות פתוח מדי, `./scripts/setup` מחזירה הרשאות בעלים ושומרת את המפתחות התקינים הקיימים. |
+| התשובה מסומנת Mock אחרי שינוי תצורה | בדקו את `/api/session` בדוגמה למעלה, משתני `MODEL_*` שיוצאו בטרמינל ואת קובץ `.env` של המופע הפעיל. הפעילו מחדש את התהליך. ב־Compose יש לעדכן את תצורת השירות עם `docker compose up -d --wait app`. |
+| `endpoint_unavailable` או `model_missing` | במבחן ה־CRM בדקו את שרת Ollama, הפורט והתג המדויק ב־`ollama list`. בתוך מכולה `127.0.0.1` הוא המכולה עצמה. שער ה־CRM פונה ל־Ollama ב־loopback של המארח שעליו השער רץ. |
+| כלי פיתוח חסרים או `broker_unavailable` | ודאו שה־broker רץ, ששני התהליכים באותו חשבון וש־`RELAY_EXECUTION_SOCKET` ב־Relay תואם לנתיב `--socket` של ה־broker. בדקו שהפרופיל שנבחר תומך בסוג העבודה ושהמארח אוכף את דרישות הבידוד שלו. |
+| HTTP 429 או 503 | 429 יכול לציין תור מלא או מגבלת קצב. בדקו עומס והמתינו לפני ניסיון נוסף. ב־503 בדקו מוכנות, מקום פנוי ואת הרכיב המדווח. יומני השרת זמינים בטרמינל, ב־`docker compose logs --tail 80 app` או ב־`journalctl -u relay-workbench.service`. |
+
+**בדיקות למפתח.** להרצת חבילת האופליין משורש המאגר משתמשים בפקודות הבאות. בדיקת דפדפן ממשית דורשת גם Node 20 ומעלה, Chromium וגרסאות Playwright המקובעות במאגר. הוראות ההתקנה וההרצה של בדיקות הדפדפן, המכולות והמודלים מופיעות במדריך הבדיקות. [כל מסלולי הבדיקה](TESTING.md) · [בדיקות דפדפן](TESTING.md#repeatable-chrome-e2e)
+
+```sh
+.venv/bin/python -m scripts.test_offline unit
+.venv/bin/python -m scripts.test_offline integration
+```
+
+**בדיקת מוכנות ל־CRM בלי להפעיל מודל.** על מארח היעד השתמשו בתג המותקן ובנתיב ל־`playwright-cli` המקובע. הדוגמה משתמשת בכלי שב־PATH ושומרת דוח בתיקייה פרטית חדשה.
+
+```sh
+run_dir="$(mktemp -d)"
+.venv/bin/python -m scripts.accept_managed_crm --preflight --attempts 1 \
+  --model qwen2.5:7b --endpoint http://127.0.0.1:11434/v1 \
+  --cli playwright-cli --output "$run_dir/readiness.json"
+```
+
+`READY` פירושו שהתנאים לניסיון מורשה התקיימו. `BLOCKED` מפנה אל `readiness.blockers` בקבלה. אימות יצירת CRM מחייב ניסיון נפרד בהסכמת המפעיל, עם אותו digest, שתי בקשות בעברית ובדיקה עצמאית של התוצרים. בנקודת הבדיקה המתועדת פעלו דפדפן ושירות אמיתי עם תכנון מתוסרט. שער המודל האמיתי נחסם לפני שיגור משום ש־Ollama לא ענה ביעד שנבחר. המארח שנבדק היה Linux x86_64. יש תצורה מתועדת ל־macOS ולהיסק מקומי ב־Apple Silicon, ובדיקות נפרדות נדרשות לחומרת היעד. [פקודת הניסיון המורשה](docs/MODEL_EVALUATION.md#reproduce-a-managed-crm-acceptance-profile) · [תוצאות הבדיקות והקבלות](docs/NEXT_ITERATION_STATUS.md)
+
+<a id="repository-map"></a>
+<a id="reference"></a>
+
+## נתונים, גיבוי ומפת התיעוד
+
+מופע מקומי שומר את ההגדרות והמפתחות ב־`.env` ואת מסד הנתונים וקובצי העבודה ב־`DATA_DIR`. ה־broker שומר יישומים, רשומות ומקור מנוהל בתיקיית `--root` משלו. למעבדה יש `--home` נפרד. מריצים תהליך Relay אחד לכל ספריית נתונים. לפני העברה או שדרוג עוצרים שיגור ועבודות פעילות, עוצרים את השירותים הרלוונטיים, יוצרים גיבוי ובודקים שחזור ליעד חדש. כאשר יש broker נדרשת נקודת שחזור משותפת לו ולליבה. מפתחות, כספת אישורים, משקלים ותמונות ביצוע דורשים שמירה או הכנה נפרדת. [גיבוי ושחזור לפי תצורה](BACKUP_AND_RECOVERY.md) · [העברה וחזרה לגרסה קודמת](MIGRATION_GUIDE.md) · [התאוששות מאסון](DISASTER_RECOVERY.md)
+
+לדוגמה, כדי לגבות ליבה מקומית עם `DATA_DIR=.data`, סיימו את המשימות ועצרו את Relay. בחרו תיקיית יעד פרטית חדשה, רצוי על אמצעי אחסון עצמאי, והריצו את שתי הפקודות. כלי השחזור מיועד ליעד חדש. לשרת Compose, למופע עם broker ולמעבדה יש פקודות ייעודיות במדריך הגיבוי.
+
+```sh
+umask 077
+snapshot="$HOME/relay-backups/relay-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$HOME/relay-backups"
+.venv/bin/python -m scripts.archive backup .data "$snapshot"
+.venv/bin/python -m scripts.archive verify "$snapshot"
+```
+
+| נושא | היכן נמצא המימוש | תיעוד |
+|---|---|---|
+| ממשק, API, תכנון והרשאות | `frontend/`, `backend/`, `orchestration/`, `agents/`, `security/` | [ארכיטקטורה](ARCHITECTURE.md) · [API והרחבות](docs/EXTENDING.md) · [אבטחה](SECURITY.md) |
+| מודלים, תקציבים ומדידה | `models/`, `monitoring/`, `scripts/model_admin.py` | [תאימות מודלים](MODEL_COMPATIBILITY.md) · [חומרה](HARDWARE_REQUIREMENTS.md) · [מדדי איכות וקיבולת](BENCHMARK_GUIDE.md) |
+| כלים, בידוד ואחסון | `execution/`, `tools/`, `memory/` | [גבולות האמון](docs/THREAT_MODEL.md) · [סביבת ביצוע](docs/ENGINEERING.md) · [ידע פרויקט](docs/KNOWLEDGE.md) |
+| חיבורים, תזמון וניסויים | `integrations/`, `automation/`, `lab/` | [חיבורים](docs/INTEGRATIONS.md) · [תזמונים](docs/AUTOMATIONS.md) · [מעבדה](docs/LAB.md) |
+| התקנה ותפעול | `scripts/`, `compose.yaml`, `infrastructure/` | [מדריך תפעול](DEPLOYMENT.md) · [התקנת שרת](SERVER_SETUP.md) · [בדיקות קבלה למארח](docs/SERVER_ACCEPTANCE.md) |
+| מצב ופיתוח עתידי | `tests/`, `docs/validation/` | [מצב המערכת](STATUS.md) · [חזון](VISION.md) · [מפת דרכים](ROADMAP.md) · [משימות פתוחות](TASKS.md) · [החלטות](DECISIONS.md) · [ביקורת](AUDIT_REPORT.md) |
