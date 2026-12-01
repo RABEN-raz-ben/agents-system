@@ -63,6 +63,7 @@ async page => {
   for(const key of [FIXTURE_OPERATOR_KEY,FIXTURE_VIEWER_KEY]){
     const count = calls.length;
     await shell.account("Sign out");await signIn(key);
+    await panel("Recent project work").getByRole("heading", {name:"Tasks", exact:true}).waitFor();
     ensure(!await button("Laboratory").count() && !await button("Open laboratory dashboard").count() && calls.length===count,
       "Non-administrator queried the lab dashboard");
     const response=await page.request.get(new URL("/api/lab/dashboard",page.url()).href,{headers:{Authorization:"Bearer "+key}});
