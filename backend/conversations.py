@@ -66,7 +66,7 @@ async def send_message(request: Request, project: Project, conversation: RunID, 
             raise ExecutionError("capability_denied", "The configured broker does not support this conversation mode")
     return await request.app.state.conversation_runs.submit(
         project, conversation, message.prompt, mode=message.mode, actor=request.state.role,
-        editable_paths=message.editable_paths)
+        editable_paths=message.editable_paths, replies=[reply.model_dump() for reply in message.replies])
 
 
 @router.get(_RUN)

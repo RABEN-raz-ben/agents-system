@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 
@@ -199,11 +200,14 @@ class ConversationStore:
         boundary = 2**63 - 1 if before is None else _cursor(before) - 1
         with self._store._lock:
             data = self._conversation(project, conversation)
-            messages = [dict(row) for row in self._db.execute("""
-                SELECT id, role, content, run_id, created_at FROM conversation_messages
+            messages = [decoded(row, "replies") for row in self._db.execute("""
+                SELECT id, role, content, run_id, created_at, replies FROM conversation_messages
                 WHERE conversation=? AND id<=? ORDER BY id DESC LIMIT ?
             """, (conversation, boundary, limit + 1))]
             messages, overflow = messages[:limit], len(messages) > limit
+            for message in messages:
+                if message["replies"] is None:
+                    del message["replies"]
             data["messages"] = list(reversed(messages))
             data["next_cursor"] = messages[-1]["id"] if overflow else None
             ids = tuple(dict.fromkeys(message["run_id"] for message in messages))
@@ -239,7 +243,7 @@ class ConversationStore:
         """Return a bounded prefix snapshot ordered before the current user turn."""
         with self._store._lock:
             rows = [dict(row) for row in self._db.execute("""
-                SELECT role,content FROM conversation_messages WHERE conversation=?
+                SELECT role,content,replies FROM conversation_messages WHERE conversation=?
                 AND id < (SELECT id FROM conversation_messages WHERE conversation=? AND run_id=? AND role='user')
                 ORDER BY id DESC LIMIT ?
             """, (conversation, conversation, run_id, max_messages))]
@@ -247,7 +251,11 @@ class ConversationStore:
         for row in rows:
             if max_chars <= 0:
                 break
-            excerpt = row["content"][:min(max_chars, 1600)]
+            text = row["content"]
+            if row["replies"]:
+                comments = [item["comment"] for item in json.loads(row["replies"]) if item["comment"].strip()]
+                text = "\n".join(filter(None, [text, *comments]))
+            excerpt = text[:min(max_chars, 1600)]
             selected.append({"role": row["role"], "content": excerpt})
             max_chars -= len(excerpt)
         return list(reversed(selected))
@@ -277,9 +285,28 @@ class ConversationStore:
             "UPDATE projects SET updated_at=? WHERE id=(SELECT project FROM conversations WHERE id=?)",
             (timestamp, conversation))
 
-    def create_run(self, project, conversation, prompt, mode, max_tokens, *, actor, engineering=False, plan=None):
+    def create_run(self, project, conversation, prompt, mode, max_tokens, *, actor, engineering=False, plan=None,
+                   replies=None):
         expire_review(self, project, conversation)
-        prompt = text_field(prompt, "prompt", 64_000)
+        if not replies or prompt:
+            text_field(prompt, "prompt", 64_000)
+        encoded_replies = None
+        if replies:
+            if not isinstance(replies, list) or len(replies) > 8:
+                raise ValueError("A message can include up to 8 excerpt replies")
+            total = 0
+            for pair in replies:
+                if not isinstance(pair, dict) or set(pair) != {"quote", "comment"}:
+                    raise ValueError("Each reply needs a quote and a comment field")
+                for name, value in pair.items():
+                    if not isinstance(value, str) or len(value) > 4000 or "\x00" in value:
+                        raise ValueError("Invalid excerpt reply text")
+                    if not value.strip() and (name == "quote" or not prompt.strip()):
+                        raise ValueError("Add a comment to each excerpt or write a message")
+                    total += len(value)
+            if total > 16000:
+                raise ValueError("Excerpt replies exceed 16000 characters")
+            encoded_replies = packed(replies, maximum=98_304)
         if mode not in MODES:
             raise ValueError("Unknown execution mode")
         run_id, timestamp = uuid.uuid4().hex, now()
@@ -296,9 +323,9 @@ class ConversationStore:
             if engineering:
                 self._db.execute("INSERT INTO engineering_conversation_runs VALUES(?)", (run_id,))
             self._db.execute("""
-                INSERT INTO conversation_messages(conversation,run_id,role,content,created_at)
-                VALUES(?,?,'user',?,?)
-            """, (conversation, run_id, prompt, timestamp))
+                INSERT INTO conversation_messages(conversation,run_id,role,content,created_at,replies)
+                VALUES(?,?,'user',?,?,?)
+            """, (conversation, run_id, prompt, timestamp, encoded_replies))
             self._touch(conversation, timestamp)
             self._event(run_id, "run.status", {"status": "queued"})
             action = "engineering.submit" if engineering else "conversation.submit"
@@ -308,11 +335,11 @@ class ConversationStore:
             self._store._audit(actor, action, {"project": project, "conversation": conversation, "id": run_id})
             return self._run(project, conversation, run_id)
 
-    def run_prompt(self, conversation, run_id):
+    def run_message(self, conversation, run_id):
         with self._store._lock:
             return decoded(self._db.execute("""
-                SELECT content FROM conversation_messages WHERE conversation=? AND run_id=? AND role='user'
-            """, (conversation, run_id)).fetchone())["content"]
+                SELECT content,replies FROM conversation_messages WHERE conversation=? AND run_id=? AND role='user'
+            """, (conversation, run_id)).fetchone(), "replies")
 
     def resume(self, project, conversation, run_id, *, actor):
         with self._store._write():

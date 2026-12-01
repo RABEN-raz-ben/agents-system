@@ -6,8 +6,9 @@ import { projectInstructions, repositoryProgress, repositoryReview } from "./rep
 import { developmentEnvironment } from "./development.js";
 import { managedApplication } from "./application.js";
 import { renderChatAnswer } from "./chat-sources.js";
-import { chatError, researchPlan, updateWebReview, webActivity } from "./chat-research.js";
 import { historyEntries } from "./chat-history.js";
+import { quotedPassage, replyCards, selectionReply } from "./chat-quotes.js";
+import { chatError, researchPlan, updateWebReview, webActivity } from "./chat-research.js";
 
 const active = (run) => ["queued", "running"].includes(run?.status);
 const route = (part) => encodeURIComponent(part);
@@ -370,11 +371,16 @@ export function conversationsPage(
       ),
     });
     draft.value = draftState.text;
-    draft.addEventListener("input", () => {
-      draftState.text = draft.value;
+    const replies = draftState.replies ??= [];
+    function saveDraft() {
       drafts.set(id, draftState);
       updateControls();
+    }
+    draft.addEventListener("input", () => {
+      draftState.text = draft.value;
+      saveDraft();
     });
+    const replyEditor = replyCards(replies, draft, t, notify, saveDraft);
     const suggestions = [
       [t("Plan a task", "תכנון משימה"),
         t("Help me break this task into steps: ", "עזור לי לחלק את המשימה הבאה לשלבים: "),
@@ -468,6 +474,7 @@ export function conversationsPage(
     );
     const scroller = el("div", { class: "chat-scroll" },
       el("div", { class: "chat-column" }, titleSlot ? null : title, older, messages));
+    selectionReply(scroller, request.signal, t, replyEditor.add, notify);
     const jumpLabel = t("Jump to latest message", "מעבר להודעה האחרונה");
     const jump = el("button", {type:"button", class:"jump-latest", hidden:true, "aria-label":jumpLabel,
       title:jumpLabel, onclick:() => {
@@ -519,7 +526,11 @@ export function conversationsPage(
           const assistant = message.role === "assistant";
           node = el("li", {class:"message " + (assistant ? "assistant-message" : "user-message")},
             el("strong", {}, assistant ? "Relay" : t("You", "אתם")),
-            assistant ? renderChatAnswer(message.content, allRuns.get(message.run_id)?.web_sources, t) : el("div", {class:"message-text", dir:"auto"}, message.content));
+            !assistant && message.replies ? message.replies.map(({quote, comment}) =>
+              el("div", {class:"message-reply"}, quotedPassage(quote, t),
+                comment && el("div", {class:"message-quote-comment", dir:"auto"}, comment))) : null,
+            assistant ? renderChatAnswer(message.content, allRuns.get(message.run_id)?.web_sources, t) : message.content &&
+              el("div", {class:"message-text", dir:"auto"}, message.content));
           if (animate && message.id > lastMessageId) {
             node.classList.add("new-message");
             node.addEventListener("animationend", () => node.classList.remove("new-message"), {once:true});
@@ -555,7 +566,8 @@ export function conversationsPage(
       const latest = conversation.runs.at(-1);
       const panel = runPanels.get(latest?.id);
       const busy = active(panel?.record ?? latest);
-      send.disabled = pending || busy || !draft.value.trim();
+      const completeReplies = replies.length > 0 && replies.every(reply => reply.comment.trim());
+      send.disabled = pending || busy || (!draft.value.trim() && !completeReplies);
       send.hidden = busy;
       mode.disabled = pending || busy;
       modeLabel.disabled = optionsToggle.disabled = pending || busy;
@@ -627,7 +639,6 @@ export function conversationsPage(
         if (!isSessionCurrent()) return null;
       }
       const result = await api(url + "/messages", "POST", payload);
-      if (draftState.text === payload.prompt) draftState.text = "";
       return result;
     }
 
@@ -636,8 +647,25 @@ export function conversationsPage(
       {
         class: "form conversation-composer",
         onsubmit: safe(async () => {
-          const prompt = draft.value;
-          if (pending || send.disabled || !prompt.trim()) return;
+          const typedText = draft.value;
+          const prompt = typedText.trim() ? typedText : "";
+          if (pending || send.disabled) return;
+          const originalReplies = replies.slice();
+          const submitted = replies.map(({quote, comment}) => ({quote, comment}));
+          const total = submitted.reduce((n, reply) => n + Array.from(reply.quote).length + Array.from(reply.comment).length, 0);
+          if (total > 16000)
+            throw Error(t("Shorten the passages or replies to fit 16,000 characters.", "יש לקצר את הקטעים או התגובות לעד 16,000 תווים יחד."));
+          function acknowledge() {
+            if (draftState.text === typedText) draftState.text = "";
+            originalReplies.forEach((reply, index) => {
+              const position = replies.indexOf(reply);
+              if (position >= 0 && reply.comment === submitted[index].comment) replies.splice(position, 1);
+            });
+            if (visible()) {
+              draft.value = draftState.text;
+              replyEditor.render();
+            }
+          }
           const editablePaths = paths.value.split("\n").map((path) => path.trim()).filter(Boolean);
           if (mode.value === "repository" && editablePaths.length > 24)
             throw Error(t("Choose up to 24 paths.", "אפשר לבחור עד 24 נתיבים."));
@@ -648,13 +676,16 @@ export function conversationsPage(
           const originalId = id;
           const submission = postMessage({
             prompt, mode: mode.value,
+            ...(submitted.length ? {replies:submitted} : {}),
             ...(mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
+          }).then(result => {
+            if (result) acknowledge();
+            return result;
           });
           sending.set(originalId, submission);
           try {
             const result = await submission;
             if (!visible() || !result) return;
-            draft.value = draftState.text;
             await refreshConversation();
             if (visible()) runPanels.get(result.id)?.watch(result);
           } catch (error) {
@@ -668,9 +699,12 @@ export function conversationsPage(
               await refreshConversation();
               if (!visible()) return;
               const accepted = conversation.messages.find(message => message.id > lastId &&
-                message.role === "user" && message.content === prompt);
+                message.role === "user" && message.content === prompt &&
+                (message.replies?.length ?? 0) === submitted.length &&
+                submitted.every((reply, index) => reply.quote === message.replies[index].quote &&
+                  reply.comment === message.replies[index].comment));
               if (accepted) {
-                if (draft.value === prompt) draft.value = draftState.text = "";
+                acknowledge();
                 sendError.hidden = true;
                 runPanels.get(accepted.run_id)?.watch();
               }
@@ -684,7 +718,7 @@ export function conversationsPage(
           }
         }),
       },
-      draft,
+      replyEditor.list, draft,
       el("div", { class: "chat-compose-controls" }, optionsGroup, sendingStatus, send, stop),
       session.features?.repository ? repositoryOptions : null,
     );

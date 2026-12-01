@@ -59,8 +59,14 @@ class ConversationCreate(Input):
     title: ConversationTitle
 
 
+class ExcerptReply(Input):
+    quote: Annotated[str, Field(min_length=1, max_length=4000)]
+    comment: Annotated[str, Field(max_length=4000)]
+
+
 class ConversationMessage(Input):
-    prompt: Annotated[str, Field(min_length=1, max_length=4000)]
+    prompt: Annotated[str, Field(max_length=4000)]
+    replies: list[ExcerptReply] = Field(default_factory=list, max_length=8)
     mode: Literal["auto", "direct", "specialist", "multi_agent", "workflow", "engineering", "repository", "application", "skill"] = "auto"
     editable_paths: list[Annotated[str, Field(min_length=1, max_length=180)]] | None = Field(
         default=None, min_length=1, max_length=24)

@@ -42,6 +42,7 @@ def main():
     parser.add_argument("--browser-executable", help="Installed Google Chrome or Chromium executable")
     parser.add_argument("--mobile-screenshot", type=Path, help="Optional 390px Hebrew code conversation screenshot")
     parser.add_argument("--code-screenshot", type=Path, help="Optional Hebrew chat with a synthetic Markdown answer")
+    parser.add_argument("--quote-screenshot", type=Path, help="Optional Hebrew chat with a quote attached to a draft")
     parser.add_argument("--home-screenshot", type=Path, help="Optional Hebrew chat welcome screenshot")
     parser.add_argument("--plan-screenshot", type=Path, help="Optional expanded Hebrew execution plan screenshot")
     parser.add_argument("--plan-mobile-screenshot", type=Path, help="Optional Hebrew execution plan screenshot at 390px")
@@ -52,7 +53,7 @@ def main():
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
-    parser.add_argument("--flow", choices=("all", "dashboards", "chat", "chat-research", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
+    parser.add_argument("--flow", choices=("all", "dashboards", "chat", "chat-markdown", "chat-research", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
                         help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
@@ -66,7 +67,7 @@ def main():
     browser = next((path for name in candidates if (path := shutil.which(name))), None)
     if not browser:
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
-    for target in (args.mobile_screenshot, args.code_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
+    for target in (args.mobile_screenshot, args.code_screenshot, args.quote_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
                    args.workspace_screenshot, args.application_screenshot, args.plan_screenshot, args.plan_mobile_screenshot, args.chat_sources_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -312,14 +313,20 @@ def main():
             print("Chrome E2E passed: bilingual execution plan, recorded steps, independent verification, keyboard "
                   "disclosures, per-turn history and mobile light/dark layouts (synthetic saved-run responses).")
 
+        def verify_markdown():
+            verify_flow("chat-markdown.js", "RELAY_CHAT_MARKDOWN_PASS", FIXTURE_ROLE_KEY=key,
+                        FIXTURE_MOBILE_SCREENSHOT_PATH=str(args.mobile_screenshot.resolve()) if args.mobile_screenshot else None,
+                        FIXTURE_QUOTE_SCREENSHOT_PATH=str(args.quote_screenshot.resolve()) if args.quote_screenshot else None,
+                        FIXTURE_CODE_SCREENSHOT_PATH=str(args.code_screenshot.resolve()) if args.code_screenshot else None)
+            print("Chrome E2E passed: Markdown, keyboard and touch selection, and multiple quoted replies "
+                  "through retry and saved conversation history.")
+
         def verify_chat():
             verify_flow("chat-shell.js", "RELAY_CHAT_SHELL_PASS", FIXTURE_ROLE_KEY=key,
                         FIXTURE_HOME_SCREENSHOT_PATH=str(args.home_screenshot.resolve()) if args.home_screenshot else None)
             verify_flow("chat-history.js", "RELAY_CHAT_HISTORY_PASS", FIXTURE_ROLE_KEY=key)
             verify_plan()
-            verify_flow("chat-markdown.js", "RELAY_CHAT_MARKDOWN_PASS", FIXTURE_ROLE_KEY=key,
-                        FIXTURE_MOBILE_SCREENSHOT_PATH=str(args.mobile_screenshot.resolve()) if args.mobile_screenshot else None,
-                        FIXTURE_CODE_SCREENSHOT_PATH=str(args.code_screenshot.resolve()) if args.code_screenshot else None)
+            verify_markdown()
             print("Chrome E2E passed: chat-first entry, accessible motion, keyboard navigation, clipboard, "
                   "safe code rendering from a fixture answer, themes, multiline draft "
                   "and first-send recovery (real API, injected 503 and Mock inference).")
@@ -334,6 +341,9 @@ def main():
                 return
             if args.flow == "chat":
                 verify_chat()
+                return
+            if args.flow == "chat-markdown":
+                verify_markdown()
                 return
             if args.flow == "appearance":
                 verify_flow("appearance.js", "RELAY_APPEARANCE_PASS", FIXTURE_ROLE_KEY=key)

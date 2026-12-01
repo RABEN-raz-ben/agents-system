@@ -9,7 +9,7 @@ from pydantic import Field, ValidationError
 
 from execution.protocol import Candidate, ExecutionError, SourceEdit, Strict, source_path
 from models.routing import RouteRequest
-from orchestration.goals import Criterion, read_object
+from orchestration.goals import EXCERPT_INSTRUCTIONS, Criterion, read_object
 from orchestration.planning import InvalidTask
 from orchestration.repository_agent import development_summary
 from orchestration.reports import InvalidReport
@@ -164,6 +164,8 @@ class EngineeringRun:
         return reply.text
 
     async def _model(self, step, system, data, schema, maximum, budget, emit, *, validate, single_path=None):
+        if data.get("replies"):
+            system += "\n" + EXCERPT_INSTRUCTIONS
         payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         for attempt in range(1, 4):
             text = await self._generate(step, system, payload, maximum, budget, emit, attempt,
@@ -237,7 +239,7 @@ class EngineeringRun:
                 **({"development": development} if development else {}),
                 "symbols": workspace.get("symbols", [])[:16], "dependencies": workspace.get("dependencies", [])[:4]}
 
-    async def _implementation(self, step, goal, design, workspace, budget, emit, *, previous=None, failure=None):
+    async def _implementation(self, step, goal, design, workspace, budget, emit, *, previous=None, failure=None, replies=None):
         browser = design["browser"]
         required = set(design.get("source_files", []))
         if browser["server"] != "static":
@@ -252,6 +254,8 @@ class EngineeringRun:
         data = {"requirements": goal, "design": design,
                 "required_source_files": sorted(required),
                 "workspace": self._model_workspace(workspace, excerpts=previous is None)}
+        if replies is not None:
+            data["replies"] = replies
         if previous is not None:
             data.update(candidate_files=[{k: row[k] for k in ("path", "content")} for row in previous],
                         failure_evidence=failure)
@@ -312,13 +316,14 @@ class EngineeringRun:
                                       "browser": result.get("browser"), "error": result.get("error")})
         return result
 
-    async def execute_step(self, step, *, plan, goal, context, prior, budget, project, run_id, emit, memory=None):
+    async def execute_step(self, step, *, plan, goal, context, prior, budget, project, run_id, emit, memory=None, replies=None):
         if step.id == "design":
             workspace = await self.broker.call(project, "engineering.inspect")
             history = [{"role": item["role"], "content": item["content"][:450]} for item in context[-4:]]
             older = next((item["content"] for item in context if item["role"] == "compacted"), None)
             proposal = await self._model(step, _DESIGN, {
                 "requirements": goal, "earlier_conversation": history,
+                **({"replies": replies} if replies else {}),
                 "workspace": self._model_workspace(workspace, excerpts=False),
                 **({"older_conversation_extracts": older} if older else {}),
                 **({"project_evidence": memory["items"]} if memory else {}),
@@ -328,7 +333,7 @@ class EngineeringRun:
             return dict(result, consulted_memory=memory) if memory else result
         design, workspace = prior["design"]["design"], prior["design"]["workspace"]
         if step.id == "implementation":
-            edits = await self._implementation(step, goal, design, workspace, budget, emit)
+            edits = await self._implementation(step, goal, design, workspace, budget, emit, replies=replies)
             emit("engineering.proposed", {"node_id": step.id, "files": len(edits)})
             return {"edits": edits}
         if step.id == "verification":
@@ -345,7 +350,7 @@ class EngineeringRun:
                         evidence["repair_hint"] = "Check that the entry file stays running and listens on 127.0.0.1:4173 when executed directly."
                     failure = json.dumps(evidence, ensure_ascii=False)[-5000:]
                     edits = await self._implementation(step, goal, design, workspace, budget, emit,
-                                                       previous=edits, failure=failure)
+                                                       previous=edits, failure=failure, replies=replies)
             raise ExecutionError("checks_failed", "Sandbox verification failed after bounded corrections")
         verified = prior["verification"]
         evidence = verified["evidence"]

@@ -51,6 +51,8 @@ Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the genera
 
 Send a message in the default project or choose another project in the sidebar. The first message names the conversation. Enter sends and Shift+Enter starts a new line. New chat opens a draft. Reopen a thread from its project history to continue. Long histories include a filter for loaded conversations and dates for repeated titles. Drafts stay available while you navigate within the signed-in session.
 
+Select a passage in a Relay answer and choose **Reply to selection** (תגובה לקטע). Type your comment under the quote, then select another passage to add its own comment. You can edit or remove each one independently. Use the general message box for anything that applies to the whole answer, or send just your comments. Relay saves the quotes, their comments and the general message together. [Hebrew example](docs/chat-quote-he.png)
+
 Automatic mode answers simple questions directly and assigns focused tasks such as “נתח את הנתונים” to a matching specialist without a planning call. It can split distinct assignments between specialists or run ordered actions such as “סקור את הקוד ואז בדוק את התיקון” in sequence. The effective plan fits the available roles and token budget. The + button opens Chat options to select a specialist or a multi-step workflow. Starter prompts can be edited before sending. Live status and Stop are available while Relay works. A completed turn appears when the server saves the answer. Answers support formatted Markdown, including lists, tables and highlighted code. Code blocks keep their original indentation, use left-to-right layout, and have a copy button.
 
 Each **Execution plan** appears between your message and Relay’s reply. It opens while Relay works and collapses when the reply is ready, showing the run outcome and verification status. Reopen any turn’s plan to inspect its steps and expand **Verification** to see which checks passed, failed or still need review. The screenshots show a synthetic saved run in the Hebrew interface. [Desktop](docs/chat-plan-he.png) · [Phone](docs/chat-plan-mobile-he.png)
@@ -86,6 +88,7 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | lab | Separate evaluation ledger, benchmark fixtures, improvement proposals, isolated worktrees and review-bound releases |
 | frontend/app.js, frontend/shell.js | Session, bilingual navigation, appearance, task desk and agent directory |
 | frontend/conversations.js, frontend/chat.css | First message, project history, drafts, transcript, run stream and composer |
+| frontend/chat-quotes.js | Selection action, editable replies to individual passages and quote rendering |
 | frontend/message-format.js, scripts/ui-format | Safe Markdown DOM rendering and reproducible offline syntax-highlighting bundle |
 | frontend/workspace.js, frontend | Project overview and individual tool screens |
 | infrastructure/host, scripts/server-install, scripts/server_host.py | Ubuntu installer and systemd lifecycle |

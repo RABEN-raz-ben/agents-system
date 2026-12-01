@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from memory.store import (SCHEMA, CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, INTEGRATION_SCHEMA,
-                          KNOWLEDGE_SCHEMA, AUTOMATION_SCHEMA, Store, check_schema)
+                          KNOWLEDGE_SCHEMA, AUTOMATION_SCHEMA, SCHEMA_VERSION, Store, check_schema)
 
 
 class CapabilityMigrationTests(unittest.TestCase):
@@ -30,11 +30,11 @@ class CapabilityMigrationTests(unittest.TestCase):
                 Store(path, allow_schema_upgrade=False)
             snapshot = Path(d) / "staged.sqlite"
             with closing(Store(path)) as current:
-                self.assertEqual(check_schema(current._db), 7)
+                self.assertEqual(check_schema(current._db), SCHEMA_VERSION)
                 self.assertEqual(current.conversations.project("legacy")["title"], "Durable project")
                 current.backup(snapshot)
             with closing(Store(snapshot, allow_schema_upgrade=False)) as restored:
-                self.assertEqual(check_schema(restored._db), 7)
+                self.assertEqual(check_schema(restored._db), SCHEMA_VERSION)
                 self.assertEqual(restored.conversations.project("legacy")["title"], "Durable project")
                 for table in ("reviewed_skills", "skill_run_receipts", "integration_action_keys"):
                     self.assertEqual(restored._db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)

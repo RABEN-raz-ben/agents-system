@@ -138,5 +138,178 @@ async (page) => {
     document.documentElement.scrollWidth <= innerWidth && pre.scrollWidth > pre.clientWidth &&
     ["auto", "scroll"].includes(getComputedStyle(pre).overflowX)),
     "A long code line overflowed the mobile page or became inaccessible");
+
+  // The native selection crosses rendered emphasis. Only the selected words belong in the quote.
+  await page.setViewportSize({width: 1440, height: 900});
+  answer = formatted;
+  await reopen();
+  const action = button("תגובה לקטע");
+  const preview = page.locator(".chat-quote-preview");
+  const followUp = "אשמח לדוגמה קצרה שאפשר להריץ.";
+  const firstComment = "מה קורה אם הרשימה ריקה?";
+  const secondComment = "איך קיבלת את המספר הזה?";
+  const extraLine = "אפשר להראות את החישוב?";
+  const comments = preview.locator(".chat-quote-comment");
+  const quotedTexts = preview.locator(".chat-quote-text");
+  await message.fill(followUp);
+  await body.locator("strong").first().dblclick();
+  await action.waitFor();
+  await page.keyboard.press("Escape");
+  await action.waitFor({state: "hidden"});
+  ensure(!await preview.count() && await message.inputValue() === followUp, "Escape attached or changed the draft");
+  await body.locator("strong").first().dblclick();
+  await action.waitFor();
+  await page.keyboard.press("Tab");
+  ensure(await action.evaluate(node => node === document.activeElement), "Tab skipped the selection action");
+  await page.keyboard.press("Enter");
+  ensure((await quotedTexts.first().textContent()).trim() === "sum" && await message.inputValue() === followUp &&
+    await comments.first().evaluate(node => node === document.activeElement), "Quote did not focus its own response field");
+  await comments.first().fill(firstComment);
+  await body.evaluate(node => {
+    const range = document.createRange();
+    range.setStartBefore(node.querySelector("ol"));
+    range.setEndAfter(node.querySelector("pre"));
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await action.click();
+  const excerptWithCode = await quotedTexts.nth(1).textContent();
+  ensure(excerptWithCode.includes("מגדירים רשימה") && excerptWithCode.includes(python) &&
+    !excerptWithCode.includes("Python") && !excerptWithCode.includes("העתקת קוד"),
+    "The cross-block excerpt changed code or included toolbar controls: " + excerptWithCode);
+  const paragraph = body.locator("p").last();
+  await paragraph.scrollIntoViewIfNeeded();
+  const selected = await paragraph.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return selection.toString();
+  });
+  await action.click();
+  ensure(selected.includes("הסכום הוא 27") && await quotedTexts.nth(2).textContent() === selected &&
+    await comments.nth(2).evaluate(node => node === document.activeElement), "New quote replaced another comment");
+  await comments.nth(2).fill(secondComment);
+  await comments.nth(2).press("End");
+  await comments.nth(2).press("Enter");
+  await comments.nth(2).pressSequentially(extraLine);
+  await preview.nth(1).locator(".chat-quote-remove").click();
+  const pairs = [
+    {quote: await quotedTexts.first().textContent(), comment: firstComment},
+    {quote: selected, comment: secondComment + "\n" + extraLine},
+  ];
+  async function checkDraft() {
+    ensure(await preview.count() === 2 && await message.inputValue() === followUp,
+      "The shared message or a quote disappeared");
+    for (const [index, pair] of pairs.entries()) {
+      ensure(await quotedTexts.nth(index).textContent() === pair.quote && await comments.nth(index).inputValue() === pair.comment,
+        "The excerpt and its response were disconnected");
+    }
+  }
+  await checkDraft();
+  const quoteScreenshot = FIXTURE_QUOTE_SCREENSHOT_PATH;
+  if (quoteScreenshot) {
+    await page.setViewportSize({width: 1440, height: 1000});
+    await message.focus();
+    await page.screenshot({path: quoteScreenshot});
+  }
+  await button("שיחה חדשה").click();
+  ensure(!await preview.count(), "Attachments crossed into the new chat");
+  await shell.conversation(question);
+  await comments.first().waitFor();
+  await checkDraft();
+
+  const sendRequest = () => page.waitForRequest(req => req.url() === url + "/messages" && req.method() === "POST");
+  const sentQuotes = page.locator(".user-message .message-quote");
+  await page.route(url + "/messages", route => route.fulfill({
+    status: 503, json: {detail: "Quote retry fixture"},
+  }), {times: 1});
+  await message.press("Enter");
+  await page.getByText("Quote retry fixture", {exact: true}).waitFor();
+  await checkDraft();
+  await page.waitForFunction(() => !document.querySelector(".chat-send").disabled);
+  const sending = sendRequest();
+  await message.press("Enter");
+  const payload = (await sending).postDataJSON();
+  ensure(payload.prompt === followUp && payload.replies?.length === pairs.length && pairs.every((pair, i) =>
+    payload.replies[i].quote === pair.quote && payload.replies[i].comment === pair.comment),
+    "Submission changed a quote, its comment, or the shared message");
+  await sentQuotes.nth(1).waitFor();
+  await page.locator(".assistant-message").nth(1).waitFor();
+  await page.unroute(url);
+  await button("שיחה חדשה").click();
+  await shell.conversation(question);
+  await sentQuotes.nth(1).waitFor();
+  const sentComments = page.locator(".user-message .message-quote-comment");
+  for (const [index, pair] of pairs.entries()) {
+    ensure((await sentQuotes.nth(index).innerText()).includes(pair.quote.trim()) &&
+      await sentComments.nth(index).textContent() === pair.comment, "The saved transcript lost a quoted response");
+  }
+  ensure(await message.inputValue() === "" && !await preview.count(), "Accepted submission left draft text or comments");
+
+  // The original saved Mock answer supplies the excerpt for a touch-only selection.
+  await page.setViewportSize({width: 390, height: 844});
+  await page.locator(".user-message .message-text").first().dblclick();
+  ensure(!await action.isVisible(), "A user turn offered an assistant reply action");
+  const word = "מחשבים";
+  const reply = body.first().locator("p").first();
+  await reply.scrollIntoViewIfNeeded();
+  const position = await reply.evaluate((node, word) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const start = text.textContent.indexOf(word);
+      if (start < 0) continue;
+      const range = document.createRange();
+      range.setStart(text, start);
+      range.setEnd(text, start + word.length);
+      const rect = range.getBoundingClientRect();
+      return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
+    }
+  }, word);
+  ensure(position, "The saved Mock reply did not contain the fixture word");
+  const device = await page.context().newCDPSession(page);
+  await device.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+  await device.send("Input.synthesizeTapGesture", {...position, duration: 700, gestureSourceType: "touch"});
+  await action.waitFor();
+  const excerpt = await page.evaluate(() => getSelection().toString());
+  ensure(excerpt.trim() === word, "Unexpected mobile word selection: " + excerpt);
+  const box = await action.boundingBox();
+  ensure(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844,
+    "The mobile selection action is outside the viewport: " + JSON.stringify(box));
+  await device.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{x: box.x + box.width / 2, y: box.y + box.height / 2}],
+  });
+  await device.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
+  await preview.getByText(excerpt, {exact: true}).waitFor();
+  await device.send("Emulation.setTouchEmulationEnabled", {enabled: false});
+  await device.detach();
+  const singleComment = "למה הכוונה במילה הזאת?";
+  await comments.first().fill(singleComment);
+  ensure(await message.inputValue() === "", "A comment filled the optional general message");
+  const sendingCommentOnly = sendRequest();
+  await button("שליחת הודעה").click();
+  const commentOnly = (await sendingCommentOnly).postDataJSON();
+  ensure(commentOnly.prompt === "" && commentOnly.replies?.length === 1 && commentOnly.replies[0].quote === excerpt &&
+    commentOnly.replies[0].comment === singleComment, "A quote comment required a separate general message");
+  await sentComments.filter({hasText: singleComment}).waitFor();
+  await page.locator(".assistant-message").nth(2).waitFor();
+  ensure(await page.locator(".user-message").count() === 3 && !await preview.count(), "Comment-only submission duplicated a turn");
+  await reply.scrollIntoViewIfNeeded();
+  await reply.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  });
+  await action.click();
+  await message.fill("תוכל לקצר את הקטע הזה?");
+  const sendingGeneralOnly = sendRequest();
+  await message.press("Enter");
+  const generalOnly = (await sendingGeneralOnly).postDataJSON();
+  ensure(generalOnly.prompt && generalOnly.replies[0].quote && !generalOnly.replies[0].comment,
+    "A general reply could not reference a quote with no individual comment");
+  await sentQuotes.nth(3).waitFor();
   return "RELAY_CHAT_MARKDOWN_PASS";
 }

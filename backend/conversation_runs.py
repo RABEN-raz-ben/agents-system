@@ -158,9 +158,11 @@ class ConversationRuns:
         if lost_state:
             logger.error("Scheduler lost durable conversation state for %s. Restart required.", run_id)
 
-    async def submit(self, project, conversation, prompt, *, mode="auto", actor, editable_paths=None):
+    async def submit(self, project, conversation, prompt, *, mode="auto", actor, editable_paths=None, replies=None):
         if not isinstance(prompt, str) or len(prompt) > self.limits.max_prompt_chars:
             raise InvalidTask("Task text is invalid or too long")
+        if replies and not prompt.strip():
+            prompt = ""
         engineering = mode == "engineering"
         repository = mode == "repository"
         plan = None
@@ -169,7 +171,7 @@ class ConversationRuns:
                 raise InvalidTask("Select up to 24 editable paths in repository mode")
             if len({source_path(path).casefold() for path in editable_paths}) != len(editable_paths):
                 raise InvalidTask("Editable paths must be distinct")
-        if mode == "auto" and self.integrations and needs_web_research(prompt):
+        if mode == "auto" and not replies and self.integrations and needs_web_research(prompt):
             if not self._started or not self.capacity.ready:
                 raise EngineUnavailable("Scheduler unavailable")
             return submit_research(self.store, self.integrations, project, conversation, prompt, self.limits.max_tokens, actor)
@@ -188,7 +190,11 @@ class ConversationRuns:
         if mode == "skill":
             if self.skills is None:
                 raise InvalidTask("Reviewed skills are unavailable")
-            pin, inputs = self.skills.match(project, prompt)
+            if replies:
+                request = prompt or next((item["comment"] for item in replies if item["comment"].strip()), "")
+                pin, inputs = self.skills.match(project, request, text_input=packed({"task": prompt, "replies": replies}, 131_072))
+            else:
+                pin, inputs = self.skills.match(project, prompt)
             plan = {"strategy": "skill", "version": 1, "mode": "workflow", "skill": pin, "inputs": inputs,
                     "rationale": "Execute the enabled local workflow selected for this request.",
                     "nodes": [{"id": "skill", "kind": "skill", "agent": "workflow", "dependencies": [],
@@ -208,7 +214,7 @@ class ConversationRuns:
         self._admit()
         return self._dispatch(self.store.create_run(
             project, conversation, prompt, "workflow" if engineering or plan else mode, self.limits.max_tokens,
-            actor=actor, engineering=engineering, plan=plan))
+            actor=actor, engineering=engineering, plan=plan, replies=replies))
 
     async def resume(self, project, conversation, run_id, *, actor, max_additional_tokens=None, timeout_seconds=None):
         record = self.store.run(project, conversation, run_id)
@@ -300,7 +306,10 @@ class ConversationRuns:
 
     async def _execute(self, record, budget, *, retrieve_memory=True):
         run_id, conversation = record["id"], record["conversation"]
-        goal = self.store.run_prompt(conversation, run_id)
+        message = self.store.run_message(conversation, run_id)
+        replies = message["replies"]
+        goal = message["content"] or "Respond to each comment in its language, using the paired quote as context."
+        reference = {"replies": replies} if replies else {}
         if record.get("strategy") == "skill":
             plan = record["plan"]
             if self.skills is None or plan.get("version") != 1:
@@ -318,14 +327,14 @@ class ConversationRuns:
             return await self.application.run(
                 record["project"], goal, budget, lambda kind, detail: self.store.event(run_id, kind, detail),
                 lambda cursor: self.store.save_engineering_progress(run_id, "application", cursor, budget.snapshot()),
-                record["steps"].get("application", {}).get("checkpoint"))
+                record["steps"].get("application", {}).get("checkpoint"), **reference)
         if record.get("strategy") == "repository":
             plan = record["plan"]
             if plan.get("version") != 1:
                 raise InvalidTask("Unsupported saved repository plan")
             state = record["steps"].get("repository", {}).get("checkpoint")
             return await self.repository.run(
-                project=record["project"], goal=goal, scope=plan["scope"], budget=budget, state=state,
+                project=record["project"], goal=goal, scope=plan["scope"], budget=budget, state=state, **reference,
                 emit=lambda kind, detail: self.store.event(run_id, kind, detail),
                 persist=lambda cursor: self.store.save_engineering_progress(run_id, "repository", cursor, budget.snapshot()))
         context = self.store.context(conversation, run_id)
@@ -379,7 +388,7 @@ class ConversationRuns:
             async with asyncio.TaskGroup() as group:
                 for step in ready:
                     group.create_task(self._execute_node(runner, record, plan, step, goal, context, budget, checkpoints,
-                                                         emit, memory))
+                                                         emit, memory, reference))
             pending = [step for step in pending if step.id not in checkpoints]
         result = checkpoints[plan.nodes[-1].id]
         if not isinstance(result.get("answer"), str) or not result["answer"].strip():
@@ -393,7 +402,7 @@ class ConversationRuns:
                                               "excerpts": len(compaction["excerpts"])})
         return result
 
-    async def _execute_node(self, runner, record, plan, step, goal, context, budget, checkpoints, emit, memory):
+    async def _execute_node(self, runner, record, plan, step, goal, context, budget, checkpoints, emit, memory, reference):
         run_id = record["id"]
         meta = {"node_id": step.id, "agent": step.agent}
         prior = {key: checkpoints[key] for key in step.dependencies}
@@ -404,7 +413,7 @@ class ConversationRuns:
                     retrieved = {"memory": memory} if memory and memory["items"] else {}
                     result = await runner.execute_step(
                         step, plan=plan, goal=goal, context=context, prior=prior, budget=budget,
-                        project=record["project"], run_id=run_id, emit=emit, **retrieved)
+                        project=record["project"], run_id=run_id, emit=emit, **retrieved, **reference)
                     if type(result) is not dict or (step.id == plan.nodes[-1].id and (
                         not isinstance(result.get("answer"), str) or not result["answer"].strip()
                     )):

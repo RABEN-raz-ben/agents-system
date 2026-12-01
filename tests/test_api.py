@@ -13,6 +13,7 @@ import httpx
 from backend.app import create_app
 from backend.runtime import InstanceLock
 from memory.store import Store
+from models import Gateway
 
 
 class APITests(unittest.IsolatedAsyncioTestCase):
@@ -100,6 +101,64 @@ class APITests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([m["role"] for m in conversation["messages"]], ["user", "assistant", "user", "assistant"])
         async with self.server() as client:
             self.assertEqual((await client.get(path, headers=self.auth())).json(), conversation)
+
+    async def test_excerpt_replies_reach_the_model_in_pairs_and_survive_restart(self):
+        quote = "Check the latest weather online.\n".ljust(4000, "א")
+        pairs = [{"quote": quote, "comment": "  Explain the phrase.  "},
+                 {"quote": "A second line.\nAnother.", "comment": "Give a contrasting example."}]
+        submitted = [
+            {"prompt": "", "replies": pairs},
+            {"prompt": "Compare the excerpts.", "replies": [pairs[0], dict(pairs[1], comment="")]},
+        ]
+        requests = []
+
+        def answer(request):
+            wire = json.loads(request.content)["messages"]
+            self.assertIn("Address all comments", wire[0]["content"])
+            requests.append(json.loads(wire[-1]["content"]))
+            return httpx.Response(200, json={"choices": [{"message": {"content": "A fixture explanation."}}],
+                                             "usage": {"prompt_tokens": 10, "completion_tokens": 4}})
+
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local"}, transport=httpx.MockTransport(answer))
+        with patch("backend.app.Gateway.from_env", return_value=gateway):
+            async with self.server() as client:
+                path = await self.new_conversation(client)
+                for body, expected_mode in zip(submitted, ("direct", "specialist"), strict=True):
+                    sent = await client.post(path + "/messages", headers=self.auth(), json=body)
+                    self.assertEqual(sent.status_code, 202, sent.text)
+                    run_path = path + "/runs/" + sent.json()["id"]
+                    await client.get(run_path + "/stream", headers=self.auth())
+                    run = (await client.get(run_path, headers=self.auth())).json()
+                    self.assertEqual((run["status"], run["plan"]["mode"]), ("completed", expected_mode), run)
+        self.assertEqual([request["replies"] for request in requests], [body["replies"] for body in submitted])
+        self.assertEqual(requests[-1]["task"], submitted[-1]["prompt"])
+        async with self.server() as client:
+            messages = (await client.get(path, headers=self.auth())).json()["messages"]
+            self.assertEqual([{"prompt": user["content"], "replies": user["replies"]} for user in messages[::2]],
+                             submitted)
+            self.assertTrue(all("replies" not in assistant for assistant in messages[1::2]))
+
+    async def test_excerpt_limits_and_comments_are_validated_before_appending_a_turn(self):
+        valid = {"quote": "fragment", "comment": "comment"}
+        invalid = [
+            ("", []), ("", [dict(valid, comment="  ")]), ("", [valid, dict(valid, comment="")]),
+            ("general", [dict(valid, quote=" ")]), ("general", [dict(valid, quote="x" * 4001)]),
+            ("general", [dict(valid, comment="א" * 4001)]), ("general", [valid] * 9),
+            ("general", [{"quote": "x"*4000, "comment": "y"*4000}] * 2 + [valid]),
+        ]
+        async with self.server() as client:
+            path = await self.new_conversation(client)
+            for prompt, replies in invalid:
+                response = await client.post(path + "/messages", headers=self.auth(),
+                                             json={"prompt": prompt, "replies": replies})
+                self.assertEqual(response.status_code, 422, response.text)
+            self.assertEqual((await client.get(path, headers=self.auth())).json()["messages"], [])
+            boundary = [{"quote": "x"*1000, "comment": "y"*1000}] * 8
+            response = await client.post(path + "/messages", headers=self.auth(),
+                                         json={"prompt": "  ", "replies": boundary})
+            self.assertEqual(response.status_code, 202, response.text)
+            user = (await client.get(path, headers=self.auth())).json()["messages"][0]
+            self.assertEqual((user["content"], user["replies"]), ("", boundary))
 
     async def test_legacy_and_conversation_routes_share_admission_and_readiness(self):
         self.env.update(TASK_ACTIVE="1", TASK_QUEUED="0", MODEL_MOCK_DELAY_MS="1500")

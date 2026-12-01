@@ -48,8 +48,8 @@ class ChatResearchTests(unittest.TestCase):
         if enabled:
             self.call("POST", "/integrations/public-web/state", {"enabled": True}, project=project, role="ADMIN")
 
-    def send(self, text):
-        run = self.call("POST", self.chat + "/messages", {"prompt": text}, status=202)
+    def send(self, text, **fields):
+        run = self.call("POST", self.chat + "/messages", {"prompt": text, **fields}, status=202)
         return self.chat + "/runs/" + run["id"]
 
     def wait_for(self, read, predicate):
@@ -113,6 +113,15 @@ class ChatResearchTests(unittest.TestCase):
         self.call("POST", decision, {"approve": True}, role="ADMIN", status=409)
         self.assertEqual(len(self.web.calls), 2)
         self.assertNotIn("Nightjar", repr(self.web.calls))
+
+    def test_annotated_questions_stay_in_chat(self):
+        self.profile()
+        pairs = [{"quote": "Private text at https://internal.invalid/.", "comment": "Explain the link."}]
+        result = self.finished(self.send(self.question, replies=pairs))
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(self.approvals(), [])
+        self.assertEqual(self.web.calls, [])
+        self.assertEqual(self.call("GET", self.chat)["messages"][-2]["replies"], pairs)
 
     def test_administrator_denial_does_not_fetch_or_publish_a_source(self):
         self.profile()
