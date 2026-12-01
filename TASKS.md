@@ -1,5 +1,16 @@
 # Task ledger
 
+## Phase 7 · Integrated workbench and private server readiness
+
+- [x] Unify project navigation, recent work, approvals, health and usage, scheduled activity and lab proposal visibility in Hebrew and English.
+- [x] Inspect and retest static site delivery, a real repository regression, cited public research, restart recovery, recurring work, the lab cycle, policy denials and clean restore.
+- [x] Correct broker admission on disconnect, source completeness, dependency reporting, accessible selection state, archive publication and vulnerable runtime pins.
+- [ ] P0 Release gate. Collect exact target CPU, RAM, NVIDIA and disk inventory, SBOM and advisory dispositions. Validate rootless cgroup isolation, private listener and role revocation before starting supported supervised use.
+- [ ] P0 Recovery gate. Verify a separate encrypted backup medium, real power-cycle recovery, historical fingerprints, rollback and reviewed automation resume on the target.
+- [ ] P1 Qualify the approved Ubuntu model and CPU fallback at realistic context, concurrency and thermal load. Set owner-scored Hebrew/English and dynamic software acceptance thresholds.
+- [ ] P1 Rehearse the existing-note reindex and rollback before adopting the Hebrew retrieval candidate. Test reviewed account-backed MCP and integrations only with separately scoped credentials.
+- [ ] P2 Add sustained project-wide analytics and alerts, broader improvement recipes, and a qualified cross-language model once the target evidence supports expansion.
+
 ## Phase 6 · Controlled improvement laboratory
 
 - [x] Add a separate durable lab ledger and protected, versioned bilingual cohort with independent held-out checks.

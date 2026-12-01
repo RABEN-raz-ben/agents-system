@@ -1,5 +1,11 @@
 # Status
 
+## Phase 7 · Integrated workspace and independent acceptance · 2026-12-01
+
+The macOS ARM64 development host and local Linux ARM64 OCI engine passed the scenario evidence recorded in the matrix. Real local inference built and independently verified a static website, while initial small-model and dynamic attempts exposed quality limits. The audited repository patch passed a real before/after regression. Live research, process recovery, timed schedules, isolated lab review, native restore and a shorter Compose volume restore ran on disposable data. [Acceptance matrix](docs/PLATFORM_ACCEPTANCE.md) · [Independent audit](AUDIT_REPORT.md)
+
+The audit patched broker disconnect admission, build input checking, source inventory, archive durability and affected installer pins. Exact local image measurements apply to the documented digests. Rootless target execution, Ubuntu/NVIDIA model load, sustained hardware measurements, second-device access, independent backup media and live integration account paths are open. [Threat model](docs/THREAT_MODEL.md) · [Server acceptance](docs/SERVER_ACCEPTANCE.md)
+
 ## Phase 6 · Controlled improvement laboratory · 2026-12-01
 
 | Area | Observed evidence |

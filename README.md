@@ -2,6 +2,8 @@
 
 A private, single-operator workbench for continuing project conversations and running bounded plans with local models. The default Mock provider runs on CPU and labels simulated responses.
 
+The bilingual **Workspace** brings recent project work, runtime health and usage, pending approvals, scheduled work, and lab reviews into one place. It links directly to saved chats and task evidence. [Platform acceptance](docs/PLATFORM_ACCEPTANCE.md)
+
 The optional software engineering mode creates a design, source candidate and browser test plan from a natural-language request. A separate host broker builds and verifies the candidate in disposable network-disabled sandboxes. Completed runs expose the project ZIP, screenshot and a local preview for static sites. [Engineering setup and workflows](docs/ENGINEERING.md)
 
 The **Integrations** and **Research** pages let the administrator configure public web search, GitHub, HTTP services and reviewed MCP tools per project. An exact-action approval gates each invocation. Research checks source citations and saves the report to the project library. [Integration setup](docs/INTEGRATIONS.md)
@@ -12,11 +14,11 @@ The **Integrations** and **Research** pages let the administrator configure publ
 
 The separate **engineering laboratory** tracks benchmark cohorts, evaluates local model configurations, and prepares isolated software candidates with patch, evaluation and release evidence. Scheduled workflows can hand off a reviewed intent to an operator-configured worker. [Lab setup and release review](docs/LAB.md)
 
-The original audit verified the task lifecycle, Chrome console and Docker restore. The status ledger records browser, local model and provider results with their open gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md)
+The Phase 7 audit records browser, local model, OCI, restore and public provider evidence alongside the remaining target gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md) · [Threat model](docs/THREAT_MODEL.md)
 
 ## Install on a private server
 
-Use the [Ubuntu 24.04 first-boot instructions](SERVER_SETUP.md) for the reviewed release, Mock acceptance, optional NVIDIA setup and private Tailscale access. The [migration guide](MIGRATION_GUIDE.md) includes an offline Git bundle path for this checkout and a rollback procedure. [Model administration](MODEL_COMPATIBILITY.md) · [Benchmark and host diagnostics](BENCHMARK_GUIDE.md) · [Snapshots](BACKUP_AND_RECOVERY.md) · [Recovery](DISASTER_RECOVERY.md)
+Use the [Ubuntu 24.04 first-boot instructions](SERVER_SETUP.md) for the reviewed release, Mock acceptance, optional NVIDIA setup and private Tailscale access. The [migration guide](MIGRATION_GUIDE.md) includes an offline Git bundle path for this checkout and a rollback procedure. [Server acceptance steps](docs/SERVER_ACCEPTANCE.md) · [Model administration](MODEL_COMPATIBILITY.md) · [Benchmark and host diagnostics](BENCHMARK_GUIDE.md) · [Snapshots](BACKUP_AND_RECOVERY.md) · [Recovery](DISASTER_RECOVERY.md)
 
 ## Run locally
 
@@ -31,12 +33,13 @@ Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the genera
 
 ## What you can do
 
-Open **Conversations**, create or select a project, and send a message. Automatic mode chooses a direct answer for straightforward requests. You can request a single specialist, independent specialists or a sequence of dependent steps. The plan shows the chosen roles, step status, acceptance criteria and any verification limits. Stop or resume eligible work and reopen a conversation to send a follow-up.
+Open **Conversations** from the Workspace, create or select a project, and send a message. Automatic mode chooses a direct answer for straightforward requests. You can request a single specialist, independent specialists or a sequence of dependent steps. The plan shows the chosen roles, step status, acceptance criteria and any verification limits. Stop or resume eligible work and reopen a conversation to send a follow-up.
 
 The task desk still supports explicit worker selection, the live execution tree and task follow-ups. Search or export saved knowledge, run a recipe, approve a file deletion and inspect usage. Hebrew RTL is the default. The language switch selects English.
 
-![Hebrew conversation and completed workflow plan using Mock inference](docs/conversations-he.png)
+![Hebrew workspace with disposable acceptance data and Mock inference](docs/workspace-he.png)
 
+[Hebrew conversation and completed workflow plan using Mock inference](docs/conversations-he.png)
 [Hebrew research workspace and cited report from the Chrome fixture](docs/research-he.png)
 
 [Legacy task desk screenshot](docs/workbench-he.png)
@@ -64,10 +67,11 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | integrations/recipes.py | Legacy project recipes and manual execution |
 | automation, backend/automations.py | Reviewed schedules, time and webhook triggers, durable dispatch, scoped actions and notifications |
 | lab | Separate evaluation ledger, benchmark fixtures, improvement proposals, isolated worktrees and review-bound releases |
-| frontend | Dependency-free bilingual operator console |
+| frontend/workspace.js, frontend | Bilingual overview, scoped navigation and task, conversation, approval and health screens |
 | infrastructure/host, scripts/server-install, scripts/server_host.py | Ubuntu installer and systemd lifecycle |
 | scripts/model_admin.py, scripts/check_server.py | Provision/select models and verify authenticated readiness or local inference |
 | scripts/compose_state.py, scripts/archive.py | Move and verify private state |
+| scripts/accept_*.py, docs/PLATFORM_ACCEPTANCE.md | Disposable acceptance rehearsals and capability matrix |
 | monitoring, scripts/benchmark.py, scripts/evaluate.py | Host readings, load tests and model quality comparisons |
 | tests | Offline component and API tests, plus a disposable Chrome E2E runner in tests/browser |
 

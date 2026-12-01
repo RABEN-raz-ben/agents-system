@@ -2,11 +2,13 @@
 
 Relay is a private, single-owner workbench. An administrator controls the OS, environment, application code and local inference endpoint. Local users who can read that account's data or edit its profiles are inside the trust boundary.
 
+The Phase 7 threat model records the audited boundaries, advisory findings and target-host controls that still need evidence. [Threat model and dependency review](docs/THREAT_MODEL.md)
+
 | Credential | Access |
 |---|---|
 | Viewer | Read job prompts, output, events, agents, configuration summaries and process metrics across this personal workspace |
 | Operator | Viewer capabilities plus tasks, full task exports, project conversations, progress streams, cancellation and resume, knowledge and files, recipes, requests for deletion and scoped integration actions |
-| Admin | Operator capabilities plus audit review, approval decisions, confirmed terminal task, knowledge and recipe deletion, integration administration and rotation |
+| Admin | Operator capabilities plus audit and lab summary review, approval decisions, confirmed terminal task, knowledge and recipe deletion, integration administration and rotation |
 
 The operator and admin act for the same owner. Projects organize that owner's work and retrieval context. Use separate installations and OS accounts for different people or data owners. A viewer can read shared knowledge that appears in a task result. Private and agent-scoped notes stay out of the shared team synthesis.
 
@@ -35,6 +37,8 @@ Trust only locally controlled model services. For Ollama set OLLAMA_NO_CLOUD=1, 
 Only the optional host broker can invoke the local OCI engine. A private owner-only Unix socket carries bounded typed messages. The application container has neither an engine mount nor a broker mount in the default Compose deployment. Linux engines must attest rootless cgroup v2 operation. Docker Desktop supplies the tested Linux VM boundary on macOS. Docker images are provisioned by the owner and pinned by immutable IDs. The broker verifies client arguments, image identity and OCI configuration before transferring source, and checks actual resource limits inside the guest. [Docker run options](https://docs.docker.com/reference/cli/docker/container/run/) · [Docker rootless mode](https://docs.docker.com/engine/security/rootless/)
 
 Execution has a network-none namespace, read-only root, read-only-to-backend staged source, zero capabilities, non-root UIDs, a minimal fixed environment, seccomp, one CPU, a 768 MiB memory limit, a 128 process limit and 24 MiB and 64 MiB tmpfs limits for source and scratch. The browser driver runs as UID 65532. Dynamic servers run as UID 65533 from a writable copy in private scratch, on the same isolated loopback. Relative runtime writes and databases stay in that copy. The broker enforces execution deadlines, a 64 KiB combined command output limit, and bounded artifact reads under approved paths. Sandbox startup, attestation or cleanup failure fails closed. [Runtime and approval details](docs/ENGINEERING.md)
+
+The broker discards disconnected clients waiting for execution. An interrupted operation occupies its broker slot until the worker returns and its cleanup finishes. An already-completed side effect can survive a lost response. Inspect the resulting state before retrying an interrupted owner-authorized mutation.
 
 Model actions can propose source and browser assertions. The broker validates them and operates on an isolated candidate. Owner source uses revision-bound updates and administrator-confirmed imports and Git mutations. Approved dependency transfers name one HTTPS wheel and SHA-256 on the allowed public file host. The sandbox installs only those bytes offline. Browser content, source instructions and command logs remain untrusted and are rendered as text in the Relay console. Static previews serve through an opaque iframe on a separate loopback origin. Delivery links contain short-lived capability tokens. Protect the broker's data separately from Relay SQLite. Preview tests cover cross-origin fetch and navigation denial; process isolation depends on the host kernel and trusted engine.
 

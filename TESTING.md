@@ -1,5 +1,33 @@
 # Verification
 
+## Phase 7 platform acceptance
+
+The [acceptance matrix](docs/PLATFORM_ACCEPTANCE.md) records the status, evidence boundary and test receipts for scenarios A through H. Reproduce with a verified full local Git baseline, an already built immutable execution image and the selected installed loopback model. Use disposable output and state. The public research scenario sends fixed approved requests. Model, browser, OCI and Mock evidence are distinct.
+
+```sh
+.venv/bin/python -m unittest discover -s tests -q
+RELAY_TEST_BROKER_SOCKET=1 RELAY_LAB_TEST_IMAGE="$image" RELAY_TEST_PARSER_IMAGE="$image" \
+  .venv/bin/python -m unittest discover -s tests -q
+.venv/bin/python tests/browser/run.py --workspace-screenshot output/playwright/phase7-workspace-he.png
+.venv/bin/python -m scripts.accept_engineering --image "$image" --model qwen2.5:14b \
+  --model-url "$local_v1" --output output/phase7/A-static-14b
+.venv/bin/python -m scripts.accept_repository --image "$image" \
+  --base 6c9e873195c3b39426d99aaabf43c346de698454 --output output/phase7/B
+.venv/bin/python -m scripts.accept_research --image "$image" --search --github --output output/phase7/C
+.venv/bin/python -m scripts.accept_memory --image "$image" --model-url "$local_v1" \
+  --embed-url "$local_embed" --output output/phase7/D
+.venv/bin/python -m scripts.accept_automations --model-url "$local_v1" --output output/phase7/E
+.venv/bin/python -m scripts.accept_lab --image "$image" \
+  --base a5ff3a6baa11295cae1bdbc3987f6412380697bf --output output/phase7/F-final
+.venv/bin/python -m scripts.accept_pressure --image "$image" --output output/phase7/pressure.json
+.venv/bin/python -m scripts.accept_restore \
+  --from-revision b2edecf079ebaea69496ccbb5760e1b3ec5a63d6 --output output/phase7/restore-final
+.venv/bin/python -m scripts.evaluate --provider local --model qwen2.5:7b \
+  --url "$local_v1" --mode adaptive > output/phase7/direct-vs-multi.json
+```
+
+The repository rehearsal imports the actual pinned pre-fix manifest parser into managed Git with a synthetic package and regression test. The pressure harness uses Mock inference to control request timing and separately tests actual networkless OCI cancellation, timeout, output and storage limits. The native restore runs real HTTP against disposable state and simulates only output generation. For exact-image Compose restore, pass `--image` to `scripts.rehearse_restore --run`. [Threat model and focused checks](docs/THREAT_MODEL.md) · [Target commissioning](docs/SERVER_ACCEPTANCE.md)
+
 ## Phase 6 laboratory acceptance
 
 The fixture tests cover data and digest validation, withheld expectations, evidence classes, comparisons, outbox scope, interrupted ledger records, fixed metadata feeds, isolated source and release tampering. The workspace opt-in test uses an existing immutable image. The live acceptance exercises the Sunday draft through the normal API, manually triggers it for the rehearsal, hands off to a separate process, compares a real candidate in OCI, and checks fresh stage and rollback copies.

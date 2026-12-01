@@ -8,8 +8,9 @@
 | 4 · Persistent memory and project intelligence | Verify SQLite memories and provenance, project isolation, bounded ingestion, incremental indexing, retrieval and continuation across restart. Qualify a dedicated multilingual embedding model against the cross-language gate. |
 | 5 · Durable scheduling and background workflows | Verify persistent time and event triggers, exact scope review, bounded replay-safe jobs, missed-run handling and restart recovery. Qualify schedule and ledger capacity on the target host before extending providers or notifications. |
 | 6 · Controlled improvement laboratory | Isolate candidate construction and execution, compare cohorts independently, preserve an incumbent and rehearse reviewed release and rollback. Expand beyond the reviewed retrieval recipe after qualification and validate staging on the target host. |
+| 7 · Integration and independent audit | Unify the bilingual workspace, rerun realistic application, repository, research, recovery and policy scenarios, and publish the matrix. Qualify the exact private Ubuntu/NVIDIA deployment using target receipts. |
 
-The Phase 1 and 2 follow-ups remain open. Score a Hebrew/English corpus with the owner, qualify rootless Linux and recovery on target equipment, and add approval-bound adoption of verified source.
+Prioritize the target host and recovery gates before enabling unattended workloads. Measure model quality and capacity with tasks that reflect the owner's work. Keep candidate adoption review-bound. [Platform acceptance](docs/PLATFORM_ACCEPTANCE.md) · [Server runbook](docs/SERVER_ACCEPTANCE.md)
 
 Continue measuring real workloads before adopting a distributed queue, vector database or additional infrastructure. [Current acceptance ledger](TASKS.md)
 

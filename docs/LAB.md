@@ -59,6 +59,16 @@ outbox=/absolute/private/path/lab-outbox
 
 Add `--once` to consume one pending intent for a local check. Other registered profiles are `model-evaluation`, `model-discovery`, `dependency-advisories` and `code-quality`. They use the same fixed lab authorization flags as direct commands. In-flight interrupted requests remain visible and are held for review. A request older than one day expires at dispatch. Repeated delivery uses the same ledger identity. [Scheduling controls](AUTOMATIONS.md)
 
+## Show completed experiments in the workspace
+
+Create a private review directory separate from the lab ledger and outbox. When ready to share the most recent completed software evaluations with the Relay administrator, export the fixed summary from the trusted lab process.
+
+```sh
+.venv/bin/python -m lab --home "$lab_home" export-reviews /absolute/private/lab-summary/reviews.json
+```
+
+Set `RELAY_LAB_REVIEW_FILE` to the corresponding absolute path in the Relay service. Give Relay read-only access to the summary directory, with the file readable by the service identity or group. For a container, use a reviewed read-only **directory** mount so atomic replacements are visible. The summary contains experiment IDs, recipe names, verdicts and aggregate scores. It carries no authority to approve, run or deploy a candidate. Re-export after new runs. Inspect the complete evidence with `status --run EXPERIMENT_ID` on the trusted lab host.
+
 ## Review, stage and roll back
 
 Give `pilot` or the dedicated worker an optional stopped rehearsal state via `--rehearse-state /absolute/path` and a `--release-version`. Use disposable or independently verified data for rehearsals. An independently qualified candidate can produce a release directory containing verified baseline and migrated staged archives, migration evidence, the source patch and their hashes. Inspect the report, compare the attached evaluation digest, and check rollback before approving any materialization.

@@ -1,5 +1,21 @@
 # ביקורת טכנית עצמאית · Relay
 
+## Phase 7 platform audit · 1 December 2026
+
+Reviewed the Phase 6 baseline `6c9e873` as an integrated, single-owner deployment. Work covered browser and application APIs, task and conversation schedulers, SQLite and archives, broker operation and isolation, model routing, network and MCP permissions, deployment profiles and the separate improvement lab. Findings came from independent module reviews, reproduced defects and tests on new disposable state. Model inference used installed Apple Silicon Ollama weights. Browser acceptance used Google Chrome for the console and isolated Chromium for generated applications. The Docker Desktop VM supplied Linux ARM64 execution. [Final matrix](docs/PLATFORM_ACCEPTANCE.md) · [Reproduction commands](TESTING.md)
+
+| Priority | Finding | Disposition |
+|---|---|---|
+| High before enabling vLLM | The optional vLLM 0.28.0 pin matched 19 reviewed records, four high. | Changed to the published immutable 0.32.0 manifest. Target image inventory and CUDA/runtime testing remain release gates. |
+| Medium | A disconnected broker client could retain a queue slot or start later. Active disconnect also allowed the slot to be released before the job cleaned up. | Watch for disconnect through admission and await worker cleanup before reusing the slot. Real Unix socket regression reproduced the issue on the baseline and passed after correction. |
+| Medium | Image/bootstrap pip and the development installer were behind published fixes. | Hash-pin pip 26.2, rebuild both ARM64 images, and exercise real offline wheel installation. Automated advisory matches are scoped to the inventoried versions. |
+| Medium | Incomplete generated source consumed multiple verification rounds on a small website request. | Validate the source manifest before build and permit a bounded per-file fallback for a small new project. Real Qwen 14B completed the static acceptance. Preserve the unsuccessful 7B and dynamic attempts when reviewing model quality. |
+| Medium | A valid Python extra named `dependencies` replaced the package's required dependency group in the inventory. | Preserve both groups. A test failed on the original module and passed against the reviewed patch in a separate Git worktree and actual OCI job. [PyPA specification](https://packaging.python.org/en/latest/specifications/pyproject-toml/#dependencies-optional-dependencies) |
+| Medium | Restore instructions could start the rehearsal without holding automations. Archive publication also omitted directory synchronization. | Document the hold at startup and flush directories in publication. Native schema rollback and clean Compose volume restore passed with held automation. |
+| Low | Browser boolean attributes could lose ARIA state. | Return explicit ARIA boolean values. Chrome verified navigation to the exact project task from the workspace. |
+
+The evidence supports a supervised private deployment rehearsal. Production acceptance remains gated on the exact Ubuntu host and kernel, rootless broker, patched inference runtime, approved and revoked remote devices, separate backup media and sustained target measurements. Dependencies and OS advisories were reviewed on the actual local artifacts. An unavailable target or third-party service keeps its matrix row open. [Threat model and advisory inventory](docs/THREAT_MODEL.md) · [Server runbook](docs/SERVER_ACCEPTANCE.md)
+
 ## מעקב M9 לאחר המסירה · 30 בנובמבר 2026
 
 בנייה נקייה ללא מטמון עברה ב־Linux ARM64 וב־AMD64 באמולציה. שש חבילות PAM,‏ libzstd ו־zlib נבדקות מול גרסאות התיקון המינימליות. Docker מקבל גרסאות חדשות יותר מהמאגר החתום, ולכן הוצאת גרסה ישנה מהמאגר אינה משביתה את תהליך הבנייה. דיגסט תמונת הבסיס נשאר קבוע.

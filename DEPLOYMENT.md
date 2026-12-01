@@ -130,7 +130,7 @@ Transfer the snapshot to the same release on the new server. Run `./scripts/setu
 
 ```sh
 .venv/bin/python -m scripts.archive restore "$HOME/relay-transfer/relay-snapshot" "$HOME/relay-restored"
-DATA_DIR="$HOME/relay-restored" ./scripts/start
+RELAY_AUTOMATIONS_DISABLED=1 DATA_DIR="$HOME/relay-restored" ./scripts/start
 ```
 
 **Compose destination.** Start with a fresh Compose project and keep its app stopped during import. Choose a unique project name below. Retain that name in `COMPOSE_PROJECT_NAME` in `.env`, or supply its `-p` flag on every subsequent Compose command. This selects the destination project's state and weights volumes. Complete local smoke tests and keep the old instance stopped while both would use port 8780.
@@ -142,11 +142,11 @@ target=relay-cutover
 snapshot="$HOME/relay-transfer/relay-snapshot"
 docker compose -p "$target" build app
 .venv/bin/python -m scripts.compose_state import --project "$target" "$snapshot"
-docker compose -p "$target" up -d --wait app
+RELAY_AUTOMATIONS_DISABLED=1 docker compose -p "$target" up -d --no-build --pull never --wait app
 curl --fail http://127.0.0.1:8780/healthz
 ```
 
-Build the target app from the release you intend to run. The importer runs in that image as the service UID. It locks the target volume, verifies the staged copy and leaves an interruption marker if publication fails. App startup refuses a marked volume. Preserve it for diagnosis and retry into a new, empty project. On rollback, stop the destination and start the original release with its original configuration and data. Retain the verified archive until the new deployment has passed history, document, recipe, cancellation and model checks.
+Build the target app from the release you intend to run. The importer runs in that image as the service UID. It locks the target volume, verifies the staged copy and leaves an interruption marker if publication fails. App startup refuses a marked volume. Preserve it for diagnosis and retry into a new, empty project. Keep workflows held until one authorized copy is selected and an administrator reviews missed and uncertain runs. On rollback, stop the destination and start the original release with its original configuration and data. Retain the verified archive until the new deployment has passed history, document, recipe, cancellation and model checks. [Target acceptance steps](docs/SERVER_ACCEPTANCE.md)
 
 A Docker Desktop rehearsal exported and restored a completed task and a workspace file between two independent named volumes. The receiving app reopened the saved result and contents as UID/GID 10001, with mode 0700 on the state directory and 0600 on the database and file. A second import into the populated destination was refused. Physical Ubuntu, CUDA, model-volume provisioning and tailnet connectivity require checks on the target host.
 

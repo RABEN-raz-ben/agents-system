@@ -1,5 +1,9 @@
 # Changelog
 
+## Integrated platform and independent audit · 2026-12-01
+
+Added the bilingual project workspace and a read-only lab review summary. Repaired broker cancellation, source preflight, Python dependency inventories, ARIA state and backup publication. Updated vulnerable installer and vLLM pins, reran local acceptance, and documented the supervised Ubuntu/NVIDIA gate. [Acceptance matrix](docs/PLATFORM_ACCEPTANCE.md)
+
 ## Controlled improvement laboratory · 2026-12-01
 
 Added a separate protected benchmark ledger, independent evaluation, bounded model comparisons, named metadata monitors, typed workflow handoff, isolated retrieval candidate generation and review-bound release rehearsal. [Lab guide](docs/LAB.md) · [Observed results](STATUS.md)
