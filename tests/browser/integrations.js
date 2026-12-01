@@ -17,6 +17,9 @@ async (page) => {
     "Mobile integration overflow or wrong reading direction",
   );
 
+  await button("English").click();
+  await page.getByLabel("Access key", { exact: true }).fill(FIXTURE_ROLE_KEY);
+  await button("Open workbench").click();
   await page.setViewportSize({ width: 390, height: 844 });
   await input("Project").fill("integration-lab");
   await input("Project").press("Tab");

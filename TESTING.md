@@ -1,5 +1,21 @@
 # Verification
 
+## Phase 4 memory acceptance
+
+The offline suite covers isolated input parsing, transport errors, multilingual ranking, scope, revision conflicts, stale sources, SQLite migration and archive recovery. The Chrome runner includes all legacy flows and a real API and SQLite memory flow using Mock generation. Supply `--memory-screenshot output/playwright/phase4-memory.png` when a Hebrew dashboard capture is useful.
+
+```sh
+.venv/bin/python -m scripts.benchmark_memory --output output/memory-lexical.json
+.venv/bin/python -m scripts.benchmark_memory --url http://127.0.0.1:11434/api/embed \
+  --model qwen2.5:7b --output output/memory-hybrid.json
+RELAY_TEST_PARSER_IMAGE=sha256:IMAGE_ID .venv/bin/python -m unittest \
+  tests.test_memory_ingestion.OCIParserAcceptance -v
+.venv/bin/python -m scripts.accept_memory --image sha256:IMAGE_ID \
+  --embed-url http://127.0.0.1:11434/api/embed --output output/memory-continuation
+```
+
+Use installed weights and an immutable execution image. The PDF test requires Poppler in the image. The continuation harness uses an actual broker and local chat and embedding provider. It seeds an independent project, retrieves the earlier storage decision, preserves a completed design through cancellation and restart, resumes the same run, verifies browser delivery and checks observed workflow and solution records. It saves a JSON receipt without modifying a user workspace. [Results](STATUS.md)
+
 ## Phase 3 integration acceptance
 
 Offline tests inject the provider transport for successful responses and remote failures. Separate wire-level fixtures exercise the production HTTP serializer, DNS pinning and forbidden targets. The API tests exercise admin/operator/viewer boundaries, approval expiry and invalidation, replay, redaction, research persistence and independent SDK registration.

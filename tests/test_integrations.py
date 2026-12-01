@@ -18,7 +18,7 @@ from integrations.browsing import build_snapshot
 from integrations.net import HTTPResponse
 from integrations.research import extract_excerpt
 from integrations.sdk import Capability, IntegrationError
-from memory.store import CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, SCHEMA, Store, check_schema
+from memory.store import CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, SCHEMA, SCHEMA_VERSION, Store, check_schema
 from security.integration_vault import Vault
 
 TOKEN = "review-fixture-credential-184"
@@ -223,7 +223,7 @@ class IntegrationBoundaryTests(unittest.TestCase):
                 self.assertEqual(check_schema(source), 3)
             os.chmod(database, 0o600)
             with closing(Store(database)) as migrated:
-                self.assertEqual(check_schema(migrated._db), 4)
+                self.assertEqual(check_schema(migrated._db), SCHEMA_VERSION)
                 self.assertEqual(migrated.conversations.run("archive", "chat", "run")["strategy"], "engineering")
                 self.assertEqual(migrated._db.execute("SELECT count(*) FROM project_integrations").fetchone()[0], 0)
 

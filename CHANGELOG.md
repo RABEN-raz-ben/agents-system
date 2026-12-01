@@ -1,5 +1,9 @@
 # Changelog
 
+## Persistent project intelligence · 2026-12-01
+
+Added SQLite v5 project memories, explicit standing preferences, content provenance, revisions, compacted chat extracts, filtered Hebrew and English retrieval, optional local semantic embeddings and project-aware generation. The bilingual dashboard exposes ingestion, source indexing and data controls. Verified engineering outcomes can be saved as workflows, solutions or failure lessons. [Operator guide](docs/KNOWLEDGE.md) · [Verification](STATUS.md)
+
 ## Extensible integrations and research · 2026-12-01
 
 Added project-bound capability approvals, Wikimedia and Brave search, public webpage retrieval, cited research, isolated webpage replay, GitHub, fixed HTTP and infrastructure operations, reviewed MCP tools and a host registration SDK. The bilingual console manages profiles, credentials and receipts. SQLite v4 adds profile and action records. [Setup](docs/INTEGRATIONS.md) · [Verification](STATUS.md)

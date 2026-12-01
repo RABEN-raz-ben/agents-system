@@ -1,5 +1,15 @@
 # Task ledger
 
+## Phase 4 · Persistent memory and project intelligence
+
+- [x] Add SQLite v5 with typed records, provenance, revisions, conflict and stale handling, a project dashboard and explicit approval for standing preferences.
+- [x] Add bounded transcript compaction and project retrieval for resumed engineering and conversational runs. Validate project isolation and permission boundaries.
+- [x] Verify UTF-8 document ingestion, real isolated PDF and DOCX extraction, incremental managed source indexing, and exclusion of deleted index records.
+- [x] Verify authenticated Chrome flows in English and Hebrew, memory archive restore and real local engineering continuation across restart.
+- [x] Measure lexical, hybrid and reranked retrieval on fixed Hebrew, English and cross-language queries with reported per-language results.
+- [ ] Qualify an installed dedicated multilingual embedding model against cross-language retrieval. Installed Qwen 7B and 14B both missed all four cross-language queries at rank three.
+- [ ] Run a cold broker image build and repeat parser and backup acceptance on the target rootless host. Review Poppler advisories and tune indexing thresholds on representative private data.
+
 ## Phase 3 · Integrations and research
 
 - [x] Publish versioned capability contracts and a reviewed bootstrap hook for independent SDK adapters.

@@ -1,5 +1,18 @@
 # Status
 
+## Phase 4 · Persistent memory and project intelligence · 2026-12-01
+
+| Area | Observed evidence |
+|---|---|
+| Real local continuation | On a disposable Field Notes project, Ollama 0.4.0 with installed Qwen 2.5 7B retrieved the recorded storage key and returned it exactly. A competing record from another project was excluded. Building on the existing managed source, Relay checkpointed the design, cancelled, restarted against the same database and resumed the same run ID. The original design took one attempt and was reused. Isolated Chromium passed at 390 and 1280 px. Relay saved observed workflow and solution records from the verified delivery. |
+| Isolated document parsing | Real Unix-socket and networkless Linux ARM64 OCI tests extracted Hebrew DOCX and English PDF text and persisted digested untrusted records through the authenticated API. The tested image used the previously reviewed local base plus signed Debian Poppler packages. The previous image failed closed for PDF. |
+| Bilingual browser console | Google Chrome passed legacy, integration and Phase 4 flows. The memory scenario tested project scope, provenance, conflict resolution, stale and revision status, approved preferences, Markdown ingestion, run attribution, export, deletion and Hebrew and English mobile layouts. Generation used Mock. |
+| Persistence and indexes | Upgraded v4 integration state to v5, backed up and restored memory records and compaction extracts, and rejected cross-project reads. Managed-source tests exercised digest-based updates, stale and restored files, indexed path deletion and removal of superseded vectors. |
+
+On the 16-query synthetic benchmark, lexical retrieval and both installed hybrid models ranked all six English and all six Hebrew matches first in same-language queries. All three missed the expected result in the top three for each of the four cross-language queries. MRR@3 was 0.750 in each run. Median query latency was 0.37 ms for lexical, 103.83 ms for Qwen 7B hybrid and 181.26 ms for Qwen 14B hybrid. Reranking did not change recall on this fixture. Both model paths used actual embeddings. This result supports keeping lexical as the default while qualifying a dedicated multilingual model on a larger representative set.
+
+The offline run passed 243 tests with two opt-in OCI cases skipped. Both OCI cases passed separately. Dependency consistency, JavaScript syntax, Compose configuration and Git whitespace checks passed. PDF supports text layers and DOCX supports the main body. The tested broker image was `sha256:5b3c280e9b7ef415007c3117f640ab465caa1ff68c35f58fcd298c8cd9d9139e`. Rootless target-host acceptance and a cold build of the updated image remain open. [Verification commands](TESTING.md) · [Operator guide](docs/KNOWLEDGE.md) · [Debian Poppler security tracker](https://security-tracker.debian.org/tracker/source-package/poppler)
+
 ## Phase 3 · Integrations, browser and research · 2026-12-01
 
 | Area | Observed evidence |

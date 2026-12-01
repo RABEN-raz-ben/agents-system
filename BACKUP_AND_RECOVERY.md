@@ -6,6 +6,8 @@ The optional execution broker has its own private host data root. Shut down both
 
 Integration profiles and receipts travel with SQLite v4. Credential files are stored under `DATA_DIR/integration-credentials` and excluded from the regular archive. Keep an independently encrypted backup of the owner-only directory if you need to recover the same tokens. Preserve directory mode 0700, file mode 0600 and the service account's ownership. Alternatively provision new credentials after restore. A missing file blocks its integration. Relay invalidates pending integration approvals at startup and marks claimed actions interrupted. Inspect the remote state before re-approving writes.
 
+SQLite v5 archives contain project memories, versions, source digests, compaction extracts and their derived search indexes. Treat vectors as derived private data and encrypt archives along with their workspace. The archive verification checks the exact database schema and integrity. Restore the matching execution broker data separately to resume source-dependent work and reconfigure the same loopback embedding service if needed. If the installed embedding digest changes, Relay recomputes vectors as it retrieves. A v5 archive is for a v5-capable release. Use the pre-upgrade backup to roll back to an older release.
+
 ## Take a snapshot
 
 Finish or cancel active work and wait for terminal status. Finish interactive provider requests. Stop the application for the whole copy. The helper refuses live apps and occupied output paths. Run from the installed checkout with access to its Docker daemon. On a root-owned installation use a trusted administrator shell. Set the actual project name and mounted backup directory first.

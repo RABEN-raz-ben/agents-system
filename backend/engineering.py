@@ -74,6 +74,9 @@ async def invoke(request: Request, project: Project, action: Action):
         if set(args) != {"url", "sha256"} or not all(isinstance(value, str) for value in args.values()):
             raise ValueError("Provide a wheel URL and SHA-256")
         args = dict(args, confirmation=digest((args["url"] + "\n" + args["sha256"]).encode()))
-    result = await broker.call(project, action.operation, args)
+    if action.operation in {"files.write", "files.patch", "files.import"} and not args.get("worktree"):
+        result = await request.app.state.memory.manage_source(project, action.operation, args, broker=broker)
+    else:
+        result = await broker.call(project, action.operation, args)
     store.audit(role, "engineering.action", {"project": project, "operation": action.operation})
     return result

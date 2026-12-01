@@ -17,6 +17,7 @@ from backend.extensions import extension_catalog
 from backend.history import router as history
 from backend.integrations import router as integrations_api
 from backend.knowledge import router as knowledge
+from backend.project_memory import router as project_memory
 from backend.runtime import InstanceLock
 from backend.schemas import Followup, Job, Project
 from execution.client import BrokerClient
@@ -25,6 +26,8 @@ from integrations.recipes import router as recipes
 from integrations.sdk import IntegrationError
 from integrations.service import IntegrationService
 from memory.conversations import ConversationConflict
+from memory.knowledge import MemoryConflict
+from memory.service import MemoryService
 from memory.store import Store
 from models import Gateway
 from monitoring.host import snapshot
@@ -71,9 +74,10 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                                                             gateway, broker, transport=integration_transport,
                                                             providers=integration_providers)
                 app.state.integrations.state.recover()
+                app.state.memory = MemoryService(store, env, broker)
                 app.state.conversation_runs = ConversationRuns(
                     store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity,
-                    engineering=engineering)
+                    engineering=engineering, memory=app.state.memory)
                 app.state.progress_streams = set()
                 app.state.engine, app.state.store, app.state.tools = (
                     engine,
@@ -121,13 +125,15 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     app.add_exception_handler(FileExistsError, handler(409, "File already exists"))
     app.add_exception_handler(FileNotFoundError, handler(404, "File unavailable"))
     app.add_exception_handler(ConversationConflict, handler(409))
+    app.add_exception_handler(MemoryConflict, handler(409))
     app.add_exception_handler(EngineBusy, handler(429, "Task queue is full"))
     app.add_exception_handler(EngineUnavailable, handler(503, "Scheduler unavailable"))
     app.add_exception_handler(sqlite3.Error, handler(503, "State database unavailable"))
 
     @app.exception_handler(ExecutionError)
     async def execution_error(request, error):
-        status = {"broker_unavailable": 503, "sandbox_unavailable": 503, "capability_denied": 403,
+        status = {"broker_unavailable": 503, "sandbox_unavailable": 503, "parser_unavailable": 503,
+                  "index_timeout": 504, "parser_timeout": 504, "capability_denied": 403,
                   "approval_required": 403, "destination_denied": 403, "conflict": 409}.get(error.code, 422)
         return JSONResponse({"detail": str(error), "code": error.code}, status)
 
@@ -161,7 +167,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             "role": request.state.role,
             "models": gateway.describe(),
             "limits": asdict(limits),
-            "features": {"conversations": True, "engineering": broker is not None, "integrations": True},
+            "features": {"conversations": True, "engineering": broker is not None, "integrations": True, "memory": True},
         }
 
     @app.get("/api/agents")
@@ -229,6 +235,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
 
     app.include_router(history)
     app.include_router(knowledge)
+    app.include_router(project_memory)
     app.include_router(recipes)
     app.include_router(conversations)
     app.include_router(engineering_api)

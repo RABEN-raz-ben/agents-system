@@ -311,7 +311,7 @@ function render() {
         ),
       ),
     );
-  if (page === "knowledge") safe(() => knowledgePage(view, state))();
+  if (page === "knowledge") disposePage = knowledgePage(view, state);
   if (page === "recipes") safe(() => recipesPage(view, state))();
   if (page === "integrations") disposePage = integrationsPage(view, { ...state, openConversations });
   if (page === "research") disposePage = researchPage(view, { ...state, openConversations });

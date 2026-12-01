@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 
 from execution.protocol import ExecutionError
 from memory.conversations import ACTIVE, INTERRUPTED, MAX_NODE_ATTEMPTS, AttemptLimit, ConversationConflict
+from memory.continuity import compact
+from memory.store import packed
 from models import BudgetExceeded, ModelError, ProviderUnavailable, RunBudget
 from orchestration.capacity import EngineUnavailable, JobCapacity
 from orchestration.goals import GoalPlan
@@ -90,10 +93,12 @@ def _failure(error):
 
 
 class ConversationRuns:
-    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None):
+    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, memory=None):
+        self.database = store
         self.store = store.conversations
         self.orchestrator = orchestrator
         self.engineering = engineering
+        self.memory = memory
         self.limits = limits
         self.capacity = capacity or JobCapacity(limits)
         self._jobs = {}
@@ -197,6 +202,7 @@ class ConversationRuns:
                 async with asyncio.timeout(self.limits.timeout_seconds):
                     result = await self._execute(record, budget)
                 self.store.finish(run_id, "completed", result=result, usage=budget.snapshot())
+                self._learn(record, result=result)
         except asyncio.CancelledError:
             if job.running:
                 status = job.stop_status or "interrupted"
@@ -204,8 +210,17 @@ class ConversationRuns:
                                   usage=budget.snapshot() if budget else None, actor=job.cancel_actor)
             raise
         except Exception as error:
-            self.store.finish(run_id, "failed", error=_failure(error),
+            failure = _failure(error)
+            self.store.finish(run_id, "failed", error=failure,
                               usage=budget.snapshot() if budget else None)
+            self._learn(record, error=failure)
+
+    def _learn(self, record, **outcome):
+        if self.memory:
+            try:
+                self.memory.record_outcome(record, **outcome)
+            except (sqlite3.Error, ValueError, TypeError, KeyError):
+                logger.warning("Could not record optional verified outcome for %s", record["id"])
 
     async def _execute(self, record, budget):
         run_id, conversation = record["id"], record["conversation"]
@@ -223,6 +238,27 @@ class ConversationRuns:
             self.store.event(run_id, kind, detail)
 
         emit("run.stage", {"stage": "understand"})
+        checkpoints = {node: data["checkpoint"] for node, data in record["steps"].items()
+                       if data["checkpoint"] is not None}
+        memory = None
+        compaction = None
+        if self.memory:
+            compaction = compact(self.database, conversation, run_id)
+            if compaction:
+                context.insert(0, {"role": "compacted", "content": packed(compaction, 8192)})
+                emit("context.compacted", {"before_message": compaction["before_message"],
+                                           "excerpts": len(compaction["excerpts"])})
+            if engineering and "design" in checkpoints:
+                memory = checkpoints["design"].get("consulted_memory")
+            else:
+                previous = next((row["content"] for row in reversed(context) if row["role"] == "user"), "")
+                query = goal[:390] + (" " + previous[:100] if previous else "")
+                remaining = budget.max_tokens - budget.input_tokens - budget.output_tokens
+                memory = await self.memory.evidence(record["project"], query, (remaining - len(goal)) // 5)
+            if memory and memory["items"]:
+                emit("memory.retrieved", {"method": memory["method"], "sources": [
+                    {"id": row["id"], "revision": row["revision"]} for row in memory["items"]
+                ]})
         if record["plan"] is None:
             emit("run.stage", {"stage": "plan"})
             proposed = await runner.prepare(goal, context, record["mode"], budget, emit)
@@ -232,8 +268,6 @@ class ConversationRuns:
         else:
             plan = parse_plan(record["plan"])
         emit("run.stage", {"stage": "act"})
-        checkpoints = {node: data["checkpoint"] for node, data in record["steps"].items()
-                       if data["checkpoint"] is not None}
         pending = [step for step in plan.nodes if step.id not in checkpoints]
         while pending:
             ready = [step for step in pending if all(key in checkpoints for key in step.dependencies)]
@@ -241,14 +275,22 @@ class ConversationRuns:
                 raise InvalidTask("No actionable step in the saved execution plan")
             async with asyncio.TaskGroup() as group:
                 for step in ready:
-                    group.create_task(self._execute_node(runner, record, plan, step, goal, context, budget, checkpoints, emit))
+                    group.create_task(self._execute_node(runner, record, plan, step, goal, context, budget, checkpoints,
+                                                         emit, memory))
             pending = [step for step in pending if step.id not in checkpoints]
         result = checkpoints[plan.nodes[-1].id]
         if not isinstance(result.get("answer"), str) or not result["answer"].strip():
             raise InvalidReport("Final step did not provide a verified answer")
+        if memory and memory["items"]:
+            result = dict(result, memory={"method": memory["method"], "items": [
+                dict(item, referenced=f"[{item['reference']}]" in result["answer"]) for item in memory["items"]
+            ]})
+        if compaction:
+            result = dict(result, compacted={"before_message": compaction["before_message"],
+                                              "excerpts": len(compaction["excerpts"])})
         return result
 
-    async def _execute_node(self, runner, record, plan, step, goal, context, budget, checkpoints, emit):
+    async def _execute_node(self, runner, record, plan, step, goal, context, budget, checkpoints, emit, memory):
         run_id = record["id"]
         meta = {"node_id": step.id, "agent": step.agent}
         prior = {key: checkpoints[key] for key in step.dependencies}
@@ -256,9 +298,10 @@ class ConversationRuns:
             for retry in range(self.limits.max_retries + 1):
                 attempt = self.store.begin_node(run_id, step.id, step.agent)
                 try:
+                    retrieved = {"memory": memory} if memory and memory["items"] else {}
                     result = await runner.execute_step(
                         step, plan=plan, goal=goal, context=context, prior=prior, budget=budget,
-                        project=record["project"], run_id=run_id, emit=emit)
+                        project=record["project"], run_id=run_id, emit=emit, **retrieved)
                     if type(result) is not dict or (step.id == plan.nodes[-1].id and (
                         not isinstance(result.get("answer"), str) or not result["answer"].strip()
                     )):

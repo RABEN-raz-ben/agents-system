@@ -1,6 +1,7 @@
 import { actions, button, el, field, panel } from "./dom.js";
 import { api, apiResponse, badge, notify, safe, stateName, t } from "./app.js";
 import { currentStage, executionPlan, modeLabels } from "./plan.js";
+import { memorySources } from "./knowledge-memory.js";
 
 const active = (run) => ["queued", "running"].includes(run?.status);
 const route = (part) => encodeURIComponent(part);
@@ -523,9 +524,18 @@ export function conversationsPage(
           if (stage) progress.append(el("span", {}, stage));
         }
         const evidenceOpen = plan.querySelector(".plan-evidence")?.open;
+        const memoryOpen = plan.querySelector(".memory-sources")?.open;
+        const sources = memorySources(runRecord.result?.memory);
+        if (sources) sources.open = memoryOpen ?? false;
         plan.replaceChildren(
           executionPlan(runRecord, events, agents, evidenceOpen),
         );
+        const olderContext = runRecord.result?.compacted?.excerpts;
+        if (olderContext > 0) plan.append(empty(
+          `Earlier conversation excerpts carried forward · ${olderContext}`,
+          `קטעים מוקדמים מהשיחה שנכללו בהקשר · ${olderContext}`,
+        ));
+        if (sources) plan.append(sources);
         if (runRecord.error?.message)
           plan.prepend(
             el(

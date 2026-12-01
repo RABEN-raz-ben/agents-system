@@ -1,7 +1,9 @@
 import { el, field, panel, actions, button, facts } from "./dom.js";
 import { api, safe, t, notify } from "./app.js";
+import { mountProjectMemory } from "./knowledge-memory.js";
 
-export async function knowledgePage(view, { project, session, agents }) {
+export function knowledgePage(view, options) {
+  const { session } = options;
   if (session.role === "viewer") {
     view.append(
       panel(
@@ -11,6 +13,31 @@ export async function knowledgePage(view, { project, session, agents }) {
     );
     return;
   }
+  if (!session.features?.memory) {
+    void safe(() => documentLibrary(view, options))();
+    return;
+  }
+
+  const library = el("div");
+  const memory = el("div", { hidden: true });
+  let unmount;
+  const libraryButton = button(t("Project library", "ספריית הפרויקט"), () => show(library));
+  const memoryButton = button(t("Project memory", "זיכרון הפרויקט"), () => show(memory));
+  function show(section) {
+    library.hidden = section !== library;
+    memory.hidden = section !== memory;
+    libraryButton.setAttribute("aria-pressed", String(!library.hidden));
+    memoryButton.setAttribute("aria-pressed", String(!memory.hidden));
+    if (section === memory && !unmount) unmount = mountProjectMemory(memory, options);
+  }
+  view.append(el("nav", { class: "actions knowledge-switch", "aria-label": t("Knowledge views", "תצוגות מאגר הידע") },
+    libraryButton, memoryButton), library, memory);
+  show(library);
+  void safe(() => documentLibrary(library, options))();
+  return () => unmount?.();
+}
+
+async function documentLibrary(view, { project, agents, session }) {
   const base = "projects/" + encodeURIComponent(project);
   const title = el("input", { required: true, maxlength: 160, dir: "auto" }),
     content = el("textarea", { required: true, maxlength: 64000, dir: "auto" });

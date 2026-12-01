@@ -10,12 +10,14 @@
 !memory/conversations.sql
 !memory/engineering.sql
 !memory/integrations.sql
+!memory/knowledge.sql
 !execution/*.py
 !models/*.py
 !monitoring/*.py
 !orchestration/*.py
 !scripts/*.py
 !scripts/fixtures/bilingual_tasks.json
+!scripts/fixtures/knowledge_retrieval.json
 !security/*.py
 !tools/*.py
 !frontend/*.js

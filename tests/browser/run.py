@@ -24,8 +24,9 @@ def main():
     )
     parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
     parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
+    parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
     args = parser.parse_args()
-    for target in (args.screenshot, args.research_screenshot):
+    for target in (args.screenshot, args.research_screenshot, args.memory_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="relay-browser-") as tmp, closing(
@@ -97,6 +98,21 @@ def main():
                 raise RuntimeError(redact(result.stderr + result.stdout)[-2400:])
             return result.stdout
 
+        def close_chrome():
+            try:
+                cli("close")
+            except RuntimeError as error:
+                if "Session closed" not in str(error):
+                    raise
+
+        def open_chrome(*, fresh=False):
+            nonlocal session
+            if fresh:
+                close_chrome()
+                session = "relay-" + secrets.token_hex(5)
+            cli("open", url, "--browser", "chrome")
+            cli("snapshot")
+
         def verify_flow(filename, marker, **fixtures):
             flow = root / filename
             # playwright-cli evaluates the callback as an expression inside parentheses.
@@ -122,8 +138,7 @@ def main():
                     time.sleep(0.1)
                 else:
                     raise RuntimeError("Server failed readiness")
-            cli("open", url, "--browser", "chrome")
-            cli("snapshot")
+            open_chrome()
             verify_flow(
                 "console.js", "RELAY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
                 FIXTURE_SCREENSHOT_PATH=str(args.screenshot.resolve()) if args.screenshot else None,
@@ -159,6 +174,7 @@ def main():
                 "active cancellation, in-flight project switch, recipe run, file approval, English mobile layout, "
                 "persistent conversations, SSE plan progress, checkpoint resume and conversational follow-up (Mock)."
             )
+            open_chrome(fresh=True)
             verify_flow(
                 "integrations.js", "RELAY_INTEGRATIONS_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
                 FIXTURE_OPERATOR_KEY=operator, FIXTURE_OLD_SECRET=old_secret, FIXTURE_NEW_SECRET=rotated_secret,
@@ -177,9 +193,23 @@ def main():
                 raise RuntimeError("Denied or unexpected calls reached the fixture transport")
             print("Chrome E2E passed: project integration lifecycle, credential rotation and redaction, role boundaries, "
                   "approve and deny, cited research saved to the project library, and mobile Hebrew and English (fixture transport).")
+            open_chrome(fresh=True)
+            verify_flow(
+                "knowledge.js", "RELAY_MEMORY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
+                FIXTURE_MEMORY_SCREENSHOT_PATH=str(args.memory_screenshot.resolve()) if args.memory_screenshot else None,
+            )
+            with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
+                exported = client.get("/api/projects/knowledge-audit/memory/export").raise_for_status().json()["items"]
+                expected = {"decision": ("stale", 2), "preference": ("active", 1), "document": ("active", 1)}
+                actual = {item["category"]: (item["status"], item["revision"]) for item in exported}
+                if actual != expected:
+                    raise RuntimeError("Project memory export did not preserve browser changes")
+            print("Chrome E2E passed: project memory, conflicts, revisions, approved preferences, Markdown ingestion, "
+                  "trust filters, deletion, export, attributed run context, and Hebrew and English mobile layouts "
+                  "(local SQLite and Mock model).")
         finally:
             try:
-                cli("close")
+                close_chrome()
             finally:
                 server.terminate()
                 server.wait(timeout=10)

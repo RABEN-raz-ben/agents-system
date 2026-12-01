@@ -74,6 +74,30 @@ The registry is assembled from host-installed factories and describes the schema
 
 The public transport checks every DNS answer, pins a public address and retains normal TLS peer validation. It reads bounded bodies and rejects redirects. MCP adds endpoint and per-tool schema pins. Browser snapshots stage sanitized content in the existing host broker with networking disabled. Research uses the private model gateway at zero external cost with a deterministic extraction path. Source excerpts and receipts have no authority over tool grants, budgets or policy. A saved research note is private within the selected project and is committed atomically with its receipt. [Operator guide](docs/INTEGRATIONS.md) · [SDK](docs/EXTENDING.md)
 
+## Persistent memory and project intelligence
+
+```mermaid
+flowchart LR
+    Operator[Project memory dashboard] --> API[Project-scoped memory API]
+    API --> DB[(SQLite v5)]
+    Broker[Networkless parsing and source broker] --> DB
+    Run[Conversation scheduler] --> Compact[Bounded transcript extracts]
+    Compact --> DB
+    Run --> Search[Metadata filters and hybrid ranking]
+    DB --> Search
+    Search --> Embed[Optional loopback embedding server]
+    Search --> Evidence[Opted-in records and revision references]
+    Evidence --> Run
+    Run --> Outcomes[Observed engineering outcomes]
+    Outcomes --> DB
+```
+
+SQLite contains current project records, up to 11 previous revisions per item, source digests, bounded chunks and a size-limited derived vector cache. Existing task notes stay in their original library and keep their visibility rules. The memory API supports metadata filters, project export, revision-bound edits and deletion. Equal category and normalized topic key with differing text flags a conflict. Stale items and unresolved conflicts are excluded from model context.
+
+The scheduler keeps the full transcript and persists a bounded extract of older turns addressed by message IDs. A dispatch sees a limited set of recent turns, compaction excerpts and up to four relevant project memories within a byte allowance. Model context requires deliberate opt-in for each eligible record. The retrieved evidence is passed as data with source, revision, trust and score. Engineering design checkpoints retain the evidence used to prepare them. Confirmed broker receipts can produce private workflow and solution records. Exhausted checks can produce a lesson with the original run ID.
+
+Repository indexes use the managed base tree. Manifest digests limit reads to changed files. Each batch binds to a source revision. Managed writes invalidate the old index before a refresh and interrupted or raced scans leave older repository evidence stale. Missing files retain provenance and are excluded from current retrieval. Vectors use the installed local model digest and the exact indexed chunk revision. [Operator guide](docs/KNOWLEDGE.md)
+
 ## Existing task desk and recipes
 
 1. The API authenticates a personal role key and validates the project and task. The engine checks queue capacity before committing a new task.

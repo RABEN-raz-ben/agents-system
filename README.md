@@ -6,6 +6,8 @@ The optional software engineering mode creates a design, source candidate and br
 
 The **Integrations** and **Research** pages let the administrator configure public web search, GitHub, HTTP services and reviewed MCP tools per project. An exact-action approval gates each invocation. Research checks source citations and saves the report to the project library. [Integration setup](docs/INTEGRATIONS.md)
 
+**Project memory** records decisions, requirements, approved preferences and verified engineering lessons with provenance and revisions. Relay can retrieve opted-in records, compact older conversation turns and continue from existing checkpoints. The dashboard imports bounded documents and indexes managed source. [Project memory guide](docs/KNOWLEDGE.md) · [Hebrew dashboard](docs/project-memory-he.png)
+
 The original audit verified the task lifecycle, Chrome console and Docker restore. The status ledger records browser, local model and provider results with their open gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md)
 
 ## Install on a private server
@@ -49,7 +51,9 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | orchestration/engineering.py, backend/engineering.py | Engineering strategy, project actions and administrator approval |
 | execution | Unix broker, managed source and Git, constrained OCI, Chromium and delivery |
 | models | Capability routing, adapters and model-call budget |
-| memory/conversations.py, memory | Projects, messages and checkpoints in SQLite, legacy tasks and retrieval |
+| memory/conversations.py, memory/continuity.py | Durable projects, transcripts, run checkpoints and extractive compaction |
+| memory/knowledge.py, memory/hybrid.py, backend/project_memory.py | Versioned evidence, filtered hybrid retrieval and project memory API |
+| memory/ingestion.py, execution/document_parser.py | Bounded text ingestion and networkless PDF and DOCX extraction |
 | tools | Typed model-call receipts, scoped files and approvals |
 | integrations, backend/integrations.py | Versioned adapters, public HTTPS gate, researcher, project administration and approvals |
 | security/integration_vault.py | Owner-only credential storage and response redaction |
