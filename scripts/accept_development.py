@@ -155,7 +155,7 @@ def require(passed, code):
 
 
 @asynccontextmanager
-async def services(root, sandbox, *, broker_factory=Broker, model_settings=None):
+async def services(root, sandbox, *, broker_factory=Broker, model_settings=None, client_role='ADMIN'):
     # Bind both listeners before starting the application. No ambient Relay settings,
     # image provisioning, provider credentials or model route enter these fixtures.
     path = root / "broker.sock"
@@ -180,7 +180,7 @@ async def services(root, sandbox, *, broker_factory=Broker, model_settings=None)
                             raise CriterionFailed("relay_http_startup_failed")
                         await asyncio.sleep(0.025)
                 async with httpx.AsyncClient(base_url=url, timeout=75, follow_redirects=False, trust_env=False,
-                                             headers={"Authorization": "Bearer " + config["ADMIN_TOKEN"]}) as client:
+                                             headers={"Authorization": "Bearer " + config[client_role + "_TOKEN"]}) as client:
                     yield client, delivery
             finally:
                 http.should_exit = True

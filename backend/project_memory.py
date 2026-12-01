@@ -47,6 +47,15 @@ class Edit(Text):
     expected_revision: Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]
 
 
+class ConversationMemory(Input):
+    conversation: MemoryID
+    message_id: Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]
+    expected_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    title: Annotated[str, Field(min_length=1, max_length=256)]
+    category: Literal["decision", "requirement", "constraint", "issue"]
+    model_context: StrictBool = False
+
+
 class Delete(Input):
     confirm_id: MemoryID
     expected_revision: Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]
@@ -152,6 +161,11 @@ async def ingest(request: Request, project: Project, value: Upload):
         source={"kind": "upload", "locator": value.filename, "sha256": result["sha256"],
                 "format": result["format"], "truncated": result["truncated"], "bytes": len(payload)},
     )
+
+
+@router.post("/from-conversation", status_code=201)
+def from_conversation(request: Request, project: Project, value: ConversationMemory):
+    return memory(request).knowledge.from_conversation(project, **value.model_dump(), actor=request.state.role)
 
 
 @router.post("/repository/refresh")

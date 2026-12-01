@@ -1,12 +1,12 @@
 # Supervised server acceptance
 
-Use one private Ubuntu Server 24.04 LTS host, one Relay app process per data directory, and one selected local inference service. Keep the service disabled until its intended hardware and data paths pass the checks below. Record the full release commit, image IDs, local model revision and quantization, date and topology beside every receipt. Carry forward the development-host results as a reference.
+Use one private Ubuntu Server 24.04 LTS host, one Relay app process per data directory, and one selected local inference service. The installer's explicit `--apply` enables and starts the core service for commissioning. Keep scheduled dispatch and routine traffic held while qualifying the intended hardware and data paths. Record the full release commit, image IDs, local model revision and quantization, date and topology beside every receipt. Carry forward the development-host results as a reference.
 
 ## Select the topology
 
 | Topology | What to install | Checks |
 |---|---|---|
-| macOS development | Python 3.12, the project's hashed dependencies, and optionally an installed loopback-only Ollama model. Run the app through `scripts/start`. Use the locally installed Docker Desktop engine for sandbox acceptance. | Native HTTP, macOS resource evidence, ARM64 OCI isolation, Chrome, and the disposable restore drill. |
+| macOS native development | Python 3.12, the project's hashed dependencies, and optionally an installed loopback-only Ollama model. The native launcher is `scripts/start`. | Documented topology. Prior Darwin fixtures have their own recorded revisions. Phase 14 validation runs in Codex Cloud. |
 | Ubuntu core service | Use the reviewed installer, systemd, and Compose. Start with `mock` for readiness, access control and recovery. The `cpu` profile uses an explicitly staged local model with no NVIDIA dependency. | Loopback-only app bind, no published inference endpoint, backup/restore, reboot, cancellation, manual role checks, and local inference before opening routine use. |
 | Ubuntu NVIDIA service | Install a supported driver and Container Toolkit and use `gpu`. Consider `vllm` when the pinned runtime and exact local weights fit the measured requirements. | Host and container device visibility, model placement, inference and load at the planned context, stable memory, thermal headroom, and a CPU fallback rehearsal. |
 | Full engineering on one private host | Run native Relay as a dedicated service account with the local broker socket configured. Use rootless Podman or rootless Docker on Linux. Select an already installed local model with JSON output. | Broker limits, both HTTP and broker health paths, terminal receipts, browser checks, delivery links and managed repository restore. The shipped systemd/Compose configuration boots the core service and omits the optional broker. |
@@ -27,6 +27,7 @@ uname -m
 df -h / /var/lib/docker /opt/relay
 sudo docker info --format 'engine={{.ServerVersion}} cgroup={{.CgroupVersion}} arch={{.Architecture}}'
 sudo docker compose version
+sudo /usr/bin/python3 -B -m scripts.server_host status
 sudo docker compose --profile '*' ps
 sudo docker compose port app 8780
 curl --fail http://127.0.0.1:8780/healthz
@@ -34,6 +35,8 @@ sudo docker compose exec -T app python -m scripts.check_server
 ~~~
 
 Check mounts and free space independently for images, weights, working files and the backup destination. Verify the provider has no published port, then try the application port from a second machine on the LAN. Inspect an authenticated readiness response and verify the same project or task fingerprint before and after reboot. Check native/Compose log access, broker free space and job deadlines. Capture an explicit denial from a viewer and approval/denial of a harmless synthetic action. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/) · [Recovery checks](../BACKUP_AND_RECOVERY.md)
+
+For a full engineering host, check the chosen engine as the unprivileged broker user and inspect the actual cgroup v2 memory, swap, CPU quota and PID controls. Run the image-specific OCI gate and pressure tests on an approved, disposable target before allowing jobs. For a core-only host record which optional runtimes are absent. Keep any sample task content, logs, secrets and full Compose configuration in private storage. [Engineering acceptance commands](../TESTING.md) · [Operator status checks](../DEPLOYMENT.md#operate-a-managed-host)
 
 On an NVIDIA deployment, run `nvidia-smi -L` on the host and use `sudo docker compose exec -T ollama-gpu nvidia-smi -L` or the equivalent vLLM service when the image has the utility. Check expected device visibility and placement during inference. An Ollama deployment can inspect live placement with `sudo docker compose exec -T ollama-gpu ollama ps`. For vLLM keep the service private, confirm the local model loads, and save engine logs and GPU samples while a client runs. [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html) · [Ollama GPU support](https://docs.ollama.com/gpu) · [vLLM benchmark metrics](https://docs.vllm.ai/en/stable/benchmarking/cli/)
 

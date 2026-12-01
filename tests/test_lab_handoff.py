@@ -122,6 +122,10 @@ class AutomationLabAPITests(unittest.IsolatedAsyncioTestCase):
                     response = await client.post(base, headers=admin, json=payload)
                     self.assertEqual(response.status_code, 201, response.text)
                     scope = base + "/" + response.json()["id"]
+                    held = await client.post(scope + "/run", headers=operator, json={"idempotency_key": "lab-fixture"})
+                    self.assertEqual((held.status_code, held.json()["code"]), (409, "global_disabled"))
+                    self.assertEqual(list(outbox.iterdir()), [])
+                    (await client.post("/api/automations/kill-switch", headers=admin, json={"enabled": True})).raise_for_status()
                     launched = await client.post(scope + "/run", headers=operator, json={"idempotency_key": "lab-fixture"})
                     self.assertEqual(launched.status_code, 202, launched.text)
                     run_id = launched.json()["id"]
@@ -204,6 +208,7 @@ class ControlledExperimentHandoffTests(unittest.IsolatedAsyncioTestCase):
                 await send("POST", base, "OPERATOR", body, status=403)
                 created = await send("POST", base, "ADMIN", body, status=201)
                 path = base + "/" + created["id"] + "/run"
+                await send("POST", "/api/automations/kill-switch", "ADMIN", {"enabled": True})
                 delivery = {"idempotency_key": "controlled-sunday-a"}
                 run = await send("POST", path, "OPERATOR", delivery, status=202)
                 again = await send("POST", path, "OPERATOR", delivery, status=202)

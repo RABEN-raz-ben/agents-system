@@ -1,8 +1,20 @@
 # Security model
 
+## Phase 14 independent review
+
+| Finding | Control and remaining exposure |
+|---|---|
+| Fresh, inherited-default and restored scheduling could become active without a deliberate enable | Fresh stores start paused. Startup validates durable administrator evidence for an inherited global switch. Restores hold dispatch before worker recovery and retain definitions for review. |
+| The legacy state snapshot omitted broker application rows and execution workspaces | A fenced cold bundle and independent digest cover stopped control and broker storage. A distinct evaluator-owner archive quarantines the stage and holds outstanding requests. Credential vaults and offline recovery keys have separate ownership. |
+| A benchmark could score a response from a different model or an ambiguous inventory row | Check every local response name, reject injected transport for quality, and require a unique local inventory digest before and after the run. The host operator remains responsible for the inference server and model provenance. |
+| GitHub creates draft PRs against mutable branch names | Public reads and their exact digests inform local preparation. Submission requires a one-use administrator decision acknowledging the branch race. Recheck tips before the write and verify the resulting PR. Reconcile an uncertain outcome on GitHub before taking further action. The issue title/state is the approved read snapshot. |
+| The workspace handles private transcripts, source and command output | Goal routing reads operator input at ingress. Project usage returns bounded scalars. Promoting a conversation message is an explicit, source-bound action with context sharing off by default. Source and provider text are displayed as inert content. |
+
+The Cloud review used synthetic roles and independent denial cases. The exact target image and driver supply chain, firewall and VPN policy, off-host credential recovery and enforced resource isolation require a separate target review. [Security denials](docs/validation/phase14/challenge-safety.json) · [Independent matrix](docs/PHASE14_ACCEPTANCE.md) · [Threat model](docs/THREAT_MODEL.md)
+
 Relay is a private, single-owner workbench. An administrator controls the OS, environment, application code and local inference endpoint. Local users who can read that account's data or edit its profiles are inside the trust boundary.
 
-The Phase 7 threat model records the audited boundaries, advisory findings and target-host controls that still need evidence. [Threat model and dependency review](docs/THREAT_MODEL.md)
+The threat model records the trust boundaries, Phase 14 defensive checks, historical advisory snapshot and target-host controls that still need evidence. [Threat model and dependency review](docs/THREAT_MODEL.md)
 
 PR validation runs on ephemeral hosted runners with read-only repository permissions, synthetic credentials and public fixtures. Protected cohorts and their reference labels belong on the trusted evaluator outside the checkout. `private-evaluations/`, local state, environment files and model weights have reserved paths or filenames checked before review. A filename guard cannot detect sensitive content placed in an ordinary source file. CI retains only the dedicated structured tier receipt. Review receipts before checking them into the phase ledger. [Development contract](docs/NEXT_ITERATION_CONTRACT.md)
 
@@ -88,7 +100,7 @@ A schedule becomes active only after an administrator approves its normalized de
 
 Signed webhook intake authenticates the project, schedule, timestamp, delivery ID and exact request bytes with a per-schedule HMAC key. It bounds body size and request time, rejects replay using the durable ledger and verifies the key binding again in the transaction that enqueues work. Event summaries remain untrusted. Keys are separate owner-only files and are returned only at issuance or rotation. Apply the private network and reverse proxy policy before allowing a sender to reach the endpoint.
 
-Pause prevents admission. Cancellation and the global switch stop tracked active work. Uncertain dispatches are retained and pause the schedule for review. SQLite history and backups can contain provider-derived reports. Keep archives protected, keep webhook keys separately encrypted and disable automation during restore validation to avoid two schedulers for the same logical workload. [Operator guide](docs/AUTOMATIONS.md) · [State recovery](BACKUP_AND_RECOVERY.md)
+Fresh stores start with scheduling off. Only an administrator can enable the global switch. Native and Compose restores originate a hold on the target. The API consumes it under the data-directory lock before starting workers, persists the global pause and retains the definitions for review. A host setting of `RELAY_AUTOMATIONS_DISABLED=1` prevents release through the API. Ordinary restarts preserve an explicitly enabled installation. During cutover, stop the old scheduler, review pending work and then authorize the intended copy. SQLite history and backups can contain provider-derived reports. Keep archives protected and keep webhook keys separately encrypted. [Operator guide](docs/AUTOMATIONS.md) · [State recovery](BACKUP_AND_RECOVERY.md)
 
 ## Configuration experiment boundary
 

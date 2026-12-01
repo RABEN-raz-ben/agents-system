@@ -6,6 +6,7 @@ from hashlib import sha256
 import secrets
 import sqlite3
 from pathlib import Path
+import time
 import unittest
 from tempfile import TemporaryDirectory
 
@@ -46,6 +47,32 @@ class ProjectMemoryTests(unittest.TestCase):
         payload = dict({"title": "Storage design", "content": content, "category": "decision",
                         "key": "store-1", "model_context": True}, **options)
         return self.call("POST", self.base, payload, status=201)
+
+    def test_explicit_message_promotion_preserves_role_and_exact_source(self):
+        conversation = self.call("POST", "/api/projects/one/conversations", {"title": "Discuss evidence"}, status=201)["id"]
+        path = "/api/projects/one/conversations/" + conversation
+        self.call("POST", path + "/messages", {"mode": "direct", "prompt": EXACT}, status=202)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            messages = self.call("GET", path)["messages"]
+            if len(messages) == 2:
+                break
+            time.sleep(.04)
+        self.assertEqual([m["role"] for m in messages], ["user", "assistant"])
+        route = self.base + "/from-conversation"
+        for message in messages:
+            body = {"conversation": conversation, "message_id": message["id"], "title": "Discussion",
+                    "expected_sha256": sha256(message["content"].encode()).hexdigest(), "category": "decision"}
+            self.call("POST", route, body, role="VIEWER", status=403)
+            self.call("POST", "/api/projects/two/memory/from-conversation", body, status=404)
+            self.call("POST", route, dict(body, expected_sha256="0"*64), status=409)
+            stored = self.call("POST", route, body, status=201)
+            self.assertEqual(stored["trust"], {"user": "user_recorded", "assistant": "model_assumption"}[message["role"]])
+            self.assertEqual(stored["source"]["origin"], message["role"])
+            self.assertFalse(stored["model_context"])
+            self.assertEqual(stored["source"]["sha256"], body["expected_sha256"])
+            self.assertEqual(self.call("POST", route, body, status=201)["id"], stored["id"])
+            self.call("POST", route, dict(body, model_context=True), status=409)
 
     def edit(self, row, **changes):
         payload = {key: row[key] for key in ("title", "content", "key", "status", "model_context")}

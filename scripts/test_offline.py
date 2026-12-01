@@ -47,6 +47,7 @@ SELECTORS = {
         "test_development_environment", "test_repository_agent.DevelopmentApprovalResumeTests",
         "test_repository_workflow", "test_repository_checks", "test_repository_adoption",
         "test_setup", "test_tools", "test_validation_inputs",
+        "test_system_archive", "test_website_acceptance",
     },
     "container": {
         "test_lab_workspace.WorkspaceTests.test_actual_isolated_retrieval",

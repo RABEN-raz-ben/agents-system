@@ -1,0 +1,33 @@
+{
+  "commit_sha": "7888dfa285162c646dc206b08b29f84e405cf12e",
+  "dirty": true,
+  "date_utc": "2026-12-01",
+  "environment": "Codex Cloud Linux x86_64, Python 3.12.14",
+  "model": "mock or scripted fixture for implementation rehearsals; unavailable local model on the preflight",
+  "observations": [
+    {
+      "gate": "scripts.accept_project_readiness",
+      "initial": "Recurring scenario timed out with global dispatch off after the administrator approved only the individual workflow.",
+      "status_at_observation": "FAILED",
+      "resolution": "The harness now explicitly enables global dispatch. Retain the fresh/restore hold and require both decisions."
+    },
+    {
+      "gate": "tests.website_fixture",
+      "initial": "The Chromium fixture relied on native form submission. The actual delivery frame blocked the form.",
+      "status_at_observation": "FAILED",
+      "resolution": "The fixture uses in-page DOM interactions and the independent grader exercises the actual preview policy. The production sandbox still denies native form submission."
+    },
+    {
+      "gate": "scripts.accept_website",
+      "initial": "The first blocked preflight wrote its receipt then raised NameError while printing its status.",
+      "status_at_observation": "FAILED",
+      "resolution": "Fixed the CLI import and added an exit-code regression test."
+    },
+    {
+      "gate": "tests.test_history",
+      "initial": "The new analytics test incorrectly marked a queued run completed and next omitted its required result.",
+      "status_at_observation": "FAILED",
+      "resolution": "The fixture now starts the run and records its answer through the existing durable store contract."
+    }
+  ]
+}

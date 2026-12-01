@@ -1,5 +1,17 @@
 # Implementation roadmap
 
+## Priorities after Phase 14
+
+| Priority | Deliverable and exit condition |
+|---|---|
+| P0 · Qualify the physical trust boundary | Verify private access from allowed and disallowed devices, cgroup v2 CPU/memory/PID enforcement, broker identity, volume ownership, emergency stop and independent restore on the exact Ubuntu release. |
+| P0 · Establish an inference baseline | Pin installed weights, driver, model runtime and digests. Run exact-answer and two-turn CRM, website, repository repair and memory challenges independently, with bounded calls, measured GPU placement, latency, memory, failures and artifacts. |
+| P1 · Qualify integrations | Use approved public sources and a designated test repository. Inspect the proposed change, obtain an exact write grant, create one draft PR, verify identity and replay rejection. |
+| P1 · Exercise service recovery | Record RTO/RPO and restored application/ledger fingerprints after reboot and off-host restore. Dry-run a reviewed upgrade and roll back with the previous storage generation. |
+| P2 · Measure scaling before changing limits | Benchmark single-writer SQLite contention, project query plans, retrieval beyond the working set, broker queue saturation, and interactive latency on the target. Revisit architecture using these measurements. |
+
+[Cloud evidence and physical-server gates](docs/PHASE14_ACCEPTANCE.md)
+
 | Phase | Scope and exit gate |
 |---|---|
 | 1 · Personal orchestration | Durable projects and conversations, adaptive planning and execution, scoped typed tools, checkpoint recovery, auditable model routing and a bilingual console. Exercise failure paths and compare direct and delegated model quality on the same fixtures. |

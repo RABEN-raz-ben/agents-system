@@ -234,6 +234,35 @@ class Knowledge:
                                         "kind": "manual", "locator": "Relay project memory", "sha256": "",
                                     }, sections=sections)
 
+    def from_conversation(self, project, *, conversation, message_id, expected_sha256, title, category, model_context, actor):
+        """Promote only the immutable message reviewed by this project's operator."""
+        if category not in {"decision", "requirement", "constraint", "issue"} or type(model_context) is not bool:
+            raise ValueError("Choose a supported conversation memory category and context permission")
+        with self.store._write():
+            row = self.db.execute("""
+                SELECT m.content,m.role FROM conversation_messages m JOIN conversations c ON m.conversation=c.id
+                WHERE c.project=? AND c.id=? AND m.id=?
+            """, (project, conversation, message_id)).fetchone()
+            if row is None:
+                raise KeyError("Project conversation message is unavailable")
+            if digest(row["content"]) != expected_sha256:
+                raise MemoryConflict("Reload the message before recording it in project memory")
+            locator = f"{conversation}/{message_id}"
+            existing = self.db.execute("""
+                SELECT id FROM project_memory WHERE project=? AND source_kind='conversation' AND locator=? AND category=?
+            """, (project, locator, category)).fetchone()
+            if existing:
+                saved = self._get(project, existing["id"])
+                if (saved["source"]["sha256"] != expected_sha256 or saved["title"] != title.strip()
+                        or saved["model_context"] != model_context or saved["status"] != "active"):
+                    raise MemoryConflict("Review the existing memory revision to change its settings")
+                return saved
+            return self._write_item(project, category=category,
+                                    trust="user_recorded" if row["role"] == "user" else "model_assumption",
+                                    title=title, content=row["content"], evidence_key="", model_context=model_context,
+                                    actor=actor, status="active", source={"kind": "conversation", "locator": locator,
+                                    "sha256": expected_sha256, "origin": row["role"]})
+
     def update(self, project, key, *, expected_revision, title, content, evidence_key, status,
                model_context, actor, anchor=None):
         if status not in STATUSES:

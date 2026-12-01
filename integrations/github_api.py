@@ -22,6 +22,7 @@ _ROUTES = {
     "issues.list": ("GET", "/issues?state=open&per_page=10"),
     "branches.list": ("GET", "/branches?per_page=10"),
     "branch.inspect": ("GET", "/branches/{name}"),
+    "compare.inspect": ("GET", "/compare/{base}...{head}"),
     "issue.inspect": ("GET", "/issues/{number}"),
     "pulls.list": ("GET", "/pulls?state=open&per_page=10"),
     "pulls.files": ("GET", "/pulls/{number}/files?per_page=10"),
@@ -121,6 +122,13 @@ class GitHubProvider:
         add("branches.list", "List GitHub branches", object_schema(), object_schema(
             {"items": list_schema(_BRANCH_ITEM, 10)}, ("items",),
         ), "Read up to ten branch names and head commits.")
+        commit = text_schema(40, minimum=40)
+        count = {"type": "integer", "minimum": 0, "maximum": 10**7}
+        change = object_schema({"path": text_schema(240), "additions": count, "deletions": count},
+                               ("path", "additions", "deletions"))
+        add("compare.inspect", "Review exact GitHub changes", object_schema({"base": commit, "head": commit}, ("base", "head")),
+            object_schema({"base": commit, "head": commit, "files": list_schema(change, 10)}, ("base", "head", "files")),
+            "Read change counts for a small branch ahead of an exact base. No patch bodies enter the receipt.")
         add("pulls.list", "List GitHub pull requests", object_schema(), _ITEMS,
             "Read up to ten open pull requests in the configured repository.")
         add("pulls.files", "Inspect GitHub pull request changes", _PULL_ID, object_schema(
@@ -164,6 +172,8 @@ class GitHubProvider:
             if not _safe_ref(args["name"]):
                 raise IntegrationError("invalid_arguments", "An exact valid repository branch is required")
             route = route.format(name=quote(args["name"], safe=""))
+        if name == "compare.inspect":
+            route = route.format(base=_sha(args["base"]), head=_sha(args["head"]))
         if "number" in args:
             route = route.format(number=args["number"])
         if name == "branch.create":
@@ -213,6 +223,26 @@ class GitHubProvider:
         return validate_value(capability.output_schema, output)
 
     def _project(self, name, data, args):
+        if name == "compare.inspect":
+            if not isinstance(data, dict):
+                raise IntegrationError("invalid_response", "GitHub comparison was unavailable")
+            commits, files = data.get("commits"), data.get("files")
+            if (data.get("status") != "ahead" or not isinstance(commits, list) or not 1 <= len(commits) <= 30
+                    or type(data.get("ahead_by")) is not int or data["ahead_by"] != len(commits)
+                    or not isinstance(data.get("base_commit"), dict) or data["base_commit"].get("sha") != args["base"]
+                    or not isinstance(data.get("merge_base_commit"), dict) or data["merge_base_commit"].get("sha") != args["base"]
+                    or not isinstance(commits[-1], dict) or commits[-1].get("sha") != args["head"]
+                    or not isinstance(files, list) or not 1 <= len(files) <= 10):
+                raise IntegrationError("invalid_response", "Comparison must match both commits and fit the review limits")
+            changes = []
+            for row in files:
+                if not isinstance(row, dict) or any(type(row.get(k)) is not int or not 0 <= row[k] <= 10**7 for k in ("additions", "deletions")):
+                    raise IntegrationError("invalid_response", "GitHub returned invalid change counts")
+                _path(row.get("filename"))
+                changes.append({"path": row["filename"], "additions": row["additions"], "deletions": row["deletions"]})
+            if len({row["path"] for row in changes}) != len(changes):
+                raise IntegrationError("invalid_response", "GitHub returned duplicate changed files")
+            return {"base": args["base"], "head": args["head"], "files": changes}
         if name == "issues.list" or name == "pulls.list":
             issues = name == "issues.list"
             return {"items": [self._item(row, issues) for row in _rows(data) if not (issues and "pull_request" in row)]}

@@ -1,5 +1,16 @@
 # Verification
 
+## Phase 14 Cloud qualification
+
+Use the twelve-scenario matrix for commands and independent pass conditions. The component suites use disposable state. The website fixture also runs real Chromium against the actual static delivery frame. The live website gate grades the bytes returned from Relay independently. Managed application tests exercise private HTTP and actual SQLite with a scripted design. Only an independently graded output from an installed, identified model counts for autonomous delivery.
+
+```sh
+python -m tests.website_fixture --cli "$(command -v playwright-cli)" --output output/qualification/website-fixture.json
+python -m scripts.benchmark --provider mock --mode tasks --parallel 1 --repeat 1
+```
+
+The Cloud OCI capability check must pass before untrusted builds can execute. Ordinary Compose health and volume restore do not establish enforcement. Use held scheduling for recovery and repeat the CLI, storage, private-network and hardware checks on the target. [Acceptance matrix and commands](docs/PHASE14_ACCEPTANCE.md) · [Model evaluation](docs/MODEL_EVALUATION.md) · [Operations](DEPLOYMENT.md)
+
 ## Phase 13 controlled improvement
 
 Run the following on a provisioned Cloud checkout. Use a fresh path per receipt. The first gate exercises the production lab CLI and verifies actual planner decisions before staging, after staging and after rollback. The focused test suite includes fixture model/OCI transport for generated software patches and fake public metadata feeds. The browser gate includes the administrator dashboard on real Chromium.

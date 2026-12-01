@@ -18,6 +18,7 @@ import time
 
 import httpx
 
+from backend.runtime import AUTOMATION_RESTORE_HOLD
 from memory.store import SCHEMA_VERSION
 from scripts.accept_automations import require
 from scripts.accept_engineering import stop, wait_ready
@@ -106,6 +107,7 @@ def populate(client, *, scheduled):
     }), 202)
     ids = {"chat": chat["id"], "run": job["id"], "memory": memory["id"], "pending": pending["id"]}
     if scheduled:
+        require(client.post("/api/automations/kill-switch", json={"enabled": True}))
         draft = require(client.post(AUTOMATIONS + "/review", json={"title": "Synthetic recovery event",
             "trigger": {"kind": "event", "event": "service.failed"},
             "steps": [{"id": "summary", "action": "project.summary"}]}))
@@ -163,8 +165,10 @@ def current_roundtrip(root):
             raise RuntimeError("Live backup was allowed to publish")
     archive_result = export_verified(source, archive, SCHEMA_VERSION)
     restore(archive, target)
-    check({path.name for path in target.iterdir()} == {"workbench.sqlite3", "workspace"},
-          "State archive exposed files outside the database and workspace")
+    check({path.name for path in archive.iterdir()} == {"workbench.sqlite3", "workspace", MANIFEST},
+          "Archive contains files outside its database, workspace and manifest")
+    check({path.name for path in target.iterdir()} == {"workbench.sqlite3", "workspace", AUTOMATION_RESTORE_HOLD},
+          "Restored target contains unexpected files or lacks its scheduler hold")
     try:
         restore(archive, target)
     except FileExistsError:

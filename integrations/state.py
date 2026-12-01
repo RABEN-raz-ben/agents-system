@@ -136,6 +136,12 @@ class IntegrationState:
         if data["status"] == "pending" and data["expires_at"] <= now():
             data["status"] = "expired"
         data.pop("epoch")
+        if data["capability"] == "pull.create_pinned":
+            data["dispatch_notice"] = (
+                "GitHub creates a draft from branch names. The tips may move during submission. "
+                "One draft may already exist on different commits if confirmation fails. "
+                "Check GitHub manually before any further action."
+            )
         return data
 
     def approval(self, project, key):
@@ -143,6 +149,16 @@ class IntegrationState:
             return self._approval(self.db.execute(
                 "SELECT * FROM integration_approvals WHERE project=? AND id=?", (project, key),
             ).fetchone())
+
+    def completed_read(self, profile, key, capability):
+        with self.store._lock:
+            row = self.db.execute("""
+                SELECT * FROM integration_approvals WHERE project=? AND integration=? AND revision=? AND epoch=?
+                    AND id=? AND capability=? AND effect='read' AND status='completed'
+            """, (profile["project"], profile["id"], profile["revision"], profile["epoch"], key, capability)).fetchone()
+            if row is None:
+                raise IntegrationError("invalidated", "The reviewed source is missing or belongs to a different integration revision")
+            return self._approval(row)["result"]
 
     def approvals(self, project):
         with self.store._lock:
@@ -243,7 +259,7 @@ class IntegrationState:
             self._audit(actor, "request", project, key, approval=identifier, capability=capability.name)
             return self.approval(project, identifier)
 
-    def claim(self, project, key, approve, actor):
+    def claim(self, project, key, approve, actor, *, acknowledge_branch_race=False):
         with self.store._write():
             raw = self.db.execute(
                 "SELECT * FROM integration_approvals WHERE project=? AND id=?", (project, key),
@@ -263,6 +279,8 @@ class IntegrationState:
                     profile = None
                 if (profile and profile["enabled"] and profile["epoch"] == raw["epoch"]
                         and profile["revision"] == raw["revision"]):
+                    if raw["capability"] == "pull.create_pinned" and acknowledge_branch_race is not True:
+                        raise IntegrationError("approval_required", item["dispatch_notice"])
                     destination = profile
                     if profile["credential_ref"]:
                         try:
@@ -273,7 +291,8 @@ class IntegrationState:
                 else:
                     state = "invalidated"
             self.db.execute("UPDATE integration_approvals SET status=? WHERE id=?", (state, key))
-            self._audit(actor, state, project, raw["integration"], approval=key)
+            consent = {"acknowledge_branch_race": True} if state == "executing" and raw["capability"] == "pull.create_pinned" else {}
+            self._audit(actor, state, project, raw["integration"], approval=key, **consent)
             item["status"] = state
             return item, destination, secret
 

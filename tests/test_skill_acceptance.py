@@ -133,6 +133,7 @@ class ProjectSkillAcceptance(unittest.IsolatedAsyncioTestCase):
             result = await self.send('POST', project + '/skills/global/river-survey/run', {'version': 1, 'inputs': inputs})
             self.assertEqual([row['id'] for row in result['output']['items']], [note['id']])
             self.assertEqual(result['steps'][0]['result']['project'], project.rsplit('/', 1)[-1])
+        await self.send('POST', '/api/automations/kill-switch', {'enabled': True}, role='ADMIN')
         base = self.scope + '/automations'
         args = {'scope': 'global', 'slug': 'river-survey', 'version': 1, 'inputs': inputs}
         schedule = {'title': 'Run the approved survey', 'trigger': {'kind': 'event', 'event': 'survey.ready'},

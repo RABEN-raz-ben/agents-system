@@ -225,6 +225,7 @@ async def exercise_report_regression(client, sandbox, observations):
 async def exercise(root, sandbox, observations):
     config = {k + "_TOKEN": secrets.token_urlsafe(32) for k in ("ADMIN", "OPERATOR", "VIEWER")}
     config.update(MODEL_PROVIDER="local", MODEL_LOCAL_NAME=MODEL, MODEL_LOCAL_URL="http://127.0.0.1:11434/v1",
+                  MODEL_LOCAL_REQUIRE_RESPONSE_MODEL="1",
                   MODEL_FALLBACK="", MODEL_ROUTES="{}", TASK_TOKENS="56000", TASK_TIMEOUT_SECONDS="300",
                   RELAY_AUTOMATIONS_DISABLED="1")
     async with repository_api(root, sandbox, config) as client:

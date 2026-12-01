@@ -1,5 +1,9 @@
 # Status
 
+## Phase 14 · Platform integration and deployment readiness
+
+The Cloud audit covers twelve independent scenarios, the bilingual operating workspace and a private deployment rehearsal. The new workspace accepts goals directly, exposes project source and execution results, and retrieves operator-promoted conversation memory. Fresh and restored installations hold recurring execution for authorization. Current checkout acceptance for real inference, constrained code execution and the physical server requires additional qualification. [Detailed matrix](docs/PHASE14_ACCEPTANCE.md) · [Checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Operations](DEPLOYMENT.md)
+
 ## Phase 13 · Controlled improvement laboratory · 2026-12-01
 
 Relay generated two typed challengers after repeated failures in its actual planning paths. The workflow challenger failed a mandatory case and was rejected. The routing challenger improved from 5/7 to 7/7 on independently authored cases and passed private stage and rollback checks. Real model-led quality, software patch generation with live inference, and target-host performance remain open. [Phase checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Operator guide](docs/GENERAL_IMPROVEMENT.md)

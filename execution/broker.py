@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -54,6 +56,23 @@ class BrowserSnapshot(Strict):
     check: dict
 
 
+@contextmanager
+def broker_lease(root, *, offline=False):
+    """The serving process and embedded dispatches share a fence with cold recovery."""
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise PermissionError("Broker storage must be private and owner-controlled")
+        try:
+            fcntl.flock(fd, (fcntl.LOCK_EX if offline else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("Broker storage is in use by a service or cold recovery") from None
+        yield
+    finally:
+        os.close(fd)
+
+
 class Broker:
     def __init__(self, root, sandbox, delivery, *, workspace_factory=None, browser=None, dependencies=ApprovedDependencies,
                  development_cache=DevelopmentCache, managed_apps_only=False):
@@ -85,7 +104,7 @@ class Broker:
     def dispatch(self, project, operation, args, *, cancel=None):
         envelope = Envelope(version=VERSION, project=project, operation=operation, arguments=args)
         key = digest(envelope.project.encode())
-        with self._locks[int(key[:2], 16) % len(self._locks)]:
+        with broker_lease(self.root), self._locks[int(key[:2], 16) % len(self._locks)]:
             if cancel is not None and cancel.is_set():
                 raise ExecutionError("cancelled", "The broker request was cancelled")
             return self._dispatch(key, project, operation, envelope.arguments, cancel)
@@ -419,6 +438,11 @@ class UnixBroker:
 
 
 async def serve(broker, path):
+    with broker_lease(broker.root):
+        await _serve(broker, path)
+
+
+async def _serve(broker, path):
     parent = path.parent
     if (not path.is_absolute() or len(os.fsencode(path)) > 100 or not parent.is_dir()
             or parent.is_symlink() or parent.stat().st_uid != os.getuid() or parent.stat().st_mode & 0o077):

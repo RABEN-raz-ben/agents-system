@@ -109,3 +109,31 @@ class ApplicationWorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(observed, [])
             run = await self.submit(client, chat, "Create an equipment inventory.")
             self.assertEqual(run["status"], "completed", run["error"])
+
+    async def test_goal_chooses_managed_workflow_under_same_project_permissions(self):
+        async with self.system([SPEC], managed_only=True) as (client, observed, roles):
+            chat = CHAT + "/" + (await client.post(CHAT, json={"title": "Goals"})).raise_for_status().json()["id"]
+            for goal in ("Please build a responsive website for a cafe", "תקן באג במאגר"):
+                denied = await client.post(chat + "/messages", json={"prompt": goal})
+                self.assertEqual(denied.status_code, 403)
+            goal = {"prompt": "בנה אפליקציה לניהול ציוד"}
+            self.assertEqual((await client.post(chat + "/messages", headers=roles["VIEWER"], json=goal)).status_code, 403)
+            self.assertEqual(observed, [])
+            job = (await client.post(chat + "/messages", json=goal)).raise_for_status().json()
+            run = await wait_finished(client, chat + "/runs/" + job["id"], timeout=15)
+            self.assertEqual((run["strategy"], run["status"]), ("application", "completed"))
+            self.assertTrue(run["result"]["simulated"])
+            self.assertIn("candidate_revision", run["result"]["application"])
+            self.assertEqual(len(observed), 1)
+
+    def test_explicit_delivery_intent_keeps_discussion_and_overrides_in_chat(self):
+        from orchestration.delivery_intent import delivery_mode
+
+        for goal, mode in [
+                ("Create a database-backed CRM application", "application"),
+                ("Add a field to the existing app", "application"), ("צור לי אתר קטן", "engineering"),
+                ("Build an offline website", "engineering"), ("Fix a bug in the repository", "repository"),
+                ("How can I build a website?", "auto"), ("Explain this: build an app", "auto"),
+                ("The document says: fix a bug in the repository", "auto"), ("Please build a websiteplan", "auto")]:
+            self.assertEqual(delivery_mode("auto", goal), mode)
+            self.assertEqual(delivery_mode("direct", goal), "direct")

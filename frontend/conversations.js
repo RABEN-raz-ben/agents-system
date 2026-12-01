@@ -1,6 +1,7 @@
 import { actions, button, el, field, panel } from "./dom.js";
 import { api, apiResponse, badge, notify, safe, stateName, t } from "./app.js";
-import { currentStage, executionPlan, modeLabels } from "./plan.js";
+import { messageMemory } from "./message-memory.js";
+import { availableModes, currentStage, executionPlan } from "./plan.js";
 import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
 import { developmentEnvironment } from "./development.js";
@@ -334,16 +335,18 @@ export function conversationsPage(
         "אפשר לשאול שאלה או לתאר משימה",
       ),
     });
+    const recoveredGoal = saved.goalSeed?.id === id && !conversation.messages.length ? saved.goalSeed : null;
+    if (saved.goalSeed?.id === id) delete saved.goalSeed;
+    if (recoveredGoal && !saved.drafts.has(id)) saved.drafts.set(id, recoveredGoal.prompt);
     draft.value = saved.drafts.get(id) ?? "";
     draft.addEventListener("input", () => saved.drafts.set(id, draft.value));
     const mode = el(
       "select",
       {},
-      Object.entries(modeLabels())
-        .filter(([value]) => value === "skill" ? session.features?.skills
-          : !["engineering", "repository", "application"].includes(value) || session.features?.[value])
+      availableModes(session.features)
         .map(([value, label]) => el("option", { value }, label)),
     );
+    if (recoveredGoal) mode.value = recoveredGoal.mode;
     const paths = el("textarea", { dir: "ltr", rows: 2 });
     const repositoryOptions = el("div", { class: "stack", hidden: true },
       field(t("Permitted paths (optional, one per line)", "נתיבים מותרים (אופציונלי, נתיב בכל שורה)"), paths),
@@ -351,6 +354,7 @@ export function conversationsPage(
         "Leave blank to use eligible existing modules. List up to 24 exact paths to restrict edits or permit a new file.",
         "אפשר להשאיר ריק כדי להשתמש במודולים המותרים הקיימים. ניתן לציין עד 24 נתיבים מדויקים להגבלת עריכות או להוספת קובץ.",
       )), projectInstructions(project, request.signal));
+    repositoryOptions.hidden = mode.value !== "repository";
     mode.addEventListener("change", () => { repositoryOptions.hidden = mode.value !== "repository"; });
     const send = submitButton("Send message", "שליחת הודעה");
     const runPicker = el("select", {
@@ -407,6 +411,7 @@ export function conversationsPage(
             message.role === "assistant" ? "Relay" : t("You", "אתם"),
           ),
           el("div", { class: "message-text", dir: "auto" }, message.content),
+          session.features?.conversation_memory ? messageMemory(project, id, message, request.signal) : null,
         ),
       );
       messages.replaceChildren(...rendered);

@@ -12,7 +12,7 @@ import tarfile
 from tempfile import TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 
-from backend.runtime import INSTANCE_LOCK, RESTORE_IN_PROGRESS, InstanceLock
+from backend.runtime import INSTANCE_LOCK, RESTORE_IN_PROGRESS, InstanceLock, mark_restored_state
 from scripts import archive
 from scripts.config import ROOT
 
@@ -127,6 +127,7 @@ def receive_state(root, stream):
                 _sync(directory, directory=True)
             for name in (archive.DATABASE, "workspace"):
                 os.replace(staged / name, root / name)
+            mark_restored_state(root)
             _sync(staged, directory=True)
             _sync(root, directory=True)
         marker.unlink()

@@ -24,6 +24,7 @@ async def exercise_http(root):
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://relay.test",
                                      headers=operator) as client:
+            (await client.post("/api/automations/kill-switch", headers=admin, json={"enabled": True})).raise_for_status()
             auto = "/api/projects/default/automations"
             review = await client.post(auto + "/review", json={"title": "Concurrent local receipt",
                 "trigger": {"kind": "event", "event": "project.audit"}, "steps": [{"id": "summary", "action": "project.summary"}]})

@@ -247,7 +247,10 @@ async function documentLibrary(view, { project, agents, session }) {
   await refresh();
 }
 
-export async function operationsPage(view, { project, session, redraw }) {
+export async function operationsPage(view, { project, session, redraw, sectionTarget }) {
+  function focus(section) {
+    if (section && view.isConnected) { section.tabIndex = -1; section.focus(); }
+  }
   const metric = await api("metrics");
   const left = el(
     "div",
@@ -292,6 +295,7 @@ export async function operationsPage(view, { project, session, redraw }) {
     ),
   );
   view.append(el("div", { class: "cols" }, left, right));
+  if (sectionTarget === "models") focus(right.querySelector("h2"));
   if (session.role === "viewer") return;
   const base = "projects/" + encodeURIComponent(project) + "/files",
     path = el("input", {
@@ -390,6 +394,7 @@ export async function operationsPage(view, { project, session, redraw }) {
           ]),
     ),
   );
+  if (sectionTarget === "approvals") focus(right.lastElementChild.querySelector("h2"));
   if (session.role === "admin") {
     const audit = await api("audit");
     left.append(

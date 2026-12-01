@@ -11,6 +11,7 @@ from pydantic import Field
 
 from backend.schemas import ConversationCreate, ConversationMessage, Project, ProjectCreate
 from execution.protocol import ExecutionError
+from orchestration.delivery_intent import delivery_mode
 from security.ingress import writer
 
 
@@ -58,14 +59,15 @@ def conversation(request: Request, project: Project, conversation: RunID,
 @router.post("/{project}/conversations/{conversation}/messages", status_code=202)
 async def send_message(request: Request, project: Project, conversation: RunID, message: ConversationMessage):
     broker = request.app.state.execution_broker
-    if broker and message.mode in {"application", "repository", "engineering"}:
+    mode = delivery_mode(message.mode, message.prompt)
+    if broker and mode in {"application", "repository", "engineering"}:
         strategies = await broker.strategies(project)
         if not strategies:
             raise ExecutionError("broker_unavailable", "The execution broker is unavailable")
-        if message.mode not in strategies:
+        if mode not in strategies:
             raise ExecutionError("capability_denied", "The configured broker does not support this conversation mode")
     return await request.app.state.conversation_runs.submit(
-        project, conversation, message.prompt, mode=message.mode, actor=request.state.role,
+        project, conversation, message.prompt, mode=mode, actor=request.state.role,
         editable_paths=message.editable_paths)
 
 

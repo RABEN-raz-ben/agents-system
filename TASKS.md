@@ -1,5 +1,13 @@
 # Task ledger
 
+## Phase 14 handoff
+
+- [x] Audit the twelve requested outcomes with separate infrastructure, live-provider, model and hardware observations.
+- [x] Connect goal entry, durable conversations, memory provenance, managed project tools, approval workflows and scoped usage to the bilingual console.
+- [x] Prepare private installation, startup, stop, status, diagnostics and recovery procedures.
+- [ ] Commission the physical host and repeat blocked gates against approved model and image identities. Archive all attempts, including failures.
+- [ ] Qualify live provider access and any draft PR write in an explicitly authorized test repository. [Prioritized roadmap](ROADMAP.md) · [Validation backlog](docs/VALIDATION_BACKLOG.md)
+
 ## Phase 13 · Controlled improvement
 
 - Retain the temporal-word regression, current rejection and independently authored cohort for future comparisons.

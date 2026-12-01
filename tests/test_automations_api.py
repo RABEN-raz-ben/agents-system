@@ -12,8 +12,11 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import httpx
+from fastapi.testclient import TestClient
 
+from automation.state import AutomationStore, utc_now
 from backend.app import create_app
+from backend.runtime import AUTOMATION_RESTORE_HOLD
 from integrations.net import HTTPResponse
 from memory.store import (CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, INTEGRATION_SCHEMA, KNOWLEDGE_SCHEMA,
                           SCHEMA, SCHEMA_VERSION, Store, check_schema)
@@ -47,6 +50,7 @@ class AutomationAPITests(unittest.IsolatedAsyncioTestCase):
         for project in ("one", "two"):
             await self.call("POST", "/api/projects", {"id": project, "title": project}, status=201)
         self.base = "/api/projects/one/automations"
+        await self.call("POST", "/api/automations/kill-switch", {"enabled": True}, role="ADMIN")
 
     async def call(self, method, path, body=None, *, role="OPERATOR", status=200):
         response = await self.client.request(method, path, json=body, headers={
@@ -417,6 +421,95 @@ class AutomationAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len((await self.call("GET", "/api/projects/one/skills/receipts"))["items"]), 1)
 
 
+class SchedulerDefaultTests(unittest.TestCase):
+    def test_existing_v7_default_requires_persisted_administrator_authority(self):
+        keys = {role + "_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
+        auth = {"Authorization": "Bearer " + keys["ADMIN_TOKEN"]}
+        for grant in ("none", "operator", "foreign-plan", "admin-plan", "admin-switch"):
+            with self.subTest(grant=grant), TemporaryDirectory() as name:
+                with closing(Store(Path(name) / "workbench.sqlite3")) as store:
+                    # Exact pre-Phase-14 settings row. Its schema version and DDL are unchanged.
+                    self.assertEqual(check_schema(store._db), 7)
+                    with store._write():
+                        store._db.execute("UPDATE automation_settings SET enabled=1 WHERE id=1")
+                    state = AutomationStore(store)
+                    if grant == "admin-switch":
+                        state.set_global(True, "admin", utc_now())
+                    if grant in {"operator", "foreign-plan", "admin-plan"}:
+                        definition = {
+                            "title": "Previously reviewed schedule", "trigger": {"kind": "event", "event": "test.review"},
+                            "steps": [{"id": "summary", "action": "project.summary", "arguments": {}, "replay_safe": True}],
+                            "budget": {"max_tokens": 0, "max_steps": 1, "max_attempts": 1, "timeout_seconds": 20,
+                                       "max_cost_usd": 0}, "misfire": "skip", "expires_at": None, "grants": []}
+                        creator = "admin" if grant == "admin-plan" else "operator"
+                        old = state.create("default", definition, creator, utc_now())
+                        if grant == "foreign-plan":
+                            store.audit("admin", "automation.create", {"project": "other", "schedule": old["id"]})
+                with TestClient(create_app({**keys, "DATA_DIR": name}), headers=auth) as api:
+                    snapshot = api.get("/api/projects/default/automations").raise_for_status().json()
+                    self.assertEqual(snapshot["enabled"], grant in {"admin-plan", "admin-switch"})
+                    if grant in {"operator", "foreign-plan", "admin-plan"}:
+                        self.assertEqual(snapshot["items"][0]["spec"], old["spec"])
+
+    def test_fresh_and_restored_copies_require_an_admin_reenable_before_dispatch(self):
+        switch = "/api/automations/kill-switch"
+        base = "/api/projects/default/automations"
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            keys = {role + "_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
+            auth = {"Authorization": "Bearer " + keys["ADMIN_TOKEN"]}
+            src, target = root / "source", root / "restored"
+            def server(data, **overrides):
+                return TestClient(create_app({**keys, "DATA_DIR": str(data), **overrides}), headers=auth)
+
+            with server(src) as api:
+                overview = api.get(base).raise_for_status().json()
+                self.assertFalse(overview["enabled"])
+                self.assertEqual(overview["items"], [])
+                for role in ("OPERATOR", "VIEWER"):
+                    denied = api.post(switch, json={"enabled": True},
+                                      headers={"Authorization": "Bearer " + keys[role + "_TOKEN"]})
+                    self.assertEqual(denied.status_code, 403)
+                spec = {"title": "Review-only project count", "trigger": {"kind": "event", "event": "test.review"},
+                        "steps": [{"id": "count", "action": "project.summary"}]}
+                review = api.post(base + "/review", json=spec).raise_for_status().json()
+                schedule = api.post(base, json={k: review[k] for k in ("definition", "approval")}).raise_for_status().json()
+                path = base + "/" + schedule["id"] + "/run"
+                self.assertEqual(api.post(path, json={"idempotency_key": "initial-hold"}).json()["code"], "global_disabled")
+                api.post(switch, json={"enabled": True}).raise_for_status()
+            with server(src) as api:
+                self.assertTrue(api.get(base).raise_for_status().json()["enabled"])
+            with closing(Store(src / "workbench.sqlite3")) as store:
+                queued = AutomationStore(store).manual("default", schedule["id"], utc_now(), idempotency_key="pending-snapshot")
+            snap = root / "snapshot"
+            manifest = backup(src, snap)
+            self.assertEqual(restore(snap, target), manifest)
+            self.assertEqual(sha256((target / "workbench.sqlite3").read_bytes()).hexdigest(), manifest["database"]["sha256"])
+            self.assertTrue((target / AUTOMATION_RESTORE_HOLD).is_file())
+            with server(target) as api:
+                current = api.get(base).raise_for_status().json()
+                self.assertFalse(current["enabled"])
+                self.assertEqual(current["items"][0]["spec"], schedule["spec"])
+                self.assertEqual(current["items"][0]["status"], "enabled")
+                row = api.get(base + "/runs/" + queued["id"]).raise_for_status().json()
+                self.assertEqual(row["status"], "cancelled")
+                self.assertTrue(all(step["attempts"] == 0 for step in row["steps"]))
+                self.assertFalse((target / AUTOMATION_RESTORE_HOLD).exists())
+                api.post(switch, json={"enabled": True}).raise_for_status()
+                self.assertEqual(api.post(path, json={"idempotency_key": "new-approved-run"}).status_code, 202)
+            with server(target, RELAY_AUTOMATIONS_DISABLED="1") as api:
+                self.assertTrue(api.get(base).raise_for_status().json()["environment_disabled"])
+                self.assertEqual(api.post(switch, json={"enabled": True}).json()["code"], "disabled")
+            with server(target) as api:
+                self.assertFalse(api.get(base).raise_for_status().json()["enabled"])
+            with self.assertRaisesRegex(ValueError, "must be 0 or 1"):
+                server(target, RELAY_AUTOMATIONS_DISABLED="yes")
+            (snap / AUTOMATION_RESTORE_HOLD).write_text("pretend enable")
+            with self.assertRaisesRegex(ValueError, "unexpected entries"):
+                restore(snap, root / "unauthorized")
+            self.assertFalse((root / "unauthorized").exists())
+
+
 class AutomationBackupTests(unittest.TestCase):
     def test_v5_memory_survives_v6_upgrade_and_automation_archive(self):
         from datetime import UTC, datetime, timedelta
@@ -439,6 +532,7 @@ class AutomationBackupTests(unittest.TestCase):
             position.chmod(0o600)
             with closing(Store(position)) as current:
                 self.assertEqual(check_schema(current._db), SCHEMA_VERSION)
+                self.assertFalse(AutomationStore(current).global_enabled())
                 job = AutomationStore(current).create("previous", {
                     "title": "Persisted local digest",
                     "trigger": {"kind": "once", "at": stamp(datetime.now(UTC) + timedelta(days=1))},

@@ -8,6 +8,7 @@ import { researchPage } from "./research.js";
 import { automationsPage } from "./automations.js";
 import { laboratoryPage } from "./laboratory.js";
 import { skillsPage } from "./skills.js";
+import { projectTools } from "./project-tools.js";
 import { workspacePage } from "./workspace.js";
 
 let language = localStorage.getItem("relay-language") || "he";
@@ -22,12 +23,15 @@ let token = "",
   noticeTimer,
   disposePage;
 const conversationState = new Map();
+const goalDrafts = new Map();
+let sectionTarget;
 const main = document.querySelector("#app");
 export const t = (en, he) => (language === "he" ? he : en);
 const pages = () => ({
   ...(session.features?.workspace && {
     workspace: t("Workspace", "סביבת עבודה"),
   }),
+  ...(session.role !== "viewer" && (session.features?.engineering || session.features?.application) && { tools: t("Project tools", "כלי הפרויקט") }),
   tasks: t("Task desk", "שולחן המשימות"),
   ...(session.features?.conversations && {
     conversations: t("Conversations", "שיחות"),
@@ -48,6 +52,7 @@ const pages = () => ({
 });
 const navSymbols = {
   workspace: "⌂",
+  tools: "⌗",
   tasks: "▦",
   conversations: "▱",
   agents: "◇",
@@ -125,6 +130,8 @@ function logout() {
   selected = null;
   agents = [];
   conversationState.clear();
+  goalDrafts.clear();
+  sectionTarget = null;
   project = "default";
   page = "tasks";
   render();
@@ -210,22 +217,26 @@ function login() {
     ),
   );
 }
-function choose(next, target) {
+function choose(next, target, goalSeed) {
   if (next === "tasks" && target) selected = target;
   if (next === "conversations" && target) {
     const saved = conversationState.get(project) || {};
     if (saved.conversationRecord?.id !== target) delete saved.conversationRecord;
     saved.conversation = target;
+    if (goalSeed) saved.goalSeed = goalSeed;
     conversationState.set(project, saved);
   }
   page = next;
+  sectionTarget = (next === "operations" || next === "tools") ? target : null;
   render();
+  document.getElementById("workspace-content")?.focus({ preventScroll: true });
 }
 function chooseProject(next) {
   if (next === project) return;
   project = next;
   selected = null;
   render();
+  document.getElementById("workspace-content")?.focus({ preventScroll: true });
 }
 function render() {
   disposePage?.();
@@ -239,7 +250,7 @@ function render() {
     return;
   }
   const titles = pages(),
-    view = el("main", { class: "content" });
+    view = el("main", { class: "content", id: "workspace-content", tabindex: -1 });
   const workspace = el("input", {
     value: project,
     required: true,
@@ -272,6 +283,7 @@ function render() {
     ),
   );
   main.replaceChildren(
+    el("a", { class: "skip-link", href: "#workspace-content" }, t("Skip to content", "דילוג לתוכן")),
     el(
       "div",
       { class: "shell" },
@@ -305,9 +317,13 @@ function render() {
     ),
   );
   view.append(el("h1", { class: "title" }, titles[page]));
-  const state = { session, agents, project, redraw: render };
+  const state = { session, agents, project, redraw: render, sectionTarget };
   const openConversations = titles.conversations ? () => choose("conversations") : null;
-  if (page === "workspace") disposePage = workspacePage(view, { ...state, choose });
+  if (page === "workspace") {
+    if (!goalDrafts.has(project)) goalDrafts.set(project, {});
+    disposePage = workspacePage(view, { ...state, choose, chooseProject, draft: goalDrafts.get(project) });
+  }
+  if (page === "tools") disposePage = projectTools(view, state);
   if (page === "tasks") taskPage(view);
   if (page === "conversations") {
     if (!conversationState.has(project)) conversationState.set(project, {});

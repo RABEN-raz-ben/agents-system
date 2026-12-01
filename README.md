@@ -2,7 +2,9 @@
 
 A private, single-operator workbench for continuing project conversations and running bounded plans with local models. The default Mock provider runs on CPU and labels simulated responses.
 
-The bilingual **Workspace** brings recent project work, runtime health and usage, pending approvals, scheduled work, and lab reviews into one place. It links directly to saved chats and task evidence. [Platform acceptance](docs/PLATFORM_ACCEPTANCE.md)
+Start in **Workspace**, choose a project and enter a goal in Hebrew or English. Relay saves the conversation and shows the plan, selected agents, progress, tool results and available artifacts. Project tools opens managed source, bounded terminal checks, downloads and private app controls when the broker is connected. The workspace summarizes recorded usage separately for tasks and conversations. [Phase 14 capability matrix](docs/PHASE14_ACCEPTANCE.md)
+
+For installation, startup, shutdown, status, diagnostics and recovery, use the [installation and operations guide](DEPLOYMENT.md). The physical Ubuntu/NVIDIA server still requires commissioning. Rehearsals used disposable Codex Cloud services. [Current checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Security review](SECURITY.md) · [Model evaluation](docs/MODEL_EVALUATION.md)
 
 The optional software engineering mode creates a design, source candidate and browser test plan from a natural-language request. A separate host broker builds and verifies the candidate in disposable network-disabled sandboxes. Completed runs expose the project ZIP, screenshot and a local preview for static sites. [Engineering setup and workflows](docs/ENGINEERING.md)
 
@@ -18,7 +20,7 @@ The **Integrations** and **Research** pages let the administrator configure publ
 
 **Project memory** records decisions, requirements, approved preferences and verified engineering lessons with provenance and revisions. Relay can retrieve opted-in records, compact older conversation turns and continue from existing checkpoints. The dashboard imports bounded documents and indexes managed source. [Project memory guide](docs/KNOWLEDGE.md) · [Hebrew dashboard](docs/project-memory-he.png)
 
-**Scheduled workflows** runs administrator-reviewed one-time, recurring and signed-event jobs in the background. Plans have fixed permissions and budgets, recover safe work from SQLite checkpoints, and leave receipts and alerts in the bilingual dashboard. [Schedule setup and controls](docs/AUTOMATIONS.md) · [Hebrew dashboard](docs/scheduled-workflows-he.png)
+**Scheduled workflows** starts disabled on a fresh or restored installation. After an administrator enables scheduling and authorizes a plan, it runs reviewed one-time, recurring and signed-event jobs in the background. Plans have fixed permissions and budgets, recover safe work from SQLite checkpoints, and leave receipts and alerts in the bilingual dashboard. [Schedule setup and controls](docs/AUTOMATIONS.md) · [Hebrew dashboard](docs/scheduled-workflows-he.png)
 
 The **Laboratory** dashboard shows evidence-driven planning and routing experiments, regressions and proposals awaiting review. In the Phase 13 Cloud rehearsal the lab rejected a workflow regression, staged one specialist-routing candidate and restored the incumbent. [Controlled improvement guide](docs/GENERAL_IMPROVEMENT.md)
 
@@ -41,15 +43,15 @@ From this directory with Python 3.12 and its venv module installed:
 ./scripts/start
 ```
 
-Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the generated local .env file. Use ADMIN_TOKEN for approvals. Role keys stay in browser memory until logout or reload. The initial package installation requires internet access.
+Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the generated local .env file. Use ADMIN_TOKEN for approvals. Role keys stay in browser memory until logout or reload. Use an authorized package source or stage the locked wheelhouse for offline setup.
 
 ## What you can do
 
-Open **Conversations** from the Workspace, create or select a project, and send a message. Automatic mode chooses a direct answer for straightforward requests. You can request a single specialist, independent specialists or a sequence of dependent steps. The plan shows the chosen roles, step status, acceptance criteria and any verification limits. Stop or resume eligible work and reopen a conversation to send a follow-up.
+From **Workspace**, select a project and start a goal. Automatic mode recognizes explicit requests such as “Build a responsive website”, “Create a database-backed app” and “בנה אפליקציה לניהול ציוד”. Delivery requests go through the same broker capability and approval checks as the corresponding explicit mode. Ordinary questions use the existing conversation planner. You can request a single specialist, independent specialists or a sequence of dependent steps. The plan shows the chosen roles, step status, acceptance criteria and any verification limits. Stop or resume eligible work and reopen a conversation to send a follow-up.
 
 The task desk still supports explicit worker selection, the live execution tree and task follow-ups. Search or export saved knowledge, run a recipe, approve a file deletion and inspect usage. Hebrew RTL is the default. The language switch selects English.
 
-![Hebrew workspace with disposable acceptance data and Mock inference](docs/workspace-he.png)
+![Phase 14 Hebrew workspace showing goal entry, project analytics and approvals with disposable Mock data](docs/validation/phase14/workspace-he.png)
 
 [Hebrew conversation and completed workflow plan using Mock inference](docs/conversations-he.png)
 [Hebrew research workspace and cited report from the Chrome fixture](docs/research-he.png)
@@ -58,7 +60,7 @@ The task desk still supports explicit worker selection, the live execution tree 
 
 [Field Notes generated and tested by Relay in Phase 2](docs/field-notes-phase2.png)
 
-The default CPU path needs no model files, GPU or paid credentials. A real local Qwen run and a separate comparison of task quality are documented in [the hardware and benchmark report](HARDWARE_REQUIREMENTS.md). To use local weights, set MODEL_PROVIDER=local and MODEL_LOCAL_NAME to an installed model, start a trusted loopback inference server and restart Relay. The administrator can choose weights per role via MODEL_LOCAL_MODELS.
+The default CPU path needs no model files, GPU or paid credentials. Earlier hardware measurements are documented in [the historical hardware report](HARDWARE_REQUIREMENTS.md). Current-revision inference and GPU qualification are tracked in the [model evaluation report](docs/MODEL_EVALUATION.md). To use local weights, set MODEL_PROVIDER=local and MODEL_LOCAL_NAME to an installed model, start a trusted loopback inference server and restart Relay. The administrator can choose weights per role via MODEL_LOCAL_MODELS.
 
 ## Repository map
 

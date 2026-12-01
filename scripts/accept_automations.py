@@ -62,6 +62,8 @@ def signup_webhook(client, hook, schedule, *, delivery):
 
 def exercise(client, launch, process, output, args):
     require(client.post("/api/projects", json={"id": PROJECT, "title": "Automation lab"}), 201)
+    assert require(client.get(BASE))["enabled"] is False
+    require(client.post("/api/automations/kill-switch", json={"enabled": True}))
     timer = require(client.post(BASE + "/interpret", json={
         "instruction": "In 8 seconds inspect host health", "timezone": "Asia/Jerusalem",
     }))

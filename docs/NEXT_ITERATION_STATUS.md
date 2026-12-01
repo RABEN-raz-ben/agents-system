@@ -1,5 +1,13 @@
 # Engineering checkpoint
 
+## Phase 14 · Platform integration and private deployment qualification · 2026-12-01
+
+The clean starting checkout matched upstream main at `7888dfa285162c646dc206b08b29f84e405cf12e`. All 532 baseline tests passed. A pristine replay returned HTTP 404 for project insights, showed global dispatch enabled on a fresh installation and confirmed that the model benchmark did not require the returned model name. [Baseline](validation/phase14/baseline.json)
+
+The phase adds bilingual goal-first navigation and project tools, message-to-memory promotion, scoped analytics, receipt-derived PR drafts, disabled-by-default scheduling, read-only host diagnostics and cold recovery across the control plane, broker and separate evaluator. Codex authored and tested the implementation. Scripted generation exercised the interfaces. Relay's deterministic lab generated the configuration challengers. The phase did not demonstrate autonomous website, CRM or software-patch delivery with a real model.
+
+Restart from the [twelve independent scenarios](PHASE14_ACCEPTANCE.md), [model report](MODEL_EVALUATION.md) and [validation backlog](VALIDATION_BACKLOG.md). For the target server follow [installation and operations](../DEPLOYMENT.md), [private data recovery](../BACKUP_AND_RECOVERY.md), [security findings](../SECURITY.md) and the [server qualification procedure](SERVER_ACCEPTANCE.md).
+
 ## Phase 13 · Controlled general improvement laboratory · 2026-12-01
 
 The tested implementation is `9033cda731c91056dbdde93656a6e9486c4bdfed`. The clean starting checkout matched upstream main at `3ba114f862ef49b024fdf68e22fa2d1333305420`. All 489 baseline tests passed in Codex Cloud. Two calls per public case on the original revision independently confirmed three repeatable workflow misses and two repeatable specialist-selection misses. [Baseline suite](validation/phase13/baseline.json) · [Pristine task measurements](validation/phase13/pristine-planner.json) · [Reproduction and acceptance criteria](GENERAL_IMPROVEMENT.md)

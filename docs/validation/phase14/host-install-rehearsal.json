@@ -1,0 +1,45 @@
+{
+  "phase": 14,
+  "capability": "installation and private host operations",
+  "status": "VERIFIED",
+  "measured_at": "2026-12-01T12:13:18.659963+00:00",
+  "environment": "Codex Cloud Linux x86_64, unprivileged user, rootless Docker via a local Unix socket",
+  "commit": "7888dfa285162c646dc206b08b29f84e405cf12e",
+  "working_tree": "uncommitted phase 14 implementation",
+  "controller_files": {
+    "scripts/server_host.py": "d2ea1f9eb42178531ac59d3944929513005e7ba79e58cfc048b1aebe40951a2d",
+    "scripts/setup": "fda234cf1faea4698c8dd9761ad0be710c5d2d57588ce8c6754846e4ce733f46",
+    "tests/test_setup.py": "40fe5971df362f970beccaf3dab613fb1db8cffae974612eae7048b7ac124d2b",
+    "tests/test_server_host.py": "0189f5c667f7b92b9460a47a61993f33b332d7ec21d3a193bc582a127fb10ba8"
+  },
+  "python": "Python 3.12.14",
+  "docker": "29.9.2",
+  "compose": "2.40.3",
+  "model": {
+    "provider": "mock",
+    "model": "deterministic-v1",
+    "paid_calls": 0,
+    "live_model_calls": 0
+  },
+  "actor": "Codex invoked installation and operational diagnostics",
+  "checks": [
+    {
+      "command": ".venv/bin/python -m unittest -q tests.test_setup tests.test_server_host",
+      "result": "10 passed. Includes installer dry-run for mock, cpu, gpu and vllm and safe refusal tests. Invalid profile blocks boot and safely stops the already-selected project during maintenance."
+    },
+    {
+      "command": "PIP_NO_INDEX=1 PIP_FIND_LINKS=<owner-private-wheelhouse> ./scripts/setup; repeat setup; .venv/bin/python -m pip check",
+      "result": "Fresh empty virtual environment with 18 existing checked wheels including pip. Repeat retained generated role keys. pip check found no broken requirements. In-process application returned healthy, rejected anonymous readiness and viewer task write, and reported default Mock."
+    },
+    {
+      "command": "python3 -m scripts.server_host status",
+      "result": "Read-only real Compose rendering and ps for four profiles of an empty disposable project returned unready as expected. One separate running disposable Mock app returned healthy and ready with its configured IPv4 loopback binding only; authenticated readiness showed database readable and anonymous readiness returned 401. Cloud adapted absolute Docker executable and private CLI home; no unit or host install was applied. Temporary fixture ran --no-build --pull never against the cached image and cleanup removed only its own volumes and project.",
+      "app_image": "sha256:00b4dfe7f36408d60b6d71434435cf4f6cd440c5bf04d8f4fd4ffa2d20003eb5",
+      "image_scope": "pre-existing fixture image; status controller tested from working checkout"
+    }
+  ],
+  "qualification_gates": {
+    "physical Ubuntu/NVIDIA, measured model placement, reboot and remote private access": "BLOCKED",
+    "native macOS install on this revision": "IMPLEMENTED_NOT_VERIFIED"
+  }
+}

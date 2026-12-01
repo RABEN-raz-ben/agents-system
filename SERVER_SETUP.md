@@ -78,11 +78,14 @@ sudo python3 -B -m scripts.model_admin list --profile vllm
 cd /opt/relay
 sudo systemctl is-enabled docker relay-workbench
 sudo systemctl status relay-workbench --no-pager
+sudo /usr/bin/python3 -B -m scripts.server_host status
 sudo docker compose --profile '*' ps
 curl --fail http://127.0.0.1:8780/healthz
 sudo docker compose port app 8780
 sudo stat -c '%a %U:%G %n' .env
 ```
+
+פקודת `server_host status` קוראת את תצורת הפרופיל ואת מצב המכולות בפועל. תוצאת `ready: true` דורשת מופע בריא אחד מכל שירות צפוי, פרסום של היישום בפורט ה־loopback שהוגדר, ואפס פרסומים או מכולות פעילות בלתי צפויים. את בדיקת הגישה למסד הנתונים ולתור מריצים בנפרד בעזרת `scripts.check_server`. בהתקנה חדשה ההרצות המתוזמנות מושהות עד שהמנהל מאשר אותן. שחזור דורש בדיקה ואישור מחדש לפני חידוש התזמון. [נוהל הפעלה, אבחון ושדרוג](DEPLOYMENT.md#operate-a-managed-host)
 
 כתובת הפרסום הצפויה היא `127.0.0.1:8780`. בדקו שלמנוע אין פורט מפורסם ושכתובת ה־LAN של השרת בפורט הזה אינה נגישה ממכשיר נוסף. `.env` צריך להיות בבעלות root ובמצב 0600. הוא מכיל מפתחות נפרדים ל־admin,‏ operator ו־viewer. פתחו את המסוף בשרת או דרך הערוץ הפרטי למטה והיכנסו עם תפקיד מתאים. אם שיניתם את `RELAY_PORT` השתמשו בפורט המעודכן גם בבדיקות וב־Serve. ברירת המחדל לשם פרויקט Compose היא `relay-workbench`. לפני החלפת `COMPOSE_PROJECT_NAME` ב־`.env`, עצרו את היחידה תחת השם הקודם. השם קובע באילו כרכי נתונים ומשקלים משתמשים. [גיבוי ושחזור](BACKUP_AND_RECOVERY.md)
 

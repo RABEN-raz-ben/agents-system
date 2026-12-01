@@ -40,6 +40,11 @@ async (page) => {
   await field("Project").press("Tab");
   await button("Scheduled workflows").click();
 
+  await pane("Background scheduler").getByText("Paused", { exact: true }).waitFor();
+  await button("Enable scheduling").click();
+  await button("Confirm global enable").click();
+  await pane("Background scheduler").getByText("Active", { exact: true }).waitFor();
+
   const composer = pane("Create a workflow");
   const triggerForm = composer.locator("form").first();
   await field("IANA time zone", triggerForm).fill("Asia/Jerusalem");

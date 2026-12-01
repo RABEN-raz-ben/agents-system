@@ -35,6 +35,22 @@ class IntegrationTransport:
                 "<script>window.untrustedResearch = true;</script></body></html>"
             )
             media = "text/html"
+        elif parts.hostname == "api.github.com":
+            if headers.get("Authorization") != f"Bearer {self.rotated_secret}":
+                raise AssertionError("GitHub fixture received an unexpected credential")
+            base, head = "1a" * 20, "2b" * 20
+            prefix = "/repos/relay-fixture/samples"
+            docs = {
+                prefix + "/issues/8": {"number": 8, "title": "Retain sample totals", "state": "open", "body": "Example report."},
+                prefix + "/branches/main": {"name": "main", "commit": {"sha": base}},
+                prefix + "/branches/relay%2Fsample": {"name": "relay/sample", "commit": {"sha": head}},
+                prefix + f"/compare/{base}...{head}": {
+                    "status": "ahead", "ahead_by": 1, "base_commit": {"sha": base}, "merge_base_commit": {"sha": base},
+                    "commits": [{"sha": head}], "files": [{"filename": "src/totals.py", "additions": 4, "deletions": 1}],
+                },
+            }
+            body = json.dumps(docs[parts.path])
+            media = "application/json"
         else:
             raise AssertionError("Unexpected fixture URL")
         return HTTPResponse(200, {"content-type": media}, body.encode(), url)

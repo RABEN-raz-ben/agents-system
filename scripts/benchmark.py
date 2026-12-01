@@ -40,7 +40,7 @@ def make_gateway(provider, model, url, timeout, env=None):
     return Gateway.from_env({
         "MODEL_PROVIDER": provider, "MODEL_LOCAL_NAME": model,
         "MODEL_LOCAL_URL": url, "MODEL_LOCAL_SERVICE": env.get("MODEL_LOCAL_SERVICE", ""),
-        "MODEL_TIMEOUT_SECONDS": str(timeout),
+        "MODEL_TIMEOUT_SECONDS": str(timeout), "MODEL_LOCAL_REQUIRE_RESPONSE_MODEL": "1",
     })
 
 
@@ -150,8 +150,16 @@ def levels(value):
 async def benchmark(gateway, mode, parallel, repeat, timeout, gpu=False):
     measurements = [await workload(gateway, mode, level, repeat, timeout, gpu) for level in parallel]
     cfg = gateway.describe()
+    if cfg["provider"] == "mock":
+        source = "mock"
+    elif gateway.uses_injected_transport:
+        source = "transport_fixture"
+    elif gateway.settings.require_local_response_model and cfg["provider"] == "local":
+        source = "response_name_checked_local"
+    else:
+        source = "unconfirmed"
     return {
-        "schema": 1, "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "evidence_class": source, "schema": 2, "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "platform": platform.platform(), "provider": cfg["provider"],
         "model": cfg["models"][cfg["provider"]], "mode": mode, "simulated": cfg["provider"] == "mock",
         "repeat": repeat, "gpu_polling": gpu, "levels": measurements,

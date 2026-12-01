@@ -152,6 +152,7 @@ class ProjectObservationApiTests(unittest.TestCase):
                           "budget": {"max_tokens": 0, "max_cost_usd": 0, "max_steps": 1,
                                      "timeout_seconds": 15, "max_attempts": 1}}
             with TestClient(create_app(config), headers=auth) as api:
+                api.post("/api/automations/kill-switch", json={"enabled": True}).raise_for_status()
                 proposal = api.post(path + "/review", json=definition).raise_for_status().json()
                 approved = api.post(path, json={"definition": proposal["definition"],
                                                "approval": proposal["approval"]}).raise_for_status().json()

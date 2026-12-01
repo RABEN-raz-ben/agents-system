@@ -2,7 +2,7 @@ CREATE TABLE automation_settings (
     id INTEGER PRIMARY KEY CHECK(id=1),
     enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
 );
-INSERT INTO automation_settings(id,enabled) VALUES(1,1);
+INSERT INTO automation_settings(id,enabled) VALUES(1,0);
 
 CREATE TABLE automation_schedules (
     id TEXT PRIMARY KEY NOT NULL,

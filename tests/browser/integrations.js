@@ -149,6 +149,61 @@ async (page) => {
   await remove.click();
   await confirm.click();
   await apiCard.waitFor({ state: "detached" });
+  const gitCard = page.locator('[data-integration="fixture-git"]');
+  await provider.selectOption("github");
+  await input("Integration ID").fill("fixture-git");
+  await config.fill(JSON.stringify({ repository: "relay-fixture/samples", write: true }));
+  await button("Install disabled").click();
+  await gitCard.locator("summary").filter({ hasText: /^Credential$/ }).click();
+  await gitCard.getByLabel("New secret").fill(FIXTURE_NEW_SECRET);
+  await gitCard.getByRole("button", { name: "Store credential" }).click();
+  await gitCard.getByText("Stored", { exact: true }).waitFor();
+  await gitCard.getByRole("button", { name: "Enable", exact: true }).click();
+  await gitCard.getByText("Enabled", { exact: true }).waitFor();
+  const prepare = button("Prepare draft for review");
+  await page.locator("summary").filter({ hasText: /Prepare a draft pull request/ }).click();
+  ensure(await prepare.isDisabled(), "Unreviewed GitHub inputs allowed draft preparation");
+  const baseSha = "1a".repeat(20), headSha = "2b".repeat(20);
+  for (const [label, data, cap] of [
+    ["Inspect a GitHub issue", { number: 8 }, "issue.inspect"],
+    ["Inspect a GitHub branch", { name: "main" }, "branch.inspect"],
+    ["Inspect a GitHub branch", { name: "relay/sample" }, "branch.inspect"],
+    ["Review exact GitHub changes", { base: baseSha, head: headSha }, "compare.inspect"],
+  ]) {
+    await page.getByRole("combobox", { name: "Capability", exact: true }).selectOption({ label: "fixture-git · " + label });
+    await args.fill(JSON.stringify(data));
+    await button("Request review").click();
+    const card = approval(new RegExp(cap + " · Pending"));
+    await card.getByRole("button", { name: "Approve and run" }).click();
+    await card.waitFor({ state: "detached" });
+  }
+  await button("Sign out").click();
+  await page.getByLabel("Access key", { exact: true }).fill(FIXTURE_OPERATOR_KEY);
+  await button("Open workbench").click();
+  await input("Project").fill("integration-lab");
+  await input("Project").press("Tab");
+  await button("Integrations").click();
+  await page.locator("summary").filter({ hasText: /Prepare a draft pull request/ }).click();
+  await prepare.click();
+  const draft = approval(/pull.create_pinned · Pending/);
+  const body = await draft.innerText();
+  ensure([baseSha, headSha, "Retain sample totals", "src/totals.py", "(+4, -1)"].every((text) => body.includes(text)),
+    "Prepared draft lost its reviewed issue, branch identities or file changes");
+  ensure((await draft.getByRole("button", { name: "Approve and run" }).count()) === 0, "Operator saw draft dispatch control");
+  await button("Sign out").click();
+  await page.getByLabel("Access key", { exact: true }).fill(FIXTURE_ROLE_KEY);
+  await button("Open workbench").click();
+  await input("Project").fill("integration-lab");
+  await input("Project").press("Tab");
+  await button("Integrations").click();
+  await draft.locator("summary").click();
+  const send = draft.getByRole("button", { name: "Approve and run", exact: true });
+  const risk = draft.getByRole("checkbox", { name: "I authorize one branch-based draft with this risk." });
+  ensure(await send.isDisabled() && !(await risk.isChecked()), "Fresh branch-based dispatch consent was missing");
+  await risk.check();
+  ensure(await send.isEnabled(), "Explicit branch-risk consent was ignored");
+  await risk.uncheck();
+  ensure(await send.isDisabled(), "Withdrawing consent left publication enabled");
   ensure(errors.length === 0, "New console pages raised errors: " + errors.join(" | "));
   return "RELAY_INTEGRATIONS_BROWSER_PASS";
 };

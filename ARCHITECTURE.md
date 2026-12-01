@@ -1,5 +1,13 @@
 # Architecture
 
+## Phase 14 integration boundaries
+
+The workspace calls the project conversation API with an operator-authored goal. A small bilingual recognizer can route explicit delivery requests into an existing engineering, managed application or repository strategy. The API checks the broker's advertised project capability before dispatch. Conversation admission, budget accounting, staged adoption and administrator approvals still apply. The ordinary planner handles other goals, including requests to explain how to build something. Explicit mode selection remains available.
+
+The project dashboard reads count and usage columns from SQLite. It samples the latest 24 task rows and 24 runs across the newest 24 project threads. Missing historical measures remain unavailable. The endpoint requires operator or administrator and returns neither prompts nor results. A saved message enters durable project knowledge by operator action. Each record binds to the source project, conversation and message and has its own context opt-in. PR preparation derives a pending draft from approved, project-bound issue, branch and comparison receipts. The ordinary integration decision controls any dispatch.
+
+The native restore procedure treats the workbench and broker roots as a single stopped generation. The broker has its own lifetime lease. Recovered automation state requires an explicit administrator decision before dispatch, including when an old source database had scheduling enabled. The separate lab owner controls its ledger, evaluation inputs and private release stage. [Recovery boundaries](BACKUP_AND_RECOVERY.md) · [Security review](SECURITY.md) · [Capability evidence](docs/PHASE14_ACCEPTANCE.md)
+
 A single ASGI process owns admission and execution capacity for both the conversation scheduler and the existing task engine. The same-origin console reaches both through the same authorization layer. The runtime constructs a bounded graph from registered roles and stores results and events in SQLite. The registry validates and executes named capabilities using grants from trusted application code.
 
 The validation harness sits outside the serving process. It runs bounded suites against disposable state. Compose recovery, broker isolation, interactive browser behavior and installed-model quality have individual evidence gates. SQLite write serialization, process-local admission, bounded retrieval and the broker's two execution slots constrain scaling. The backlog ties each boundary to a workload and measurement. [Validation backlog](docs/VALIDATION_BACKLOG.md)
