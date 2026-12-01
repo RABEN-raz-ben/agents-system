@@ -1,0 +1,48 @@
+{
+  "status": "VERIFIED",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "date_utc": "2026-12-01",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14",
+    "docker": "29.9.2",
+    "compose": "2.40.3"
+  },
+  "provider": "mock",
+  "live_model_calls": 0,
+  "image_id": "sha256:dcebfe64e83e9b1ed811867af3ab8a72cc3e6c3587034d056c7f658abfb191e3",
+  "read_only_status": {
+    "expected_app_binding": true,
+    "profile": "mock",
+    "ready": true,
+    "services": {
+      "app": [
+        {
+          "health": "healthy",
+          "state": "running"
+        }
+      ]
+    },
+    "unexpected_active_containers": 0,
+    "unexpected_binding": false
+  },
+  "checks": [
+    "fresh offline install from 18 pre-staged locked wheels",
+    "second setup preserved all three role credentials",
+    "pip check passed",
+    "in-process API authorized readiness and denied viewer write",
+    "actual CPU/GPU/vLLM/Mock Compose configuration rendered for empty project",
+    "one healthy Mock app with expected loopback binding on the tested implementation image",
+    "anonymous readiness denied and authenticated database readable"
+  ],
+  "reproduce": [
+    "PIP_NO_INDEX=1 PIP_FIND_LINKS=<locked-wheelhouse> ./scripts/setup",
+    "./scripts/setup (same offline environment)",
+    "python -m pip check",
+    "python -m scripts.server_host status",
+    "python -m scripts.check_server --help"
+  ],
+  "disposable_fixture": "The Cloud host controller was run with the disposable configuration directory and local Docker executable. The authorized host unit was not installed.",
+  "prior_attempt": "The first lookup of the rehearsal image after Compose cleanup was unavailable. A cache rebuild reproduced the exact image digest and the live status check passed."
+}

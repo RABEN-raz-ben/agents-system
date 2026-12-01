@@ -1,0 +1,19 @@
+{
+  "status": "BLOCKED",
+  "scope": "physical GPU and enforcing OCI qualification",
+  "date_utc": "2026-12-01",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "environment": "Codex Cloud Linux x86_64",
+  "model": "no inference",
+  "commands": [
+    "command -v nvidia-smi",
+    "enumerate /dev/nvidia* and /dev/dri/*",
+    "docker --host unix:///var/run/docker.sock info --format <cgroup fields>"
+  ],
+  "nvidia_smi_present": false,
+  "visible_nvidia_device_nodes": 0,
+  "visible_dri_nodes": 0,
+  "docker_cgroup_driver": "none",
+  "docker_cgroup_version": "2",
+  "production_deployed": false
+}

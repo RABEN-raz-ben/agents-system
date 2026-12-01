@@ -27,7 +27,7 @@
 | 11 · Managed full-stack applications | Submit a Hebrew CRM brief and a follow-up through Relay. Grade the running application, database, API, browser and portable releases independently. The managed runtime supports a single typed collection. [Profile and acceptance criteria](docs/MANAGED_APPLICATIONS.md) |
 | 12 · Skills, integrations and persistent intelligence | Review and run typed skills, derive project workflows, compare bilingual retrieval and exercise project-scoped recurring tasks with durable action receipts. [Skills guide](docs/PROJECT_SKILLS.md) |
 | 13 · General improvement laboratory | Reproduce observed failures, derive two bounded configurations, reject any regression, and require independent comparison and explicit private staging review. [Measured experiments](docs/GENERAL_IMPROVEMENT.md) |
-| 14 · Subsequent iteration | Record the operator's scope at the start of each phase. Define an observable capability gate, test the change on its feature branch and carry unresolved gates into the next checkpoint. [Development contract](docs/NEXT_ITERATION_CONTRACT.md) |
+| 14 · Integrated workspace and deployment readiness | Qualify twelve outcomes independently, preserve scoped operator decisions and exercise full-system recovery. Remaining live-model, integration and physical host gates are listed above. [Acceptance matrix](docs/PHASE14_ACCEPTANCE.md) |
 
 Prioritize the target host and recovery gates before enabling unattended workloads. Measure model quality and capacity with tasks that reflect the owner's work. Keep candidate adoption review-bound. [Platform acceptance](docs/PLATFORM_ACCEPTANCE.md) · [Server runbook](docs/SERVER_ACCEPTANCE.md)
 

@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "suite": "managed-crm",
+  "cohort": "hebrew-inquiries-v1",
+  "started_utc": "2026-12-01T12:10:43+00:00",
+  "commit_sha": "7888dfa285162c646dc206b08b29f84e405cf12e",
+  "dirty_before": true,
+  "environment": {
+    "system": "Linux",
+    "arch": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "provider": "local",
+    "name": "qwen2.5:7b",
+    "digest": null,
+    "inventory": "loopback_connection_refused",
+    "fallback": null,
+    "max_tokens_per_turn": 32000
+  },
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_managed_crm",
+    "--attempts",
+    "2",
+    "--run-local-model",
+    "--cli",
+    "<installed-pinned-cli>",
+    "--output",
+    "output/phase14/crm-dev.json"
+  ],
+  "attempt_limit": 2,
+  "attempts": [
+    {
+      "attempt": 1,
+      "turns": [
+        {
+          "goal": "initial",
+          "submitted": true,
+          "run_status": "failed",
+          "accounted_calls": 1,
+          "uncertain_calls": 1,
+          "accounted_tokens": 6476,
+          "cost_usd": 0.0,
+          "model_replies": 0,
+          "run_error": "model_unavailable",
+          "status": "BLOCKED",
+          "reason": "installed_loopback_model_unavailable"
+        },
+        {
+          "goal": "follow_up",
+          "submitted": false,
+          "status": "BLOCKED",
+          "reason": "initial_acceptance_incomplete"
+        }
+      ],
+      "status": "BLOCKED",
+      "reason": "installed_loopback_model_unavailable"
+    },
+    {
+      "attempt": 2,
+      "turns": [
+        {
+          "goal": "initial",
+          "submitted": true,
+          "run_status": "failed",
+          "accounted_calls": 1,
+          "uncertain_calls": 1,
+          "accounted_tokens": 6476,
+          "cost_usd": 0.0,
+          "model_replies": 0,
+          "run_error": "model_unavailable",
+          "status": "BLOCKED",
+          "reason": "installed_loopback_model_unavailable"
+        },
+        {
+          "goal": "follow_up",
+          "submitted": false,
+          "status": "BLOCKED",
+          "reason": "initial_acceptance_incomplete"
+        }
+      ],
+      "status": "BLOCKED",
+      "reason": "installed_loopback_model_unavailable"
+    }
+  ],
+  "status": "BLOCKED",
+  "dirty_after": true,
+  "duration_seconds": 1.234
+}

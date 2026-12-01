@@ -1,0 +1,50 @@
+{
+  "status": "VERIFIED",
+  "suite": "website-fixture",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "dirty_before": false,
+  "source_author": "Codex-authored public synthetic fixture",
+  "model_provider": "scripted loopback transport",
+  "started_utc": "2026-12-01T12:26:15+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "inference_calls": 0,
+  "execution": "Relay HTTP conversation, real Unix broker, Node syntax check and Cloud Chromium",
+  "command": [
+    "python",
+    "-m",
+    "tests.website_fixture",
+    "--cli",
+    "<installed-pinned-cli>",
+    "--output",
+    "<fresh-receipt>"
+  ],
+  "browser_runtime": {
+    "chromium": "156.0.8078.79",
+    "cli": "0.1.25",
+    "node": "24.22.3"
+  },
+  "result": {
+    "input_tokens": 40,
+    "output_tokens": 40,
+    "cost_usd": 0,
+    "source_sha256": "0cf7d5b65529f1250d2de517e52e09dd08bbd8515285649fceb01e1f67e13bc4",
+    "zip_sha256": "0cc2b786cf2290ad14ed32fda2c19d2fca366e5d9daef2c3760f45eb9e6136b0",
+    "source_files": 3,
+    "route": "auto_to_engineering",
+    "actor": "operator",
+    "views": [
+      390,
+      1280
+    ],
+    "checks_per_width": 10,
+    "preview_matches_export": true,
+    "browser_target": "delivered_iframe",
+    "scripted_calls": 2
+  },
+  "end_commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "dirty_after": false
+}

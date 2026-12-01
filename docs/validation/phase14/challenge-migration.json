@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "suite": "challenge-migration",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T12:26:16+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "synthetic SQLite schemas v1 through v6 upgraded locally, legacy v7 scheduler authorization, preserved data and rollback checks",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_conversation_runs.ConversationStorageTests.test_old_schema_upgrade_and_archive_preserves_original_for_rollback",
+    "tests.test_engineering.EngineeringApiTests.test_v2_conversation_rows_upgrade_without_reclassifying_legacy_work",
+    "tests.test_integrations.IntegrationBoundaryTests.test_v3_engineering_state_migrates_to_v4",
+    "tests.test_project_memory.MemoryRecoveryTests.test_v4_integration_profile_is_preserved",
+    "tests.test_automations_api.AutomationBackupTests.test_v5_memory_survives_v6_upgrade_and_automation_archive",
+    "tests.test_capability_workflows.CapabilityMigrationTests.test_v6_snapshot_upgrades_and_reopens_prior_project_data",
+    "tests.test_automations_api.SchedulerDefaultTests.test_existing_v7_default_requires_persisted_administrator_authority"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "challenge-migration",
+    "--output",
+    "output/validation/challenge-migration.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "counts": {
+    "run": 7,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 2.105
+}

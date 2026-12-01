@@ -1,0 +1,42 @@
+{
+  "status": "VERIFIED",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "started_utc": "2026-12-01T12:26:08.102923+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "command": [
+    "python",
+    "-m",
+    "scripts.benchmark",
+    "--provider",
+    "mock",
+    "--mode",
+    "tasks",
+    "--parallel",
+    "1",
+    "--repeat",
+    "1"
+  ],
+  "provider": "mock",
+  "model": "deterministic-v1",
+  "evidence_class": "mock",
+  "inference_responses": 0,
+  "counts": {
+    "submitted": 4,
+    "completed": 4,
+    "quality_exact": null,
+    "quality_total": 0,
+    "cost_usd": 0.0,
+    "input_tokens": 5542,
+    "output_tokens": 1242
+  },
+  "scripted_model_calls": [
+    4,
+    4,
+    4,
+    4
+  ]
+}

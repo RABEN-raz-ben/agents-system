@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "suite": "challenge-limits",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T12:26:13+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "bounded SQLite queues, Unix socket admission, subprocess output and deadlines, model accounting and simulated engine resource inspection",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_engine.EngineTest.test_capacity_cancel_before_start_and_cancel_active",
+    "tests.test_engine.EngineTest.test_timeout_aborts_every_worker_and_budget_exhaustion",
+    "tests.test_automation_state.AutomationStateTests.test_queue_and_parallel_limits_and_global_cancel",
+    "tests.test_automation_state.AutomationRunnerTests.test_monotonic_deadline_bounds_requeued_retry_even_after_wall_rollback",
+    "tests.test_models.ModelTests.test_concurrent_reservations_and_cancellation",
+    "tests.test_models.ModelTests.test_provider_overrun_is_charged_and_does_not_fallback",
+    "tests.test_broker_admission.BrokerAdmissionTests.test_disconnect_discards_queued_requests_and_retains_active_capacity",
+    "tests.test_execution_sandbox.BoundedSubprocessTests.test_output_timeout_and_cancel_are_distinct",
+    "tests.test_development_sandbox.DevelopmentSandboxTests.test_unsupported_resources_or_unexpected_runtime_environment_refuse_before_code",
+    "tests.test_lab_general.GeneralCycleTests.test_limits_are_enforced_and_expired_runs_do_not_publish_candidates"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "challenge-limits",
+    "--output",
+    "output/validation/challenge-limits.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "counts": {
+    "run": 10,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 3.143
+}

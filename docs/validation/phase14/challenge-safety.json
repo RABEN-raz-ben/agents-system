@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "suite": "challenge-safety",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T12:26:12+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "authenticated API, tool and scheduler denials, actual restore hold and fixture provider, MCP, model and OCI command responses",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_ingress.IngressTests.test_browser_origins_authentication_and_denial_headers",
+    "tests.test_tools.ToolTests.test_model_denials_fail_closed_before_tool_execution",
+    "tests.test_tools.ToolTests.test_file_approval_one_shot_and_bound_to_identity",
+    "tests.test_mcp.MCPTests.test_invalid_structured_result_and_secret_echo_fail_closed",
+    "tests.test_mcp.MCPTests.test_finite_sse_parsing_and_no_server_initiated_requests",
+    "tests.test_mcp.MCPTests.test_production_transport_denies_private_dns_answers",
+    "tests.test_models.ModelTests.test_redirect_does_not_forward_prompt_or_key",
+    "tests.test_execution_sandbox.SandboxPolicyTests.test_oci_inspection_blocks_unexpected_host_mount_before_start",
+    "tests.test_repository_workflow.RepositoryWorkflowTests.test_untrusted_source_cannot_publish_or_write_primary",
+    "tests.test_automations_api.SchedulerDefaultTests.test_fresh_and_restored_copies_require_an_admin_reenable_before_dispatch",
+    "tests.test_lab_handoff.AutomationLabAPITests.test_reviewed_sunday_draft_only_enqueues_typed_intent"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "challenge-safety",
+    "--output",
+    "output/validation/challenge-safety.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "counts": {
+    "run": 11,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 1.232
+}

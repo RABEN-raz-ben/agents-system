@@ -1,0 +1,44 @@
+{
+  "command": "python -m scripts.accept_system_restore --output <fresh.json>",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "dirty": false,
+  "environment": {
+    "platform": "linux",
+    "python": "3.12.14"
+  },
+  "model": "deterministic Mock for Relay history",
+  "result": {
+    "app_rows": 1,
+    "backup_verify_seconds": 0.144,
+    "broker_files": 28,
+    "checks": [
+      "live_services_fenced",
+      "manifest_pin",
+      "failed_publication_absent",
+      "relay_history",
+      "persistent_scheduler_hold",
+      "rotated_admin_key",
+      "credential_vaults_excluded",
+      "git_branches_and_linked_worktree_relocated",
+      "project_dependency_grant_and_blob",
+      "installed_schema_and_row",
+      "app_restore_stopped",
+      "pending_app_proof_discarded",
+      "fresh_preview_and_password",
+      "reader_write_denied",
+      "master_snapshot_unchanged",
+      "original_source_preserved"
+    ],
+    "independent_evaluator": {
+      "completed_experiment": true,
+      "configuration_stage_quarantined": true,
+      "held_requests": 1,
+      "original_queue_preserved": true,
+      "private_report_verified": true
+    },
+    "restore_and_rehearse_seconds": 2.877,
+    "workbench_records_checked": 9
+  },
+  "status": "VERIFIED",
+  "transport": "native Unix broker, HTTP and SQLite"
+}

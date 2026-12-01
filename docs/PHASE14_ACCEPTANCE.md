@@ -2,12 +2,25 @@
 
 December 1, 2026. Codex implemented and independently exercised Relay in a disposable Linux x86_64 Codex Cloud workspace. The clean baseline was upstream main at `7888dfa285162c646dc206b08b29f84e405cf12e`. The checkpoint names the tested revision and lists test totals. Each status describes the observable outcome in its row. [Checkpoint](NEXT_ITERATION_STATUS.md) · [Sanitized evidence](validation/phase14)
 
+## Baseline comparison
+
+| Measure | Phase 13 baseline | Phase 14 clean result |
+|---|---:|---:|
+| Unit / integration | 80 / 452 | 82 / 476, zero skipped |
+| Registered Chromium journeys | 10 | 11 passed |
+| Fresh global scheduling default | Enabled | Paused until administrator authorization |
+| Project insights HTTP endpoint | 404 | Authenticated, bounded scalar summaries |
+| Model benchmark verifies returned name | Off | Required for each generation |
+| Current-model quality / target GPU performance | No qualified measurement | No qualified measurement |
+
+The additional checks measure platform coverage. Neither phase established an inference speed or quality improvement on the target server. [Previous unit](validation/phase13/unit.json) · [Previous integration](validation/phase13/integration.json) · [Pristine probes](validation/phase14/baseline.json) · [Current model report](MODEL_EVALUATION.md)
+
 ## Twelve independent scenarios
 
 | # | Requested outcome | Cloud status | Independent observation and limit |
 |---|---|---|---|
 | 1 | Build a complete website from a natural-language goal | **BLOCKED** for autonomous delivery | The standalone challenge requires a real local model, source ZIP, an independent interactive grader and an enforcing execution image. The fixture checks the served preview and downloaded bytes using synthetic design and source replies. [Website gate](validation/phase14/website.json) · [Fixture](validation/phase14/website-fixture.json) |
-| 2 | Build a database-backed application | **BLOCKED** for autonomous generation | Two bounded CRM attempts used the local route. Both stopped before a design response. Separate scripted equipment designs produced a real authenticated private HTTP service, SQLite database, migrations, browser CRUD and an installable package. [CRM attempts](validation/phase14/crm.json) · [App infrastructure](validation/phase14/managed-application.json) |
+| 2 | Build a database-backed application | **BLOCKED** for autonomous generation | Both development attempts reached the local route and stopped before a design response. On the final revision the two-attempt gate stopped at identity preflight with zero submissions. Separate scripted equipment designs produced a real authenticated private HTTP service, SQLite database, migrations, browser CRUD and an installable package. [Final preflight](validation/phase14/crm.json) · [Development attempts](validation/phase14/development-crm.json) · [App infrastructure](validation/phase14/managed-application.json) |
 | 3 | Add a feature to an existing application | **BLOCKED** for the autonomous second turn | The CRM first turn produced no approved baseline to extend. The independently tested equipment fixture changed its existing schema, reopened previous records and exercised the old and new behavior. [CRM attempts](validation/phase14/crm.json) · [Application tests](validation/phase14/managed-application.json) |
 | 4 | Fix a genuine defect in a multi-file repository | **BLOCKED** for autonomous repair | The graded challenge includes the historical report-fence defect and invoice repair plus a follow-on change. Real inference and constrained execution are prerequisites. The deterministic lane checks revision pinning, repair, conflict handling and approval through the real controller and broker with scripted tool results. [Model gate](validation/phase14/repository-model.json) · [Controller](validation/phase14/repository-fixture.json) |
 | 5 | Resume interrupted work after restart | **VERIFIED** for saved work and controlled continuation | Process death and service restart tests exercised durable checkpoints, preserved completed steps, explicit resume and replay limits. Generation and repository commands in these checks used fixtures. [Restart gate](validation/phase14/challenge-restart.json) |
@@ -34,7 +47,7 @@ December 1, 2026. Codex implemented and independently exercised Relay in a dispo
 | Current-revision macOS development compatibility | IMPLEMENTED_NOT_VERIFIED | Native development instructions and compatible code paths exist. All Phase 14 work ran in Codex Cloud. |
 | Private Ubuntu/NVIDIA production topology | BLOCKED | Installation and operating procedures exist. Hardware, external private access, recovery media and systemd reboot qualification await the physical host. |
 
-[Chromium](validation/phase14/browser.json) · [Integration suite](validation/phase14/integration.json) · [Resource limits](validation/phase14/challenge-limits.json) · [Migration](validation/phase14/challenge-migration.json) · [Host operations](../DEPLOYMENT.md)
+[Chromium](validation/phase14/browser.json) · [Integration suite](validation/phase14/integration.json) · [Resource limits](validation/phase14/challenge-limits.json) · [Migration](validation/phase14/challenge-migration.json) · [Host status and install](validation/phase14/host-readiness.json) · [Host operations](../DEPLOYMENT.md)
 
 ## Reproduce
 
@@ -55,5 +68,7 @@ python -m scripts.accept_repository_model --image "$RELAY_TEST_PARSER_IMAGE" --r
 python -m scripts.accept_project_readiness --live-research --real-memory --output output/qualification/project-readiness.json
 python -m scripts.accept_system_restore --output output/qualification/system-restore.json
 ```
+
+The standalone fixture runs with `python -m tests.website_fixture --cli "$(command -v playwright-cli)" --output output/qualification/website-fixture.json`. It checks ten behaviors at each of 390 and 1280 pixels in the delivered frame.
 
 Run each independent gate even if another reports BLOCKED. Capture the individual status and reason. Preserve private source, evaluation supplements, raw transcripts, credentials and model weights outside Git. [Installation and operations](../DEPLOYMENT.md) · [Qualification checklist](SERVER_ACCEPTANCE.md)

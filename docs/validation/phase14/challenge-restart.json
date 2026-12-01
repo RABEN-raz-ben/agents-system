@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "suite": "challenge-restart",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T12:26:05+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "same-directory Relay API restart, portable app worker restart, skill process death, SQLite checkpoints and simulated provider dispatch",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_api.APITests.test_conversation_stream_with_project_scope_followup_and_restart",
+    "tests.test_app_package.PortableApplicationTests.test_offline_install_update_restart_and_recovery",
+    "tests.test_capability_workflows.SkillRecoveryTests.test_process_death_after_skill_receipt_recovers_snapshot_without_duplicate_execution",
+    "tests.test_repository_workflow.RepositoryWorkflowTests.test_restart_recovers_partial_candidate_and_charged_actions",
+    "tests.test_integrations.IntegrationAPITests.test_restart_after_durable_write_claim_does_not_rearm_it"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "challenge-restart",
+    "--output",
+    "output/validation/challenge-restart.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "counts": {
+    "run": 5,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 6.924
+}
