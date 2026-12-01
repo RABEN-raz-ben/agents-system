@@ -380,7 +380,7 @@ export function conversationsPage(
       draftState.text = draft.value;
       saveDraft();
     });
-    const replyEditor = replyCards(replies, draft, t, notify, saveDraft);
+    const replyEditor = replyCards(replies, draft, t, notify, saveDraft, request.signal);
     const suggestions = [
       [t("Plan a task", "תכנון משימה"),
         t("Help me break this task into steps: ", "עזור לי לחלק את המשימה הבאה לשלבים: "),

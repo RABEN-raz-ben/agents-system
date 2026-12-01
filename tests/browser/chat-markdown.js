@@ -149,22 +149,41 @@ async (page) => {
   const firstComment = "מה קורה אם הרשימה ריקה?";
   const secondComment = "איך קיבלת את המספר הזה?";
   const extraLine = "אפשר להראות את החישוב?";
-  const comments = preview.locator(".chat-quote-comment");
+  const editor = page.locator(".chat-quote-editor[role=dialog]");
+  const comment = editor.locator(".chat-quote-comment");
+  const done = editor.getByRole("button", {name:"סיום", exact:true});
+  const summaries = preview.locator(".chat-quote-summary");
   const quotedTexts = preview.locator(".chat-quote-text");
+  const firstWord = body.locator("strong").first();
   await message.fill(followUp);
-  await body.locator("strong").first().dblclick();
+  await firstWord.dblclick();
   await action.waitFor();
   await page.keyboard.press("Escape");
   await action.waitFor({state: "hidden"});
   ensure(!await preview.count() && await message.inputValue() === followUp, "Escape attached or changed the draft");
-  await body.locator("strong").first().dblclick();
+  await firstWord.dblclick();
   await action.waitFor();
   await page.keyboard.press("Tab");
   ensure(await action.evaluate(node => node === document.activeElement), "Tab skipped the selection action");
   await page.keyboard.press("Enter");
+  await editor.waitFor();
+  const wordBounds = await firstWord.boundingBox();
+  const editorBounds = await editor.boundingBox();
+  const gap = Math.max(0, editorBounds.y - wordBounds.y - wordBounds.height, wordBounds.y - editorBounds.y - editorBounds.height);
+  ensure(gap <= 32 && editorBounds.x <= wordBounds.x + wordBounds.width && editorBounds.x + editorBounds.width >= wordBounds.x,
+    "Reply editor did not open beside the selected word");
   ensure((await quotedTexts.first().textContent()).trim() === "sum" && await message.inputValue() === followUp &&
-    await comments.first().evaluate(node => node === document.activeElement), "Quote did not focus its own response field");
-  await comments.first().fill(firstComment);
+    await comment.evaluate(node => node === document.activeElement), "Quote did not focus its own response field");
+  await comment.fill("נוסח זמני");
+  await page.keyboard.press("Escape");
+  await editor.waitFor({state:"hidden"});
+  ensure(await summaries.first().textContent() === "נוסח זמני", "Escape lost the unfinished response");
+  await preview.first().locator(".chat-quote-edit").click();
+  ensure(await comment.inputValue() === "נוסח זמני", "Edit opened an empty response");
+  await comment.fill(firstComment);
+  await message.click();
+  await editor.waitFor({state:"hidden"});
+  ensure(await summaries.first().textContent() === firstComment, "Clicking outside discarded an edit");
   await body.evaluate(node => {
     const range = document.createRange();
     range.setStartBefore(node.querySelector("ol"));
@@ -178,23 +197,28 @@ async (page) => {
   ensure(excerptWithCode.includes("מגדירים רשימה") && excerptWithCode.includes(python) &&
     !excerptWithCode.includes("Python") && !excerptWithCode.includes("העתקת קוד"),
     "The cross-block excerpt changed code or included toolbar controls: " + excerptWithCode);
-  const paragraph = body.locator("p").last();
-  await paragraph.scrollIntoViewIfNeeded();
-  const selected = await paragraph.evaluate(node => {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const selection = getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    return selection.toString();
-  });
+  await done.click();
+  async function selectContents(locator) {
+    await locator.scrollIntoViewIfNeeded();
+    return locator.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return selection.toString();
+    });
+  }
+  const selected = await selectContents(body.locator("p").last());
   await action.click();
   ensure(selected.includes("הסכום הוא 27") && await quotedTexts.nth(2).textContent() === selected &&
-    await comments.nth(2).evaluate(node => node === document.activeElement), "New quote replaced another comment");
-  await comments.nth(2).fill(secondComment);
-  await comments.nth(2).press("End");
-  await comments.nth(2).press("Enter");
-  await comments.nth(2).pressSequentially(extraLine);
+    await comment.evaluate(node => node === document.activeElement), "New quote replaced another comment");
+  await comment.fill(secondComment);
+  await comment.press("End");
+  await comment.press("Enter");
+  await comment.pressSequentially(extraLine);
+  await done.click();
+  await editor.waitFor({state:"hidden"});
   await preview.nth(1).locator(".chat-quote-remove").click();
   const pairs = [
     {quote: await quotedTexts.first().textContent(), comment: firstComment},
@@ -204,7 +228,7 @@ async (page) => {
     ensure(await preview.count() === 2 && await message.inputValue() === followUp,
       "The shared message or a quote disappeared");
     for (const [index, pair] of pairs.entries()) {
-      ensure(await quotedTexts.nth(index).textContent() === pair.quote && await comments.nth(index).inputValue() === pair.comment,
+      ensure(await quotedTexts.nth(index).textContent() === pair.quote && await summaries.nth(index).textContent() === pair.comment,
         "The excerpt and its response were disconnected");
     }
   }
@@ -212,13 +236,17 @@ async (page) => {
   const quoteScreenshot = FIXTURE_QUOTE_SCREENSHOT_PATH;
   if (quoteScreenshot) {
     await page.setViewportSize({width: 1440, height: 1000});
-    await message.focus();
+  }
+  // Reopen at the selected passage and navigate with the editor open.
+  await preview.last().locator(".chat-quote-edit").click();
+  ensure(await comment.inputValue() === pairs[1].comment, "Edit reopened the wrong passage");
+  if (quoteScreenshot) {
     await page.screenshot({path: quoteScreenshot});
   }
   await button("שיחה חדשה").click();
-  ensure(!await preview.count(), "Attachments crossed into the new chat");
+  ensure(!await preview.count() && !await editor.isVisible(), "Attachments or editor crossed into the new chat");
   await shell.conversation(question);
-  await comments.first().waitFor();
+  await preview.first().waitFor();
   await checkDraft();
 
   const sendRequest = () => page.waitForRequest(req => req.url() === url + "/messages" && req.method() === "POST");
@@ -283,10 +311,20 @@ async (page) => {
   });
   await device.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
   await preview.getByText(excerpt, {exact: true}).waitFor();
+  for (const height of [844, 480]) {
+    await page.setViewportSize({width:390, height});
+    await page.waitForFunction(h => {
+      const dialog = document.querySelector(".chat-quote-editor");
+      const rect = dialog?.getBoundingClientRect();
+      return rect?.width > 0 && rect.x >= 0 && rect.y >= 0 && rect.right <= 390 && rect.bottom <= h;
+    }, height);
+  }
+  await page.setViewportSize({width:390, height:844});
   await device.send("Emulation.setTouchEmulationEnabled", {enabled: false});
   await device.detach();
   const singleComment = "למה הכוונה במילה הזאת?";
-  await comments.first().fill(singleComment);
+  await comment.fill(singleComment);
+  await done.click();
   ensure(await message.inputValue() === "", "A comment filled the optional general message");
   const sendingCommentOnly = sendRequest();
   await button("שליחת הודעה").click();
@@ -296,14 +334,15 @@ async (page) => {
   await sentComments.filter({hasText: singleComment}).waitFor();
   await page.locator(".assistant-message").nth(2).waitFor();
   ensure(await page.locator(".user-message").count() === 3 && !await preview.count(), "Comment-only submission duplicated a turn");
-  await reply.scrollIntoViewIfNeeded();
-  await reply.evaluate(node => {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    getSelection().removeAllRanges();
-    getSelection().addRange(range);
-  });
+  await selectContents(reply);
   await action.click();
+  const removeFromEditor = editor.getByRole("button", {name:"הסרה", exact:true});
+  await removeFromEditor.click();
+  await editor.waitFor({state:"hidden"});
+  ensure(!await preview.count(), "Removing from the editor left the attachment in the composer");
+  await selectContents(reply);
+  await action.click();
+  await done.click();
   await message.fill("תוכל לקצר את הקטע הזה?");
   const sendingGeneralOnly = sendRequest();
   await message.press("Enter");

@@ -1,18 +1,39 @@
 import { el } from "./dom.js";
 
-const quoteLimit = 4000;
+function viewportBounds() {
+  const view = window.visualViewport;
+  const left = view?.offsetLeft ?? 0;
+  const top = view?.offsetTop ?? 0;
+  return {left, top, right:left + (view?.width ?? innerWidth), bottom:top + (view?.height ?? innerHeight)};
+}
 
-// Keep the browser's selection and copy behavior. Only an explicit reply action
-// moves text into the draft.
+function visiblePart(rect, clip) {
+  const area = {left:Math.max(rect.left, clip.left), right:Math.min(rect.right, clip.right),
+    top:Math.max(rect.top, clip.top), bottom:Math.min(rect.bottom, clip.bottom)};
+  return area.right > area.left && area.bottom > area.top ? area : null;
+}
+
+function placeBeside(popup, anchor, bounds, preferBelow) {
+  const gap = 7;
+  const {width, height} = popup.getBoundingClientRect();
+  const center = (anchor.left + anchor.right - width) / 2;
+  const below = anchor.bottom + gap;
+  const above = anchor.top - gap - height;
+  const useBelow = preferBelow ? below + height <= bounds.bottom || above < bounds.top
+    : above < bounds.top && below + height <= bounds.bottom;
+  popup.style.left = Math.max(bounds.left + 4, Math.min(center, bounds.right - width - 4)) + "px";
+  popup.style.top = Math.max(bounds.top + 4, Math.min(useBelow ? below : above, bounds.bottom - height - 4)) + "px";
+}
+
+// Keep native selection, keyboard selection, and code copying available.
 export function selectionReply(scroller, signal, t, attach, notify) {
-  const action = el("button", { type: "button", class: "chat-quote-action", hidden: true },
-    el("span", { "aria-hidden": "true" }, "↩"), t("Reply to selection", "תגובה לקטע"));
+  const action = el("button", {type:"button", class:"chat-quote-action", hidden:true, "aria-haspopup":"dialog"},
+    el("span", {"aria-hidden":"true"}, "↩"), t("Reply to selection", "תגובה לקטע"));
   document.body.append(action);
-  let selected = "";
-
+  let selected;
   function hide() {
     action.hidden = true;
-    selected = "";
+    selected = null;
   }
   function position() {
     const selection = window.getSelection();
@@ -27,39 +48,26 @@ export function selectionReply(scroller, signal, t, attach, notify) {
     if (!answer || !scroller.contains(answer) || element.closest(".code-toolbar")) return hide();
     const text = selection.toString();
     if (!text.trim()) return hide();
-
-    const bounds = range.getBoundingClientRect();
-    const pane = scroller.getBoundingClientRect();
-    const viewport = window.visualViewport;
-    const top = Math.max(pane.top, viewport?.offsetTop ?? 0);
-    const bottom = Math.min(pane.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight);
-    const left = Math.max(pane.left, viewport?.offsetLeft ?? 0);
-    const right = Math.min(pane.right, viewport ? viewport.offsetLeft + viewport.width : innerWidth);
-    if (bounds.bottom <= top || bounds.top >= bottom || bounds.right <= left || bounds.left >= right) return hide();
-    selected = text;
+    const pane = visiblePart(scroller.getBoundingClientRect(), viewportBounds());
+    const anchor = pane && visiblePart(range.getBoundingClientRect(), pane);
+    if (!anchor) return hide();
+    selected = {text, range:range.cloneRange()};
     action.hidden = false;
-    const { width, height } = action.getBoundingClientRect();
-    const x = (Math.max(left, bounds.left) + Math.min(right, bounds.right) - width) / 2;
-    const above = bounds.top - height - 6;
-    const below = bounds.bottom + 6;
-    const preferBelow = matchMedia("(pointer: coarse)").matches;
-    const y = (preferBelow && below + height <= bottom) || above < top ? below : above;
-    action.style.left = Math.max(left + 4, Math.min(x, right - width - 4)) + "px";
-    action.style.top = Math.max(top, Math.min(y, bottom - height)) + "px";
+    placeBeside(action, anchor, pane, matchMedia("(pointer: coarse)").matches);
   }
   action.addEventListener("pointerdown", event => event.preventDefault());
   action.addEventListener("click", () => {
     if (!selected) return;
-    if (Array.from(selected).length > quoteLimit) {
+    if (Array.from(selected.text).length > 4000) {
       notify(t("Select up to 4,000 characters to quote.", "אפשר לצטט עד 4,000 תווים. סמנו קטע קצר יותר."));
       return;
     }
-    const quote = selected;
+    const {text, range} = selected;
     hide();
     window.getSelection()?.removeAllRanges();
-    attach(quote);
+    attach(text, range, scroller);
   });
-  document.addEventListener("selectionchange", position, { signal });
+  document.addEventListener("selectionchange", position, {signal});
   document.addEventListener("keydown", event => {
     if (action.hidden) return;
     if (event.key === "Escape") {
@@ -67,56 +75,129 @@ export function selectionReply(scroller, signal, t, attach, notify) {
     } else if (event.key === "Tab" && !event.shiftKey && document.activeElement !== action &&
         (document.activeElement === document.body || scroller.contains(document.activeElement))) {
       event.preventDefault();
-      action.focus({ preventScroll: true });
+      action.focus({preventScroll:true});
     }
-  }, { signal });
-  scroller.addEventListener("scroll", position, { capture: true, passive: true, signal });
-  window.addEventListener("resize", position, { signal });
-  window.visualViewport?.addEventListener("resize", position, { signal });
-  window.visualViewport?.addEventListener("scroll", position, { signal });
-  signal.addEventListener("abort", () => action.remove(), { once: true });
+  }, {signal});
+  scroller.addEventListener("scroll", position, {capture:true, passive:true, signal});
+  window.addEventListener("resize", position, {signal});
+  window.visualViewport?.addEventListener("resize", position, {signal});
+  window.visualViewport?.addEventListener("scroll", position, {signal});
+  signal.addEventListener("abort", () => action.remove(), {once:true});
 }
 
 export function quotedPassage(text, t) {
-  return el("blockquote", { class: "message-quote" },
-    el("span", { class: "chat-quote-label" }, t("Quoting Relay", "ציטוט מתוך התשובה")),
-    el("span", { class: "chat-quote-text", dir: "auto" }, text));
+  return el("blockquote", {class:"message-quote"},
+    el("span", {class:"chat-quote-label"}, t("Quoting Relay", "ציטוט מתוך התשובה")),
+    el("span", {class:"chat-quote-text", dir:"auto"}, text));
 }
 
-export function replyCards(replies, draft, t, notify, changed) {
+export function replyCards(replies, draft, t, notify, changed, signal) {
   const list = el("div", {class:"chat-reply-list", role:"group",
     "aria-label":t("Replies to passages", "תגובות לקטעים")});
   const cards = new Map();
   const generalPlaceholder = draft.placeholder;
+  const removeLabel = t("Remove", "הסרה");
+  const editLabel = t("Edit", "עריכה");
+  const title = t("Reply to selection", "תגובה לקטע");
+  const excerpt = el("blockquote", {class:"chat-editor-excerpt", id:"chat-editor-excerpt", dir:"auto"});
+  const comment = el("textarea", {class:"chat-quote-comment", dir:"auto", rows:2, maxlength:4000,
+    placeholder:t("Your reply to this passage…", "התגובה שלך לקטע…"),
+    "aria-label":t("Your reply to this passage", "התגובה שלך לקטע"), "aria-describedby":excerpt.id});
+  const editor = el("section", {id:"chat-quote-editor", class:"chat-quote-editor", role:"dialog",
+    "aria-label":title, hidden:true},
+    el("h2", {}, title), excerpt, comment,
+    el("div", {class:"chat-editor-actions"},
+      el("button", {type:"button", class:"chat-editor-remove", onclick:() => remove(current)}, removeLabel),
+      el("button", {type:"button", class:"primary", onclick:() => close(true)}, t("Done", "סיום"))));
+  document.body.append(editor);
+  let current = null;
   let nextId = 0;
 
-  function makeCard(reply) {
-    const passage = quotedPassage(reply.quote, t);
-    passage.id = "reply-passage-" + ++nextId;
-    const comment = el("textarea", {class:"chat-quote-comment", dir:"auto", rows:1, maxlength:4000,
-      placeholder:t("Your reply to this passage…", "התגובה שלך לקטע…"),
-      "aria-label":t("Your reply to this passage", "התגובה שלך לקטע"),
-      "aria-describedby":passage.id});
-    comment.value = reply.comment;
-    comment.addEventListener("input", () => {
-      reply.comment = comment.value;
-      changed();
-    });
-    const removeLabel = t("Remove this passage", "הסרת הקטע");
-    const remove = el("button", {type:"button", class:"chat-quote-remove", title:removeLabel,
-      "aria-label":removeLabel, "aria-describedby":passage.id, onclick:() => {
-        const index = replies.indexOf(reply);
-        replies.splice(index, 1);
-        render();
-        changed();
-        (cards.get(replies[index] ?? replies.at(-1))?.comment ?? draft).focus({preventScroll:true});
-      }}, "×");
-    return {node:el("div", {class:"chat-quote-preview"}, passage, remove, comment), comment};
+  function close(restoreFocus = false) {
+    if (!current) return;
+    const card = cards.get(current);
+    card?.edit.setAttribute("aria-expanded", "false");
+    current = null;
+    editor.hidden = true;
+    CSS.highlights?.delete("relay-edited-passage");
+    if (restoreFocus) (card?.edit ?? draft).focus({preventScroll:true});
   }
+  function positionEditor() {
+    if (!current) return;
+    const card = cards.get(current);
+    const bounds = viewportBounds();
+    const source = card.source;
+    const pane = source && visiblePart(source.scroller.getBoundingClientRect(), bounds);
+    const passage = pane && source.range.commonAncestorContainer.isConnected &&
+      visiblePart(source.range.getBoundingClientRect(), pane);
+    const anchor = passage || visiblePart(card.edit.getBoundingClientRect(), bounds);
+    if (!anchor) return close();
+    editor.style.maxWidth = Math.max(1, (pane?.right ?? bounds.right) - (pane?.left ?? bounds.left) - 12) + "px";
+    editor.style.maxHeight = Math.max(1, bounds.bottom - bounds.top - 12) + "px";
+    placeBeside(editor, anchor, {...bounds, left:pane?.left ?? bounds.left, right:pane?.right ?? bounds.right}, true);
+  }
+  function open(reply) {
+    close();
+    current = reply;
+    const card = cards.get(reply);
+    card.edit.setAttribute("aria-expanded", "true");
+    excerpt.textContent = reply.quote;
+    comment.value = reply.comment;
+    editor.hidden = false;
+    if (card.source && CSS.highlights && typeof Highlight === "function") {
+      CSS.highlights.set("relay-edited-passage", new Highlight(card.source.range));
+    }
+    positionEditor();
+    comment.focus({preventScroll:true});
+    comment.setSelectionRange(comment.value.length, comment.value.length);
+  }
+  function remove(reply) {
+    const index = replies.indexOf(reply);
+    if (index < 0) return;
+    if (current === reply) close();
+    replies.splice(index, 1);
+    render();
+    changed();
+    (cards.get(replies[index] ?? replies.at(-1))?.edit ?? draft).focus({preventScroll:true});
+  }
+  comment.addEventListener("input", () => {
+    if (!current) return;
+    current.comment = comment.value;
+    cards.get(current).summary.textContent = comment.value;
+    changed();
+  });
+  editor.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !event.isComposing) {
+      event.preventDefault();
+      close(true);
+    }
+  });
+  function outside(event) {
+    if (current && !editor.contains(event.target)) close();
+  }
+  document.addEventListener("pointerdown", outside, {signal});
+  document.addEventListener("focusin", outside, {signal});
+  document.addEventListener("scroll", positionEditor, {capture:true, passive:true, signal});
+  window.addEventListener("resize", positionEditor, {signal});
+  window.visualViewport?.addEventListener("resize", positionEditor, {signal});
+  window.visualViewport?.addEventListener("scroll", positionEditor, {signal});
+  signal.addEventListener("abort", () => { close(); editor.remove(); }, {once:true});
 
+  function makeCard(reply) {
+    const quote = el("span", {class:"chat-quote-text", dir:"auto", id:"draft-excerpt-" + ++nextId}, reply.quote);
+    const summary = el("span", {class:"chat-quote-summary", dir:"auto"}, reply.comment);
+    const edit = el("button", {type:"button", class:"chat-quote-edit", "aria-label":editLabel,
+      "aria-describedby":quote.id, "aria-expanded":"false", "aria-haspopup":"dialog",
+      "aria-controls":editor.id, onclick:() => open(reply)},
+      el("span", {class:"chat-quote-copy"}, quote, summary), el("span", {class:"chat-edit-label"}, editLabel));
+    const removeButton = el("button", {type:"button", class:"chat-quote-remove", "aria-describedby":quote.id,
+      onclick:() => remove(reply)}, removeLabel);
+    return {node:el("div", {class:"chat-quote-preview"}, edit, removeButton), edit, summary};
+  }
   function render() {
     for (const [reply, card] of cards) {
       if (replies.includes(reply)) continue;
+      if (reply === current) close();
       card.node.remove();
       cards.delete(reply);
     }
@@ -130,8 +211,7 @@ export function replyCards(replies, draft, t, notify, changed) {
     draft.required = !replies.length;
     draft.placeholder = replies.length ? t("General message (optional)", "הודעה כללית (לא חובה)") : generalPlaceholder;
   }
-
-  function add(quote) {
+  function add(quote, range, scroller) {
     if (replies.length >= 8) {
       notify(t("You can reply to up to 8 passages in one message.", "אפשר להגיב לעד 8 קטעים בהודעה אחת."));
       return;
@@ -139,10 +219,10 @@ export function replyCards(replies, draft, t, notify, changed) {
     const reply = {quote, comment:""};
     replies.push(reply);
     render();
+    cards.get(reply).source = {range, scroller};
     changed();
-    const {comment} = cards.get(reply);
-    comment.focus({preventScroll:true});
     list.scrollTop = list.scrollHeight;
+    open(reply);
   }
   render();
   return {list, render, add};
