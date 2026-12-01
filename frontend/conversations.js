@@ -1020,7 +1020,8 @@ export function conversationsPage(
               : activity ? webActivity(activity) : badge(runRecord.status));
             if (stage && !activity && !waiting) progress.append(el("span", {}, stage));
           }
-          if (latest()) reportFailedRun("Conversation run failed", runRecord, path);
+          if (latest() && runRecord.error?.code !== "research_search_unavailable")
+            reportFailedRun("Conversation run failed", runRecord, path);
           runError.textContent = chatError(runRecord.error);
           runError.dir = "auto";
           runError.hidden = !runRecord.error?.message;

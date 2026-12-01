@@ -99,6 +99,16 @@ async (page) => {
   const competitor = page.locator(".assistant-message").last();
   await competitor.getByText(/Claude Code/).first().waitFor();
   await competitor.locator('.chat-citation[href="https://raw.githubusercontent.com/anthropics/claude-code/main/README.md"]').waitFor();
+  await setup(base + "/" + project + "/integrations/chat-search/policy", {enabled:true, expanded_discovery:false});
+  await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
+  const repeated = "Search the web for stork migration";
+  await draft.fill(repeated);
+  await draft.press("Enter");
+  await page.locator(".run-error").filter({hasText:"DuckDuckGo"}).waitFor();
+  await draft.fill(repeated);
+  await draft.press("Enter");
+  await page.getByText("en.wikipedia.org", {exact:false}).filter({visible:true}).first().waitFor();
+  ensure(!await page.locator(".error-report[open]").count(), "Unavailable search blocked the retry");
   await shell.conversation(prompt);
   await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
   await shell.account("English");

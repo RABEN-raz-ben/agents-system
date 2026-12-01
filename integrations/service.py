@@ -141,14 +141,14 @@ class IntegrationService:
         profile, _, _, capability = self._configured_action(project, integration, name, arguments)
         return self.state.request(profile, capability, arguments, actor, idempotency_key=idempotency_key, chat_run_id=chat_run_id)
 
-    async def request_chat_research(self, project, integration, arguments, actor, run_id):
+    async def request_chat_research(self, project, integration, arguments, actor, run_id, *, repeated_search=False):
         profile, provider, base, capability = self._configured_action(project, integration, "research.run", arguments)
         automatic = (self.state.automatic_chat_search(project) and self._builtin_chat_web(profile)
                      and not arguments["sources"] and arguments["limit"] <= 3)
         expanded = automatic and self.state.automatic_chat_search(project, expanded=True)
         if automatic and not expanded:
-            official, _ = fallback_routes(provider, arguments["query"])
-            if official:
+            official, language = fallback_routes(provider, arguments["query"])
+            if official or (repeated_search and language):
                 automatic = False
             else:
                 capability = self._review_action(provider, base, arguments, builtin=True, expanded=False)

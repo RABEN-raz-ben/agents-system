@@ -51,8 +51,8 @@ export function chatError(error) {
   const labels = {
     research_unavailable: t("Enable a matching Web integration in this project’s Integrations to check the sources.",
       "כדי לבדוק את המקורות, יש להפעיל חיבור אינטרנט מתאים במסך האינטגרציות של הפרויקט."),
-    research_search_unavailable: t("The approved search returned no usable results. You can send a public link to check it directly.",
-      "החיפוש שאושר לא העלה מקורות שאפשר לבדוק. אפשר לשלוח קישור ציבורי לבדיקה ישירה."),
+    research_search_unavailable: t("DuckDuckGo returned no results. Try the same question again or send a public source link.",
+      "DuckDuckGo לא החזיר תוצאות. אפשר לשלוח שוב את אותה שאלה או לצרף קישור ציבורי לבדיקה ישירה."),
     research_sports_unavailable: t("ESPN could not verify the score of the last completed match.",
       "לא הצלחתי לאמת ב־ESPN את תוצאת המשחק האחרון שהסתיים."),
     research_weather_unavailable: t("Open-Meteo could not find a forecast for this city.",

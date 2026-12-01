@@ -97,7 +97,8 @@ async def submit_research(store, integrations, project, conversation, prompt, ma
                                    "Enable a web integration with the required source hosts or search provider for this project.")
         await integrations.request_chat_research(project, integration["id"],
                                                  {"query": query, "sources": sources, "limit": len(sources) or 3},
-                                                 actor, run_id)
+                                                 actor, run_id, repeated_search=store.repeats_unavailable_search(
+                                                     conversation, run_id, integration["id"], query))
     except KeyError:
         # The selected integration can be removed between discovery and staging.
         store.finish(run_id, "failed", error={"code": "research_unavailable",

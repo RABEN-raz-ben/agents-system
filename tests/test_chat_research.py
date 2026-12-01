@@ -295,6 +295,14 @@ class ChatResearchTests(unittest.TestCase):
             record = self.finished(self.send(self.question))
             self.assertEqual(record["status"], "failed")
         self.assertEqual(len(self.web.calls), 1)
+        self.assertEqual(record["error"]["code"], "research_search_unavailable")
+        retry = self.send(self.question)
+        review = self.call("GET", retry)["plan"]["approval"]
+        self.assertEqual(review["status"], "pending")
+        self.assertIn("GET https://en.wikipedia.org/w/api.php", review["destinations"])
+        self.assertEqual(len(self.web.calls), 1)
+        self.call("POST", "/integrations/approvals/" + review["id"] + "/decision", {"approve": False}, role="ADMIN")
+        self.assertEqual(self.finished(retry)["error"]["code"], "research_denied")
         run = self.send("תמצא מתחרים לאפליקציה קודקס")
         review = self.call("GET", run)["plan"]["approval"]
         self.assertEqual(review["status"], "pending")

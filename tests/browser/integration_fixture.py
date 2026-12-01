@@ -27,6 +27,8 @@ class IntegrationTransport:
             media = "text/plain"
         elif parts.hostname == "html.duckduckgo.com" and parts.path == "/html/":
             await asyncio.sleep(1.5)
+            if query.get("q") == ["Search the web for stork migration"]:
+                return HTTPResponse(202, {"content-type": "text/html"}, b"", url)
             if query.get("q") == ["מהן התוצאות העדכניות של מפקד הציפורים?"]:
                 body = ('<a class="result__a" href="https://atlas.example.org/census">מפקד הציפורים</a>'
                         '<a class="result__a" href="https://field.example.org/observations">יומן תצפיות</a>')

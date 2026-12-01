@@ -266,6 +266,22 @@ class ConversationStore:
                 data["runs"].append(info)
             return data
 
+    def repeats_unavailable_search(self, conversation, run_id, integration, query):
+        """Match only the immediately preceding receipt for this turn and provider."""
+        with self._store._lock:
+            row = self._db.execute("""
+                SELECT 1 FROM conversation_runs current
+                JOIN conversation_runs previous ON previous.conversation=current.conversation
+                    AND previous.sequence=(SELECT max(sequence) FROM conversation_runs
+                        WHERE conversation=current.conversation AND sequence<current.sequence)
+                JOIN integration_approvals a ON a.id=previous.id
+                WHERE current.conversation=? AND current.id=? AND a.integration=?
+                    AND a.capability='research.run' AND a.status='failed'
+                    AND json_extract(a.error,'$.code')='search_unavailable'
+                    AND json_extract(a.arguments,'$.query')=?
+                """, (conversation, run_id, integration, query)).fetchone()
+            return row is not None
+
     def previous_public_search(self, project, conversation):
         """Reuse only the immediately preceding successfully dispatched public search."""
         with self._store._lock:
@@ -366,6 +382,15 @@ class ConversationStore:
                 INSERT INTO conversation_messages(conversation,run_id,role,content,created_at,replies)
                 VALUES(?,?,'user',?,?,?)
             """, (conversation, run_id, prompt, timestamp, encoded_replies))
+            # Insert first so SQLite cannot reuse a deleted message's ID and memory locator.
+            removed = self._db.execute("""
+                DELETE FROM conversation_messages WHERE conversation=? AND run_id IN (
+                    SELECT id FROM conversation_runs WHERE conversation=? AND status='failed'
+                )
+            """, (conversation, conversation))
+            if removed.rowcount:
+                # Older transcripts may already have compacted a failed turn.
+                self._db.execute("DELETE FROM conversation_compactions WHERE conversation=?", (conversation,))
             self._touch(conversation, timestamp)
             self._event(run_id, "run.status", {"status": "queued"})
             action = "engineering.submit" if engineering else "conversation.submit"
