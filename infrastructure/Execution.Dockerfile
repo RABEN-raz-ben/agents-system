@@ -27,5 +27,9 @@ RUN set -eu; \
     done; \
     rm -rf /var/lib/apt/lists/*
 
+COPY infrastructure/pip-bootstrap.txt /tmp/relay-pip-bootstrap.txt
+RUN python -m pip install --disable-pip-version-check --no-cache-dir --upgrade -r /tmp/relay-pip-bootstrap.txt \
+    && rm /tmp/relay-pip-bootstrap.txt
+
 ENV HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin PYTHONUNBUFFERED=1
 USER 65532:65532

@@ -116,6 +116,49 @@ class BrokerTests(unittest.TestCase):
 
 
 class StrategyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_incomplete_manifest_is_corrected_before_any_build(self):
+        calls = []
+        paths = ("index.html", "styles.css", "app.js", "build.js", "package.json")
+        edits = [{"path": path, "content": path} for path in paths]
+
+        async def generate(**kwargs):
+            calls.append(kwargs)
+            return SimpleNamespace(text=json.dumps({"edits": edits if len(calls) > 1 else edits[:1]}),
+                                   provider="local", model="fixture", simulated=False, input_tokens=1,
+                                   output_tokens=1, cost_usd=0, latency_ms=1)
+
+        adapter = EngineeringRun(None, SimpleNamespace(generate=generate), AgentRegistry.load())
+        plan = await adapter.prepare("Build a site", [], "engineering", RunBudget(), lambda *_: None)
+        design = {"browser": dict(BROWSER, entry="dist"), "single_file": False,
+                  "source_files": list(paths[:-1]), "build_outputs": ["dist/index.html"]}
+        result = await adapter._implementation(plan.nodes[1], "Build a site", design,
+                                               {"files": [], "wheels": []}, RunBudget(), lambda *_: None)
+        self.assertEqual([edit["path"] for edit in result], list(paths))
+        self.assertEqual(json.loads(calls[0]["prompt"])["required_source_files"], sorted(paths))
+        self.assertIn("app.js, build.js, package.json, styles.css", calls[1]["system"])
+
+    async def test_small_new_project_can_generate_declared_files_separately(self):
+        requests = []
+
+        async def generate(**kwargs):
+            request = json.loads(kwargs["prompt"])
+            requests.append(request)
+            target = request.get("target_file")
+            source = {"index.html": "<h1>Verified</h1>", "styles.css": "body { color: black; }"}
+            text = source[target] if target else '{"edits":[]}'
+            return SimpleNamespace(text=text, provider="local", model="fixture", simulated=False, input_tokens=1,
+                                   output_tokens=1, cost_usd=0, latency_ms=1)
+
+        adapter = EngineeringRun(None, SimpleNamespace(generate=generate), AgentRegistry.load())
+        plan = await adapter.prepare("Build a site", [], "engineering", RunBudget(), lambda *_: None)
+        design = {"browser": BROWSER, "single_file": False, "source_files": ["index.html", "styles.css"]}
+        result = await adapter._implementation(plan.nodes[1], "Build a site", design,
+                                               {"files": [], "wheels": []}, RunBudget(), lambda *_: None)
+        self.assertEqual([edit["path"] for edit in result], ["index.html", "styles.css"])
+        self.assertEqual([request.get("target_file") for request in requests],
+                         [None, None, None, "index.html", "styles.css"])
+        self.assertEqual(requests[-1]["siblings"], [{"path": "index.html", "content": "<h1>Verified</h1>\n"}])
+
     def test_explicit_browser_flow_is_preserved_when_proposal_omits_interactions(self):
         design = {"browser": BROWSER, "single_file": False, "build_outputs": []}
         goal = 'Fill #new with "proof", click #submit, and expect "proof" in #output. Then navigate to / and expect "proof" in #output.'

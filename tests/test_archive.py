@@ -5,9 +5,11 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from backend.runtime import InstanceLock
 from memory.store import Store
+from scripts import archive
 from scripts.archive import DATABASE, MANIFEST, backup, restore, verify
 from tools.registry import ToolRegistry
 
@@ -119,6 +121,26 @@ class ArchiveTests(unittest.TestCase):
         (self.archive / "workspace/demo/empty").rmdir()
         with self.assertRaisesRegex(ValueError, "manifest mismatch"):
             restore(self.archive, self.fresh)
+
+    def test_directory_sync_failures_keep_publication_state_explicit(self):
+        original_sync = archive._sync_directory
+
+        def sync_except(location):
+            def synced(path):
+                if path == location or path.name == location:
+                    raise OSError("Injected directory sync failure")
+                original_sync(path)
+            return synced
+
+        with patch.object(archive, "_sync_directory", sync_except("payload")):
+            with self.assertRaisesRegex(OSError, "directory sync failure"):
+                backup(self.data, self.archive)
+        self.assertFalse(self.archive.exists())
+
+        with patch.object(archive, "_sync_directory", sync_except(self.root.resolve())):
+            with self.assertRaisesRegex(OSError, "directory sync failure"):
+                backup(self.data, self.archive)
+        self.assertEqual(verify(self.archive)["workspace"]["files"]["demo/שלום.txt"]["bytes"], len(b"  test\n"))
 
     def test_manifest_paths_are_never_used_to_write(self):
         backup(self.data, self.archive)

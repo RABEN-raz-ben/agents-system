@@ -42,12 +42,17 @@ def snapshot_destination(path):
         snapshot = Path(tmp) / "snapshot"
         yield snapshot
         archive.verify(snapshot)
+        for directory, _, files in os.walk(snapshot, topdown=False):
+            for name in files:
+                _sync(Path(directory) / name)
+            _sync(Path(directory), directory=True)
         path.mkdir(mode=0o700)
         try:
             os.replace(snapshot, path)
         except BaseException:
             path.rmdir()
             raise
+        _sync(path.parent, directory=True)
 
 
 def export_state(compose, path):

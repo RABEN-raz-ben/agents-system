@@ -283,6 +283,21 @@ class UnixBroker:
         self._slots = asyncio.Semaphore(2)
         self._connections = set()
 
+    async def _dispatch_connected(self, request, disconnected, cancelled):
+        async with self._slots:
+            if disconnected.done():
+                return
+            job = asyncio.create_task(asyncio.to_thread(
+                self.broker.dispatch, request.project, request.operation, request.arguments, cancel=cancelled,
+            ))
+            try:
+                return await asyncio.shield(job)
+            except asyncio.CancelledError:
+                # Count an interrupted job against capacity until it has finished cleanup.
+                cancelled.set()
+                await asyncio.gather(job, return_exceptions=True)
+                raise
+
     async def handle(self, reader, writer):
         if len(self._connections) >= 8:
             writer.close()
@@ -297,16 +312,14 @@ class UnixBroker:
                 if not payload.endswith(b"\n"):
                     return
                 request = Envelope.model_validate_json(payload)
-            async with self._slots:
-                work = asyncio.create_task(asyncio.to_thread(
-                    self.broker.dispatch, request.project, request.operation, request.arguments, cancel=cancelled,
-                ))
-                disconnected = asyncio.create_task(reader.read(1))
-                await asyncio.wait((work, disconnected), return_when=asyncio.FIRST_COMPLETED)
-                if disconnected.done():
-                    cancelled.set()
-                    return
-                reply = {"version": VERSION, "result": work.result()}
+            # Watch the connection before joining the queue so abandoned messages cannot dispatch.
+            disconnected = asyncio.create_task(reader.read(1))
+            work = asyncio.create_task(self._dispatch_connected(request, disconnected, cancelled))
+            await asyncio.wait((work, disconnected), return_when=asyncio.FIRST_COMPLETED)
+            if disconnected.done():
+                cancelled.set()
+                return
+            reply = {"version": VERSION, "result": work.result()}
         except (ValidationError, ValueError, TypeError, RecursionError, TimeoutError):
             reply = {"version": VERSION, "error": {"code": "invalid_arguments", "message": "Invalid broker request"}}
         except (ExecutionError, KeyError, PermissionError, OSError, RuntimeError) as error:
@@ -319,7 +332,10 @@ class UnixBroker:
                 disconnected.cancel()
             if work is not None and (cancelled.is_set() or not work.done()):
                 cancelled.set()
+                work.cancel()
                 await asyncio.gather(work, return_exceptions=True)
+            if disconnected is not None:
+                await asyncio.gather(disconnected, return_exceptions=True)
             # The disconnect path returns without writing a reply.
             if cancelled.is_set() or "reply" not in locals():
                 writer.close()

@@ -88,6 +88,13 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual([row["dependencies"][0]["name"] for row in result], ["vue", "fastapi", "ruff"])
         self.assertEqual(len(result[-1]["dependencies"]), 1)
 
+    def test_pyproject_extra_named_dependencies_preserves_required_entries(self):
+        self.write("pyproject.toml", '[project]\nname = "sample"\ndependencies = ["httpx>=0.28"]\n'
+                   '[project.optional-dependencies]\ndependencies = ["rich"]\ntest = ["pytest"]\n')
+        manifest, = self.workspace.invoke("code.dependencies", {})["manifests"]
+        self.assertEqual([(item["name"], item["group"]) for item in manifest["dependencies"]],
+                         [("httpx", "dependencies"), ("rich", "optional:dependencies"), ("pytest", "test")])
+
     def test_import_validates_every_file_before_publishing_to_a_fresh_tree(self):
         for paths in ({"index.html": "safe", "../sibling": "outside"},
                       {"Path/readme.md": "upper", "path/setup.py": "lower"},

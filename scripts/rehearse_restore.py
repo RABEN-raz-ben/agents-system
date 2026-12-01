@@ -1,8 +1,9 @@
-"""Build the app and rehearse a Compose restore with two disposable Mock projects."""
+"""Rehearse a Compose restore with two disposable Mock projects."""
 import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -18,18 +19,23 @@ from scripts.config import ROOT
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", action="store_true", help="Build and run local Docker fixtures")
-    parser.add_argument("--from-revision", help="Build the source from this reviewed local Git commit")
+    parser.add_argument("--run", action="store_true", help="Run disposable local Docker fixtures")
+    image_source = parser.add_mutually_exclusive_group()
+    image_source.add_argument("--from-revision", help="Build the source from this reviewed local Git commit")
+    image_source.add_argument("--image", help="Use this already built, verified image ID for both fixtures without pulls")
     args = parser.parse_args()
     if not args.run:
-        print("Use --run to build the app, create two disposable Mock projects and verify recovery.")
+        print("Use --run to create two disposable Mock projects and verify recovery.")
         return
+    if args.image and not re.fullmatch(r"sha256:[0-9a-f]{64}", args.image):
+        parser.error("--image requires an exact local image ID")
     os.umask(0o077)
     first = "relay-drill-" + secrets.token_hex(6)
     second = first + "-restore"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("MODEL_", "COMPOSE_", "TASK_", "RELAY_", "DOCKER_HOST", "DOCKER_CONTEXT"))}
     env.update({r + "_TOKEN": secrets.token_urlsafe(40) for r in ("ADMIN", "VIEWER", "OPERATOR")})
-    env.update(COMPOSE_DISABLE_ENV_FILE="1", RELAY_PORT="0", MODEL_PROVIDER="mock", MODEL_MOCK_DELAY_MS="10")
+    env.update(COMPOSE_DISABLE_ENV_FILE="1", RELAY_PORT="0", MODEL_PROVIDER="mock", MODEL_MOCK_DELAY_MS="10",
+               RELAY_AUTOMATIONS_DISABLED="1")
 
     def cmd(*args, check=True, capture=False):
         return subprocess.run(args, cwd=ROOT, env=env, check=check, text=True, capture_output=capture)
@@ -37,6 +43,10 @@ def main():
     endpoint = cmd("docker", "context", "inspect", "--format", '{{.Endpoints.docker.Host}}', capture=True).stdout.strip()
     if not endpoint.startswith("unix://"):
         parser.exit(1, "Select a local Unix-socket Docker daemon before running this drill.\n")
+    if args.image:
+        image = cmd("docker", "image", "inspect", "--format", "{{.Id}}", args.image, capture=True, check=False)
+        if image.returncode or image.stdout.strip() != args.image:
+            parser.exit(1, "The reviewed image is unavailable locally.\n")
     source_manifest = ROOT / "compose.yaml"
     def compose(project, *args, **kw):
         manifest = source_manifest if project == first else ROOT / "compose.yaml"
@@ -58,7 +68,11 @@ def main():
     with TemporaryDirectory(prefix="relay-drill-") as work:
         snapshot = Path(work) / "backup"
         try:
-            if args.from_revision:
+            if args.image:
+                for project in (first, second):
+                    cmd("docker", "tag", args.image, project + "-app")
+                print("Prebuilt image", args.image, flush=True)
+            elif args.from_revision:
                 oid = cmd("git", "rev-parse", "--verify", "--end-of-options",
                           args.from_revision + "^{commit}", capture=True).stdout.strip()
                 source = Path(work) / "previous"
@@ -74,7 +88,7 @@ def main():
             else:
                 compose(first, "build", "app")
                 cmd("docker", "tag", first + "-app", second + "-app")
-            compose(first, "up", "--no-build", "-d", "--wait", "app")
+            compose(first, "up", "--no-build", "--pull", "never", "-d", "--wait", "app")
             with connect(first) as c:
                 c.post(resource, json={**file_path, "content": file_text}).raise_for_status()
                 receipt = c.post("/api/tasks", json={"project": "drill", "prompt": "Compare two local backup strategies."})
@@ -94,11 +108,11 @@ def main():
             refused = transfer("import", second, snapshot, check=False, capture=True)
             if not refused.returncode or "State volume is occupied" not in refused.stderr:
                 raise RuntimeError("Duplicate restore did not refuse the occupied volume")
-            compose(second, "up", "--no-build", "-d", "--wait", "app")
+            compose(second, "up", "--no-build", "--pull", "never", "-d", "--wait", "app")
             for project in (second, first):
                 if project == first:
                     compose(second, "stop", "app")
-                    compose(first, "up", "--no-build", "-d", "--wait", "app")
+                    compose(first, "up", "--no-build", "--pull", "never", "-d", "--wait", "app")
                 with connect(project) as c:
                     c.get("/healthz").raise_for_status()
                     if project == second or not args.from_revision:

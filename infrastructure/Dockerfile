@@ -20,6 +20,8 @@ RUN set -eu; \
     done; \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+COPY infrastructure/pip-bootstrap.txt .
+RUN python -m pip install --disable-pip-version-check --no-cache-dir --upgrade -r pip-bootstrap.txt
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --uid 10001 --create-home relay && install -d -m 0700 -o relay -g relay /data
 COPY backend backend

@@ -90,10 +90,12 @@ def _manifest(path, content):
         project = data.get("project", {})
         if not isinstance(project, dict):
             raise ValueError("Expected a project table")
-        groups = {"dependencies": project.get("dependencies", [])}
-        if isinstance(project.get("optional-dependencies"), dict):
-            groups.update(project["optional-dependencies"])
-        for group, entries in groups.items():
+        groups = [("dependencies", project.get("dependencies", []))]
+        extras = project.get("optional-dependencies")
+        if isinstance(extras, dict):
+            groups.extend(("optional:dependencies" if group == "dependencies" else group, entries)
+                          for group, entries in extras.items())
+        for group, entries in groups:
             if isinstance(entries, list):
                 for entry in entries:
                     parsed = _requirement(group, entry)

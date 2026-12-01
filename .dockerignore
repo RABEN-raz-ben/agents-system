@@ -1,6 +1,7 @@
 # Send only the runtime sources and bundled UI to the image builder.
 **
 !requirements.txt
+!infrastructure/pip-bootstrap.txt
 !agents/*.py
 !agents/profiles.json
 !automation/*.py
@@ -19,6 +20,9 @@
 !orchestration/*.py
 !scripts/*.py
 scripts/accept_lab.py
+scripts/accept_pressure.py
+scripts/accept_repository.py
+scripts/accept_restore.py
 !scripts/fixtures/bilingual_tasks.json
 !scripts/fixtures/knowledge_retrieval.json
 !security/*.py

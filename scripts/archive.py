@@ -49,6 +49,14 @@ def _check_directory(path):
     os.close(fd)
 
 
+def _sync_directory(path):
+    fd = os.open(path, DIR)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 @contextmanager
 def _publish(source, destination):
     """Reserve the fresh final name then publish a complete staged directory by rename."""
@@ -64,6 +72,7 @@ def _publish(source, destination):
         staged = Path(tmp) / "payload"
         staged.mkdir(0o700)
         yield staged
+        _sync_directory(staged)
         # mkdir provides a portable exclusive claim, even against another migration process.
         # An intervening writer populating this reservation causes rename to fail safely.
         destination.mkdir(0o700)
@@ -75,6 +84,7 @@ def _publish(source, destination):
             except OSError:
                 pass
             raise
+        _sync_directory(destination.parent)
 
 
 def _file(parent, name, target=None):
@@ -133,6 +143,8 @@ def _workspace(source, target=None):
                     raise ValueError("Workspace exceeds 100,000 snapshot entries")
         if os.fstat(fd).st_mtime_ns != stamp:
             raise ValueError("Directory changed during snapshot")
+        if target is not None:
+            _sync_directory(target / prefix)
 
     fd = os.open(source, DIR)
     try:
@@ -200,6 +212,7 @@ def backup(data_dir, archive, *, allow_missing_workspace=False):
             if allow_missing_workspace and not os.path.lexists(workspace):
                 # A native owner CLI can create its audit database before any app workspace.
                 (staged / "workspace").mkdir(0o700)
+                _sync_directory(staged / "workspace")
                 inventory = {"files": {}, "directories": []}
             else:
                 inventory = _workspace(workspace, staged / "workspace")

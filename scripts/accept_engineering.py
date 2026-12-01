@@ -31,11 +31,13 @@ and a live note count. Your browser plan must confirm this behavior by filling #
 clicking #add, and expecting Moss log to be visible in #entries. Check a mobile and a desktop viewport.
 Deliver the whole working static project locally."""
 SQLITE = """Build Field Notes as a complete small web app in a single app.py. Use a single-file design. No dependencies.
-Start Python's HTTPServer with serve_forever on port 4173. Before serving, create the notes table
+Start Python's HTTPServer with serve_forever at 127.0.0.1:4173. Put do_GET and do_POST
+on a BaseHTTPRequestHandler subclass. Before serving, create the notes table
 in SQLite. Use parameterized SQL and store the database in the current working directory.
-GET / must render an HTML page with a viewport meta tag, h1 Field Notes, input id note, submit
-button id add, and a note list id entries, with stored notes escaped via html.escape.
-POST / must insert the submitted note and redirect to /.
+GET / must render an HTML page with a viewport meta tag, h1 Field Notes, a standard form with
+method POST and action /, input id and name note, submit button id add, and a list id entries
+with stored notes escaped via html.escape. JavaScript is unnecessary. POST / must parse the
+form-encoded note, insert it and respond with a 303 redirect to /.
 In the browser, fill #note with "Moss log", click #add, and expect "Moss log" in #entries.
 Then navigate to / and expect "Moss log" in #entries. Verify at mobile and desktop widths."""
 
