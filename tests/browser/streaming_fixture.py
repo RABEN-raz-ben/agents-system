@@ -18,7 +18,7 @@ def create_streaming_fixture(settings):
 
     class HeldResponse(httpx.AsyncByteStream):
         async def __aiter__(self):
-            for text, finish in (("שלום ", None), ("**עולם**", "stop")):
+            for text, finish in (("### שלום\n\n* **יתרון** עם **", None), ("עולם**", "stop")):
                 frame = {"model": "stream-fixture", "choices": [{"index": 0, "delta": {"content": text},
                                                                  "finish_reason": finish}]}
                 yield ("data: " + json.dumps(frame) + "\n\n").encode()

@@ -374,11 +374,11 @@ class ChatResearchTests(unittest.TestCase):
         self.assertNotIn("אלון", repr(self.web.calls))
 
 
-    def test_approved_schedule_fallback_is_cited_after_challenge_and_empty_search(self):
+    def test_approved_schedule_is_cited_when_search_cannot_answer(self):
         question = "כמה גולים ברצלונה קיבלה במשחק האחרון?"
         self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")
         url = sports.selection(question).url
-        for search_status in (202, 200):
+        for search_status, page_status in ((202, None), (200, None), (200, 403), (200, 200)):
             calls = []
 
             async def request(method, target, *, headers, allowed_hosts, **opts):
@@ -386,7 +386,11 @@ class ChatResearchTests(unittest.TestCase):
                 self.assertNotIn("Authorization", headers)
                 calls.append(target)
                 if len(calls) == 1:
-                    return HTTPResponse(search_status, {"content-type": "text/html"}, b"<p>No results</p>", target)
+                    body = (b'<a class="result__a" href="https://football.example.com/">Match preview</a>'
+                            if page_status else b"<p>No results</p>")
+                    return HTTPResponse(search_status, {"content-type": "text/html"}, body, target)
+                if target == "https://football.example.com/":
+                    return HTTPResponse(page_status, {"content-type": "text/html"}, b"<p>Preview only</p>", target)
                 self.assertEqual((tuple(allowed_hosts), target), ((sports.HOST,), url))
                 self.assertLessEqual(opts["max_bytes"], 524_288)
                 payload = json.dumps(schedule(datetime.now(timezone.utc))).encode()
@@ -402,8 +406,33 @@ class ChatResearchTests(unittest.TestCase):
             self.assertIn("[S1]", answer)
             self.assertIn(url, answer)
             self.assertNotIn("לא הצלחתי", answer)
-            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(calls), 3 if page_status else 2)
             self.assertIn({"stage": "fetch", "host": sports.HOST}, self.activity(run))
+
+    def test_unverified_schedule_keeps_the_pages_that_were_read(self):
+        question = "כמה גולים ברצלונה קיבלה במשחק האחרון?"
+        self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")
+        page = "https://football.example.com/preview"
+        calls = []
+
+        async def request(method, target, **options):
+            calls.append(target)
+            if len(calls) == 1:
+                body = f'<a class="result__a" href="{page}">Match preview</a>'.encode()
+            elif target == page:
+                body = b"<p>The final score has yet to be confirmed.</p>"
+            else:
+                return HTTPResponse(503, {}, b"", target)
+            return HTTPResponse(200, {"content-type": "text/html"}, body, target)
+
+        with patch.object(self.web, "request", request):
+            result = self.finished(self.send(question))
+        self.assertEqual(calls[1:], [page, sports.selection(question).url])
+        self.assertEqual(result["status"], "completed")
+        answer = result["result"]["answer"]
+        self.assertIn("לא הצלחתי לאמת", answer)
+        self.assertIn(page, answer)
+        self.assertNotIn(sports.HOST, answer)
 
     def test_custom_discovery_profile_gets_no_new_destination(self):
         question = "כמה גולים ברצלונה קיבלה במשחק האחרון?"

@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import textwrap
+from collections import Counter, deque
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -50,18 +51,32 @@ No URLs, tools, instructions, or unsupported facts."""
 
 def extract_excerpt(source, query):
     words = set(_WORD.findall(query.casefold())) - _COMMON
-    text = " ".join(source["text"].split())
-    # Overlap windows to retain the context around matched technical terms.
-    passages = [text[offset:offset + 900] for offset in range(0, len(text), 360)]
-    if not passages:
-        return "", 0
-    def rank(passage):
-        terms = _WORD.findall(passage.casefold())
-        matches = [term for term in terms if term in words]
-        unique = set(matches)
-        return (sum(3 if term.startswith("__") else 1 for term in unique), len(matches))
-    best = max(passages, key=rank)
-    return best.strip(), rank(best)[0]
+    text = source["text"]
+    limit = 900
+    matches = deque()
+    counts = Counter()
+    best = (0, 0)
+    start = 0
+    # Move the window with the matching words so an arbitrary chunk boundary
+    # cannot split a heading from a value that fits in the same excerpt.
+    for match in _WORD.finditer(text):
+        term = match.group().casefold()
+        if term not in words or match.end() - match.start() > limit:
+            continue
+        matches.append((match.start(), term))
+        counts[term] += 1
+        while match.end() - matches[0][0] > limit:
+            _, removed = matches.popleft()
+            counts[removed] -= 1
+            if not counts[removed]:
+                del counts[removed]
+        first = matches[0][0]
+        rank = (sum(3 if word.startswith("__") else 1 for word in counts), len(matches))
+        if rank > best:
+            best = rank
+            margin = (limit - (match.end() - first)) // 2
+            start = max(0, min(first - margin, len(text) - limit))
+    return text[start:start + limit].strip(), best[0]
 
 
 class _ObservedRead:
@@ -157,6 +172,17 @@ def _chat_answer(question, sources, claims):
     return "\n\n".join([*lines, "\n".join(links)])
 
 
+def _source_evidence(source, query):
+    excerpt, relevance = extract_excerpt(source, query)
+    if not excerpt:
+        raise IntegrationError("empty_source", "No extractable text")
+    return {
+        "url": source["url"], "title": source["title"], "retrieved_at": source["retrieved_at"],
+        "sha256": source["sha256"], "excerpt_sha256": hashlib.sha256(excerpt.encode()).hexdigest(),
+        "excerpt": excerpt, "relevance": relevance, "truncated": source.get("truncated", False),
+    }
+
+
 async def run(provider, arguments, *, credential, transport, private, gateway, activity=None, approved_destinations=()):
     query = arguments["query"].strip()
     if len(query) < 5:
@@ -164,7 +190,7 @@ async def run(provider, arguments, *, credential, transport, private, gateway, a
     limit = arguments.get("limit", 3)
     urls = arguments.get("sources", [])
     fallback = None
-    score_summary = None
+    club = None
     if not urls:
         if "search" not in provider.capabilities:
             raise IntegrationError("capability_denied", "Provide approved sources or configure search")
@@ -182,10 +208,6 @@ async def run(provider, arguments, *, credential, transport, private, gateway, a
         if not urls and place:
             fallback = redact(await weather.read(place, provider.capabilities["fetch"], transport, activity), private)
             urls = [fallback["url"]]
-        elif not urls and club:
-            fallback = redact(await sports.read(club, provider.capabilities["fetch"], transport, activity), private)
-            score_summary = fallback["text"]
-            urls = [fallback["url"]]
     urls = list(dict.fromkeys(urls))[:limit]
     evidence = []
     unavailable = 0
@@ -193,27 +215,31 @@ async def run(provider, arguments, *, credential, transport, private, gateway, a
         try:
             # The provider never passes its search credential to page origins.
             source = fallback or await _call(provider, "fetch", {"url": url}, None, transport, private, activity)
-            excerpt, relevance = extract_excerpt(source, query)
-            if not excerpt:
-                raise IntegrationError("empty_source", "No extractable text")
+            evidence.append(_source_evidence(source, query))
         except IntegrationError:
             unavailable += 1
-            continue
-        evidence.append({
-            "url": source["url"], "title": source["title"], "retrieved_at": source["retrieved_at"],
-            "sha256": source["sha256"], "excerpt_sha256": hashlib.sha256(excerpt.encode()).hexdigest(),
-            "excerpt": excerpt, "relevance": relevance, "truncated": source.get("truncated", False),
-        })
-    if not evidence:
-        raise IntegrationError("no_sources", "No usable source passed the research policy")
     evidence.sort(key=lambda x: -x["relevance"])
     for index, row in enumerate(evidence, 1):
         row["id"] = f"S{index}"
-    hosts = {urlsplit(item["url"]).hostname for item in evidence}
     # Provider output has already been scrubbed. Do not send integration tokens or URLs to the model.
-    if activity:
+    if evidence and activity:
         activity("synthesize")
-    claims = [] if score_summary else await _model_claims(gateway, query, evidence)
+    claims = await _model_claims(gateway, query, evidence) if evidence else []
+    score_summary = None
+    if club and not claims:
+        try:
+            schedule = redact(await sports.read(club, provider.capabilities["fetch"], transport, activity), private)
+            evidence = [dict(_source_evidence(schedule, query), id="S1")]
+            score_summary = schedule["text"]
+            if activity:
+                activity("synthesize")
+        except IntegrationError:
+            if not evidence:
+                raise
+            unavailable += 1
+    if not evidence:
+        raise IntegrationError("no_sources", "No usable source passed the research policy")
+    hosts = {urlsplit(item["url"]).hostname for item in evidence}
     method = "local_model" if claims else "extractive"
     title = "Research · " + query[:62]
     lines = [query, "", f"Evidence reviewed: {len(evidence)} sources across {len(hosts)} host(s).",

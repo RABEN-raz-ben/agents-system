@@ -103,7 +103,7 @@ class IntegrationService:
                     description += " If search is unavailable, look up the city and its current forecast with Open-Meteo."
                 if builtin and (club := sports.selection(arguments["query"])):
                     destinations += (f"GET {club.url}",)
-                    description += " If search is unavailable, check the club’s public ESPN schedule."
+                    description += " If the search cannot verify the score, check the club’s public ESPN schedule."
                 return replace(capability, effect="external_communication", destinations=destinations, description=description)
             allowed = provider.capabilities["fetch"].destinations
             return replace(capability, effect="external_communication",
