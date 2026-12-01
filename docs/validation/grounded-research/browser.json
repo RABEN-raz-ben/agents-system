@@ -1,0 +1,9 @@
+{
+  "revision": "53f55e6c12ee6bd26e7a93947cc352e0e1619a55",
+  "flow": "chat-research",
+  "runtime": "RELAY_BROWSER_RUNTIME Chromium 156.0.8078.79 0.1.25",
+  "observation": "Chrome E2E passed: live search and source hosts, mobile citations, keyboard disclosure and restored research history (fixture transport).",
+  "tier": "real Chromium, local Relay HTTP; mocked model and synthetic source transport",
+  "command": ".venv/bin/python tests/browser/run.py --flow chat-research --cli /tmp/relay-grounded-browser/node_modules/.bin/playwright-cli --browser-executable /usr/bin/chromium",
+  "status": "VERIFIED"
+}

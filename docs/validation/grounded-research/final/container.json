@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "suite": "container",
+  "commit_sha": "dd8672f8ba6e133875a234fb6999dc318a32a41e",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T23:26:47+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "Compose persistence and restore with Mock generation",
+  "command": [
+    "python",
+    "-m",
+    "scripts.validate_container"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "container",
+    "--output",
+    "output/validation/container.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "runtime": {
+    "docker": "29.9.2",
+    "compose": "2.40.3",
+    "image_id": "sha256:1dcca372978055be775137e6d56b591e333ef3b211944b50cf6d8d1946792187"
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 91.561
+}

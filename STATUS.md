@@ -1,6 +1,6 @@
 # Status
 
-The research evaluation now records the submitted chat message, route, observed public reads, answer, supporting excerpts, timing and model usage. The checkpoint distinguishes deterministic behavior from live answer quality. [Research results](docs/RESEARCH_CHECKPOINT.md)
+The grounded research freeze `dd8672f` passed 132 unit checks, 603 integration checks, Chromium chat and Compose restore. Three paired chat diagnostics went from 1/3 to 3/3. The Cloud checkout used the Mock provider. Relay’s approved HTTPS reads failed, leaving the live answer-quality gate open. [Research results](docs/RESEARCH_CHECKPOINT.md)
 
 ## Following sources in public research · 2026-12-02
 

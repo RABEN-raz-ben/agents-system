@@ -1,0 +1,124 @@
+{
+  "primary_metric": "Questions meeting all locked acceptance criteria. Whole cohort denominator includes infrastructure failures.",
+  "scope": "Relay native conversation API in a fresh disposable project, in-process HTTP API client, real pinned public transport for requested LIVE readings, isolated synthetic local identity.",
+  "runtime_authorship": "Codex implemented the patch. Relay executed the conversation and tools. A separate evaluator context produced the transfer cohort. Evaluation used evidence rules in the same engineering session.",
+  "quality_gate": "Open. The configured model was Mock. Infrastructure failures provide no evidence about real-model answer quality or absence of hallucinations.",
+  "development_target": 16,
+  "transfer_target": 5,
+  "cohorts": {
+    "core": {
+      "input_sha256": "9069f1b0198f074a6d09dd0d73469e6880125d6fe9f56270b128c875ce375fd4",
+      "base": {
+        "revision": "543c5a5a175ae084d6fd3b587d4ad7c35306000d",
+        "case_count": 20,
+        "reference_time": "2026-12-01T23:03:00+00:00",
+        "mode_requested": "LIVE",
+        "model_provider": "mock",
+        "solved": 0,
+        "partial": 0,
+        "failed": 20,
+        "infrastructure_error": 0,
+        "ungraded": 0,
+        "questions_with_http_attempts": 0,
+        "http_attempts": 0,
+        "observed_live_sources": 0,
+        "logical_model_calls": 20,
+        "estimated_input_tokens": 5124,
+        "estimated_output_tokens": 957,
+        "chat_seconds": 2.713,
+        "seconds_including_startup": 19.537,
+        "model_cost_usd": 0
+      },
+      "candidate": {
+        "revision": "dd8672f8ba6e133875a234fb6999dc318a32a41e",
+        "case_count": 20,
+        "reference_time": "2026-12-01T23:03:00+00:00",
+        "mode_requested": "LIVE",
+        "model_provider": "mock",
+        "solved": 0,
+        "partial": 0,
+        "failed": 9,
+        "infrastructure_error": 11,
+        "ungraded": 0,
+        "questions_with_http_attempts": 11,
+        "http_attempts": 22,
+        "observed_live_sources": 0,
+        "logical_model_calls": 9,
+        "estimated_input_tokens": 2195,
+        "estimated_output_tokens": 407,
+        "chat_seconds": 62.623,
+        "seconds_including_startup": 86.554,
+        "model_cost_usd": 0
+      }
+    },
+    "transfer": {
+      "input_sha256": "6561cf064819d5ffe08ea1fa0a34101dad0a196447f67518ed02b46ad5c34797",
+      "base": {
+        "revision": "543c5a5a175ae084d6fd3b587d4ad7c35306000d",
+        "case_count": 6,
+        "reference_time": "2026-12-01T23:33:13+00:00",
+        "mode_requested": "LIVE",
+        "model_provider": "mock",
+        "solved": 0,
+        "partial": 0,
+        "failed": 6,
+        "infrastructure_error": 0,
+        "ungraded": 0,
+        "questions_with_http_attempts": 0,
+        "http_attempts": 0,
+        "observed_live_sources": 0,
+        "logical_model_calls": 6,
+        "estimated_input_tokens": 1490,
+        "estimated_output_tokens": 303,
+        "chat_seconds": 0.816,
+        "seconds_including_startup": 5.866,
+        "model_cost_usd": 0
+      },
+      "candidate": {
+        "revision": "dd8672f8ba6e133875a234fb6999dc318a32a41e",
+        "case_count": 6,
+        "reference_time": "2026-12-01T23:33:13+00:00",
+        "mode_requested": "LIVE",
+        "model_provider": "mock",
+        "solved": 0,
+        "partial": 0,
+        "failed": 6,
+        "infrastructure_error": 0,
+        "ungraded": 0,
+        "questions_with_http_attempts": 0,
+        "http_attempts": 0,
+        "observed_live_sources": 0,
+        "logical_model_calls": 6,
+        "estimated_input_tokens": 1490,
+        "estimated_output_tokens": 303,
+        "chat_seconds": 0.848,
+        "seconds_including_startup": 5.846,
+        "model_cost_usd": 0
+      }
+    }
+  },
+  "software_checks": {
+    "three_predeclared_chat_diagnostics": {
+      "baseline_passed": 1,
+      "final_passed": 3,
+      "denominator": 3,
+      "source_modes": [
+        "REPLAY",
+        "MOCK"
+      ]
+    },
+    "privacy_deny_and_review_scenarios": {
+      "intermediate_revision": "53f55e6",
+      "intermediate_passed": 5,
+      "final_passed": 13,
+      "denominator": 13,
+      "source_mode": "MOCK"
+    },
+    "separate_single_public_url_control": {
+      "baseline_observed": 0,
+      "final_observed": 0,
+      "denominator": 1,
+      "source_mode": "LIVE_ATTEMPT"
+    }
+  }
+}

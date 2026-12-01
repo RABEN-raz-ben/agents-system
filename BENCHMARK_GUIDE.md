@@ -170,14 +170,14 @@ the candidate checkout. Its `cases` array contains an `id`, a natural-language `
 and evaluator-owned fields. Each fresh worker receives one rendered question. The model never
 receives the case ID, rubric, reference passages or solution links via the evaluator.
 
-Each invocation creates a new owner-only output directory. These examples assume the evaluator
-files supplied with this evaluation are in `/workspace/research-evaluator`. To run the full
+Each invocation creates a new owner-only output directory. These examples assume the final cohorts
+and their receipts are in `/workspace/research-evaluator/final-eval` (or your extracted evaluator directory). To run the full
 cohort, omit `--id`. Substitute the transfer cohort path to evaluate the six later questions.
 Use the same timestamp, settings and limits for both candidate revisions and recheck live
 evidence that could have changed between samples.
 
 ```sh
-evaluator=/workspace/research-evaluator
+evaluator=/workspace/research-evaluator/final-eval
 as_of=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 .venv/bin/python -m scripts.accept_research_questions --mode MOCK --id C01 \
   --cases "$evaluator/core.json" --model-config .env --as-of "$as_of" \
