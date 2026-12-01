@@ -714,9 +714,14 @@ export function conversationsPage(
           ...conversation.runs.filter((run) => uncoveredRuns.has(run.id)),
         );
       }
+      // A completed turn and a new submission can refresh the same conversation.
+      // The refresh that first renders the new run also subscribes to its updates.
+      const latest = updated.runs.at(-1);
+      const newPanel = latest && !runPanels.has(latest.id);
       conversation = updated;
       renderConversation();
       updateControls();
+      if (newPanel) runPanels.get(latest.id)?.watch();
       return true;
     }
 
@@ -816,7 +821,6 @@ export function conversationsPage(
             const result = await submission;
             if (!visible() || !result) return;
             await refreshConversation();
-            if (visible()) runPanels.get(result.id)?.watch(result);
           } catch (error) {
             if (error.status && error.status < 500 && draftState.receipt === receipt)
               delete draftState.receipt;
