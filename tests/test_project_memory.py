@@ -15,7 +15,7 @@ from backend.app import create_app
 from execution.broker import Broker
 from memory.continuity import compact
 from memory.knowledge import Knowledge
-from memory.store import CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, INTEGRATION_SCHEMA, SCHEMA, Store, check_schema
+from memory.store import CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, INTEGRATION_SCHEMA, SCHEMA, SCHEMA_VERSION, Store, check_schema
 from scripts.archive import backup, restore, verify
 
 EXACT = "Relay persists decisions in SQLite with page tag mercury-42."
@@ -187,7 +187,7 @@ class MemoryRecoveryTests(unittest.TestCase):
                 self.assertEqual(check_schema(v4), 4)
             path.chmod(0o600)
             with closing(Store(path)) as migrated:
-                self.assertEqual(check_schema(migrated._db), 5)
+                self.assertEqual(check_schema(migrated._db), SCHEMA_VERSION)
                 self.assertEqual(migrated._db.execute("SELECT revision FROM project_integrations").fetchone()[0], 3)
                 self.assertEqual(Knowledge(migrated).list("archive"), ([], 0))
 
@@ -217,8 +217,8 @@ class MemoryRecoveryTests(unittest.TestCase):
                 self.assertTrue(all(row["message_id"] < compacted["before_message"] for row in compacted["excerpts"]))
                 self.assertEqual(len(conversations.conversation("default", chat)["messages"]), 19)
             bundle, recovered = root / "archive", root / "restored"
-            self.assertEqual(backup(data, bundle)["schema"], 5)
-            self.assertEqual(verify(bundle)["schema"], 5)
+            self.assertEqual(backup(data, bundle)["schema"], SCHEMA_VERSION)
+            self.assertEqual(verify(bundle)["schema"], SCHEMA_VERSION)
             restore(bundle, recovered)
             with closing(Store(recovered / "workbench.sqlite3")) as db:
                 self.assertEqual(Knowledge(db).get("default", decision["id"]), decision)

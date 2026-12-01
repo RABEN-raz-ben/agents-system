@@ -3,6 +3,7 @@
 !requirements.txt
 !agents/*.py
 !agents/profiles.json
+!automation/*.py
 !backend/*.py
 !integrations/*.py
 !memory/*.py
@@ -11,6 +12,7 @@
 !memory/engineering.sql
 !memory/integrations.sql
 !memory/knowledge.sql
+!memory/automations.sql
 !execution/*.py
 !models/*.py
 !monitoring/*.py

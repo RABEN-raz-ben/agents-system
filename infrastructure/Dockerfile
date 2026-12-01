@@ -8,6 +8,7 @@ RUN set -eu; \
     set --; \
     for floor in $patch_floors; do set -- "$@" "${floor%%=*}"; done; \
     apt-get -o Acquire::Retries=3 update --error-on=any; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tzdata; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --only-upgrade --no-remove "$@"; \
     for floor in $patch_floors; do \
         package=${floor%%=*}; minimum=${floor#*=}; \
@@ -26,6 +27,7 @@ COPY security security
 COPY monitoring monitoring
 COPY scripts scripts
 COPY agents agents
+COPY automation automation
 COPY orchestration orchestration
 COPY execution execution
 COPY models models

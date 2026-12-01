@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 
 from .retrieval import index_terms, rank
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 MAX_NOTES = 256
 # Project/actor identifiers are portable URL and directory components.
 SLUG = re.compile(r"[\w][\w.-]{0,63}", re.UNICODE)
@@ -27,6 +27,7 @@ CONVERSATION_SCHEMA = Path(__file__).with_name("conversations.sql")
 ENGINEERING_SCHEMA = Path(__file__).with_name("engineering.sql")
 INTEGRATION_SCHEMA = Path(__file__).with_name("integrations.sql")
 KNOWLEDGE_SCHEMA = Path(__file__).with_name("knowledge.sql")
+AUTOMATION_SCHEMA = Path(__file__).with_name("automations.sql")
 
 class ActiveTaskError(ValueError):
     """The run must reach a terminal state before deletion."""
@@ -107,6 +108,8 @@ def check_schema(connection):
             expected.executescript(INTEGRATION_SCHEMA.read_text())
         if version >= 5:
             expected.executescript(KNOWLEDGE_SCHEMA.read_text())
+        if version >= 6:
+            expected.executescript(AUTOMATION_SCHEMA.read_text())
         if [tuple(row) for row in connection.execute(query)] != expected.execute(query).fetchall():
             raise ValueError("Database schema does not match the application release")
     return version
@@ -188,6 +191,8 @@ class Store:
                     _create_schema(self._db, INTEGRATION_SCHEMA)
                 if version in {1, 2, 3, 4}:
                     _create_schema(self._db, KNOWLEDGE_SCHEMA)
+                if version in {1, 2, 3, 4, 5}:
+                    _create_schema(self._db, AUTOMATION_SCHEMA)
                     self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 check_schema(self._db)
             self._db.execute("PRAGMA journal_mode=WAL")
