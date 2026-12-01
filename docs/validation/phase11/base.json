@@ -1,0 +1,31 @@
+{
+  "suite": "prior-revision-offline",
+  "commit_sha": "830f02d5c686e359f11c03e255501ab981e5741a",
+  "worktree_at_start": "clean",
+  "upstream_main_at_inspection": "830f02d5c686e359f11c03e255501ab981e5741a",
+  "date_utc": "2026-12-01",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "actor": "Codex ran the prior offline suite in the selected Cloud environment",
+  "model": {
+    "provider": "fixtures",
+    "live_inference": false
+  },
+  "command": [
+    ".venv/bin/python",
+    "-m",
+    "scripts.test_offline",
+    "all"
+  ],
+  "counts": {
+    "run": 407,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "duration_seconds": 18.959,
+  "status": "VERIFIED"
+}

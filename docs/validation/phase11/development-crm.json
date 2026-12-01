@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "suite": "managed-crm",
+  "cohort": "hebrew-inquiries-v1",
+  "started_utc": "2026-12-01T10:26:02+00:00",
+  "commit_sha": "830f02d5c686e359f11c03e255501ab981e5741a",
+  "dirty_before": true,
+  "environment": {
+    "system": "Linux",
+    "arch": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "provider": "local",
+    "name": "qwen2.5:7b",
+    "digest": null,
+    "inventory": "loopback_connection_refused",
+    "fallback": null,
+    "max_tokens_per_turn": 32000
+  },
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_managed_crm",
+    "--attempts",
+    "2",
+    "--run-local-model",
+    "--output",
+    "output/validation/managed-crm.json"
+  ],
+  "attempt_limit": 2,
+  "attempts": [
+    {
+      "attempt": 1,
+      "turns": [
+        {
+          "goal": "initial",
+          "submitted": true,
+          "run_id": "e8dcb0edd289438a9bb53ad7f9a7b6ec",
+          "run_status": "failed",
+          "accounted_calls": 1,
+          "uncertain_calls": 1,
+          "accounted_tokens": 6428,
+          "cost_usd": 0.0,
+          "model_replies": 0,
+          "run_error": "model_unavailable"
+        }
+      ],
+      "project": "crm-accept-53f920d2d0c4",
+      "conversation_id": "88317513ae4c457295b77642294cfff8",
+      "status": "BLOCKED",
+      "reason": "installed_loopback_model_unavailable"
+    },
+    {
+      "attempt": 2,
+      "turns": [
+        {
+          "goal": "initial",
+          "submitted": true,
+          "run_id": "38804fce555f4e6489f8dae725894436",
+          "run_status": "failed",
+          "accounted_calls": 1,
+          "uncertain_calls": 1,
+          "accounted_tokens": 6428,
+          "cost_usd": 0.0,
+          "model_replies": 0,
+          "run_error": "model_unavailable"
+        }
+      ],
+      "project": "crm-accept-5669ed793ea6",
+      "conversation_id": "aa64578978044e38bb7b8fee94339f61",
+      "status": "BLOCKED",
+      "reason": "installed_loopback_model_unavailable"
+    }
+  ],
+  "status": "BLOCKED",
+  "dirty_after": true,
+  "duration_seconds": 0.9
+}

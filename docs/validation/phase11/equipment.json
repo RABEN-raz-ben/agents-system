@@ -1,0 +1,59 @@
+{
+  "suite": "managed-application-browser",
+  "status": "VERIFIED",
+  "commit_sha": "8b29eb3f0233afba3e44d199a58da1ae43403c78",
+  "date_utc": "2026-12-01",
+  "dirty_before": false,
+  "dirty_after": false,
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14",
+    "browser": "Chromium",
+    "browser_version": "156.0.8078.79",
+    "playwright_cli": "0.1.25"
+  },
+  "command": [
+    ".venv/bin/python",
+    "tests/browser/run.py",
+    "--flow",
+    "application",
+    "--application-screenshot",
+    "output/phase11/equipment.png"
+  ],
+  "actor": {
+    "implementation": "Codex",
+    "design_replies": "deterministic Hebrew equipment test fixture",
+    "execution": "Relay conversation API, private managed-only broker and SQLite HTTP service",
+    "evaluation": "Codex ran the Chromium equipment workflow and private reader preview checker"
+  },
+  "model": {
+    "provider": "local adapter with injected equipment design transport",
+    "live_inference": false
+  },
+  "outcomes": {
+    "scripted_design_turns": 2,
+    "viewport_widths": [
+      1280,
+      390
+    ],
+    "asserted": [
+      "editor CRUD through rendered forms",
+      "dashboard counts, search and status filters",
+      "reader write denial",
+      "instance rotation on restart with stable record identity",
+      "additive follow-up, preserving existing equipment records",
+      "worker health and lifecycle log",
+      "private release digest displayed",
+      "standalone reader screenshot command"
+    ]
+  },
+  "public_screenshot": {
+    "filename": "docs/managed-equipment-he.png",
+    "sha256": "2480bd0ac9f2d3a98d1c9e1e0e68547b31f855023b0eec522a413f617a75a57d",
+    "width": 1280,
+    "height": 850,
+    "bytes": 33021,
+    "data": "two synthetic equipment records"
+  }
+}

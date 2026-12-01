@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "suite": "managed-crm",
+  "cohort": "hebrew-inquiries-v1",
+  "started_utc": "2026-12-01T10:40:14+00:00",
+  "commit_sha": "8b29eb3f0233afba3e44d199a58da1ae43403c78",
+  "dirty_before": false,
+  "environment": {
+    "system": "Linux",
+    "arch": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "provider": "local",
+    "name": "qwen2.5:7b",
+    "digest": null,
+    "inventory": "loopback_connection_refused",
+    "fallback": null,
+    "max_tokens_per_turn": 32000
+  },
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_managed_crm",
+    "--attempts",
+    "2",
+    "--run-local-model",
+    "--output",
+    "output/phase11/final-crm.json"
+  ],
+  "attempt_limit": 2,
+  "attempts": [
+    {
+      "attempt": 1,
+      "turns": [
+        {
+          "goal": "initial",
+          "submitted": true,
+          "run_id": "c965f6fa25254a5cae372959eb4ecf0c",
+          "run_status": "failed",
+          "accounted_calls": 1,
+          "uncertain_calls": 1,
+          "accounted_tokens": 6476,
+          "cost_usd": 0.0,
+          "model_replies": 0,
+          "run_error": "model_unavailable",
+          "status": "BLOCKED",
+          "reason": "installed_loopback_model_unavailable"
+        },
+        {
+          "goal": "follow_up",
+          "submitted": false,
+          "status": "BLOCKED",
+          "reason": "initial_acceptance_incomplete"
+        }
+      ],
+      "project": "crm-accept-3034eb779d5f",
+      "conversation_id": "959d8f4a309942018887466c809c55f7",
+      "status": "BLOCKED",
+      "reason": "installed_loopback_model_unavailable"
+    },
+    {
+      "attempt": 2,
+      "turns": [
+        {
+          "goal": "initial",
+          "submitted": true,
+          "run_id": "65d6b4054c9d4d6bbf2be9a42f97d15a",
+          "run_status": "failed",
+          "accounted_calls": 1,
+          "uncertain_calls": 1,
+          "accounted_tokens": 6476,
+          "cost_usd": 0.0,
+          "model_replies": 0,
+          "run_error": "model_unavailable",
+          "status": "BLOCKED",
+          "reason": "installed_loopback_model_unavailable"
+        },
+        {
+          "goal": "follow_up",
+          "submitted": false,
+          "status": "BLOCKED",
+          "reason": "initial_acceptance_incomplete"
+        }
+      ],
+      "project": "crm-accept-0c1c655cf6aa",
+      "conversation_id": "6755aa05b1a34ffbab933a6d37d17089",
+      "status": "BLOCKED",
+      "reason": "installed_loopback_model_unavailable"
+    }
+  ],
+  "status": "BLOCKED",
+  "dirty_after": false,
+  "duration_seconds": 0.923
+}

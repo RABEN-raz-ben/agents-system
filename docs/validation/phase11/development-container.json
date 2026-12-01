@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "suite": "container",
+  "commit_sha": "830f02d5c686e359f11c03e255501ab981e5741a",
+  "dirty_before": true,
+  "started_utc": "2026-12-01T10:34:16+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "Compose persistence and restore with Mock generation",
+  "command": [
+    "python",
+    "-m",
+    "scripts.validate_container"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "container",
+    "--output",
+    "output/validation/container.json"
+  ],
+  "executed": true,
+  "exit_code": 1,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "dirty_after": true,
+  "status": "FAILED",
+  "duration_seconds": 60.338
+}
