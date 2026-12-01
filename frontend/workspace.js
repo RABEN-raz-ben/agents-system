@@ -188,10 +188,10 @@ export function workspacePage(view, { session, project, choose, chooseProject, d
       });
       const scoped = (path) => selectedProject.then(({ known }) => known ? get(base + path) : null);
       const healthData = Promise.all([get("readiness"), get("metrics")]);
-      const conversationsData = canConverse && selectedProject.then(({ known }) => {
+      const conversationsData = canConverse ? selectedProject.then(({ known }) => {
         if (known === false) return [];
         return known ? get(base + "/conversations?limit=4") : null;
-      });
+      }) : null;
       const workData = Promise.all([get(base + "/history?limit=4"), conversationsData]);
       const fileData = get(canWrite && "approvals?project=" + route(project));
       const integrationData = canIntegrate && scoped("/integrations");
