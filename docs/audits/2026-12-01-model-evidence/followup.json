@@ -1,0 +1,163 @@
+{
+  "starting_revision": "4a7389d2585dc583f08fd76c072fa6d3c6bbd765",
+  "tested_revision": "7c7d376264925eb647277a0b5592ac3792eb826c",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "classification": {
+    "workbench_input": "two Hebrew messages, explicitly selected application mode",
+    "design": "pre-existing scripted model responses",
+    "execution": "Relay, Linux managed worker and SQLite",
+    "operator": "synthetic admin via Chromium",
+    "archive_download": "separate credential-free loopback HTTP client",
+    "evaluation": "code-owned manifest verification, browser behavior and standalone Linux process"
+  },
+  "baseline": {
+    "focused_offline_passed": 20,
+    "equipment_browser": "passed; previously inspected the link and hash format",
+    "scripted_http": {
+      "positive": {
+        "submitted": 4,
+        "completed": 4,
+        "exact": 4,
+        "calls": 16
+      },
+      "multiline": {
+        "submitted": 4,
+        "completed": 4,
+        "exact": 3,
+        "calls": 16
+      }
+    },
+    "contradictory_cohort_accepted": false,
+    "live_model_calls": 0
+  },
+  "conversation_race": {
+    "intervention": "delivery order of genuine HTTP reads only",
+    "before": {
+      "http": 202,
+      "oldFinalHeld": true,
+      "trace": [
+        "old-final-held",
+        "post-refresh-issued",
+        "previous-watcher-refresh-issued",
+        "post-refresh-returned",
+        "previous-watcher-refresh-returned"
+      ],
+      "postRefreshSuperseded": true,
+      "server": "completed",
+      "snapshot": "running",
+      "panel": 1,
+      "badge": "running",
+      "stream": false
+    },
+    "after": {
+      "http": 202,
+      "oldFinalHeld": true,
+      "trace": [
+        "old-final-held",
+        "post-refresh-issued",
+        "previous-watcher-refresh-issued",
+        "post-refresh-returned",
+        "previous-watcher-refresh-returned"
+      ],
+      "postRefreshSuperseded": true,
+      "server": "completed",
+      "snapshot": "running",
+      "panel": 1,
+      "badge": "completed",
+      "stream": true
+    },
+    "permanent_test": "tests/browser/chat-streaming.js",
+    "before_exit_code": 1,
+    "after_exit_code": 0,
+    "unattributed_prior_timeouts": 2
+  },
+  "offline": {
+    "unit": {
+      "run": 97,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    "integration_first_clean_attempt": {
+      "run": 540,
+      "skipped": 0,
+      "errors": 1,
+      "failures": 0
+    },
+    "integration_repeat": {
+      "run": 540,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    "integration_first_error_attribution": "unavailable; aggregate receipt only, repeat passed"
+  },
+  "browser": {
+    "suite": "all",
+    "exit_code": 0,
+    "browser": "Chromium 156.0.8078.79",
+    "playwright_cli": "0.1.25",
+    "scenarios": [
+      "appearance.js",
+      "chat-shell.js",
+      "chat-history.js",
+      "chat-plan.js",
+      "chat-markdown.js",
+      "chat-streaming.js",
+      "console.js",
+      "integrations.js",
+      "chat-research.js",
+      "knowledge.js",
+      "automations.js",
+      "workspace.js",
+      "platform.js",
+      "repository.js",
+      "development.js",
+      "application.js",
+      "application.js",
+      "skills.js",
+      "laboratory.js"
+    ]
+  },
+  "releases": [
+    {
+      "name": "equipment-v1.zip",
+      "bytes": 68138,
+      "sha256": "4899f5c34341cd5f5bb74520736406f146d854884cf4d4ca4cb60f6d5e906d50",
+      "members": 8,
+      "schema_revision": "fe25fd03df54f9e8990e1d918e3389b1c7d6c4c5bf97113cb0c4cd3b45dccc3c",
+      "release_id": "6bd2ed01cec349225c602da11a9db60e5edf44c37c3bd3c7515e5f979fe11bf5",
+      "declared_tests": 2,
+      "portable_operation": "install",
+      "portable_record_read_by_id": "passed",
+      "portable_reader_write_status": 403
+    },
+    {
+      "name": "equipment-v2.zip",
+      "bytes": 68209,
+      "sha256": "dac6d5fca080fdb36be5006a0fea74353ae6b5559f4e98323d59be88a4f9edda",
+      "members": 8,
+      "schema_revision": "2af15d9e22559b6948dd5d20461e89ff213ad51156315da0206986520430dcf1",
+      "release_id": "9f8a7d2753e4a8933da4d851aeb8fff9b835e34548120f60ec3516731b7134fb",
+      "declared_tests": 2,
+      "portable_operation": "migrate",
+      "portable_record_read_by_id": "passed",
+      "portable_reader_write_status": 403
+    }
+  ],
+  "open_gates": {
+    "website_blockers": [
+      "pinned_loopback_model_unavailable",
+      "enforcing_engine_or_pinned_image_unavailable",
+      "inference_not_requested"
+    ],
+    "website_attempts_executed": 0,
+    "real_model": "installed_loopback_model_unavailable",
+    "oci": "required_oci_isolation_or_cgroups_unavailable",
+    "macos_apple_silicon": "not tested"
+  }
+}
