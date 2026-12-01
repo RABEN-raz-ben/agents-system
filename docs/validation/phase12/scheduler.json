@@ -1,0 +1,34 @@
+{
+  "suite": "native-scheduler",
+  "status": "VERIFIED",
+  "commit_sha": "b3ab00cfd2cac0877964f672fabc617fc79d6968",
+  "dirty_before": false,
+  "dirty_after": false,
+  "finished_utc": "2026-12-01T11:07:39+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "provider": "Mock/local deterministic tasks",
+    "live_inference": false
+  },
+  "execution": "Codex ran the Cloud gate using Relay services and isolated test data",
+  "command": [
+    ".venv/bin/python",
+    "-m",
+    "scripts.accept_automations",
+    "--output",
+    "output/phase12/final-schedule"
+  ],
+  "results": {
+    "one_time": "completed",
+    "interval": "completed",
+    "signed_event": "completed",
+    "replay_after_restart": "same run, duplicate",
+    "due_during_process_outage": "completed",
+    "global_stop_denied_manual_run": true,
+    "external_provider_calls": 0
+  }
+}

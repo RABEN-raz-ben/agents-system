@@ -1,0 +1,59 @@
+{
+  "suite": "legacy-retrieval-comparison",
+  "status": "VERIFIED",
+  "commit_sha": "b3ab00cfd2cac0877964f672fabc617fc79d6968",
+  "started_utc": "2026-12-01T11:08:31+00:00",
+  "environment": {
+    "system": "Linux",
+    "python": "3.12.14"
+  },
+  "dirty_before": false,
+  "provider": "no model, local lexical comparison",
+  "reproduce": [
+    ".venv/bin/python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_bilingual_memory.BilingualMemoryTests.test_preserve_baseline_and_improve_legacy_cohort"
+  ],
+  "command": [
+    ".venv/bin/python",
+    "-"
+  ],
+  "measurement": "scripts.benchmark_memory.measure(Hybrid(bilingual=use), json.loads(FIXTURE.read_text()), rerank=rerank) for use and rerank in (False, True)",
+  "results": [
+    {
+      "bilingual": false,
+      "rerank": false,
+      "cross_top3": 0,
+      "cross_queries": 4,
+      "en_top1": 6,
+      "he_top1": 6
+    },
+    {
+      "bilingual": false,
+      "rerank": true,
+      "cross_top3": 0,
+      "cross_queries": 4,
+      "en_top1": 6,
+      "he_top1": 6
+    },
+    {
+      "bilingual": true,
+      "rerank": false,
+      "cross_top3": 3,
+      "cross_queries": 4,
+      "en_top1": 6,
+      "he_top1": 6
+    },
+    {
+      "bilingual": true,
+      "rerank": true,
+      "cross_top3": 3,
+      "cross_queries": 4,
+      "en_top1": 6,
+      "he_top1": 6
+    }
+  ],
+  "dirty_after": false
+}

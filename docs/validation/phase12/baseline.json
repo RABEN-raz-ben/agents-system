@@ -1,0 +1,30 @@
+{
+  "suite": "prior-revision-offline",
+  "commit_sha": "55851f3c9df0b1b94eb185963ab26c68832e5f31",
+  "upstream_main_at_inspection": "55851f3c9df0b1b94eb185963ab26c68832e5f31",
+  "date_utc": "2026-12-01",
+  "worktree_at_start": "clean",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "live_inference": false,
+    "provider": "fixtures"
+  },
+  "command": [
+    ".venv/bin/python",
+    "-m",
+    "scripts.test_offline",
+    "all"
+  ],
+  "counts": {
+    "run": 450,
+    "skipped": 0,
+    "failures": 0,
+    "errors": 0
+  },
+  "duration_seconds": 35.06,
+  "status": "VERIFIED"
+}

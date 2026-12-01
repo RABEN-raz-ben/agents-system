@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "suite": "browser",
+  "commit_sha": "55851f3c9df0b1b94eb185963ab26c68832e5f31",
+  "dirty_before": true,
+  "started_utc": "2026-12-01T10:55:57+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "actual browser, Relay API and private managed app with SQLite, login, CRUD and additive migration; Mock or scripted generation, fixture egress, synthetic wheels and simulated repository/development commands",
+  "command": [
+    "python",
+    "tests/browser/run.py"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "browser",
+    "--output",
+    "output/validation/browser.json"
+  ],
+  "executed": true,
+  "exit_code": 1,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "dirty_after": true,
+  "status": "FAILED",
+  "duration_seconds": 64.749
+}

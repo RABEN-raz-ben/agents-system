@@ -1,0 +1,50 @@
+{
+  "workload": "project-records-cross-language-v1",
+  "fixture_sha256": "b417c20c74bb7e69a15629c31d178e1c7c002fc36827135fb6932e0a25d133f8",
+  "queries": 16,
+  "directions": {
+    "en_to_he": {
+      "queries": 8,
+      "top1": 8,
+      "top3": 8
+    },
+    "he_to_en": {
+      "queries": 8,
+      "top1": 5,
+      "top3": 6
+    }
+  },
+  "top3_by_topic": {
+    "decisions": 3,
+    "design": 3,
+    "infra": 4,
+    "ops": 4
+  },
+  "same_language_top1": 16,
+  "no_answer_correct": 2,
+  "no_answer_cases": 2,
+  "methods": {
+    "bilingual_lexical": 20,
+    "lexical": 14
+  },
+  "p50_ms": 2.303,
+  "p95_ms": 5.232,
+  "status": "VERIFIED",
+  "commit_sha": "b3ab00cfd2cac0877964f672fabc617fc79d6968",
+  "dirty_before": false,
+  "dirty_after": false,
+  "started_utc": "2026-12-01T11:07:25+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "provider": "no embeddings or inference",
+  "command": [
+    "python",
+    "-m",
+    "tests.project_retrieval_cohort",
+    "--output",
+    "output/phase12/final-bilingual.json"
+  ]
+}

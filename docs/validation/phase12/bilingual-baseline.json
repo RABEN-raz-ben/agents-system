@@ -1,0 +1,50 @@
+{
+  "workload": "project-records-cross-language-v1",
+  "fixture_sha256": "b417c20c74bb7e69a15629c31d178e1c7c002fc36827135fb6932e0a25d133f8",
+  "queries": 16,
+  "directions": {
+    "en_to_he": {
+      "queries": 8,
+      "top1": 0,
+      "top3": 0
+    },
+    "he_to_en": {
+      "queries": 8,
+      "top1": 0,
+      "top3": 0
+    }
+  },
+  "top3_by_topic": {
+    "decisions": 0,
+    "design": 0,
+    "infra": 0,
+    "ops": 0
+  },
+  "same_language_top1": 16,
+  "no_answer_correct": 2,
+  "no_answer_cases": 2,
+  "methods": {
+    "lexical": 34
+  },
+  "p50_ms": 1.787,
+  "p95_ms": 3.505,
+  "status": "FAILED",
+  "commit_sha": "55851f3c9df0b1b94eb185963ab26c68832e5f31",
+  "dirty_before": false,
+  "dirty_after": false,
+  "started_utc": "2026-12-01T10:56:31+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "provider": "no embeddings or inference",
+  "command": [
+    "env",
+    "PYTHONPATH=<clean-base-worktree>",
+    "<cloud-venv>/bin/python",
+    "<phase12-checkout>/tests/project_retrieval_cohort.py",
+    "--output",
+    "output/phase12/pristine-bilingual.json"
+  ]
+}

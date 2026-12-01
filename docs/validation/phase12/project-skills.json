@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "suite": "project-skills",
+  "commit_sha": "b3ab00cfd2cac0877964f672fabc617fc79d6968",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T11:07:23+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "authenticated Relay APIs, project and global skills, verified workflow reuse, SQLite restart, bilingual retrieval and scheduled delivery; injected GitHub, HTTP and MCP transports",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_skill_acceptance",
+    "tests.test_skills",
+    "tests.test_capability_workflows",
+    "tests.test_bilingual_memory",
+    "tests.test_memory_patterns",
+    "tests.test_automations_api",
+    "tests.test_automation_state",
+    "tests.test_automation_webhooks",
+    "tests.test_integrations",
+    "tests.test_integration_providers",
+    "tests.test_mcp"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "project-skills",
+    "--output",
+    "output/validation/project-skills.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "runtime": {
+    "sqlite": "3.53.1"
+  },
+  "provider_scope": {
+    "external_requests": false,
+    "production_credentials": false
+  },
+  "counts": {
+    "run": 98,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 12.294
+}

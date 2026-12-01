@@ -1,0 +1,51 @@
+{
+  "suite": "native-restore",
+  "status": "VERIFIED",
+  "commit_sha": "b3ab00cfd2cac0877964f672fabc617fc79d6968",
+  "dirty_before": false,
+  "dirty_after": false,
+  "finished_utc": "2026-12-01T11:07:31+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "provider": "Mock/local deterministic tasks",
+    "live_inference": false
+  },
+  "execution": "Codex ran the Cloud gate using Relay services and isolated test data",
+  "command": [
+    ".venv/bin/python",
+    "-m",
+    "scripts.accept_restore",
+    "--from-revision",
+    "b2edecf079ebaea69496ccbb5760e1b3ec5a63d6",
+    "--output",
+    "output/phase12/final-restore"
+  ],
+  "results": {
+    "live_backup_refused": true,
+    "occupied_restore_refused": true,
+    "old_role_key_refused": true,
+    "credential_files_excluded": true,
+    "pending_external_approval_invalidated": true,
+    "target_automations_held": true,
+    "source_schema": 5,
+    "restored_schema": 7,
+    "staged_schema": 7,
+    "rollback_schema": 5,
+    "rollback_verified_over_http": true,
+    "record_digest_classes": [
+      "automation_run",
+      "conversation",
+      "host_configuration",
+      "integration_configuration",
+      "project",
+      "run",
+      "schedule",
+      "versioned_knowledge",
+      "workspace_file"
+    ]
+  }
+}
