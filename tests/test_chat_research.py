@@ -114,6 +114,68 @@ class ChatResearchTests(unittest.TestCase):
         self.assertEqual(len(self.web.calls), 2)
         self.assertNotIn("Nightjar", repr(self.web.calls))
 
+    def test_new_project_discovers_a_source_for_the_hebrew_weather_question(self):
+        question = "מה המזג אוויר באשדוד היום?"
+        url = "https://forecast.example.com/ashdod"
+        run = self.send(question)
+        receipt = self.approvals()[0]
+        self.assertEqual(receipt["arguments"]["query"], question)
+        self.assertEqual(receipt["integration"], "chat-web")
+        self.assertEqual(receipt["status"], "pending")
+        self.assertIn("GET up to 3 public HTTPS URLs from search results", receipt["destinations"])
+        self.assertEqual(self.web.calls, [])
+        calls = []
+
+        async def weather(method, target, *, allowed_hosts, headers, **options):
+            calls.append(target)
+            self.assertEqual(method, "GET")
+            self.assertNotIn("Authorization", headers)
+            if len(calls) == 1:
+                self.assertEqual(tuple(allowed_hosts), ("html.duckduckgo.com",))
+                body = f'<a class="result__a" href="{url}">Ashdod weather</a>'
+            else:
+                self.assertEqual(target, url)
+                self.assertEqual(tuple(allowed_hosts), ("forecast.example.com",))
+                body = "<title>תחזית אשדוד</title><p>באשדוד היום צפויות 20 מעלות.</p>"
+            return HTTPResponse(200, {"content-type": "text/html"}, body.encode(), target)
+
+        with patch.object(self.web, "request", weather):
+            result = self.call("POST", "/integrations/approvals/" + receipt["id"] + "/decision",
+                               {"approve": True}, role="ADMIN")
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("20 מעלות", self.finished(run)["result"]["answer"])
+        self.assertEqual(self.activity(run), [{"stage": "search", "host": "html.duckduckgo.com"},
+                                             {"stage": "fetch", "host": "forecast.example.com"},
+                                             {"stage": "synthesize"}])
+
+    def test_concurrent_fresh_chats_share_a_profile_and_get_distinct_approvals(self):
+        other = self.call("POST", "/conversations", {"title": "Another check"}, status=201)
+        chats = [self.chat, "/conversations/" + other["id"]]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            runs = list(pool.map(lambda chat: self.call("POST", chat + "/messages", {"prompt": self.question},
+                                                        status=202), chats))
+        overview = self.call("GET", "/integrations")
+        self.assertEqual([row["id"] for row in overview["integrations"]], ["chat-web"])
+        self.assertEqual({row["id"] for row in overview["approvals"]}, {run["id"] for run in runs})
+        self.assertEqual(self.web.calls, [])
+
+    def test_installing_restricted_web_profile_invalidates_default(self):
+        run = self.send(self.question)
+        self.profile(enabled=False)
+        self.assertEqual(self.finished(run)["error"]["code"], "research_invalidated")
+        self.assertEqual(self.finished(self.send(self.question))["error"]["code"], "research_unavailable")
+        self.assertEqual(self.web.calls, [])
+
+    def test_removing_default_web_profile_keeps_it_off(self):
+        run = self.send(self.question)
+        response = self.api.request("DELETE", self.project + "/integrations/chat-web", json={"confirm": "chat-web"},
+                                    headers={"Authorization": "Bearer " + self.roles["ADMIN"]})
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(self.finished(run)["error"]["code"], "research_invalidated")
+        self.assertEqual(self.finished(self.send(self.question))["error"]["code"], "research_unavailable")
+        self.assertEqual(self.web.calls, [])
+
     def test_annotated_questions_stay_in_chat(self):
         self.profile()
         pairs = [{"quote": "Private text at https://internal.invalid/.", "comment": "Explain the link."}]

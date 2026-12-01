@@ -25,6 +25,13 @@ class IntegrationTransport:
             # Simulate an upstream reflecting a credential and containing inert markup.
             body = "Fixture response <b>plain text</b> " + headers["Authorization"]
             media = "text/plain"
+        elif parts.hostname == "html.duckduckgo.com" and parts.path == "/html/":
+            if query.get("q") != ["מהן התוצאות העדכניות של מפקד הציפורים?"]:
+                raise AssertionError("Unexpected search query")
+            await asyncio.sleep(1.5)
+            body = ('<a class="result__a" href="https://atlas.example.org/census">מפקד הציפורים</a>'
+                    '<a class="result__a" href="https://field.example.org/observations">יומן תצפיות</a>')
+            media = "text/html; charset=utf-8"
         elif parts.hostname == "api.search.brave.com" and parts.path == "/res/v1/web/search":
             if not headers.get("X-Subscription-Token"):
                 raise AssertionError("Missing synthetic Brave credential")

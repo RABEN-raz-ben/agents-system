@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import html
@@ -12,11 +13,13 @@ from .adapter_support import (
     clean_text, config_fields, http_request, json_response, list_schema, object_schema,
     require_config, text_schema,
 )
+from . import search_discovery
 from .net import NetworkDenied, domain, host_of
 from .sdk import Capability, IntegrationError, validate_value
 
 
-_SEARCH = {"brave": "api.search.brave.com"}
+_SEARCH_ENDPOINTS = {"brave": "https://api.search.brave.com/res/v1/web/search",
+                     "duckduckgo": search_discovery.SEARCH_ENDPOINT}
 _SKIP = {"script", "style", "template", "noscript", "svg", "iframe", "nav", "footer", "aside", "head"}
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 _BLOCK = {"address", "article", "blockquote", "br", "dd", "div", "dl", "dt", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -99,22 +102,24 @@ def _excerpt(text, length):
 
 class WebProvider:
     def __init__(self, config):
-        config_fields(config, ("search_provider", "allowed_hosts"), ("language",))
+        config_fields(config, ("search_provider", "allowed_hosts"), ("language", "discover_sources"))
         provider = config["search_provider"]
         language = config.get("language", "en")
         allowed = config["allowed_hosts"]
-        require_config(provider in ("brave", "wikimedia") and language in ("en", "he"))
-        require_config(type(allowed) is list and 1 <= len(allowed) <= 16)
+        self.discover_sources = config.get("discover_sources", False)
+        require_config(type(self.discover_sources) is bool)
+        require_config(provider in ("brave", "wikimedia", "duckduckgo") and language in ("en", "he"))
+        require_config(type(allowed) is list and len(allowed) <= 16 and (allowed or self.discover_sources))
         try:
             hosts = tuple(domain(part) for part in allowed)
         except NetworkDenied:
             raise IntegrationError("invalid_config", "Web retrieval requires exact public DNS hosts") from None
         require_config(len(hosts) == len(set(hosts)))
         self.search_provider = provider
-        self.search_host = _SEARCH.get(provider, f"{language}.wikipedia.org")
-        path = "/res/v1/web/search" if provider == "brave" else "/w/api.php"
-        self.search_endpoint = f"https://{self.search_host}{path}"
-        self.config = {"search_provider": provider, "allowed_hosts": list(hosts), "language": language}
+        self.search_endpoint = _SEARCH_ENDPOINTS.get(provider, f"https://{language}.wikipedia.org/w/api.php")
+        self.search_host = host_of(self.search_endpoint)
+        self.config = {"search_provider": provider, "allowed_hosts": list(hosts), "language": language,
+                       "discover_sources": self.discover_sources}
         self.capabilities = {
             "search": Capability("search", "Search public sources", object_schema(
                 {"query": text_schema(360, minimum=1), "limit": {"type": "integer", "minimum": 1, "maximum": 10}},
@@ -123,7 +128,7 @@ class WebProvider:
                 effect="external_communication", description=f"Send the approved public search query to GET {self.search_endpoint}."),
             "fetch": Capability("fetch", "Read a public webpage", object_schema(
                                 {"url": text_schema(_SOURCE_URL_LIMIT, minimum=1)}, ("url",)),
-                                _SOURCE, max_bytes=192_000, destinations=hosts,
+                                _SOURCE, max_bytes=192_000, destinations=hosts or ("No configured source hosts",),
                                 description="Send a credential-free GET to the exact approved URL and retain text with provenance."),
         }
 
@@ -152,11 +157,11 @@ class WebProvider:
             raise IntegrationError("invalid_arguments", "Invalid public search query")
         return query
 
-    def _source_host(self, url):
+    def _source_host(self, url, *, research=False):
         try:
             if isinstance(url, str) and len(url) <= _SOURCE_URL_LIMIT:
                 host = host_of(url)
-                if host in self.capabilities["fetch"].destinations:
+                if (research and self.discover_sources) or host in self.config["allowed_hosts"]:
                     return host
         except NetworkDenied:
             pass
@@ -165,6 +170,11 @@ class WebProvider:
     async def _search(self, args, credential, transport):
         query = self._search_query(args)
         limit = args.get("limit", 5)
+        if self.search_provider == "duckduckgo":
+            return await search_discovery.search(
+                transport, self.capabilities["search"], query, limit,
+                lambda url: self._source_host(url, research=True),
+            )
         headers = {"Accept": "application/json"}
         if self.search_provider == "brave":
             if not credential:
@@ -195,7 +205,7 @@ class WebProvider:
                     result_url = f"https://{self.search_host}/wiki/" + quote(row["title"].replace(" ", "_"), safe="()")
                 else:
                     result_url = row.get("url", "")
-                self._source_host(result_url)
+                self._source_host(result_url, research=True)
             except (IntegrationError, UnicodeEncodeError):
                 continue
             summary = row.get("snippet", "") if self.search_provider == "wikimedia" else row.get("description", "")
@@ -203,10 +213,16 @@ class WebProvider:
             items.append({"url": result_url, "title": title, "snippet": snippet})
         return {"items": items}
 
-    async def _read(self, url, transport):
-        host = self._source_host(url)
+    async def read_research_source(self, url, *, transport=None):
+        """Credential-free GET of one selected URL within an approved research run."""
+        source, _ = await self._read(url, transport, research=True)
+        return source
+
+    async def _read(self, url, transport, *, research=False):
+        host = self._source_host(url, research=research)
+        capability = replace(self.capabilities["fetch"], destinations=(host,))
         response = await http_request(
-            transport, self.capabilities["fetch"], "GET", url,
+            transport, capability, "GET", url,
             headers={"Accept": "text/html,application/xhtml+xml,text/plain,text/markdown"},
         )
         content_type = response.headers.get("content-type", "").lower()

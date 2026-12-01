@@ -68,7 +68,7 @@ class _ObservedRead:
             host = host_of(url)
         except NetworkDenied:
             host = None
-        if method == "GET" and host in self.capability.destinations and self.activity:
+        if method == "GET" and host in options.get("allowed_hosts", ()) and self.activity:
             self.activity(self.capability.name, host)
             # The built-in adapter makes one GET per invocation. Bound event volume
             # even if a transport or adapter later gains retries.
@@ -81,7 +81,10 @@ async def _call(provider, action, args, credential, transport, private, activity
     validate_value(capability.input_schema, args)
     if activity:
         transport = _ObservedRead(transport, capability, activity)
-    result = await provider.invoke(action, args, credential=credential, transport=transport)
+    if action == "fetch":
+        result = await provider.read_research_source(args["url"], transport=transport)
+    else:
+        result = await provider.invoke(action, args, credential=credential, transport=transport)
     validate_value(capability.output_schema, result)
     return redact(result, private)
 

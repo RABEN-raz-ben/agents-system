@@ -10,10 +10,12 @@ def _can_check(profile, hosts):
         return False
     config = profile["config"]
     if hosts:
-        return hosts.issubset(config["allowed_hosts"])
+        return config.get("discover_sources", False) or hosts.issubset(config["allowed_hosts"])
+    if config["search_provider"] == "duckduckgo":
+        return True
     if config["search_provider"] == "brave":
         return bool(profile["credential_ref"])
-    return f"{config.get('language', 'en')}.wikipedia.org" in config["allowed_hosts"]
+    return config.get("discover_sources", False) or f"{config.get('language', 'en')}.wikipedia.org" in config["allowed_hosts"]
 
 
 def submit_research(store, integrations, project, conversation, prompt, max_tokens, actor, *, strength=None):
@@ -30,15 +32,15 @@ def submit_research(store, integrations, project, conversation, prompt, max_toke
     try:
         sources = public_source_urls(prompt)
         hosts = {host_of(url) for url in sources}
-        profiles = integrations.state.list(project)
-        integration = next((row for row in profiles if _can_check(row, hosts)), None)
-        if integration is None:
-            raise IntegrationError("research_unavailable",
-                                   "Enable a web integration with the required source hosts or search provider for this project.")
         query = prompt.strip()
         maximum = 500 if sources else 360
         if not 5 <= len(query) <= maximum:
             raise IntegrationError("research_query_length", f"Use a public research question between 5 and {maximum} characters.")
+        profiles = integrations.state.chat_web_profiles(project)
+        integration = next((row for row in profiles if _can_check(row, hosts)), None)
+        if integration is None:
+            raise IntegrationError("research_unavailable",
+                                   "Enable a web integration with the required source hosts or search provider for this project.")
         integrations.request(project, integration["id"], "research.run",
                              {"query": query, "sources": sources, "limit": len(sources) or 3}, actor, chat_run_id=run_id)
     except KeyError:

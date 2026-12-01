@@ -29,7 +29,8 @@ class IntegrationService:
         if kind == "web":
             retrieval = capabilities["fetch"].destinations
             search = capabilities.get("search")
-            domains = tuple(dict.fromkeys([*retrieval, *(search.destinations if search else ())]))
+            sources = ("Public HTTPS sources for this research request",) if provider.discover_sources else retrieval
+            domains = tuple(dict.fromkeys([*sources, *(search.destinations if search else ())]))
             capabilities["research.run"] = Capability(
                 "research.run", "Gather and save a cited research report", research.INPUT, research.OUTPUT,
                 timeout=85, max_bytes=30_000, destinations=domains,
@@ -85,6 +86,11 @@ class IntegrationService:
             urls = arguments["sources"]
         elif capability.name == "research.run":
             search_targets = provider.approval_targets("search", {"query": arguments["query"]})
+            if provider.discover_sources:
+                limit = arguments.get("limit", 3)
+                return replace(capability, effect="external_communication",
+                               destinations=(*search_targets, f"GET up to {limit} public HTTPS URLs from search results"),
+                               description="Send this query to the search provider and read public pages selected from its results.")
             allowed = provider.capabilities["fetch"].destinations
             return replace(capability, effect="external_communication",
                            destinations=tuple(dict.fromkeys([*search_targets, *allowed])))
@@ -101,7 +107,8 @@ class IntegrationService:
             destinations = {host_of(url) for url in urls}
         except NetworkDenied as error:
             raise IntegrationError("destination_denied", "Use approved public HTTPS destinations") from error
-        if not destinations.issubset(allowed):
+        dynamic = capability.name == "research.run" and provider.discover_sources
+        if not dynamic and not destinations.issubset(allowed):
             raise IntegrationError("destination_denied", "Use approved public HTTPS destinations")
         return replace(capability, destinations=tuple(dict.fromkeys(urls)))
 

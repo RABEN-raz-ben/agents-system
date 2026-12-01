@@ -13,6 +13,7 @@ from .sdk import IntegrationError, canonical, mutating_action
 
 _ID = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 _TTL = 300
+_CHAT_WEB = "chat-web"
 
 
 def integration_id(value):
@@ -57,6 +58,28 @@ class IntegrationState:
                 "SELECT * FROM project_integrations WHERE project=? ORDER BY id", (project,),
             )]
 
+    def chat_web_profiles(self, project):
+        """Stage the default only in projects without an operator-defined web policy."""
+        with self.store._write():
+            profiles = self.list(project)
+            configured = [row for row in profiles if row["kind"] == "web"]
+            if configured:
+                return configured
+            # Legacy removals did not record the kind. Respect that decision when
+            # the removed profile's original type can no longer be established.
+            removed = self.db.execute("""SELECT 1 FROM audit WHERE action='integration.remove'
+                AND json_extract(detail,'$.project')=?
+                AND COALESCE(json_extract(detail,'$.kind'),'web')='web' LIMIT 1""", (project,)).fetchone()
+            if removed or any(row["id"] == _CHAT_WEB for row in profiles):
+                return []
+            if len(profiles) >= 16:
+                raise IntegrationError("limit", "Project integration limit reached")
+            config = {"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True}
+            self.db.execute("INSERT INTO project_integrations VALUES(?,?,?,?,1,?,1,NULL,?)",
+                            (project, _CHAT_WEB, "web", canonical(config), "builtin-" + uuid.uuid4().hex, now()))
+            self._audit("system", "provision", project, _CHAT_WEB)
+            return [self._get(project, _CHAT_WEB)]
+
     def install(self, project, key, kind, config, actor):
         integration_id(key)
         with self.store._write():
@@ -69,6 +92,15 @@ class IntegrationState:
             )
             if not row.rowcount:
                 raise IntegrationError("conflict", "Integration already exists")
+            if kind == "web":
+                # An explicitly installed policy supersedes the untouched chat default,
+                # including any approval staged while the default was still active.
+                disabled = self.db.execute("""UPDATE project_integrations SET enabled=0,
+                    revision=revision+1,updated_at=? WHERE project=? AND id=? AND
+                    epoch LIKE 'builtin-%' AND enabled=1 AND revision=1""", (now(), project, _CHAT_WEB))
+                if disabled.rowcount:
+                    self._invalidate(project, _CHAT_WEB)
+                    self._audit("system", "disable", project, _CHAT_WEB)
             self._audit(actor, "install", project, key)
             return self._get(project, key)
 
@@ -133,7 +165,7 @@ class IntegrationState:
             previous = self._get(project, key)
             self.db.execute("DELETE FROM project_integrations WHERE project=? AND id=?", (project, key))
             self._invalidate(project, key)
-            self._audit(actor, "remove", project, key)
+            self._audit(actor, "remove", project, key, kind=previous["kind"])
         self.vault.remove(previous["credential_ref"])
 
     @staticmethod

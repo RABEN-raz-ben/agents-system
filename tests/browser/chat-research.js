@@ -6,7 +6,6 @@ async (page) => {
   const ensure = (ok, message) => { if (!ok) throw Error(message); };
   const base = new URL("/api/projects", page.url()).href;
   const project = "chat-research";
-  const integrations = base + "/" + project + "/integrations";
   const headers = {Authorization: "Bearer " + FIXTURE_ROLE_KEY};
   async function setup(url, data, method = "POST") {
     const response = await page.request.fetch(url, {method, headers, data});
@@ -21,10 +20,6 @@ async (page) => {
     {host: "field.example.org", url: "https://field.example.org/observations", title: "יומן התצפיות בשמורה"},
   ];
   await setup(base, {id: project, title: "תצפיות טבע"});
-  await setup(integrations, {id: "public-web", kind: "web",
-    config: {search_provider: "brave", allowed_hosts: sources.map(source => source.host)}});
-  await setup(integrations + "/public-web/credential", {secret: "synthetic-browser-search-credential"}, "PUT");
-  await setup(integrations + "/public-web/state", {enabled: true});
   await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
   await signIn();
   await shell.savedProject(project);
@@ -41,7 +36,7 @@ async (page) => {
   await review.getByRole("button", {name: "אישור והפעלה"}).click();
   const followUp = "שאלת המשך בטיוטה";
   await draft.fill(followUp);
-  for (const [stage, host] of [["search", "api.search.brave.com"], ...sources.map(source => ["fetch", source.host])]) {
+  for (const [stage, host] of [["search", "html.duckduckgo.com"], ...sources.map(source => ["fetch", source.host])]) {
     await page.locator('.chat-web-activity[data-stage="' + stage + '"]').filter({hasText: host}).waitFor();
     const fits = await activity.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth);
     ensure(fits, "Live activity exceeded the mobile viewport at " + host);

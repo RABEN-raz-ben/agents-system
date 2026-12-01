@@ -2,6 +2,8 @@
 
 ## Chat interface
 
+- [x] Exercise keyless public-source discovery in a fresh project, one-use approval and citation display with fixture responses.
+- [ ] Qualify live DuckDuckGo search and source availability on the target network.
 - [x] Exercise automatic team selection, delegation ceilings and recovery through the conversation API.
 - [ ] Qualify Hebrew final-answer fluency on a broader real-model workload.
 - [x] Exercise first-message creation, recovery, switching projects, desktop and mobile navigation and appearance in both languages.

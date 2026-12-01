@@ -5,7 +5,7 @@ import { effectLabel, guarded, jsonInput, jsonView, missingProject, muted, objec
 
 const route = (part) => "/" + encodeURIComponent(part);
 const examples = {
-  web: { search_provider: "wikimedia", allowed_hosts: ["en.wikipedia.org"] },
+  web: { search_provider: "duckduckgo", discover_sources: true, allowed_hosts: [] },
   http: { origin: "https://example.com", operations: { read: { method: "GET", path: "/", effect: "read", format: "text" } } },
   github: { repository: "owner/repository", write: false },
   infrastructure: { origin: "https://status.example.com", operations: { health: { method: "GET", path: "/health", effect: "read", format: "json" } } },
