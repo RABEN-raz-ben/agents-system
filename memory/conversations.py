@@ -171,6 +171,23 @@ class ConversationStore:
             SELECT 1 FROM conversation_run_steps WHERE run_id=? AND checkpoint IS NULL AND attempts>=?
         """, (record["id"], MAX_NODE_ATTEMPTS)).fetchone() is None
 
+    def _partial_answer(self, info):
+        if info["status"] == "completed":
+            return
+        rows = self._db.execute("""
+            SELECT id,kind,detail FROM conversation_run_events WHERE run_id=?
+            AND kind IN ('answer_delta','answer_reset') AND id>=COALESCE((
+                SELECT max(id) FROM conversation_run_events WHERE run_id=? AND kind='answer_reset'
+            ),0) ORDER BY id
+        """, (info["id"], info["id"]))
+        fragments = []
+        for row in rows:
+            info["answer_cursor"] = row["id"]
+            if row["kind"] == "answer_delta":
+                fragments.append(json.loads(row["detail"])["text"])
+        if fragments:
+            info["partial_answer"] = "".join(fragments)
+
     def _run(self, project, conversation, run_id):
         data = decoded(self._run_row(project, conversation, run_id), "plan", "result", "error", "usage")
         data.pop("sequence")
@@ -180,6 +197,7 @@ class ConversationStore:
         elif data["plan"] and data["plan"].get("strategy") in {"repository", "application", "skill", "research"}:
             data["strategy"] = data["plan"]["strategy"]
         data["resumable"] = self._resumable(data, self._latest(conversation)["id"])
+        self._partial_answer(data)
         data["steps"] = {row["node_id"]: decoded(row, "checkpoint") for row in self._db.execute(
             "SELECT node_id, attempts, checkpoint FROM conversation_run_steps WHERE run_id=?", (run_id,))}
         return data
@@ -236,6 +254,7 @@ class ConversationStore:
                 elif plan_strategy in {"repository", "application", "skill", "research"}:
                     info["strategy"] = plan_strategy
                 info["resumable"] = self._resumable(info, latest["id"])
+                self._partial_answer(info)
                 data["runs"].append(info)
             return data
 
@@ -352,6 +371,8 @@ class ConversationStore:
                     updated_at=? WHERE id=?
             """, (timestamp, run_id))
             self._touch(conversation, timestamp)
+            if data.get("partial_answer"):
+                self._event(run_id, "answer_reset", {})
             self._event(run_id, "run.status", {"status": "queued", "resumed": True})
             self._store._audit(actor, "conversation.resume", {"project": project, "conversation": conversation, "id": run_id})
             return self._run(project, conversation, run_id)

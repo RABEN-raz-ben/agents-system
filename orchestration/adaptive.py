@@ -138,7 +138,7 @@ class AdaptiveRun:
         return GoalPlan.from_data(plan.as_data(), self.registry, self.limits, strength=strength)
 
     async def execute_step(self, step: Step, *, plan: GoalPlan, goal: str, context: list[dict], prior: dict,
-                           budget, project: str, run_id: str, emit, memory=None, replies=None) -> dict:
+                           budget, project: str, run_id: str, emit, memory=None, replies=None, on_delta=None) -> dict:
         if step not in plan.nodes or set(prior) != set(step.dependencies):
             raise InvalidTask("Missing or unordered checkpoint dependencies")
         history = _context(context)
@@ -156,7 +156,7 @@ class AdaptiveRun:
         sources = [*dependencies, *notes]
         for key in step.dependencies:
             sources.extend(prior[key]["notes"])
-        return await self._answer(step, plan, goal, history, self._deduplicate(sources), budget, emit, replies)
+        return await self._answer(step, plan, goal, history, self._deduplicate(sources), budget, emit, replies, on_delta)
 
     @staticmethod
     def _deduplicate(sources: list[dict]) -> list[dict]:
@@ -214,7 +214,7 @@ class AdaptiveRun:
         return {"source": {"kind": "worker", "id": step.id, "agent": step.agent,
                            "title": agent.label, "text": text, "simulated": simulated}, "notes": notes}
 
-    async def _answer(self, step, plan, goal, history, sources, budget, emit, replies=None) -> dict:
+    async def _answer(self, step, plan, goal, history, sources, budget, emit, replies=None, on_delta=None) -> dict:
         synthesis = step.kind == "synthesis"
         specialist = step.agent != "manager"
         agent = self.registry[step.agent]
@@ -242,9 +242,12 @@ class AdaptiveRun:
         differences = None
         text = ""
         simulated = any(item.get("simulated") for item in sources)
+        # These candidates require a separate review before becoming a public answer.
+        if synthesis or plan.acceptance_criteria:
+            on_delta = None
         for attempt in range(self.limits.max_retries + 1):
             try:
-                text, mock = await self._text(step, system, prompt, budget, emit, capability, maximum, attempt + 1)
+                text, mock = await self._text(step, system, prompt, budget, emit, capability, maximum, attempt + 1, on_delta)
             except TruncatedAnswer:
                 if attempt >= self.limits.max_retries:
                     raise
@@ -317,10 +320,20 @@ class AdaptiveRun:
             objects["objective"] = step.objective
         return _data(**objects)
 
-    async def _text(self, step, system, prompt, budget, emit, capability, maximum, attempt=1):
+    async def _text(self, step, system, prompt, budget, emit, capability, maximum, attempt=1, on_delta=None):
         if _HEBREW_DEFAULT in system:
             prompt += "\n\n" + _HEBREW_REMINDER
-        reply = await self._generate(step.id, step.agent, system, prompt, budget, emit, capability, maximum, attempt)
+        published_bytes = 0
+
+        async def publish(fragment):
+            nonlocal published_bytes
+            published_bytes += len(fragment.encode("utf-8"))
+            if published_bytes > 10_000 or "\x00" in fragment:
+                raise InvalidReport("Model answer exceeded the text limit or was invalid")
+            await on_delta(fragment)
+
+        reply = await self._generate(step.id, step.agent, system, prompt, budget, emit, capability, maximum, attempt,
+                                     on_delta=publish if on_delta is not None else None)
         if reply.truncated:
             raise TruncatedAnswer("המודל הגיע למגבלת האורך לפני שסיים את התשובה")
         if not _valid_text(reply.text, 10_000) or len(reply.text.encode("utf-8")) > 10_000:
@@ -340,12 +353,13 @@ class AdaptiveRun:
         except (InvalidReport, BudgetExceeded, ProviderUnavailable):
             return {}
 
-    async def _generate(self, node_id, agent_id, system, prompt, budget, emit, capability, maximum, attempt=1):
+    async def _generate(self, node_id, agent_id, system, prompt, budget, emit, capability, maximum, attempt=1, on_delta=None):
         started = time.monotonic()
         reply = await self.gateway.generate(
             agent=self.registry[agent_id].model, system=system, prompt=prompt, budget=budget,
             allow_external=False, max_output_tokens=maximum,
             requirements=RouteRequest(capability, prefer_quality=capability != "conversation"),
+            **({"on_delta": on_delta} if on_delta is not None else {}),
         )
         emit("model.call", {"node_id": node_id, "agent": agent_id, "provider": reply.provider,
                             "model": reply.model, "simulated": reply.simulated, "estimated": reply.estimated,

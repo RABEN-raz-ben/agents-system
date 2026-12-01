@@ -102,6 +102,57 @@ class APITests(unittest.IsolatedAsyncioTestCase):
         async with self.server() as client:
             self.assertEqual((await client.get(path, headers=self.auth())).json(), conversation)
 
+    async def test_answer_events_are_visible_while_local_provider_is_still_generating(self):
+        release = asyncio.Event()
+        first = "שלום "
+        last = "לכולם"
+
+        class PausedReply(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                for text in (first, last):
+                    data = {"choices": [{"index": 0, "delta": {"content": text}, "finish_reason": None}]}
+                    yield ("data: " + json.dumps(data) + "\n\n").encode()
+                    if text == first:
+                        await release.wait()
+                yield b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+
+        def answer(request):
+            self.assertTrue(json.loads(request.content)["stream"])
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=PausedReply())
+
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local"}, transport=httpx.MockTransport(answer))
+        with patch("backend.app.Gateway.from_env", return_value=gateway):
+            async with self.server() as client:
+                path = await self.new_conversation(client)
+                async def get(suffix):
+                    response = await client.get(suffix, headers=self.auth())
+                    response.raise_for_status()
+                    return response.json()
+
+                sent = await client.post(path + "/messages", headers=self.auth(),
+                                         json={"prompt": "כתוב ברכה קצרה", "mode": "direct"})
+                sent.raise_for_status()
+                run_path = path + "/runs/" + sent.json()["id"]
+                try:
+                    async with asyncio.timeout(5):
+                        while True:
+                            events = await get(run_path + "/events")
+                            delta = next((event for event in events if event["kind"] == "answer_delta"), None)
+                            if delta:
+                                break
+                            await asyncio.sleep(0.01)
+                    self.assertEqual(delta["detail"]["text"], first)
+                    self.assertEqual((await get(run_path))["status"], "running")
+                    self.assertEqual([item["role"] for item in (await get(path))["messages"]], ["user"])
+                finally:
+                    release.set()
+                replay = await client.get(run_path + f"/stream?after={delta['id']}", headers=self.auth())
+                replay.raise_for_status()
+                events = [json.loads(line[6:]) for line in replay.text.splitlines() if line.startswith("data: ")]
+                self.assertEqual("".join(event["detail"]["text"] for event in events if event["kind"] == "answer_delta"), last)
+                messages = (await get(path))["messages"]
+                self.assertEqual([(m["role"], m["content"]) for m in messages[1:]], [("assistant", first + last)])
+
     async def test_strength_persists_through_restart_and_bounds_dispatched_team(self):
         async with self.server() as client:
             path = await self.new_conversation(client)

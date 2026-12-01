@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 from backend.chat_research import submit_research
@@ -69,6 +69,7 @@ class DurableBudget(RunBudget):
 @dataclass
 class _Dispatch:
     task: asyncio.Task
+    progress: asyncio.Event = field(default_factory=asyncio.Event)
     running: bool = False
     stop_status: str | None = None
     cancel_actor: str | None = None
@@ -132,6 +133,10 @@ class ConversationRuns:
         for outcome in outcomes:
             if isinstance(outcome, BaseException):
                 raise outcome
+
+    def progress_signal(self, run_id):
+        job = self._jobs.get(run_id)
+        return job.progress if job else None
 
     async def queue_status(self):
         counts = await asyncio.to_thread(self.store.counts, tuple(self._jobs))
@@ -356,8 +361,24 @@ class ConversationRuns:
             return runner.parse_plan(raw, **options) if engineering else GoalPlan.from_data(
                 raw, runner.registry, self.limits, **options)
 
+        job = self._jobs[run_id]
+        visible_partial = False
+
         def emit(kind, detail):
+            nonlocal visible_partial
+            if kind == "node.retry" and visible_partial:
+                self.store.event(run_id, "answer_reset", {})
+                visible_partial = False
             self.store.event(run_id, kind, detail)
+            job.progress.set()
+            job.progress = asyncio.Event()
+
+        async def publish(fragment):
+            nonlocal visible_partial
+            # Bound escaped JSON size even for a provider delivering a large single frame.
+            for start in range(0, len(fragment), 2048):
+                emit("answer_delta", {"text": fragment[start:start + 2048]})
+                visible_partial = True
 
         emit("run.stage", {"stage": "understand"})
         checkpoints = {node: data["checkpoint"] for node, data in record["steps"].items()
@@ -399,7 +420,7 @@ class ConversationRuns:
             async with asyncio.TaskGroup() as group:
                 for step in ready:
                     group.create_task(self._execute_node(runner, record, plan, step, goal, context, budget, checkpoints,
-                                                         emit, memory, reference))
+                                                         emit, memory, reference, publish))
             pending = [step for step in pending if step.id not in checkpoints]
         result = checkpoints[plan.nodes[-1].id]
         if not isinstance(result.get("answer"), str) or not result["answer"].strip():
@@ -413,7 +434,7 @@ class ConversationRuns:
                                               "excerpts": len(compaction["excerpts"])})
         return result
 
-    async def _execute_node(self, runner, record, plan, step, goal, context, budget, checkpoints, emit, memory, reference):
+    async def _execute_node(self, runner, record, plan, step, goal, context, budget, checkpoints, emit, memory, reference, publish):
         run_id = record["id"]
         meta = {"node_id": step.id, "agent": step.agent}
         prior = {key: checkpoints[key] for key in step.dependencies}
@@ -422,6 +443,8 @@ class ConversationRuns:
                 attempt = self.store.begin_node(run_id, step.id, step.agent)
                 try:
                     retrieved = {"memory": memory} if memory and memory["items"] else {}
+                    if runner is self.orchestrator and step.id == plan.nodes[-1].id:
+                        retrieved["on_delta"] = publish
                     result = await runner.execute_step(
                         step, plan=plan, goal=goal, context=context, prior=prior, budget=budget,
                         project=record["project"], run_id=run_id, emit=emit, **retrieved, **reference)

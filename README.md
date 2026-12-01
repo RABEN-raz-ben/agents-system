@@ -6,6 +6,8 @@ Operators and administrators land in a new chat and can send the first message i
 
 The built-in manager can generate up to 2,048 output tokens for a chat answer, subject to the remaining run budget.
 
+Ordinary chat replies appear as the local model generates text. You can scroll back while the answer grows, refresh to recover it, or stop generation and keep the visible part. Replies that require an evidence or acceptance review appear after that check.
+
 For Hebrew chat requests, Relay checks generated prose for joined Hebrew and Latin letters and asks the model to revise within the existing retry budget. Markdown code, web links and exact terms in the request are exempt.
 
 ![New Hebrew chat in Relay](docs/chat-home-he.png)

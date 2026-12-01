@@ -42,7 +42,7 @@ SELECTORS = {
         "test_lab_maintenance", "test_lab_proposals", "test_lab_release",
         "test_lab_reviews", "test_lab_workspace", "test_mcp", "test_memory",
         "test_memory_ingestion", "test_memory_retrieval", "test_model_admin",
-        "test_models", "test_project_memory", "test_recipes", "test_server_host",
+        "test_models", "test_model_stream", "test_project_memory", "test_recipes", "test_server_host",
         "test_development_cache", "test_development_sandbox", "test_development_acceptance",
         "test_development_environment", "test_repository_agent.DevelopmentApprovalResumeTests",
         "test_repository_workflow", "test_repository_checks", "test_repository_adoption",

@@ -53,7 +53,7 @@ def main():
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
-    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-markdown", "chat-research", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
+    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
                         help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
@@ -117,6 +117,8 @@ def main():
             "from integration_fixture import IntegrationTransport\ndef app():\n    return create_app("
             + repr(settings)
             + f", integration_transport=IntegrationTransport(Path({str(transport_log)!r}), {rotated_secret!r}))\n"
+            + "def streaming():\n    from tests.browser.streaming_fixture import create_streaming_fixture\n"
+            + f"    return create_streaming_fixture({settings!r})\n"
             + "def repository():\n    from tests.browser.repository_fixture import create_repository_fixture\n"
             + f"    return create_repository_fixture({settings!r})\n"
             + "def development():\n    from tests.browser.development_fixture import create_development_fixture\n"
@@ -155,7 +157,7 @@ def main():
                 process.wait(timeout=10)
                 raise
 
-        server = start_server(args.flow if args.flow in {"repository", "development", "application"} else "app")
+        server = start_server("streaming" if args.flow == "chat-streaming" else args.flow if args.flow in {"repository", "development", "application"} else "app")
         session = "relay-" + secrets.token_hex(5)
 
         def redact(message):
@@ -295,6 +297,10 @@ def main():
                   "Hebrew equipment CRUD, search and filters, editor/reader roles, restart persistence, "
                   "and desktop/mobile reader screenshots.")
 
+        def verify_streaming():
+            verify_flow("chat-streaming.js", "RELAY_CHAT_STREAMING_PASS", FIXTURE_ROLE_KEY=key)
+            print("Chrome E2E passed: gated synthetic provider, visible first chunk, reconnect, Markdown finalization and interruption.")
+
         def verify_chat_research():
             verify_flow("chat-research.js", "RELAY_CHAT_RESEARCH_PASS", FIXTURE_ROLE_KEY=key,
                         FIXTURE_SOURCES_SCREENSHOT=str(args.chat_sources_screenshot.resolve()) if args.chat_sources_screenshot else None)
@@ -335,6 +341,9 @@ def main():
 
         try:
             open_chrome()
+            if args.flow == "chat-streaming":
+                verify_streaming()
+                return
             if args.flow == "chat-research":
                 verify_chat_research()
                 return
@@ -373,6 +382,8 @@ def main():
                 print("Chrome E2E passed: bilingual responsive work tools and appearance.")
                 open_chrome(fresh=True)
                 verify_chat()
+                open_chrome(fresh=True, factory_name="streaming")
+                verify_streaming()
                 open_chrome(fresh=True)
             verify_flow(
                 "console.js", "RELAY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,

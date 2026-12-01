@@ -2,6 +2,8 @@
 
 ## Chat interface · 2026-12-01
 
+Chrome verified progressive Hebrew text, reload, final Markdown and cancellation against a paused provider fixture. In a separate direct chat through the local conversation API, Qwen 3.6 27B produced 66 fragments. The first was available at 1.0 seconds while the run was active, and the completed transcript matched the concatenated fragments at 3.4 seconds.
+
 Chrome verified returning from another project's tools to the original draft, inline sign-in errors, answer-first reading order and recovery after a lost send receipt. The local Linux offline lanes passed 84 unit and 450 integration tests. The browser used Mock inference, synthetic accounts and disposable project data. Physical phone keyboard behavior still needs a device check. [Browser scenarios](TESTING.md#chat-interface)
 
 The composer now offers Quick, Light, Medium, Deep and High. Quick uses a direct response for ordinary automatic chat. The four higher levels allow up to one, two, three and four sub-agents respectively. The earlier three-level release’s local Linux offline lanes passed 84 unit and 438 integration tests, including API dispatch at each ceiling and recovery of saved strength. In one Hebrew automatic conversation, local Qwen 2.5 7B ran the analyst, quality reviewer and manager in three calls (905 tokens). Its median of 2, 4 and 6 was correct. Its final Hebrew answer repeated text and missed the one-sentence requirement. Verification returned `needs_review`. [Interface and routing](README.md#what-you-can-do)

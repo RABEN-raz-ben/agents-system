@@ -40,6 +40,8 @@ API authentication uses the same route-relative path as Starlette, including ASG
 
 ## Tools and inference
 
+Live answer previews are project-scoped conversation data. The gateway forwards the content field of an answer choice. Reasoning fields, tool calls, worker reports, synthesis and candidates with explicit acceptance criteria stay outside the preview. The browser appends untrusted fragments as text nodes and uses the existing Markdown renderer for the saved answer.
+
 Model output is untrusted. The conversation model may propose a versioned tool call to search shared notes. The runtime supplies the project, role and grant separately. The registry rejects unknown tools, malformed arguments, additional fields and denied capabilities. A model cannot add graph edges or change approval policy. The search returns at most five excerpts, each with at most 640 content characters, and excludes private, agent-scoped and other-project notes. Receipts link to audit metadata without recording query arguments or response bodies in the audit table. Checkpoints can contain excerpts. Only replay-safe reads are eligible for model dispatch.
 
 Workspace file operations are human-operated, bound to a project root, and refuse traversal, links, special files and overwrite. Approvals bind to an exact file identity and digest, expire after ten minutes and can be consumed once. The host administrator controls the workspace directory. Verify restored files and request a fresh deletion approval after moving a database to another machine.

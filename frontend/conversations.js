@@ -605,6 +605,8 @@ export function conversationsPage(
           messages.insertBefore(node, messages.children[position] ?? null);
         position++;
       }
+      const answeredRuns = new Set(Array.from(allMessages.values()).filter(message => message.role === "assistant")
+        .map(message => message.run_id));
       const placedRuns = new Set();
       function placePlan(runId) {
         const run = allRuns.get(runId);
@@ -613,6 +615,7 @@ export function conversationsPage(
         const panel = runPanels.get(runId);
         panel.updateActions();
         place(panel.node);
+        if (panel.preview && !answeredRuns.has(runId)) place(panel.preview);
         placedRuns.add(runId);
       }
       const animate = lastMessageId !== null && follow && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -620,15 +623,21 @@ export function conversationsPage(
         let node = messageNodes.get(message.id);
         if (!node) {
           const assistant = message.role === "assistant";
-          node = el("li", {class:"message " + (assistant ? "assistant-message" : "user-message"), "data-message-id":message.id},
-            el("strong", {}, assistant ? "Relay" : t("You", "אתם")),
-            !assistant && message.replies ? message.replies.map(({quote, comment}) =>
-              el("div", {class:"message-reply"}, quotedPassage(quote, t),
-                comment && el("div", {class:"message-quote-comment", dir:"auto"}, comment))) : null,
-            assistant ? renderChatAnswer(message.content, allRuns.get(message.run_id)?.web_sources, t) : message.content &&
-              el("div", {class:"message-text", dir:"auto"}, message.content));
-          if (message.role === "user") node.append(copyMessageButton(message));
-          if (animate && message.id > lastMessageId) {
+          const preview = assistant && runPanels.get(message.run_id)?.finishAnswer();
+          node = preview || el("li", {class:"message " + (assistant ? "assistant-message" : "user-message")});
+          node.dataset.messageId = message.id;
+          node.replaceChildren(el("strong", {}, assistant ? "Relay" : t("You", "אתם")));
+          if (assistant) {
+            node.append(renderChatAnswer(message.content, allRuns.get(message.run_id)?.web_sources, t));
+          } else {
+            for (const {quote, comment} of message.replies ?? []) {
+              node.append(el("div", {class:"message-reply"}, quotedPassage(quote, t),
+                comment && el("div", {class:"message-quote-comment", dir:"auto"}, comment)));
+            }
+            if (message.content) node.append(el("div", {class:"message-text", dir:"auto"}, message.content));
+            node.append(copyMessageButton(message));
+          }
+          if (!preview && animate && message.id > lastMessageId) {
             node.classList.add("new-message");
             node.addEventListener("animationend", () => node.classList.remove("new-message"), {once:true});
           }
@@ -872,6 +881,45 @@ export function conversationsPage(
       const runPanel = el("li", { class: "chat-run", "data-run-id": run.id }, webReview, runRow, runDetails, runError, streamIssue);
       let runRecord = run;
       let controller;
+      let preview = null;
+      let partialText;
+      let interrupted;
+      let answerCursor = 0;
+      let pendingText = "";
+      let paintFrame = 0;
+      let finished = run.status === "completed";
+      function paintAnswer() {
+        paintFrame = 0;
+        if (finished || request.signal.aborted || !pendingText) return;
+        const follow = nearLatest();
+        if (!preview) {
+          partialText = document.createTextNode("");
+          interrupted = el("small", {class:"muted", hidden:true}, t("Response interrupted", "התשובה נקטעה"));
+          preview = el("li", {class:"message assistant-message", "data-streaming-answer":runId},
+            el("strong", {}, "Relay"), el("div", {class:"message-text", dir:"auto"}, partialText), interrupted);
+          runPanel.after(preview);
+        }
+        partialText.appendData(pendingText);
+        pendingText = "";
+        interrupted.hidden = active(runRecord) || runRecord.status === "completed";
+        if (follow) scroller.scrollTop = scroller.scrollHeight;
+        else jump.hidden = false;
+      }
+      function clearPreview() {
+        cancelAnimationFrame(paintFrame);
+        paintFrame = 0;
+        pendingText = "";
+        preview?.remove();
+        preview = null;
+      }
+      function restoreAnswer(snapshot) {
+        if (finished || !(snapshot.answer_cursor > answerCursor)) return;
+        clearPreview();
+        answerCursor = snapshot.answer_cursor;
+        pendingText = snapshot.partial_answer || "";
+        if (pendingText) paintFrame = requestAnimationFrame(paintAnswer);
+      }
+      restoreAnswer(run);
       let wasActive = active(run);
       const latest = () => conversation.runs.at(-1)?.id === runId;
       progress.classList.toggle("chat-plan-outcome", !wasActive);
@@ -884,7 +932,15 @@ export function conversationsPage(
       runDetails.addEventListener("toggle", () => {
         if (runDetails.open && !controller) watchRun();
       });
-      return {node: runPanel, get record() { return runRecord; }, watch: watchRun, updateActions};
+      return {node: runPanel, get preview() { return preview; }, finishAnswer() {
+        finished = true;
+        cancelAnimationFrame(paintFrame);
+        pendingText = "";
+        const node = preview;
+        preview = null;
+        if (node) delete node.dataset.streamingAnswer;
+        return node;
+      }, get record() { return runRecord; }, watch: watchRun, updateActions};
 
       function watchRun(knownRun) {
         controller?.abort();
@@ -907,6 +963,8 @@ export function conversationsPage(
 
         function renderRun() {
           const executing = active(runRecord);
+          restoreAnswer(runRecord);
+          if (preview) interrupted.hidden = executing || runRecord.status === "completed";
           updateWebReview(webReview, runRecord, project, session.role === "admin", request.signal);
           if (executing !== wasActive) {
             if (!executing && runDetails.contains(document.activeElement)) planSummary.focus({preventScroll:true});
@@ -1009,6 +1067,17 @@ export function conversationsPage(
                   runRecord = planned;
                 }
                 cursor = event.id;
+                if (event.kind === "answer_delta" || event.kind === "answer_reset") {
+                  if (!finished && event.id > answerCursor) {
+                    answerCursor = event.id;
+                    if (event.kind === "answer_reset") clearPreview();
+                    else {
+                      pendingText += event.detail.text;
+                      if (!paintFrame) paintFrame = requestAnimationFrame(paintAnswer);
+                    }
+                  }
+                  return;
+                }
                 events.push(event);
                 if (event.kind === "research.activity") lastWebActivity = event.detail;
                 if (

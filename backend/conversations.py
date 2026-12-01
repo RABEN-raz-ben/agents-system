@@ -122,6 +122,7 @@ async def stream(request: Request, project: Project, conversation: RunID, run_id
         try:
             while loop.time() < deadline:
                 # Check status first so an outcome committed between reads still gets streamed.
+                signal = request.app.state.conversation_runs.progress_signal(run_id)
                 active = store.status(*key) in _ACTIVE
                 batch = store.events(*key, after=cursor)
                 for event in batch:
@@ -135,7 +136,13 @@ async def stream(request: Request, project: Project, conversation: RunID, run_id
                 if loop.time() >= heartbeat:
                     yield ": heartbeat\n\n"
                     heartbeat = loop.time() + 8
-                await asyncio.sleep(0.25)
+                if signal is None:
+                    await asyncio.sleep(0.25)
+                else:
+                    try:
+                        await asyncio.wait_for(signal.wait(), timeout=0.25)
+                    except TimeoutError:
+                        pass
         except (KeyError, sqlite3.Error):
             # The authenticated snapshot endpoint exposes the sanitized underlying failure.
             return

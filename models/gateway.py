@@ -57,7 +57,9 @@ class Gateway:
 
     async def generate(self, *, agent: str, system: str, prompt: str, budget: RunBudget,
                        allow_external: bool = False, max_output_tokens: int = 256,
-                       requirements: RouteRequest | None = None, json_object: bool = False) -> Generation:
+                       requirements: RouteRequest | None = None, json_object: bool = False, on_delta=None) -> Generation:
+        if json_object and on_delta is not None:
+            raise ModelError("Structured model output cannot be streamed to the user")
         if type(json_object) is not bool or json_object and (allow_external or requirements is None):
             raise ModelError("Structured JSON output requires a local capability route")
         if type(max_output_tokens) is not int or not 1 <= max_output_tokens <= 8192:
@@ -76,7 +78,8 @@ class Gateway:
         provider = cfg.routes.get(agent, cfg.provider)
         if requirements is not None:
             return await self._generate_adaptive(
-                agent, system, prompt, input_bytes, max_output_tokens, budget, requirements, allow_external, json_object,
+                agent, system, prompt, input_bytes, max_output_tokens, budget, requirements,
+                allow_external, json_object, on_delta,
             )
         providers = [provider]
         if cfg.fallback and cfg.fallback != provider:
@@ -85,7 +88,8 @@ class Gateway:
             if current == "external" and allow_external is not True:
                 raise ModelError("External model use requires approval for this payload")
             try:
-                return await self._attempt(current, agent, system, prompt, input_bytes, max_output_tokens, budget)
+                return await self._attempt(current, agent, system, prompt, input_bytes, max_output_tokens, budget,
+                                           on_delta=on_delta)
             except ProviderUnavailable:
                 if index == len(providers) - 1:
                     raise
@@ -123,7 +127,7 @@ class Gateway:
         return bool(self._adaptive_routes(agent, requirements, input_bytes, max_output, budget))
 
     async def _generate_adaptive(self, agent, system, prompt, input_bytes, max_output, budget,
-                                 requirements, allow_external, json_object):
+                                 requirements, allow_external, json_object, on_delta):
         routes = self._adaptive_routes(agent, requirements, input_bytes, max_output, budget, allow_external)
         if not routes:
             raise ProviderUnavailable("No approved model route fits the requested capability and limits")
@@ -137,7 +141,7 @@ class Gateway:
                 raise BudgetExceeded("Task model token limit reached")
             try:
                 return await self._attempt(provider, agent, system, prompt, input_bytes, output, budget, model,
-                                           json_object=json_object)
+                                           json_object=json_object, on_delta=on_delta)
             except ProviderUnavailable:
                 if provider == "local" and self.settings.local_catalog:
                     self._unavailable_until[model] = time.monotonic() + 20
@@ -160,12 +164,19 @@ class Gateway:
         return 64 + input_bytes
 
     async def _attempt(self, provider, agent, system, prompt, input_bytes, max_output, budget, model_name=None,
-                       *, json_object=False):
+                       *, json_object=False, on_delta=None):
         cfg = self.settings
         input_estimate = self._input_estimate(provider, input_bytes)
         estimate = self._usage(provider, input_estimate, max_output)
         budget.reserve(estimate)
         actual = None
+        published = False
+
+        async def publish(text):
+            nonlocal published
+            published = True
+            await on_delta(text)
+
         started = time.monotonic()
         try:
             timeout = min(cfg.timeout, budget.deadline - started)
@@ -173,6 +184,8 @@ class Gateway:
                 if provider == "mock":
                     model = "deterministic-v1"
                     reply = await mock_reply(agent, system, prompt, max_output, input_estimate, cfg.mock_delay)
+                    if on_delta is not None:
+                        await publish(reply.text)
                 else:
                     external = provider == "external"
                     model = model_name or (cfg.external_model if external else cfg.local_models.get(agent, cfg.local_model))
@@ -181,6 +194,7 @@ class Gateway:
                         key=cfg.external_key if external else None, system=system, prompt=prompt,
                         input_estimate=input_estimate, max_output=max_output, timeout=timeout,
                         transport=self._transport, external=external, json_object=json_object,
+                        on_delta=publish if on_delta is not None else None,
                         require_response_model=not external and cfg.require_local_response_model,
                     )
             actual = self._usage(provider, reply.input_tokens, reply.output_tokens)
@@ -189,7 +203,13 @@ class Gateway:
             return Generation(reply.text, provider, model, reply.input_tokens, reply.output_tokens,
                               float(actual.cost), round((time.monotonic() - started) * 1_000),
                               provider == "mock", reply.estimated, reply.truncated)
+        except ProviderUnavailable:
+            if published:
+                raise ModelError("Model answer was interrupted") from None
+            raise
         except TimeoutError:
+            if published:
+                raise ModelError("Model answer was interrupted") from None
             if time.monotonic() >= budget.deadline:
                 raise BudgetExceeded("Task model deadline reached") from None
             raise ProviderUnavailable("Model provider timed out") from None

@@ -39,7 +39,7 @@ class AdaptiveTest(unittest.IsolatedAsyncioTestCase):
                                    transport=httpx.MockTransport(handler) if handler else None)
         return AdaptiveRun(self.registry, gateway, self.tools, self.limits)
 
-    async def run_plan(self, adapter, goal, mode, history=(), budget=None):
+    async def run_plan(self, adapter, goal, mode, history=(), budget=None, on_delta=None):
         budget = budget or RunBudget()
         plan = await adapter.prepare(goal, list(history), mode, budget, self.emit)
         done = {}
@@ -47,9 +47,24 @@ class AdaptiveTest(unittest.IsolatedAsyncioTestCase):
             done[step.id] = await adapter.execute_step(
                 step, plan=plan, goal=goal, context=list(history),
                 prior={key: done[key] for key in step.dependencies}, budget=budget,
-                project="phase1", run_id="abcdef", emit=self.emit,
+                project="phase1", run_id="abcdef", emit=self.emit, on_delta=on_delta,
             )
         return plan, done
+
+    async def test_reviewed_answers_never_publish_unchecked_fragments(self):
+        payloads = []
+
+        def handler(request):
+            payloads.append(json.loads(request.content))
+            return response("4")
+
+        async def unexpected(fragment):
+            self.fail("A reviewed candidate reached the public answer stream")
+
+        _, result = await self.run_plan(self.runtime(handler), "Calculate 2 + 2", "direct", on_delta=unexpected)
+        self.assertEqual(result["answer"]["answer"], "4")
+        self.assertTrue(payloads)
+        self.assertTrue(all(payload["stream"] is False for payload in payloads))
 
     async def test_direct_rewrites_length_limited_answer(self):
         requests = []
