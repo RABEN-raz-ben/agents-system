@@ -96,12 +96,12 @@ async (page) => {
   const options = button("Chat options");
   await options.focus();
   await options.press("Enter");
-  const strength = page.getByRole("combobox", {name:"Execution strength", exact:true});
+  const strength = page.getByRole("combobox", {name:"Depth level", exact:true});
   ensure(await strength.inputValue() === "medium" && await strength.evaluate(node => node === document.activeElement),
     "The first control should show the default medium strength");
   ensure((await strength.locator("option").allTextContents()).join("|") ===
-    "Weak · Up to 1 sub-agent|Medium · Up to 2 sub-agents|Strong · Up to 4 sub-agents",
-    "Sub-agent caps do not match the session policy");
+    "Light|Medium|High",
+    "Depth choices should show only the three level names");
   await strength.selectOption("strong");
   await page.getByText("Choose a specific mode", {exact:true}).click();
   const picker = page.getByRole("combobox", {name: "Execution mode", exact: true});

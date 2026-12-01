@@ -770,7 +770,7 @@ details.plan-criteria > summary { padding-block: .4rem; }
   overflow:auto;
 }
 .chat-options-popover p { margin:.3rem 0 .85rem; font-size:.82rem; line-height:1.45; }
-.chat-routing-options { border-block-start:1px solid var(--line); padding-block-start:.6rem; }
+.chat-routing-options { margin-block-start:.8rem; border-block-start:1px solid var(--line); padding-block-start:.6rem; }
 .chat-routing-options summary { cursor:pointer; font-size:.84rem; }
 .chat-routing-options[open] summary { margin-block-end:.5rem; }
 .chat-options-toggle .chat-icon { flex:none; width:1rem; height:1rem; }

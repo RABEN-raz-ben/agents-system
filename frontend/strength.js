@@ -1,5 +1,9 @@
 import {el} from "./dom.js";
 
+export function depthLabel(t, value) {
+  return {weak:t("Light", "קל"), medium:t("Medium", "בינוני"), strong:t("High", "גבוה")}[value];
+}
+
 export function strengthLabel(t, value) {
   return {weak:t("Weak", "חלש"), medium:t("Medium", "בינוני"), strong:t("Strong", "חזק")}[value];
 }

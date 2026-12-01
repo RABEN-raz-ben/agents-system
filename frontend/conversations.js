@@ -1,4 +1,4 @@
-import { strengthLabel, strengthPicker } from "./strength.js";
+import { depthLabel } from "./strength.js";
 import { actions, button, el, field } from "./dom.js";
 import { api, apiResponse, badge, notify, safe, t } from "./app.js";
 import { currentStage, executionPlan, modeLabels, verificationSummary } from "./plan.js";
@@ -414,7 +414,8 @@ export function conversationsPage(
     );
     if ([...mode.options].some(option => option.value === draftState.mode)) mode.value = draftState.mode;
     const strengthPolicy = session.execution_strength;
-    const strength = strengthPolicy ? strengthPicker(t, strengthPolicy, {"aria-describedby":"team-selection-help"}) : null;
+    const strength = strengthPolicy ? el("select", {"aria-label": t("Depth level", "רמת העמקה")},
+      Object.keys(strengthPolicy.caps).map(value => el("option", {value}, depthLabel(t, value)))) : null;
     if (strength) strength.value = draftState.strength ?? conversation.runs.at(-1)?.strength ?? strengthPolicy.default;
     const paths = el("textarea", { dir: "ltr", rows: 2 });
     paths.value = draftState.paths;
@@ -431,11 +432,7 @@ export function conversationsPage(
       "aria-label":optionsLabel, title:optionsLabel, "aria-expanded":"false", "aria-controls":"chat-options"},
       lineIcon("M4 7h5m4 0h7M4 17h10m4 0h2M9 4v6m5 4v6"), selection);
     const options = el("div", {id:"chat-options", class:"chat-options-popover", hidden:true},
-      strengthPolicy ? field(t("Execution strength", "עוצמת ביצוע"), strength) : null,
-      strengthPolicy ? el("p", {class:"muted", id:"team-selection-help"}, t(
-        "Relay can answer directly or bring in specialists for the task. Strength sets the team size limit.",
-        "Relay יכול לענות ישירות או לצרף מומחים לפי המשימה. העוצמה קובעת כמה תתי־סוכנים אפשר לצרף."
-      )) : null,
+      strengthPolicy ? field(t("Depth level", "רמת העמקה"), strength) : null,
       el("details", {class:"chat-routing-options", open:mode.value !== "auto"},
         el("summary", {}, t("Choose a specific mode", "בחירת מצב ביצוע ידני")),
         field(t("Execution mode", "מצב ביצוע"), mode)));
@@ -460,7 +457,7 @@ export function conversationsPage(
       if (event.relatedTarget && !optionsGroup.contains(event.relatedTarget)) setOptions(false);
     });
     function showMode() {
-      selection.textContent = [mode.selectedOptions[0].textContent, strengthLabel(t, strength?.value)].filter(Boolean).join(" · ");
+      selection.textContent = [mode.selectedOptions[0].textContent, depthLabel(t, strength?.value)].filter(Boolean).join(" · ");
       optionsToggle.setAttribute("aria-description", selection.textContent);
     }
     showMode();
