@@ -1,5 +1,10 @@
 # Task ledger
 
+## Chat interface
+
+- [x] Exercise first-message creation, recovery, switching projects, desktop and mobile navigation and appearance in both languages.
+- [ ] Verify touch and software-keyboard behavior on a physical handset.
+
 ## Phase 12 · Reviewed project intelligence
 
 - [x] Exercise immutable skill versions, activation, scoped execution, rollback, discovery and reuse through the API and browser.

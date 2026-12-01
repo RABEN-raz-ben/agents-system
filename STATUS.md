@@ -1,5 +1,9 @@
 # Status
 
+## Chat interface · 2026-12-01
+
+The web console opens a project conversation for operators and administrators. The sidebar, composer and work-tool pages adapt to viewport size, reading direction and device appearance. Model answers use locally bundled Markdown and syntax highlighting. The local Linux ARM64 offline gates passed 80 unit and 409 integration tests on disposable state. Chrome checked 416 combinations of screen, language, appearance and viewport from 320 to 1920 pixels. The browser scenarios use Mock inference or scripted transport fixtures. All eleven browser scenarios completed on Linux Chromium. The managed-application scenario used an actual private worker. The frontend and browser harness are recorded at `352f130`. Physical phone and software-keyboard validation remains open. [Browser scenarios](TESTING.md#chat-interface)
+
 ## Phase 12 · Skills, integrations and project intelligence · 2026-12-01
 
 Relay gained reviewed skills with bilingual discovery, reusable execution receipts, scoped recurring workflows, durable external-action retry protection and source-bound project memory. Independent Cloud tests used real SQLite and browser interaction with synthetic credentials and fixture provider responses. Live account and real-model gates remain open. [Phase checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Using skills](docs/PROJECT_SKILLS.md)

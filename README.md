@@ -2,15 +2,19 @@
 
 A private, single-operator workbench for continuing project conversations and running bounded plans with local models. The default Mock provider runs on CPU and labels simulated responses.
 
+Operators and administrators land in a new chat and can send the first message immediately. Choose **Work tools → Workspace** for the project overview. Viewers land in the overview when available.
+
+![New Hebrew chat in Relay](docs/chat-home-he.png)
+
 The bilingual **Workspace** brings recent project work, runtime health and usage, pending approvals, scheduled work, and lab reviews into one place. It links directly to saved chats and task evidence. [Platform acceptance](docs/PLATFORM_ACCEPTANCE.md)
 
 The optional software engineering mode creates a design, source candidate and browser test plan from a natural-language request. A separate host broker builds and verifies the candidate in disposable network-disabled sandboxes. Completed runs expose the project ZIP, screenshot and a local preview for static sites. [Engineering setup and workflows](docs/ENGINEERING.md)
 
-**Repository engineering** works on an existing managed Python project. In Conversations, choose Repository engineering, optionally select editable paths, and describe the change. Relay can inspect source, revise its plan and propose edits against frozen tests. The console streams progress and presents the diff for administrator adoption or rollback. The current Cloud evidence covers scripted decisions, browser interaction and recovery. [Supported projects and review flow](docs/REPOSITORY_ENGINEERING.md) · [Autonomous acceptance gate](docs/NEXT_ITERATION_STATUS.md)
+**Repository engineering** works on an existing managed Python project. In Conversations, open Chat options and choose Repository engineering, optionally select editable paths, and describe the change. Relay can inspect source, revise its plan and propose edits against frozen tests. The console streams progress and presents the diff for administrator adoption or rollback. The current Cloud evidence covers scripted decisions, browser interaction and recovery. [Supported projects and review flow](docs/REPOSITORY_ENGINEERING.md) · [Autonomous acceptance gate](docs/NEXT_ITERATION_STATUS.md)
 
-In **Conversations → Development environment**, inspect the managed project, review its dependency lock and run a supported build, test, lint or temporary development server. The first full-stack profile uses Bottle, Python and browser JavaScript. Project-scoped approvals bind registry downloads to exact wheel hashes. [Supported profiles and package workflow](docs/DEVELOPMENT_ENVIRONMENTS.md)
+In **Conversations → Projects → Project tools → Development environment**, inspect the managed project, review its dependency lock and run a supported build, test, lint or temporary development server. The first full-stack profile uses Bottle, Python and browser JavaScript. Project-scoped approvals bind registry downloads to exact wheel hashes. [Supported profiles and package workflow](docs/DEVELOPMENT_ENVIRONMENTS.md)
 
-In **Conversations → Managed application**, describe a database-backed application in English or Hebrew. Relay requests a typed design from the selected local model, checks it against SQLite, and presents it for administrator review. The supported profile delivers one collection with a dashboard, forms, search, filters, reader/editor login, REST endpoints and a downloadable offline release. A follow-up works from the approved schema. The tested Hebrew example uses scripted equipment designs. Autonomous CRM creation has an open model gate. [Operator guide](docs/MANAGED_APPLICATIONS.md) · [Cloud checkpoint](docs/NEXT_ITERATION_STATUS.md)
+In the chat composer, open **Chat options** and choose **Managed application** and describe a database-backed application in English or Hebrew. Relay requests a typed design from the selected local model, checks it against SQLite, and presents it for administrator review. The supported profile delivers one collection with a dashboard, forms, search, filters, reader/editor login, REST endpoints and a downloadable offline release. A follow-up works from the approved schema. The tested Hebrew example uses scripted equipment designs. Autonomous CRM creation has an open model gate. [Operator guide](docs/MANAGED_APPLICATIONS.md) · [Cloud checkpoint](docs/NEXT_ITERATION_STATUS.md)
 
 **Skills** lets administrators review and test versioned workflows and lets operators run them on the selected project. Compose steps for project summaries, indexed source status, local memory retrieval and text normalization. Conversations can select a skill from English or Hebrew trigger phrases. Schedules pin and recheck the exact version. [Skill management](docs/PROJECT_SKILLS.md)
 
@@ -43,14 +47,13 @@ Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the genera
 
 ## What you can do
 
-Open **Conversations** from the Workspace, create or select a project, and send a message. Automatic mode chooses a direct answer for straightforward requests. You can request a single specialist, independent specialists or a sequence of dependent steps. The plan shows the chosen roles, step status, acceptance criteria and any verification limits. Stop or resume eligible work and reopen a conversation to send a follow-up.
+Send a message in the default project or choose another project in the sidebar. The first message names the conversation. Enter sends and Shift+Enter starts a new line. New chat opens a draft. Reopen a thread from its project history to continue. Long histories include a filter for loaded conversations and dates for repeated titles. Drafts stay available while you navigate within the signed-in session.
 
-The task desk still supports explicit worker selection, the live execution tree and task follow-ups. Search or export saved knowledge, run a recipe, approve a file deletion and inspect usage. Hebrew conversation requests default to Hebrew replies unless the operator requests another language. Hebrew RTL is the default. The language switch selects English.
+Automatic mode chooses a direct answer for straightforward requests. The + button opens Chat options to select a specialist or a multi-step workflow. Starter prompts can be edited before sending. Live status and Stop are available while Relay works. Expand **Execution plan** to inspect roles, evidence and verification results. A completed turn appears when the server saves the answer. Answers support formatted Markdown, including lists, tables and highlighted code. Code blocks keep their original indentation, use left-to-right layout, and have a copy button.
 
-![Hebrew workspace with disposable acceptance data and Mock inference](docs/workspace-he.png)
+**Work tools** opens the task desk, knowledge library, automations and other available tools. Hebrew RTL is the default. **Settings** controls language and appearance. Appearance follows the device unless you select light or dark. On phones and compact tablets the header offers one-touch access to the sidebar and a new chat. When a reply arrives while you read an older turn, use the down arrow to jump to it.
 
-[Hebrew conversation and completed workflow plan using Mock inference](docs/conversations-he.png)
-[Hebrew research workspace and cited report from the Chrome fixture](docs/research-he.png)
+[Phone layout](docs/chat-mobile-he.png) · [Hebrew answer with highlighted Python](docs/chat-code-he.png) · [Hebrew workspace overview](docs/workspace-he.png) · [Completed conversation with Mock inference](docs/conversations-he.png) · [Hebrew research workspace and cited report from the Chrome fixture](docs/research-he.png)
 
 [Legacy task desk screenshot](docs/workbench-he.png)
 
@@ -77,7 +80,10 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | integrations/recipes.py | Legacy project recipes and manual execution |
 | automation, backend/automations.py | Reviewed schedules, time and webhook triggers, durable dispatch, scoped actions and notifications |
 | lab | Separate evaluation ledger, benchmark fixtures, improvement proposals, isolated worktrees and review-bound releases |
-| frontend/workspace.js, frontend | Bilingual overview, scoped navigation and task, conversation, approval and health screens |
+| frontend/app.js, frontend/shell.js | Session, bilingual navigation, appearance, task desk and agent directory |
+| frontend/conversations.js, frontend/chat.css | First message, project history, drafts, transcript, run stream and composer |
+| frontend/message-format.js, scripts/ui-format | Safe Markdown DOM rendering and reproducible offline syntax-highlighting bundle |
+| frontend/workspace.js, frontend | Project overview and individual tool screens |
 | infrastructure/host, scripts/server-install, scripts/server_host.py | Ubuntu installer and systemd lifecycle |
 | scripts/model_admin.py, scripts/check_server.py | Provision/select models and verify authenticated readiness or local inference |
 | scripts/compose_state.py, scripts/archive.py | Move and verify private state |
