@@ -23,6 +23,33 @@ async (page) => {
   await button("כניסה לסביבת העבודה").click();
   await message.waitFor();
   ensure((await button("אפשרויות שיחה").innerText()).trim() === "בינוני", "The composer should show the current depth");
+  async function checkDepthDrag(slider, rtl) {
+    const box = await slider.boundingBox();
+    const x = fraction => box.x + box.width * (rtl ? 1 - fraction : fraction);
+    const y = box.y + box.height / 2;
+    await page.mouse.click(x(.25), y);
+    ensure(await slider.inputValue() === "1", "Clicking the track should select the nearest depth");
+    await page.mouse.move(x(.25), y);
+    await page.mouse.down();
+    await page.mouse.move(x(1), y, {steps:8});
+    ensure(await slider.inputValue() === "4", "Dragging toward the high end should update depth before release");
+    await page.mouse.move(x(0), y, {steps:8});
+    ensure(await slider.inputValue() === "0", "Reversing the drag should reach the low end");
+    const thumb = slider.locator("..").locator(".depth-thumb");
+    await page.mouse.move(x(.58), y, {steps:6});
+    const held = await thumb.boundingBox();
+    ensure(Math.abs(held.x + held.width / 2 - x(.58)) < 2, "The thumb should follow the pointer between stops");
+    await page.mouse.up();
+    ensure(await slider.inputValue() === "2", "Release should retain the selected depth");
+    await page.waitForFunction(center => {
+      const rect = document.querySelector(".depth-thumb").getBoundingClientRect();
+      return Math.abs(rect.x + rect.width / 2 - center) < 2;
+    }, x(.5));
+  }
+  await button("אפשרויות שיחה").click();
+  const hebrewDepth = page.getByRole("slider", {name:"רמת העמקה", exact:true});
+  await checkDepthDrag(hebrewDepth, true);
+  await hebrewDepth.press("Escape");
   const screenshot = FIXTURE_HOME_SCREENSHOT_PATH;
   if (screenshot) {
     await page.emulateMedia({colorScheme: "light"});
@@ -100,6 +127,7 @@ async (page) => {
   const strength = page.getByRole("slider", {name:"Depth level", exact:true});
   ensure(await strength.inputValue() === "2" && await strength.evaluate(node => node === document.activeElement),
     "Opening the menu should focus the default medium depth");
+  await checkDepthDrag(strength, false);
   await strength.press("Home");
   for (const [index, label] of ["Quick", "Light", "Medium", "Deep", "High"].entries()) {
     if (index) await strength.press("ArrowRight");
