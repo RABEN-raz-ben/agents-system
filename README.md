@@ -16,6 +16,8 @@ The separate **engineering laboratory** tracks benchmark cohorts, evaluates loca
 
 The Phase 7 audit records browser, local model, OCI, restore and public provider evidence alongside the remaining target gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md) · [Threat model](docs/THREAT_MODEL.md)
 
+Development for phases 8–14 uses separate offline, browser, container and real-model gates. The Cloud checkpoint names the tested revision, who performed the work and which capabilities still need evidence. [Development contract](docs/NEXT_ITERATION_CONTRACT.md) · [Phase 8 results](docs/NEXT_ITERATION_STATUS.md)
+
 ## Install on a private server
 
 Use the [Ubuntu 24.04 first-boot instructions](SERVER_SETUP.md) for the reviewed release, Mock acceptance, optional NVIDIA setup and private Tailscale access. The [migration guide](MIGRATION_GUIDE.md) includes an offline Git bundle path for this checkout and a rollback procedure. [Server acceptance steps](docs/SERVER_ACCEPTANCE.md) · [Model administration](MODEL_COMPATIBILITY.md) · [Benchmark and host diagnostics](BENCHMARK_GUIDE.md) · [Snapshots](BACKUP_AND_RECOVERY.md) · [Recovery](DISASTER_RECOVERY.md)

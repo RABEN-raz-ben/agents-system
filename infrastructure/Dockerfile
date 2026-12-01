@@ -21,9 +21,12 @@ RUN set -eu; \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY infrastructure/pip-bootstrap.txt .
-RUN python -m pip install --disable-pip-version-check --no-cache-dir --upgrade -r pip-bootstrap.txt
+RUN --mount=type=secret,id=build_ca,target=/etc/ssl/certs/ca-certificates.crt \
+    PIP_CERT=/etc/ssl/certs/ca-certificates.crt python -m pip install --disable-pip-version-check --no-cache-dir --upgrade -r pip-bootstrap.txt
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && useradd --uid 10001 --create-home relay && install -d -m 0700 -o relay -g relay /data
+RUN --mount=type=secret,id=build_ca,target=/etc/ssl/certs/ca-certificates.crt \
+    PIP_CERT=/etc/ssl/certs/ca-certificates.crt pip install --no-cache-dir -r requirements.txt \
+    && useradd --uid 10001 --create-home relay && install -d -m 0700 -o relay -g relay /data
 COPY backend backend
 COPY security security
 COPY monitoring monitoring

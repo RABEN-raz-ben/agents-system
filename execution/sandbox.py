@@ -361,6 +361,19 @@ class ContainerSandbox:
         except (ValueError, TypeError, KeyError, AttributeError):
             raise _fail("sandbox_unavailable", "Execution image identity or volume policy does not match") from None
 
+    def check_available(self):
+        """Verify the local engine policy and installed image without starting a container."""
+        with tempfile.TemporaryDirectory(prefix="relay-engine-") as config:
+            self._preflight(self._engine_env(config), time.monotonic() + 10, None)
+
+    @staticmethod
+    def _engine_env(config):
+        env = {"HOME": str(Path.home()), "PATH": "/usr/local/bin:/usr/bin:/bin",
+               "LANG": "C.UTF-8", "DOCKER_CONFIG": config, "LC_ALL": "C"}
+        if sys.platform == "linux":
+            env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
+        return env
+
     def _container_args(self, name, lifetime, *, shared_source=False):
         size = f"{self.memory_mib}m"
         flags = [
@@ -462,10 +475,7 @@ class ContainerSandbox:
         deadline = started + timeout
         name = "relay-exec-" + uuid.uuid4().hex
         with tempfile.TemporaryDirectory(prefix="relay-engine-") as config:
-            env = {"HOME": str(Path.home()), "PATH": "/usr/local/bin:/usr/bin:/bin",
-                   "LANG": "C.UTF-8", "DOCKER_CONFIG": config, "LC_ALL": "C"}
-            if sys.platform == "linux":
-                env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
+            env = self._engine_env(config)
             self._preflight(env, deadline, cancel)
             try:
                 create = self._container_args(name, int(timeout) + 10, shared_source=isolated_backend)

@@ -4,6 +4,8 @@ Relay is a private, single-owner workbench. An administrator controls the OS, en
 
 The Phase 7 threat model records the audited boundaries, advisory findings and target-host controls that still need evidence. [Threat model and dependency review](docs/THREAT_MODEL.md)
 
+PR validation runs on ephemeral hosted runners with read-only repository permissions, synthetic credentials and public fixtures. Protected cohorts and their reference labels belong on the trusted evaluator outside the checkout. `private-evaluations/`, local state, environment files and model weights have reserved paths or filenames checked before review. A filename guard cannot detect sensitive content placed in an ordinary source file. CI retains only the dedicated structured tier receipt. Review receipts before checking them into the phase ledger. [Development contract](docs/NEXT_ITERATION_CONTRACT.md)
+
 | Credential | Access |
 |---|---|
 | Viewer | Read job prompts, output, events, agents, configuration summaries and process metrics across this personal workspace |

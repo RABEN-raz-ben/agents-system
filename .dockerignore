@@ -23,6 +23,10 @@ scripts/accept_lab.py
 scripts/accept_pressure.py
 scripts/accept_repository.py
 scripts/accept_restore.py
+scripts/check_validation_inputs.py
+scripts/test_offline.py
+scripts/validate_container.py
+scripts/validation_evidence.py
 !scripts/fixtures/bilingual_tasks.json
 !scripts/fixtures/knowledge_retrieval.json
 !security/*.py

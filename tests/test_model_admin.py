@@ -208,7 +208,19 @@ class ModelAdminTests(unittest.TestCase):
         env = manifest["services"]["ollama-gpu"]["environment"]
         self.assertEqual((env["OLLAMA_MAX_LOADED_MODELS"], env["OLLAMA_NUM_PARALLEL"]), ("2","3"))
         engine = manifest["services"]["vllm"]
-        self.assertTrue(engine["volumes"][0]["read_only"])
-        self.assertFalse(engine["volumes"][0]["bind"]["create_host_path"])
+        weights, = engine["volumes"]
+        self.assertEqual((weights["type"], weights["target"], weights["read_only"]), ("bind", "/weights", True))
+        # Compose v2 serializes an explicitly false bind option as an empty mapping.
+        self.assertIs(weights["bind"].get("create_host_path", False), False)
+        # Positive control: the explicit policy must govern this particular mount.
+        # Deleting the declaration or changing it to true must break this check.
+        source = (config.ROOT / "compose.yaml").read_text()
+        control = self.root / "control.yaml"
+        control.write_text(source.replace("create_host_path: false", "create_host_path: true"))
+        rendered = self.runtime.run(["docker", "compose", "-f", str(control), "--env-file", str(self.env),
+                                     "--profile", "*", "config", "--format", "json"],
+                                    stdout=subprocess.PIPE, text=True)
+        control_weights, = json.loads(rendered.stdout)["services"]["vllm"]["volumes"]
+        self.assertIs(control_weights["bind"]["create_host_path"], True)
         self.assertEqual(engine["deploy"]["resources"]["reservations"]["devices"][0]["count"], 2)
         self.assertEqual(engine["command"][engine["command"].index("--max-num-seqs")+1], "4")

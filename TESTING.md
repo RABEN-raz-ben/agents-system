@@ -1,5 +1,38 @@
 # Verification
 
+## Phase 8 Cloud validation
+
+Use a fresh feature checkout in the remote Codex Cloud environment. With Python 3.12 available, `./scripts/setup` installs the hashed dependencies and initializes disposable settings. A provisioned checkout can reuse its matching venv. Run from the repository root. The offline baseline requires Git, Unix sockets, the Compose CLI, `sha256sum` and Poppler's `pdftotext` for the integration cases that exercise those tools.
+
+```sh
+.venv/bin/python -m pip check
+.venv/bin/python -m scripts.check_validation_inputs
+.venv/bin/python -m scripts.test_offline all
+mkdir -p output/validation
+.venv/bin/python -m scripts.validation_evidence unit --output output/validation/unit.json
+.venv/bin/python -m scripts.validation_evidence integration --output output/validation/integration.json
+.venv/bin/python -m scripts.validation_evidence container --output output/validation/container.json
+.venv/bin/python -m scripts.validation_evidence browser --output output/validation/browser.json
+```
+
+The suite inventory assigns each discovered unittest to one lane. `all` runs unit and integration. Named lanes require zero skips. Three tests that need an immutable execution image have a separate OCI gate. The container command builds only the app and rehearses Mock persistence on a disposable Compose project. It requires a local Docker daemon, Compose and access to the pinned build inputs. The browser command uses the locked CLI setup in the browser section below. Run the following checks independently.
+
+```sh
+# Use an approved Cloud Docker daemon with enforced resource limits.
+docker --host=unix:///var/run/docker.sock build \
+  --secret id=build_ca,src=/etc/ssl/certs/ca-certificates.crt \
+  --iidfile /tmp/relay-execution-iid -f infrastructure/Execution.Dockerfile .
+.venv/bin/python -m scripts.validation_evidence oci --image "$(cat /tmp/relay-execution-iid)" \
+  --output output/validation/oci.json
+
+# Read-only check for an already installed local qwen2.5:7b. No download.
+.venv/bin/python -m scripts.validation_evidence real-model --output output/validation/model-preflight.json
+# On an authorized Cloud loopback server with the matching local weights, run the four-case task gate.
+.venv/bin/python -m scripts.validation_evidence real-model --run-local-model --output output/validation/model.json
+```
+
+The receipt command returns 0 for VERIFIED, 1 for FAILED and 2 for BLOCKED. Preserve a failed or blocked receipt under its own run directory before retrying. The real-model gate requires all four task answers to match, actual local calls and zero external spend. This workload measures exact answers on public fixtures. Other autonomy claims have their own end-to-end criteria. [Contract](docs/NEXT_ITERATION_CONTRACT.md) · [Latest receipts](docs/NEXT_ITERATION_STATUS.md) · [Capability-specific gates](docs/VALIDATION_BACKLOG.md)
+
 ## Phase 7 platform acceptance
 
 The [acceptance matrix](docs/PLATFORM_ACCEPTANCE.md) records the status, evidence boundary and test receipts for scenarios A through H. Reproduce with a verified full local Git baseline, an already built immutable execution image and the selected installed loopback model. Use disposable output and state. The public research scenario sends fixed approved requests. Model, browser, OCI and Mock evidence are distinct.
@@ -99,7 +132,7 @@ Run from the release checkout after setup.
 docker compose --profile cpu --profile gpu config --quiet
 ```
 
-The suite uses temporary data and injected HTTP transports. It requires no network, running model server, GPU or paid key. The manual GitHub Actions workflow runs the Python suite on Ubuntu, validates Compose and checks a persisted task digest after replacing its container. Remote CI has not run.
+The discovery suite uses temporary data and injected HTTP transports. It requires no running model server, GPU or paid key. GitHub Actions listens for pushes, pull requests and manual dispatch. Independent unit, integration, browser and Compose jobs retain their structured receipts for 14 days. A separate job checks tracked inputs, the systemd unit and four installer dry runs. Consult the Cloud checkpoint for the execution status of hosted CI. [Workflow](.github/workflows/checks.yml)
 
 | Coverage | Test modules |
 |---|---|
@@ -117,11 +150,16 @@ The suite uses temporary data and injected HTTP transports. It requires no netwo
 
 ## Repeatable Chrome E2E
 
-With Google Chrome and the Playwright CLI installed, run the following from the checkout. Supply `--cli /path/to/playwright-cli` if the CLI is outside PATH. The audit used CLI 0.1.25.
+In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the five browser flows.
 
 ```sh
-.venv/bin/python tests/browser/run.py
+browser_tools=$(mktemp -d)
+cp tests/browser/package.json tests/browser/package-lock.json "$browser_tools/"
+npm ci --prefix "$browser_tools" --cache "$browser_tools/cache" --ignore-scripts --no-audit --no-fund
+PATH="$browser_tools/node_modules/.bin:$PATH" .venv/bin/python -m scripts.validation_evidence browser --output output/validation/browser.json
 ```
+
+The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the console, integrations, memory, automations and workspace scenarios must all succeed.
 
 The runner starts a disposable loopback server with Mock inference, creates ephemeral credentials and storage, and cleans up its own browser session and process. An injected legacy session response checks that serving the new assets from an older process keeps the existing task desk available. The remaining flow uses the actual API. It checks Hebrew RTL sign-in, knowledge creation and pagination, the four-node graph, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API. The conversation scenario creates a saved project and thread, checks live progress through SSE, stops and resumes the same run, views verification and evidence, and reopens the thread to send a follow-up. Pass `--screenshot docs/conversations-he.png` to refresh the synthetic README image.
 

@@ -15,6 +15,8 @@ from scripts.config import load_env
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8780)
+    parser.add_argument("--no-env-file", action="store_true",
+                        help="Use only the synthetic role keys supplied by the validation harness")
     parser.add_argument(
         "--verify-task",
         help="Check the persisted ID printed by a prior run after restarting",
@@ -25,7 +27,8 @@ def main():
         parser.error("Invalid local port")
     if args.result_sha256 and (not args.verify_task or not re.fullmatch(r"[0-9a-f]{64}", args.result_sha256)):
         parser.error("--result-sha256 requires a task ID and a lowercase SHA-256 hex digest")
-    load_env()
+    if not args.no_env_file:
+        load_env()
     with httpx.Client(
         base_url=f"http://127.0.0.1:{args.port}",
         trust_env=False,

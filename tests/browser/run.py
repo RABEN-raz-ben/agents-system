@@ -1,9 +1,11 @@
-"""Launch a disposable loopback instance and test it using Chrome and playwright-cli."""
+"""Launch a disposable loopback instance and test it using Chrome or Chromium and playwright-cli."""
 
 import argparse
 from contextlib import closing
 import json
+import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import socket
@@ -17,11 +19,26 @@ import httpx
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def report_runtime(browser, cli_path, env):
+    def version(executable):
+        return subprocess.check_output(
+            [executable, "--version"], env=env, text=True, stderr=subprocess.DEVNULL, timeout=10
+        ).strip()
+
+    browser_info = re.match(r"^(Google Chrome(?: for Testing)?|Chromium) ([0-9]+(?:\.[0-9]+){3})(?:\s|$)", version(browser))
+    cli_version = version(cli_path)
+    if not browser_info or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", cli_version):
+        raise RuntimeError("Could not identify the installed browser and CLI versions")
+    product = "Chromium" if browser_info[1] == "Chromium" else "Chrome"
+    print("RELAY_BROWSER_RUNTIME", product, browser_info[2], cli_version, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--cli", default="playwright-cli", help="Installed playwright-cli executable"
     )
+    parser.add_argument("--browser-executable", help="Installed Google Chrome or Chromium executable")
     parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
     parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
@@ -29,6 +46,17 @@ def main():
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--flow", choices=("all", "automations", "workspace"), default="all", help="Select the browser scenarios")
     args = parser.parse_args()
+    cli_path = shutil.which(args.cli)
+    if not cli_path:
+        parser.exit(2, "BLOCKED: install @playwright/cli@0.1.25 and put playwright-cli on PATH.\n")
+    cli_path = str(Path(cli_path).absolute())
+    candidates = (args.browser_executable,) if args.browser_executable else (
+        "google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    )
+    browser = next((path for name in candidates if (path := shutil.which(name))), None)
+    if not browser:
+        parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
     for target in (args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
                    args.workspace_screenshot):
         if target:
@@ -37,6 +65,11 @@ def main():
         socket.socket()
     ) as sock:
         root = Path(tmp)
+        # Keep browser sessions, command history and fixture credentials in this run.
+        child_env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL", "TZ") if name in os.environ}
+        child_env.update(XDG_CACHE_HOME=str(root / "cache"), XDG_CONFIG_HOME=str(root / "config"),
+                         NO_UPDATE_NOTIFIER="1")
+        report_runtime(browser, cli_path, child_env)
         key = secrets.token_urlsafe(32)
         operator = secrets.token_urlsafe(32)
         viewer = secrets.token_urlsafe(32)
@@ -76,11 +109,17 @@ def main():
         sock.bind(("127.0.0.1", 0))
         sock.listen()
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        config = root / ".playwright" / "cli.config.json"
+        config.parent.mkdir()
+        config.write_text(json.dumps({
+            "browser": {"browserName": "chromium", "launchOptions": {"executablePath": str(Path(browser).absolute())}},
+            "network": {"allowedOrigins": [url]},
+        }))
         command = [sys.executable, "-m", "uvicorn", "--app-dir", str(root), "--factory", "browser_fixture:app",
                    "--fd", str(sock.fileno()), "--no-access-log", "--log-level", "warning"]
 
         def start_server():
-            process = subprocess.Popen(command, pass_fds=(sock.fileno(),), cwd=ROOT)
+            process = subprocess.Popen(command, pass_fds=(sock.fileno(),), cwd=ROOT, env=child_env)
             try:
                 with httpx.Client(trust_env=False, timeout=0.6) as client:
                     for _ in range(20):
@@ -108,8 +147,9 @@ def main():
 
         def cli(*parts):
             result = subprocess.run(
-                [args.cli, "--session", session, *parts],
+                [cli_path, "--session", session, *parts],
                 cwd=root,
+                env=child_env,
                 text=True,
                 capture_output=True,
                 timeout=100,
@@ -135,7 +175,7 @@ def main():
                 server.wait(timeout=10)
                 server = start_server()
                 session = "relay-" + secrets.token_hex(5)
-            cli("open", url, "--browser", "chrome")
+            cli("open", url, "--config", str(config))
             cli("snapshot")
 
         def verify_flow(filename, marker, **fixtures):

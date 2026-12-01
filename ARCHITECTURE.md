@@ -2,6 +2,8 @@
 
 A single ASGI process owns admission and execution capacity for both the conversation scheduler and the existing task engine. The same-origin console reaches both through the same authorization layer. The runtime constructs a bounded graph from registered roles and stores results and events in SQLite. The registry validates and executes named capabilities using grants from trusted application code.
 
+The validation harness sits outside the serving process. It runs bounded suites against disposable state. Compose recovery, broker isolation, interactive browser behavior and installed-model quality have individual evidence gates. SQLite write serialization, process-local admission, bounded retrieval and the broker's two execution slots constrain scaling. The backlog ties each boundary to a workload and measurement. [Validation backlog](docs/VALIDATION_BACKLOG.md)
+
 ```mermaid
 flowchart LR
     UI[Operator console] --> API[FastAPI and RBAC]

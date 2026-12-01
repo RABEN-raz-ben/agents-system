@@ -1,5 +1,9 @@
 # Status
 
+## Phase 8 · Engineering foundation · 2026-12-01
+
+Codex established the baseline on the matching GitHub main revision, configured CI for pushes and pull requests and separated the verification tiers. The clean-base native scheduler and schema rollback rehearsals passed using synthetic data and Mock inference. The Cloud checkpoint contains the tested revisions, per-tier results, remaining prerequisites and Phase 9 handoff. [Cloud checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Validation backlog](docs/VALIDATION_BACKLOG.md)
+
 ## Phase 7 · Integrated workspace and independent acceptance · 2026-12-01
 
 The macOS ARM64 development host and local Linux ARM64 OCI engine passed the scenario evidence recorded in the matrix. Real local inference built and independently verified a static website, while initial small-model and dynamic attempts exposed quality limits. The audited repository patch passed a real before/after regression. Live research, process recovery, timed schedules, isolated lab review, native restore and a shorter Compose volume restore ran on disposable data. [Acceptance matrix](docs/PLATFORM_ACCEPTANCE.md) · [Independent audit](AUDIT_REPORT.md)

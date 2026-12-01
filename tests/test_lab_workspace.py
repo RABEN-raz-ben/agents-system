@@ -91,7 +91,8 @@ class WorkspaceTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("RELAY_LAB_TEST_IMAGE"), "Requires an explicitly supplied local OCI image")
     def test_actual_isolated_retrieval(self):
         source = (Path(__file__).resolve().parent.parent / "memory/retrieval.py").read_bytes()
-        sandbox = ContainerSandbox(image=os.environ["RELAY_LAB_TEST_IMAGE"], profile="python")
+        sandbox = ContainerSandbox(image=os.environ["RELAY_LAB_TEST_IMAGE"], profile="python",
+                                   socket_path=os.getenv("RELAY_TEST_DOCKER_SOCKET"))
         result = verify_retrieval(sandbox, source, [
             {"id": "clear", "query": "רשומות", "documents": CASES[0]["documents"]},
         ])

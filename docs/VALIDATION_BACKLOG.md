@@ -1,0 +1,77 @@
+# Validation backlog for phases 8–14
+
+Start each phase with the gate for the capability being changed. Update the status when its stated observation changes. The [checkpoint](NEXT_ITERATION_STATUS.md) identifies the tested revisions and receipts. The [contract](NEXT_ITERATION_CONTRACT.md) defines the four statuses and evidence handling. Previous results describe the machine, actor and workload that produced them. Several Phase 7 receipts lived in an ignored output directory. The tracked [Phase 7 report](PLATFORM_ACCEPTANCE.md) preserves their conclusions.
+
+## Capability gates
+
+| Capability and scope | Status | Required observation and next check |
+|---|---|---|
+| Durable scheduling on native HTTP and SQLite | VERIFIED | Phase 8 pristine base. A timed run and signed synthetic event complete. A due occurrence survives process death, redelivery returns the original run ID and disabling dispatch returns 409. Repeat `scripts.accept_automations` without a model URL. |
+| Native restore and schema rollback | VERIFIED | Phase 8 pristine base. Compare authenticated record digests before and after restore, reject the old key, keep automations held, migrate a schema-v5 copy and reopen a separate rollback copy under the old release. Repeat `scripts.accept_restore` below. |
+| Task admission and trigger deduplication under bounded synthetic load | VERIFIED | The pristine-base ASGI pressure check admitted 6 of 24 tasks, rejected 18, deduplicated 32 triggers to one run, and drained the queue after one cancellation and five expected timeouts. Mock controlled provider latency. Target sustained capacity remains open. |
+| Scoped roles, approvals, model routing, conversations, memory and tool adapters | VERIFIED | Unit and integration checks passed on disposable Cloud state. In particular, another project's records stay excluded, replay of a consumed approval is denied, and resume preserves completed checkpoints. Distinguish injected provider responses, HTTP serialization, process and SQLite tests in the receipt coverage. [Test inventory](../TESTING.md) |
+| Bilingual browser workspace | VERIFIED | Phase 8 passed all five browser flows on disposable data, including Hebrew RTL, narrow English layout, conversation continuation, integration approval, memory and scheduled activity. The browser and Relay API are real. The model, integration responses and lab projection use fixtures. [Browser runner](../tests/browser/run.py) |
+| Automated CI on a push and a pull request | IMPLEMENTED_NOT_VERIFIED | Observe each configured event at a reviewed revision, every required job's exit status, and the downloadable tier receipts. Capture the run IDs. A parsed workflow or a successful Cloud shell run covers only its respective check. |
+| Compose model limits, app replacement and restore | VERIFIED | The container tier checked default and overridden Compose model limits, preserved the task digest through replacement and recovery onto fresh storage, and verified the restored synthetic file over HTTP. Generation used Mock. Resource-limit assertions here inspect rendered configuration. |
+| Immutable execution image, documents and lab candidate isolation | BLOCKED | The execution image built. Cloud's rootless Docker reported cgroup v2 with driver `none` and no memory, swap, CPU-quota or PID controller support. On a Cloud engine with enforced cgroup limits, run all three opt-in image cases with zero skips (PDF, DOCX, isolated retrieval). Run the pressure harness to observe timeout, output bound, cancellation, quota exhaustion and a succeeding clean job. |
+| Managed repository defect rehearsal | BLOCKED | With that broker, rerun scenario B at the pinned pre-fix revision. The independent assertion must fail on the original, pass in the disposable worktree and leave the original intact. The harness imports a reviewer-authored fix. Autonomous defect diagnosis or patch authorship requires a separate run in which Relay generates the candidate. |
+| Local model, end-to-end task answers | BLOCKED | Requires an installed, identified loopback model. Run the real-model gate on four public exact-answer cases. Require 4/4 completed and correct, positive model calls, zero uncertain calls and zero provider cost. Record the installed digest. This is a small task-engine regression cohort. |
+| Autonomous static site and engineering continuation | BLOCKED | Requires a ready local model and the immutable broker image. Run static engineering, then scenario D. Check the downloaded artifact at both widths, retained decision and design checkpoint, unchanged run ID on resume, and workflow and solution records. Independent assertions grade the model's generated source. |
+| Autonomous SQLite application with durable UI state | FAILED | Last scored run, Phase 7. Candidates exhausted the repair budget before passing the independent persistence check. On a qualified Cloud model and broker, rerun the unchanged SQLite sample. The delivered app must retain a created note after reload and pass both viewport checks. Keep the failed attempt in the record. |
+| Cited research using a real model and approved public sources | BLOCKED | Requires a qualified local model and authorized public requests. Run scenario C with `--require-model`. Check citations for both source IDs, excerpt digests, exactly two independent hosts and persistence only in the requesting project. Search/GitHub are separate opt-ins. |
+| Reviewed HTTP and MCP with a live account | BLOCKED | Requires a reviewed nonproduction service, scoped test credentials and approval of the exact action. Run one approved read, one scope denial and one replay denial. Confirm the authorized result externally and compare the redacted receipt. Any write needs separate operator authorization. [MCP runbook](MCP.md) |
+| External inference handoff and actual billing | BLOCKED | The offline transport tests use synthetic usage. A live acceptance requires a separately approved nonproduction account, request, transfer scope and spend cap. Check the handoff's one-use approval and reconcile recorded usage and cost with the provider's record before closing this gate. [Model and provider tests](../tests/test_external.py) |
+| Cross-language retrieval on the existing four queries | FAILED | Phase 8's lexical and reranked runs each scored 0/4 cross-language recall@3 and 12/12 same-language top-1. Earlier Phase 4 Qwen 7B and 14B embedding runs reported the same scores. Compare a dedicated installed embedder with lexical on the same fixture, requiring actual hybrid retrieval, a gain in cross-language recall and zero losses on those 12 matches. Predeclare an independent representative cohort before changing defaults. [Recorded benchmark](../STATUS.md) |
+| Reviewed lab improvement and stage/rollback | BLOCKED | Requires the immutable execution image and a pinned Git baseline. For the existing recipe, require a higher held-out count, zero case regressions, a reviewed patch, successful disposable stage/rollback and unchanged source. Before adoption, also rehearse reindex of pre-existing Hebrew notes on a copy and verify rollback. [Lab procedure](LAB.md) |
+| Target throughput, GPU, storage, private access and recovery | BLOCKED | Requires an authorized target and an agreed workload. Record CPU/GPU placement, failures, p95, throughput, peak resource use and owner-set thresholds. Verify allowed and denied device access, reboot and independent-media restore with historical digests. Record observed recovery time and backup age. [Commissioning runbook](SERVER_ACCEPTANCE.md) |
+
+General-purpose dynamic application hosting, arbitrary self-improvement, unattended promotion and cross-project time-series alerting are outside the implemented acceptance surface. Assign a design, an operator-approved scope and a testable outcome before adding a gate. The single reviewed lab recipe and static preview each have their own narrower gates above.
+
+## Reproduce an open gate
+
+Use the reviewed checkout, its locked Python environment, disposable state and a new owner-only output directory in Codex Cloud. `PY` denotes the checkout's Python. Set `image` to an installed immutable execution image ID, `model` and `embedding_model` to their respective installed names, and `local_v1` and `local_embed` to approved loopback endpoints. The fixed four-case real-model gate uses the installed `qwen2.5:7b` on port 11434. Run each command only when its prerequisites are present. The three acceptance scripts that require historical commits also require those Git objects. Low-level harness output may include private text and generated artifacts. Retain the allowlisted receipt or a reviewed aggregate summary.
+
+```sh
+umask 077
+PY=.venv/bin/python
+results=$(mktemp -d)
+"$PY" -m scripts.accept_automations --output "$results/scheduling"
+"$PY" -m scripts.accept_restore --output "$results/restore" \
+  --from-revision b2edecf079ebaea69496ccbb5760e1b3ec5a63d6
+"$PY" -m scripts.validation_evidence container --output "$results/compose.json"
+"$PY" -m scripts.validation_evidence oci --image "$image" --output "$results/oci.json"
+"$PY" -m scripts.accept_pressure --image "$image" --output "$results/pressure.json"
+"$PY" -m scripts.accept_repository --image "$image" --output "$results/repo" \
+  --base 6c9e873195c3b39426d99aaabf43c346de698454
+"$PY" -m scripts.accept_lab --image "$image" --output "$results/lab" \
+  --base a5ff3a6baa11295cae1bdbc3987f6412380697bf
+```
+
+For the following model gates, first confirm the approved model already exists locally. Record its digest, quantization, context settings and provider version. The fixture below uses the existing public cases. Private held-out labels belong with the evaluator, outside Git, CI artifacts, candidate source and model inputs.
+
+```sh
+"$PY" -m scripts.validation_evidence real-model --run-local-model --output "$results/tasks.json"
+"$PY" -m scripts.accept_engineering --sample static --image "$image" \
+  --model "$model" --model-url "$local_v1" --output "$results/engineering-static"
+"$PY" -m scripts.accept_engineering --sample sqlite --image "$image" \
+  --model "$model" --model-url "$local_v1" --output "$results/engineering-sqlite"
+"$PY" -m scripts.accept_memory --image "$image" --model "$model" \
+  --model-url "$local_v1" --embed-url "$local_embed" --output "$results/continuation"
+"$PY" -m scripts.benchmark_memory --model "$embedding_model" --url "$local_embed" \
+  --require-hybrid --output "$results/retrieval.json"
+# Requires explicit authorization for the two fixed public requests.
+"$PY" -m scripts.accept_research --require-model --model "$model" \
+  --model-url "$local_v1" --image "$image" --output "$results/research"
+```
+
+## Scalability work ordered by dependency
+
+| Boundary in the implementation | Next measurement before changing it |
+|---|---|
+| Process-owned admission, cancellation and SQLite writes | On the target, measure queue wait, admitted/rejected counts, p95 and database contention at 1, 2 and 4 concurrent submissions. Kill and resume one disposable instance and check for duplicate side effects. Additional workers need a durable ownership and recovery design first. [Capacity](../orchestration/capacity.py) · [SQLite store](../memory/store.py) |
+| Bounded memory index | The project store caps records at 400 and content at 8 MiB. Search considers up to 384 chunks and at most 64 cold vectors per query. Measure recall@3 and p95 near those bounds with cold and warm caches, including old, relevant documents. [Knowledge store](../memory/knowledge.py) · [Hybrid retrieval](../memory/hybrid.py) |
+| Broker capacity, copying and expiring verification tickets | Time queue wait, snapshot transfer, sandbox start and cleanup independently near the 256-file / 4 MiB snapshot limits. Confirm a cancelled caller frees its slot only after cleanup and a lost ticket requires fresh verification. [Sandbox limits](../execution/sandbox.py) · [Broker](../execution/broker.py) |
+| Scheduler history, replay and telemetry | Exercise 32 definitions per project and the 200-terminal-run retention boundary. Record lag, missing or duplicate receipts, deduplication under restart and free disk. Current usage views report bounded recent history. Define the retention window and storage budget before building longitudinal analytics. [Automation state](../automation/state.py) · [Workspace architecture](../ARCHITECTURE.md) |
+| Cost of delegation and evidence portability | Repeat direct and delegated runs on an identical reviewed cohort with model digest, tokens, exact/anchor scores, failures and latency. Historical Phase 7 totals were 13/16 vs. 12/16 anchors in 18.936 s vs. 126.117 s. Check a separate representative workload before changing routing or expanding the recipe catalog. [Phase 7 comparison](PLATFORM_ACCEPTANCE.md) |
+
+Revisit these measurements at each handoff that changes the corresponding boundary. A new phase may use a verified infrastructure capability while its independent model-quality or target-host gate stays open.

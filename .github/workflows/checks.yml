@@ -1,11 +1,38 @@
-name: Offline workbench checks
-on: workflow_dispatch
+name: Relay validation
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
-  verify:
+  host:
+    name: Repository inputs and host installer
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: python3 -m scripts.check_validation_inputs
+      - name: Verify the host unit and render each installer plan
+        run: |
+          systemd-analyze verify infrastructure/host/relay-workbench.service
+          for profile in mock cpu gpu vllm; do
+            ./scripts/server-install --dry-run --profile "$profile"
+          done
+
+  validate:
+    name: ${{ matrix.tier }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [unit, integration, browser, container]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -13,35 +40,33 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
-      - run: ./scripts/setup
+      - name: Install locked Python dependencies and create disposable settings
+        run: ./scripts/setup
       - run: .venv/bin/python -m pip check
-      - run: .venv/bin/python -m unittest discover -s tests -v
-      - name: Verify the host unit and render each installer plan
+      - name: Ensure the PDF parser is available for integration tests
+        if: matrix.tier == 'integration'
         run: |
-          systemd-analyze verify infrastructure/host/relay-workbench.service
-          for profile in mock cpu gpu vllm; do
-            ./scripts/server-install --dry-run --profile "$profile"
-          done
-      - name: Validate Ollama resource limits
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+      - name: Install the locked Playwright CLI for hosted Chrome
+        if: matrix.tier == 'browser'
         run: |
-          check_limits() {
-            docker compose --profile cpu --profile gpu config --format json |
-              jq -e --argjson cpu "$1" --argjson ram "$2" --argjson pids "$3" '
-                .services | [.["ollama-cpu"], .["ollama-gpu"]] |
-                all(.cpus == $cpu and (.mem_limit | tonumber) == $ram and .pids_limit == $pids)'
-          }
-          check_limits 4 8589934592 256
-          OLLAMA_CPU_LIMIT=2.5 OLLAMA_MEMORY_LIMIT=6g OLLAMA_PIDS_LIMIT=160 check_limits 2.5 6442450944 160
-      - name: Check installed Mock task across container replacement
-        id: smoke
-        run: |
-          docker compose up --build -d --wait app
-          smoke=$(.venv/bin/python -m scripts.smoke)
-          task=$(jq -er '.task' <<< "$smoke")
-          digest=$(jq -er '.result_sha256' <<< "$smoke")
-          docker compose up -d --force-recreate --wait app
-          .venv/bin/python -m scripts.smoke --verify-task "$task" --result-sha256 "$digest"
-      - name: Rehearse a private volume restore and return to the source
-        run: .venv/bin/python -m scripts.rehearse_restore --run
-      - if: always() && steps.smoke.outcome != 'skipped'
-        run: docker compose down --volumes
+          mkdir -p "$RUNNER_TEMP/relay-browser"
+          cp tests/browser/package{,-lock}.json "$RUNNER_TEMP/relay-browser/"
+          npm ci --prefix "$RUNNER_TEMP/relay-browser" --ignore-scripts --no-audit --no-fund
+          echo "$RUNNER_TEMP/relay-browser/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Run validation and write the sanitized receipt
+        id: validate
+        env:
+          TIER: ${{ matrix.tier }}
+        run: .venv/bin/python -m scripts.validation_evidence "$TIER" --output "$RUNNER_TEMP/relay-$TIER.json"
+      - name: Retain this tier's receipt
+        if: ${{ !cancelled() && (steps.validate.outcome == 'success' || steps.validate.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: validation-${{ matrix.tier }}
+          path: ${{ runner.temp }}/relay-${{ matrix.tier }}.json
+          if-no-files-found: error
+          retention-days: 14

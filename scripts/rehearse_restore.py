@@ -1,6 +1,7 @@
 """Rehearse a Compose restore with two disposable Mock projects."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -17,13 +18,13 @@ from scripts.check_server import check
 from scripts.config import ROOT
 
 
-def main():
+def main(argv=None, *, validation_env=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", action="store_true", help="Run disposable local Docker fixtures")
     image_source = parser.add_mutually_exclusive_group()
     image_source.add_argument("--from-revision", help="Build the source from this reviewed local Git commit")
     image_source.add_argument("--image", help="Use this already built, verified image ID for both fixtures without pulls")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.run:
         print("Use --run to create two disposable Mock projects and verify recovery.")
         return
@@ -32,7 +33,10 @@ def main():
     os.umask(0o077)
     first = "relay-drill-" + secrets.token_hex(6)
     second = first + "-restore"
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("MODEL_", "COMPOSE_", "TASK_", "RELAY_", "DOCKER_HOST", "DOCKER_CONTEXT"))}
+    env = dict(validation_env) if validation_env is not None else {
+        k: v for k, v in os.environ.items()
+        if not k.startswith(("MODEL_", "COMPOSE_", "TASK_", "RELAY_", "DOCKER_HOST", "DOCKER_CONTEXT"))
+    }
     env.update({r + "_TOKEN": secrets.token_urlsafe(40) for r in ("ADMIN", "VIEWER", "OPERATOR")})
     env.update(COMPOSE_DISABLE_ENV_FILE="1", RELAY_PORT="0", MODEL_PROVIDER="mock", MODEL_MOCK_DELAY_MS="10",
                RELAY_AUTOMATIONS_DISABLED="1")
@@ -89,6 +93,16 @@ def main():
                 compose(first, "build", "app")
                 cmd("docker", "tag", first + "-app", second + "-app")
             compose(first, "up", "--no-build", "--pull", "never", "-d", "--wait", "app")
+            if validation_env is not None:
+                def smoke(*arguments):
+                    with connect(first) as client:
+                        return cmd(sys.executable, "-m", "scripts.smoke", "--no-env-file",
+                                   "--port", str(client.base_url.port), *arguments, capture=True).stdout
+
+                original = json.loads(smoke())
+                compose(first, "up", "--no-build", "--pull", "never", "--force-recreate", "-d", "--wait", "app")
+                smoke("--verify-task", original["task"], "--result-sha256", original["result_sha256"])
+                print("Verified Mock task digest after container replacement", flush=True)
             with connect(first) as c:
                 c.post(resource, json={**file_path, "content": file_text}).raise_for_status()
                 receipt = c.post("/api/tasks", json={"project": "drill", "prompt": "Compare two local backup strategies."})

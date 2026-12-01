@@ -223,7 +223,8 @@ class OCIParserAcceptance(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory(prefix="relay-parser-", dir="/tmp") as directory:
             root = Path(directory)
             socket = root / "relay.sock"
-            service = UnixBroker(Broker(root / "runtime", ContainerSandbox(image=image, engine=engine), None))
+            sandbox = ContainerSandbox(image=image, engine=engine, socket_path=os.getenv("RELAY_TEST_DOCKER_SOCKET"))
+            service = UnixBroker(Broker(root / "runtime", sandbox, None))
             listener = await asyncio.start_unix_server(service.handle, str(socket), limit=FRAME_LIMIT)
             keys = {role + "_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
             app = create_app({**keys, "DATA_DIR": str(root / "state"), "MODEL_PROVIDER": "mock",

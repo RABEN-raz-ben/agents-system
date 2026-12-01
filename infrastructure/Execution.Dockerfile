@@ -28,7 +28,8 @@ RUN set -eu; \
     rm -rf /var/lib/apt/lists/*
 
 COPY infrastructure/pip-bootstrap.txt /tmp/relay-pip-bootstrap.txt
-RUN python -m pip install --disable-pip-version-check --no-cache-dir --upgrade -r /tmp/relay-pip-bootstrap.txt \
+RUN --mount=type=secret,id=build_ca,target=/etc/ssl/certs/ca-certificates.crt \
+    PIP_CERT=/etc/ssl/certs/ca-certificates.crt python -m pip install --disable-pip-version-check --no-cache-dir --upgrade -r /tmp/relay-pip-bootstrap.txt \
     && rm /tmp/relay-pip-bootstrap.txt
 
 ENV HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin PYTHONUNBUFFERED=1

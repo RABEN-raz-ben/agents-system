@@ -8,6 +8,12 @@ __pycache__/
 backups/
 *.sqlite*
 output/
+private-evaluations/
+*.gguf
+*.safetensors
+*.key
+*.p12
+*.pfx
 .playwright-cli/
 .playwright-mcp/
 .DS_Store

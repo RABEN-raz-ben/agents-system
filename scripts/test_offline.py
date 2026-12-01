@@ -1,0 +1,117 @@
+"""Run one reproducible unittest lane from the repository checkout."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import sys
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+# A class or method can override its module when existing files cover multiple lanes.
+# Use names relative to the tests package, matching unittest's case IDs.
+SELECTORS = {
+    "unit": {
+        "test_automation_triggers",
+        "test_engine.ProfileTest",
+        "test_execution_delivery.BrowserProtocolTests",
+        "test_lab_evaluation.DatasetTests",
+        "test_lab_proposals.FailureAnalysisTests",
+        "test_memory_retrieval.EmbeddingSettingsTests",
+        "test_offline_suites",
+        "test_validation_evidence",
+    },
+    "integration": {
+        "test_adaptive", "test_api", "test_archive", "test_automation_state",
+        "test_automation_webhooks", "test_automations_api", "test_benchmark",
+        "test_broker_admission", "test_compose_state", "test_conversation_runs",
+        "test_engine", "test_engineering", "test_evaluate", "test_execution_delivery",
+        "test_execution_sandbox", "test_execution_workspace", "test_extensions",
+        "test_external", "test_history", "test_ingress", "test_integration_providers",
+        "test_integrations", "test_lab_evaluation", "test_lab_handoff",
+        "test_lab_maintenance", "test_lab_proposals", "test_lab_release",
+        "test_lab_reviews", "test_lab_workspace", "test_mcp", "test_memory",
+        "test_memory_ingestion", "test_memory_retrieval", "test_model_admin",
+        "test_models", "test_project_memory", "test_recipes", "test_server_host",
+        "test_setup", "test_tools", "test_validation_inputs",
+    },
+    "container": {
+        "test_lab_workspace.WorkspaceTests.test_actual_isolated_retrieval",
+        "test_memory_ingestion.OCIParserAcceptance",
+    },
+}
+
+
+def cases(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from cases(item)
+        else:
+            yield item
+
+
+def partition(suite, selectors):
+    by_selector = {}
+    lanes = {name: unittest.TestSuite() for name in selectors}
+    for lane, names in selectors.items():
+        for name in names:
+            if name in by_selector:
+                raise ValueError(f"Duplicate lane assignment for {name}")
+            by_selector[name] = lane
+    seen = set()
+    used = set()
+    for case in cases(suite):
+        name = case.id().removeprefix("tests.")
+        if name in seen:
+            raise ValueError(f"Duplicate discovered test {name}")
+        seen.add(name)
+        selector = name
+        while selector and selector not in by_selector:
+            selector = selector.rpartition(".")[0]
+        if not selector:
+            raise ValueError(f"Unclassified test {name}")
+        used.add(selector)
+        lanes[by_selector[selector]].addTest(case)
+    stale = by_selector.keys() - used
+    if stale:
+        raise ValueError("Selectors matched no tests: " + ", ".join(sorted(stale)))
+    if any(lane.countTestCases() == 0 for lane in lanes.values()):
+        raise ValueError("An empty test lane cannot pass")
+    return lanes
+
+
+def discover_lanes():
+    loader = unittest.TestLoader()
+    suite = loader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
+    if loader.errors:
+        raise ValueError("\n".join(loader.errors))
+    # unittest silently ignores unpackaged subdirectories and modules with no cases.
+    modules = {case.__class__.__module__ for case in cases(suite)}
+    for path in sorted((ROOT / "tests").rglob("test*.py")):
+        if ".".join(path.relative_to(ROOT).with_suffix("").parts) not in modules:
+            raise ValueError(f"No unittest cases discovered in {path.relative_to(ROOT)}")
+    return partition(suite, SELECTORS)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("lane", choices=["unit", "integration", "all", "container"],
+                        help="all runs both offline lanes; container requires two pinned local image IDs")
+    args = parser.parse_args(argv)
+    if args.lane == "container":
+        for variable in ("RELAY_LAB_TEST_IMAGE", "RELAY_TEST_PARSER_IMAGE"):
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", os.environ.get(variable, "")):
+                parser.exit(2, f"Set {variable} to the full SHA-256 ID of an installed image.\n")
+    try:
+        lanes = discover_lanes()
+    except ValueError as error:
+        parser.exit(2, f"{error}\n")
+    names = ("unit", "integration") if args.lane == "all" else (args.lane,)
+    suite = unittest.TestSuite(lanes[name] for name in names)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    return 0 if result.wasSuccessful() and not result.skipped else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,5 +1,12 @@
 # Task ledger
 
+## Phase 8 · Engineering foundation
+
+- [x] Compare the Cloud checkout with upstream, capture the original discovery result and preserve the Compose regression evidence.
+- [x] Add separate test commands, receipt generation, CI triggers and a persistent development contract.
+- [ ] Observe the jobs and download their receipts on an authorized push and pull request.
+- [ ] Run the three execution-image cases with enforced cgroup limits and qualify the installed local model. The backlog gives the exact environment and acceptance criteria for each gate. [Validation backlog](docs/VALIDATION_BACKLOG.md) · [Cloud checkpoint](docs/NEXT_ITERATION_STATUS.md)
+
 ## Phase 7 · Integrated workbench and private server readiness
 
 - [x] Unify project navigation, recent work, approvals, health and usage, scheduled activity and lab proposal visibility in Hebrew and English.
