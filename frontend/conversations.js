@@ -833,9 +833,21 @@ export function conversationsPage(
             if (draftState.receipt === receipt) {
               try {
                 if (!await refreshConversation()) return;
-              } catch {
-                // Retain the receipt. The next submit checks delivery before any new write.
-                return;
+              } catch (readError) {
+                if (!(readError instanceof TypeError) || !visible()) return;
+                errorText.textContent = t("Connection interrupted. Checking whether the message arrived…",
+                  "החיבור נקטע. בודק אם ההודעה התקבלה…");
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                if (!visible() || draftState.receipt !== receipt) return;
+                try {
+                  if (!await refreshConversation()) return;
+                } catch {
+                  if (visible()) errorText.textContent = t("Delivery is still unknown. Your draft is saved. Try again to check.",
+                    "עדיין לא ידוע אם ההודעה התקבלה. הטיוטה שמורה. אפשר לנסות שוב כדי לבדוק.");
+                  return;
+                }
+                errorText.textContent = t("The message was not found in the conversation. Your draft is ready to retry.",
+                  "ההודעה לא נמצאה בשיחה. הטיוטה מוכנה לשליחה חוזרת.");
               }
               if (!visible()) return;
               if (checkReceipt(receipt)) {

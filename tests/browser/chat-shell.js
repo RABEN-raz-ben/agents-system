@@ -290,17 +290,15 @@ async (page) => {
     const accepted = await route.fetch();
     ensure(accepted.status() === 202, "The lost-response fixture did not accept the turn");
     await page.route(route.request().url().replace(/\/messages$/, ""),
-      check => check.fulfill({status:503, json:{detail:"Temporary read failure"}}), {times:1});
+      check => check.abort("failed"), {times:1});
     await route.abort("failed");
   }, {times:1});
   await message.fill(recoveryPrompt);
   await message.press("Enter");
-  const retry = button("ניסיון חוזר");
   await dialog.waitFor();
-  await page.waitForFunction(() => document.querySelector(".error-report textarea")?.value.includes("HTTP 503"));
+  await page.waitForFunction(() => document.querySelector(".error-report textarea")?.value.match(/Network request/g)?.length >= 2);
   ensure((await report.inputValue()).includes("Network request"), "The lost send and failed read should share one dialog");
   await dismiss();
-  await retry.click();
   // The recovered Mock run can also reach its terminal verification failure while the draft is open.
   await page.addLocatorHandler(dialog, async () => {
     ensure((await report.inputValue()).includes("Conversation run failed · verification_failed"), "Unexpected recovery error");
