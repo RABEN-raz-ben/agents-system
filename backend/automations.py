@@ -125,6 +125,12 @@ def _suggestion(text):
                  r"(?:(?:buy|delete|remove|purchase|send|email|publish|push|merge|overwrite|comment|create|"
                  r"install|restart|train|download)\b|deploy\b(?!\s+status))", lowered):
         raise AutomationError("unsupported_intent", "Choose a supported read or create an exact reviewed step manually")
+    if ("controlled improvement" in lowered or "שיפור מבוקר" in lowered or
+            (re.search(r"\bfail(?:ed|ures?)?\b|כשל|כישל", lowered) and
+             re.search(r"\bcandidates?\b|\bchampions?\b|\bchallengers?\b|\bbaseline\b|in isolation|מועמד|קו בסיס|בבידוד", lowered))):
+        return "lab-controlled-improvement"
+    if any(term in lowered for term in ("tool releases", "new engineering tools", "גרסאות כלים")):
+        return "lab-tool-discovery"
     if (re.search(r"\b(?:project(?:'s)?\s+changes|changes\s+(?:in|to)\s+(?:(?:the|this|my|our)\s+)?project)\b", lowered)
             or any(word in lowered for word in ("שינויים בפרויקט", "שינויי הפרויקט"))):
         return "project-changes"
@@ -243,6 +249,15 @@ def preview_intent(request: Request, project: Project, value: Interpretation):
     title = (draft["prompt"] or value.instruction).strip()[:150]
     return {"title": title, "description": draft["interpretation"], "trigger": draft["trigger"],
             "template": suggestion, "steps": steps}
+
+
+@router.get("/lab-outcomes", dependencies=[Depends(administrator)])
+def lab_outcomes(request: Request, project: Project):
+    """Inspect the same bounded, project-specific packet that a reviewed lab schedule may hand off."""
+    from memory.task_observations import collect_outcomes
+    store = request.app.state.store
+    with store._lock:
+        return collect_outcomes(store._db, project=project, limit=8)
 
 
 @router.post("/review")

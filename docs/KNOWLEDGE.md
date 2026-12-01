@@ -8,12 +8,14 @@ Select a saved project, then open **Knowledge → Project memory**. The original
 
 Record requirements, architectural decisions, reusable code patterns, constraints, known issues, completed work, workflows, solutions and lessons. Use a short, stable topic key such as `database` to identify entries about the same decision. Relay flags active records with the same category and topic key when their text differs. Open each record to review the source and revision history. Update a user-authored record, or mark an outdated entry **Stale**. Approval is required again to revise a standing preference.
 
+In Conversations, **Save message to project memory** records one selected message with its project, conversation ID, message ID, original role and source digest. An operator chooses the title and category. Model-context access starts off. Enabling it makes the record eligible for a future conversation in the same project. API clients can use `POST /api/projects/{project}/memory/from-conversation` with the selected `conversation`, `message_id`, UTF-8 `expected_sha256`, `title`, `category` and optional `model_context`.
+
 | Trust shown in Relay | Origin |
 |---|---|
-| Recorded by user | A manually entered project record |
+| Recorded by user | A manually entered project record or a saved user message |
 | Approved by user | A standing preference explicitly approved by an administrator |
 | Observed | An engineering run with recorded verification evidence |
-| Model assumption | A manually labeled assumption awaiting corroboration |
+| Model assumption | A manually labeled assumption or a saved assistant message |
 | Untrusted source | Text extracted from an imported document or managed repository |
 
 Use **Allow use in model context** to make a record eligible for retrieval during conversation and engineering runs. The checkbox starts clear for new manual records and imports. Retrieval excludes stale and conflicting records from model context. A retrieved preference guides text generation within the existing conversation policy. Tool permissions and approvals remain controlled by the application.

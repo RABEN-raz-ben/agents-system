@@ -12,6 +12,20 @@
 - [x] Exercise first-message creation, recovery, switching projects, desktop and mobile navigation and appearance in both languages.
 - [ ] Verify touch and software-keyboard behavior on a physical handset.
 
+## Phase 14 handoff
+
+- [x] Audit the twelve requested outcomes with separate infrastructure, live-provider, model and hardware observations.
+- [x] Connect goal entry, durable conversations, memory provenance, managed project tools, approval workflows and scoped usage to the bilingual console.
+- [x] Prepare private installation, startup, stop, status, diagnostics and recovery procedures.
+- [ ] Commission the physical host and repeat blocked gates against approved model and image identities. Archive all attempts, including failures.
+- [ ] Qualify live provider access and any draft PR write in an explicitly authorized test repository. [Prioritized roadmap](ROADMAP.md) · [Validation backlog](docs/VALIDATION_BACKLOG.md)
+
+## Phase 13 · Controlled improvement
+
+- Retain the temporal-word regression, current rejection and independently authored cohort for future comparisons.
+- Qualify the local-model prompt, model-routing and software-generation gates on a Cloud host with the approved installed models and enforcing OCI resources.
+- Collect an independently held private corpus and measure production-representative task outcomes before any proposal for production adoption.
+
 ## Phase 12 · Reviewed project intelligence
 
 - [x] Exercise immutable skill versions, activation, scoped execution, rollback, discovery and reuse through the API and browser.

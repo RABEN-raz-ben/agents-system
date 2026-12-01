@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "suite": "managed-application",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T12:26:22+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "actual SQLite migration, local HTTP workers, approval, restart and portable release; scripted application design",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_app_schema",
+    "tests.test_app_runtime",
+    "tests.test_app_server",
+    "tests.test_app_package",
+    "tests.test_application_approvals",
+    "tests.test_application_workflow",
+    "tests.test_managed_acceptance"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "managed-application",
+    "--output",
+    "output/validation/managed-application.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "scripted application responses",
+    "live_inference": false
+  },
+  "runtime": {
+    "sqlite": "3.53.1"
+  },
+  "counts": {
+    "run": 44,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 19.766
+}

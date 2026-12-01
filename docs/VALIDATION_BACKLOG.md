@@ -1,8 +1,34 @@
 # Validation backlog for phases 8–14
 
-Start each phase with the gate for the capability being changed. Update the status when its stated observation changes. The [checkpoint](NEXT_ITERATION_STATUS.md) identifies the tested revisions and receipts. The [contract](NEXT_ITERATION_CONTRACT.md) defines the four statuses and evidence handling. Previous results describe the machine, actor and workload that produced them. Several Phase 7 receipts lived in an ignored output directory. The tracked [Phase 7 report](PLATFORM_ACCEPTANCE.md) preserves their conclusions.
+Start each phase with the gate for the capability being changed. Update the status when its stated observation changes. The [checkpoint](NEXT_ITERATION_STATUS.md) identifies the tested revisions and receipts. The [contract](NEXT_ITERATION_CONTRACT.md) defines the capability statuses and evidence handling. Previous results describe the machine, actor and workload that produced them. Several Phase 7 receipts lived in an ignored output directory. The tracked [Phase 7 report](PLATFORM_ACCEPTANCE.md) preserves their conclusions.
+
+## Phase 14 exit gates
+
+| Priority and status | Reproduce and decide |
+|---|---|
+| P0 · BLOCKED · enforcing execution environment | Run the immutable-image OCI gate on an unprivileged rootless broker with delegated cgroup v2 limits. Require positive sandbox jobs and denied privilege/network/path operations. |
+| P0 · BLOCKED · autonomous delivery and inference | Run all installed-model challenges with a pinned local digest and zero external fallback. Retain both CRM turns and all bounded attempts. Require independent app records, authorization, API, browser and repository checks. |
+| P0 · BLOCKED · physical server | Test exact NVIDIA device placement and resource ceilings under load, service recovery after reboot, separate-device access control and recovery from independent storage. Record RPO/RTO against operator targets. |
+| P1 · BLOCKED · live research and remote GitHub writes | Re-run guarded public GETs when DNS/TLS access is available. Use a separate approved disposable test repository for a reviewed branch-based draft write. Reconcile an uncertain result without resending after either branch moves. |
+| P1 · IMPLEMENTED_NOT_VERIFIED · current macOS compatibility | Review the native development instructions against the release. Any future hardware validation needs its own operator authorization. Phase 14 development and testing stayed in Codex Cloud. |
+| P2 · IMPLEMENTED_NOT_VERIFIED · capacity planning | Establish p50/p95 and error budgets per workload on the target. Measure the SQLite single writer, two execution slots and bounded retrieval before changing limits. |
+
+[Acceptance and replay commands](PHASE14_ACCEPTANCE.md) · [Model evaluation](MODEL_EVALUATION.md) · [Physical checks](SERVER_ACCEPTANCE.md)
 
 ## Capability gates
+
+### Phase 13 controlled improvement
+
+| Capability | Status | Scope and next observation |
+|---|---|---|
+| Fitted workflow configuration | FAILED | Visible and original held-out scores improved, but the mandatory temporal-word case regressed. Preserve the veto. |
+| Fitted specialist routing, release and rollback | VERIFIED | Confirm no case losses, exact stage approval, changed routing behavior and restored incumbent bytes. |
+| Outcome collection, schedule, adaptive search, read-only dashboard and verified lessons | VERIFIED | Deterministic project and lab paths, private SQLite, scoped fixture integrations and actual Chromium. |
+| Model-led prompt and routing quality, autonomous software candidate generation | BLOCKED | Requires approved local model identities and enforcing OCI for software evaluation. |
+| Public metadata protocol | VERIFIED | Scoped transport fixtures exercise license, resource, release and platform reporting. Live sources require their own authorization. |
+| Production-representative quality | IMPLEMENTED_NOT_VERIFIED | Evaluate a fresh protected cohort, real tasks and hardware with comparable measurements before proposing any production adoption. |
+
+[Phase 13 guide](GENERAL_IMPROVEMENT.md) · [Results](NEXT_ITERATION_STATUS.md)
 
 ### Phase 12 skills, integrations and project intelligence
 

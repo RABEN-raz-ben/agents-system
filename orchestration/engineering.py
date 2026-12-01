@@ -29,6 +29,8 @@ Return one JSON object with summary, design, steps (1 to 5 strings), browser, so
 Shape example: {"summary":"A local app","design":"HTML with JS","steps":["Build the UI"],
 "browser":{"server":"static","entry":".","path":"/","actions":[{"type":"expect_text","selector":"h1","text":"Title"}]},
 "source_files":["index.html"],"build_outputs":[],"single_file":false}.
+For static sites, the delivered preview has an opaque origin and allows scripts but blocks native form submission.
+Use in-page DOM events such as a button with type="button" and a click handler for interactive controls.
 Make browser verification check an actual required behavior. Its JSON object has server ("static" for
 index.html, "python" for app.py, or "node" for server.js), entry ("." for static, "dist" if appropriate,
 "app.py" or "server.js"), path (usually "/"), and actions. Action objects use type "click", "fill",
@@ -48,7 +50,7 @@ Write complete source text per file, with newline and quote escapes in JSON. Use
 index.html or src/app.js without a leading dot-slash. Do not include any paths outside the
 project, credentials, or binary data. Implement the CURRENT USER REQUIREMENTS and frozen browser
 design, including exact selectors and text. Include every required_source_files entry that is absent
-from the existing workspace in a single response. Make the app responsive. In a static project put index.html
+from the existing workspace in a single response. Handle static forms with a type="button" click handler inside the page because native submission is sandboxed in preview. Make the app responsive. In a static project put index.html
 at the source root and use separate JS/CSS files, no inline JS, no external assets and no network
 requests. For declared build outputs, generate a real npm build script that creates them. Do not
 submit a dist file yourself. For a new Python or Node backend always include the complete server entry

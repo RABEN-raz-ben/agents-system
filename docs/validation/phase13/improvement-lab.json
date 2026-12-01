@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "suite": "improvement-lab",
+  "commit_sha": "9033cda731c91056dbdde93656a6e9486c4bdfed",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T11:54:23+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "actual deterministic planning, specialist routing, SQLite, scoped scheduling and private release staging; scripted model and sandbox transports for software patches and metadata fixtures",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_lab_general",
+    "tests.test_lab_config_experiments",
+    "tests.test_lab_config_release",
+    "tests.test_lab_engineering",
+    "tests.test_lab_research_assessment",
+    "tests.test_lab_observations",
+    "tests.test_lab_model_policy",
+    "tests.test_lab_lessons",
+    "tests.test_lab_handoff",
+    "tests.test_lab_maintenance",
+    "tests.test_lab_reviews",
+    "tests.test_lab_evaluation"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "improvement-lab",
+    "--output",
+    "output/validation/improvement-lab.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "counts": {
+    "run": 60,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 10.669
+}

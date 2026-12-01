@@ -2,8 +2,12 @@
 set -eu
 cd "$(dirname "$0")/.."
 umask 077
-if [ ! -x .venv/bin/python ]; then
+python_bin=.venv/bin/python
+if [ ! -x "$python_bin" ]; then
     python_bin=${PYTHON:-python3.12}
+fi
+"$python_bin" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "Relay requires Python 3.12 or later")'
+if [ ! -x .venv/bin/python ]; then
     "$python_bin" -m venv .venv
 fi
 .venv/bin/python -m pip install --disable-pip-version-check --upgrade -r infrastructure/pip-bootstrap.txt

@@ -99,3 +99,38 @@ class MaintenanceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(source["records"], [])
                 self.assertIsNone(source["changes"])
                 self.assertNotIn("internal details", json.dumps(result))
+
+    async def test_reviewed_tool_project_and_release_metadata_never_fetch_artifacts(self):
+        from automation.lab_intents import RESEARCH_SOURCES
+
+        self.assertEqual(set(MAINTENANCE_SOURCES), RESEARCH_SOURCES)
+        homepage = "https://github.com/astral-sh/ruff"
+        project = {"full_name": "astral-sh/ruff", "html_url": homepage, "private": False, "archived": False,
+                   "license": {"spdx_id": "MIT"}, "language": "Rust", "readme": "SYNTHETIC_PRIVATE"}
+        release = {"tag_name": "0.9.1", "html_url": homepage + "/releases/tag/0.9.1", "draft": False,
+                   "prerelease": False, "body": "SYNTHETIC_PRIVATE", "assets": [
+                       {"name": "ruff-x86_64-unknown-linux-gnu.tar.gz", "state": "uploaded", "size": 4567890,
+                        "browser_download_url": "https://files.example.invalid/private"},
+                       {"name": "unrelated", "size": 42, "state": "uploaded"}]}
+        for key, data in (("github-ruff-project", project), ("github-ruff-release", release)):
+            transport = PublicTransport(data)
+            result = await run_maintenance([key], transport=transport)
+            record, = result["feeds"][0]["records"]
+            self.assertEqual(record["id"], "astral-sh/ruff")
+            self.assertFalse(record["assessment"]["relay_verified"])
+            self.assertIsNone(record["assessment"]["runtime_cpu_seconds"])
+            self.assertNotIn("SYNTHETIC_PRIVATE", json.dumps(result))
+            self.assertNotIn("files.example.invalid", json.dumps(result))
+            self.assertEqual(len(transport.calls), 1)
+            method, url, policy = transport.calls[0]
+            self.assertEqual((method, url, policy["allowed_hosts"]), ("GET", MAINTENANCE_SOURCES[key].url, ("api.github.com",)))
+            self.assertNotIn("Authorization", policy["headers"])
+            if key.endswith("release"):
+                self.assertEqual(record["linux_artifacts"], [{"name": "ruff-x86_64-unknown-linux-gnu.tar.gz", "download_bytes": 4567890}])
+            else:
+                self.assertEqual((record["license_spdx"], record["language"]), ("MIT", "Rust"))
+        for key, bad in (("github-ruff-project", dict(project, private=True)),
+                         ("github-ruff-release", dict(release, html_url="https://example.invalid/wrong")),
+                         ("github-ruff-release", dict(release, prerelease=True))):
+            rejected = await run_maintenance([key], transport=PublicTransport(bad))
+            self.assertEqual(rejected["feeds"][0]["status"], "unavailable")

@@ -22,10 +22,11 @@ from backend.conversations import router as conversations
 from backend.engineering import router as engineering_api
 from backend.extensions import extension_catalog
 from backend.history import router as history
+from backend.project_insights import router as project_insights
 from backend.integrations import router as integrations_api
 from backend.knowledge import router as knowledge
 from backend.project_memory import router as project_memory
-from backend.runtime import InstanceLock
+from backend.runtime import AUTOMATION_RESTORE_HOLD, InstanceLock
 from backend.schemas import Followup, Job, Project
 from backend.skill_service import SkillService
 from backend.skills import router as skill_api
@@ -61,7 +62,10 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     gateway = Gateway.from_env(env)
     socket_path = env.get("RELAY_EXECUTION_SOCKET")
     broker = BrokerClient(socket_path) if socket_path else None
-    automation_disabled = env.get("RELAY_AUTOMATIONS_DISABLED", "0") == "1"
+    automation_setting = env.get("RELAY_AUTOMATIONS_DISABLED", "0")
+    if automation_setting not in {"0", "1"}:
+        raise ValueError("RELAY_AUTOMATIONS_DISABLED must be 0 or 1")
+    automation_disabled = automation_setting == "1"
     lab_path = env.get("RELAY_LAB_OUTBOX")
     review_file = env.get("RELAY_LAB_REVIEW_FILE")
     if review_file and not Path(review_file).is_absolute():
@@ -108,6 +112,15 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                     skills=app.state.skills, integrations=app.state.integrations)
                 app.state.automation_disabled = automation_disabled
                 app.state.automation_store = AutomationStore(store)
+                restore_hold = data / AUTOMATION_RESTORE_HOLD
+                if os.path.lexists(restore_hold):
+                    app.state.automation_store.set_global(False, "restore", utc_now())
+                    restore_hold.unlink()
+                elif app.state.automation_store.global_enabled():
+                    if automation_disabled:
+                        app.state.automation_store.set_global(False, "runtime", utc_now())
+                    elif not app.state.automation_store.has_dispatch_authorization():
+                        app.state.automation_store.set_global(False, "upgrade", utc_now())
                 app.state.automation_webhook_vault = Vault(data / "automation-webhooks")
                 app.state.automation_actions = AutomationActions(
                     store, app.state.integrations, app.state.conversation_runs, gateway, broker, capacity,
@@ -125,8 +138,6 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                     lifetime.push_async_callback(engine.close)
                     await app.state.conversation_runs.start()
                     lifetime.push_async_callback(app.state.conversation_runs.close)
-                    if automation_disabled and app.state.automation_store.global_enabled():
-                        app.state.automation_store.set_global(False, "runtime", utc_now())
                     await app.state.automations.start()
                     lifetime.push_async_callback(app.state.automations.close)
                     yield
@@ -220,24 +231,36 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             "models": gateway.describe(),
             "limits": asdict(limits),
             "execution_strength": {"default": "medium", "caps": STRENGTH_CAPS},
-            "features": {"conversations": True, "skills": True, "engineering": "engineering" in strategies,
+            "features": {"conversations": True, "conversation_memory": request.state.role != "viewer",
+                         "project_insights": request.state.role != "viewer", "skills": True,
+                         "engineering": "engineering" in strategies,
                          "repository": "repository" in strategies, "application": "application" in strategies,
                          "development": "repository" in strategies, "integrations": True,
                          "memory": True, "automations": True, "workspace": True,
-                         "lab_reviews": request.state.role == "admin"},
+                         "lab_reviews": request.state.role == "admin", "lab_dashboard": request.state.role == "admin"},
         }
+
+    def review_snapshot():
+        if not review_file:
+            return None
+        try:
+            return read_reviews(review_file)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, RecursionError):
+            raise HTTPException(503, "Lab review summary unavailable") from None
 
     @app.get("/api/lab/reviews", dependencies=[Depends(administrator)])
     def lab_reviews():
-        if not review_file:
-            return {"configured": False, "items": []}
-        try:
-            items = read_reviews(review_file)["items"]
-        except FileNotFoundError:
-            items = []
-        except (OSError, ValueError, RecursionError):
-            raise HTTPException(503, "Lab review summary unavailable") from None
-        return {"configured": True, "items": items}
+        snapshot = review_snapshot()
+        return {"configured": bool(review_file), "items": snapshot["items"] if snapshot else []}
+
+    @app.get("/api/lab/dashboard", dependencies=[Depends(administrator)])
+    def lab_dashboard():
+        snapshot = review_snapshot()
+        data = {"configured": bool(review_file), "available": snapshot is not None,
+                "version": None, "items": [], "experiments": [], "learnings": [], "studies": []}
+        return JSONResponse({**data, **(snapshot or {})}, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/agents")
     def agents():
@@ -303,6 +326,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     def metrics():
         return snapshot()
 
+    app.include_router(project_insights)
     app.include_router(history)
     app.include_router(knowledge)
     app.include_router(project_memory)

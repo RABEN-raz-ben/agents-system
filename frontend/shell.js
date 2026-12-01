@@ -32,6 +32,7 @@ const paths = {
   automations: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 6v6l4 2",
   integrations: "m8 7 9 9 M9 9l-4 4a4 4 0 0 0 6 6l4-4 M14 8l3-3 M18 12l3-3",
   research: "M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14 M15 15l6 6",
+  laboratory: "M9 3h6 M10 3v6L4 19q-1 2 1 2h14q2 0 1-2L14 9V3 M7 15h10",
   operations: "M2 12h5l3-7 4 14 3-7h5",
   compose:
     "M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6 M16 4l4 4 M9 15l4-1 8-8-3-3-8 8z",
@@ -93,9 +94,9 @@ export function createShell({
     "aria-label": t("Sections", "אזורים"),
   });
   const sections = [
-    [t("Project work", "עבודה בפרויקט"), ["workspace", "tasks", "research", "knowledge"]],
+    [t("Project work", "עבודה בפרויקט"), ["workspace", "tools", "tasks", "research", "knowledge"]],
     [t("Reusable tools", "כלים לשימוש חוזר"), ["recipes", "automations", "skills"]],
-    [t("Management", "ניהול"), ["agents", "integrations", "operations"]],
+    [t("Management", "ניהול"), ["agents", "integrations", "laboratory", "operations"]],
   ];
   for (const [name, ids] of sections) {
     const group = el("div", {class:"tool-group", role:"group", "aria-label":name});

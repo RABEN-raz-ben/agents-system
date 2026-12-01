@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "suite": "browser",
+  "commit_sha": "9033cda731c91056dbdde93656a6e9486c4bdfed",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T11:54:23+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "actual browser, Relay API and private managed app with SQLite, login, CRUD and additive migration; Mock or scripted generation, fixture egress, synthetic wheels and simulated repository/development commands",
+  "command": [
+    "python",
+    "tests/browser/run.py"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "browser",
+    "--output",
+    "output/validation/browser.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "runtime": {
+    "browser": "Chromium",
+    "browser_version": "156.0.8078.79",
+    "playwright_cli": "0.1.25"
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 151.997
+}

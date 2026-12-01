@@ -36,6 +36,10 @@ class Gateway:
     def from_env(cls, env=None, *, transport=None):
         return cls(Settings.from_env(env), transport=transport)
 
+    @property
+    def uses_injected_transport(self):
+        return self._transport is not None
+
     def describe(self):
         cfg = self.settings
         endpoint = urlsplit(cfg.external_url)

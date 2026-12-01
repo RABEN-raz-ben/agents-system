@@ -53,7 +53,7 @@ def main():
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
-    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
+    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills", "platform", "laboratory"), default="all",
                         help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
@@ -119,6 +119,8 @@ def main():
             + f", integration_transport=IntegrationTransport(Path({str(transport_log)!r}), {rotated_secret!r}))\n"
             + "def streaming():\n    from tests.browser.streaming_fixture import create_streaming_fixture\n"
             + f"    return create_streaming_fixture({settings!r})\n"
+            + "def platform():\n    from tests.browser.platform_fixture import create_platform_fixture\n"
+            + f"    return create_platform_fixture({settings!r})\n"
             + "def repository():\n    from tests.browser.repository_fixture import create_repository_fixture\n"
             + f"    return create_repository_fixture({settings!r})\n"
             + "def development():\n    from tests.browser.development_fixture import create_development_fixture\n"
@@ -157,7 +159,7 @@ def main():
                 process.wait(timeout=10)
                 raise
 
-        server = start_server("streaming" if args.flow == "chat-streaming" else args.flow if args.flow in {"repository", "development", "application"} else "app")
+        server = start_server("streaming" if args.flow == "chat-streaming" else args.flow if args.flow in {"repository", "development", "application", "platform"} else "app")
         session = "relay-" + secrets.token_hex(5)
 
         def redact(message):
@@ -220,6 +222,12 @@ def main():
             print("Chrome E2E passed: reviewed schedules, conditional checkpoints, notifications, per-workflow "
                   "and global controls, signed webhook deduplication, unattended timer, lab schedule review, "
                   "and Hebrew/English mobile.")
+
+        def verify_platform():
+            verify_flow("platform.js", "RELAY_PLATFORM_BROWSER_PASS", FIXTURE_OPERATOR_KEY=operator, FIXTURE_VIEWER_KEY=viewer)
+            print("Chrome E2E passed: scoped project goal launch and recovery, saved conversation memory, measured "
+                  "usage, broker source browsing and ZIP, scripted terminal receipt, viewer boundaries, "
+                  "English and Hebrew on desktop and mobile (Mock model).")
 
         def verify_workspace():
             verify_flow(
@@ -339,6 +347,53 @@ def main():
                   "safe code rendering from a fixture answer, themes, multiline draft "
                   "and first-send recovery (real API, injected 503 and Mock inference).")
 
+        def verify_laboratory():
+            if str(ROOT) not in sys.path:
+                sys.path.insert(0, str(ROOT))
+            from tests.browser.laboratory_fixture import export_fixture
+
+            route = "/api/lab/dashboard"
+            with httpx.Client(base_url=url, trust_env=False) as public:
+                if public.get(route).status_code != 401:
+                    raise RuntimeError("Dashboard served an unauthenticated request")
+            with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
+                old = client.get(route).raise_for_status().json()
+                if old["version"] != 1 or not old["items"] or old["experiments"]:
+                    raise RuntimeError("Legacy review projection changed")
+                fixture = export_fixture(root / "private-lab", lab_reviews, child_env)
+                verify_flow("laboratory.js", "RELAY_LAB_DASHBOARD_BROWSER_PASS", FIXTURE_LAB_RUNS=fixture,
+                            FIXTURE_ADMIN_KEY=key, FIXTURE_OPERATOR_KEY=operator, FIXTURE_VIEWER_KEY=viewer)
+                if client.post(route, json={}).status_code != 405:
+                    raise RuntimeError("Dashboard accepted a write method")
+                original = lab_reviews.read_bytes()
+                try:
+                    extra_field = json.loads(original)
+                    extra_field["experiments"][0]["private_inputs"] = "private"
+                    wrong_count = json.loads(original)
+                    wrong_count["learnings"][0]["qualified"] += 1
+                    wrong_source = json.loads(original)
+                    wrong_source["studies"][0]["evidence"] = "unreviewed-path"
+                    for invalid in (extra_field, wrong_count, wrong_source):
+                        lab_reviews.write_text(json.dumps(invalid))
+                        if client.get(route).status_code != 503:
+                            raise RuntimeError("Dashboard accepted a malformed experiment or inconsistent learning count")
+                finally:
+                    lab_reviews.write_bytes(original)
+                if client.get(route).raise_for_status().json()["version"] != 3:
+                    raise RuntimeError("Dashboard did not recover after a corrected export")
+                previous = json.loads(original)
+                previous.pop("studies")
+                previous["version"] = 2
+                try:
+                    lab_reviews.write_text(json.dumps(previous))
+                    earlier = client.get(route).raise_for_status().json()
+                    if earlier["version"] != 2 or earlier["studies"] or not earlier["experiments"]:
+                        raise RuntimeError("V2 dashboard compatibility failed")
+                finally:
+                    lab_reviews.write_bytes(original)
+            print("Browser E2E passed: read-only lab review dashboard, actual local planning and routing trials, "
+                  "controlled failure and regression fixtures, learning history, permissions, and Hebrew mobile.")
+
         try:
             open_chrome()
             if args.flow == "chat-streaming":
@@ -358,6 +413,12 @@ def main():
                 return
             if args.flow == "appearance":
                 verify_flow("appearance.js", "RELAY_APPEARANCE_PASS", FIXTURE_ROLE_KEY=key)
+                return
+            if args.flow == "platform":
+                verify_platform()
+                return
+            if args.flow == "laboratory":
+                verify_laboratory()
                 return
             if args.flow == "skills":
                 verify_skills()
@@ -437,6 +498,10 @@ def main():
             if calls != [
                 ("example.com", "/health"), ("en.wikipedia.org", "/w/api.php"),
                 ("en.wikipedia.org", "/wiki/Relay_fixture"),
+                ("api.github.com", "/repos/relay-fixture/samples/issues/8"),
+                ("api.github.com", "/repos/relay-fixture/samples/branches/main"),
+                ("api.github.com", "/repos/relay-fixture/samples/branches/relay%2Fsample"),
+                ("api.github.com", "/repos/relay-fixture/samples/compare/" + "1a" * 20 + "..." + "2b" * 20),
             ]:
                 raise RuntimeError("Denied or unexpected calls reached the fixture transport")
             print("Chrome E2E passed: project integration lifecycle, credential rotation and redaction, role boundaries, "
@@ -468,6 +533,8 @@ def main():
             verify_workspace()
             if args.flow == "dashboards":
                 return
+            open_chrome(fresh=True, factory_name="platform")
+            verify_platform()
             open_chrome(fresh=True, factory_name="repository")
             verify_repository()
             open_chrome(fresh=True, factory_name="development")
@@ -476,6 +543,8 @@ def main():
             verify_application()
             open_chrome(fresh=True)
             verify_skills()
+            open_chrome(fresh=True)
+            verify_laboratory()
         finally:
             try:
                 close_chrome()

@@ -135,6 +135,24 @@ class _ProviderTransport:
 
 
 class BuiltinProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_comparison_binds_both_commits_and_returns_only_bounded_change_counts(self):
+        provider = build_provider("github", {"repository": "owner/demo"})
+        base, head = "ab" * 20, "de" * 20
+        args = {"base": base, "head": head}
+        row = {"filename": "src/totals.py", "additions": 3, "deletions": 2, "patch": "private source fragment"}
+        packet = {"status": "ahead", "ahead_by": 1, "commits": [{"sha": head}],
+                  "base_commit": {"sha": base}, "merge_base_commit": {"sha": base}, "files": [row]}
+        async def compare(payload):
+            transport = _ProviderTransport((200, "application/json", payload))
+            return await provider.invoke("compare.inspect", args, transport=transport)
+        self.assertEqual(await compare(packet), {**args, "files": [{"path": "src/totals.py", "additions": 3, "deletions": 2}]})
+        for change in ({"status": "diverged"}, {"ahead_by": True}, {"ahead_by": 2}, {"base_commit": {"sha": head}},
+                       {"merge_base_commit": {"sha": head}}, {"commits": [{"sha": base}]}, {"commits": []},
+                       {"files": []}, {"files": [row] * 11}, {"files": [row, row]},
+                       {"files": [dict(row, filename=".env")]}, {"files": [dict(row, deletions=True)]}):
+            with self.subTest(change=list(change)), self.assertRaises(IntegrationError):
+                await compare({**packet, **change})
+
     async def test_wikimedia_scope_extraction_and_source_provenance(self):
         provider = build_provider("web", {"search_provider": "wikimedia", "allowed_hosts": ["en.wikipedia.org"]})
         page = b"""<html><head><title>Example &amp; proofs</title></head>

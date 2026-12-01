@@ -16,7 +16,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from backend.runtime import InstanceLock
+from backend.runtime import InstanceLock, mark_restored_state
 from memory.store import Store, check_schema
 
 DATABASE = "workbench.sqlite3"
@@ -87,7 +87,7 @@ def _publish(source, destination):
         _sync_directory(destination.parent)
 
 
-def _file(parent, name, target=None):
+def _file(parent, name, target=None, *, keep_executable=False):
     """Hash and optionally copy a regular file through its already-open parent descriptor."""
     digest = hashlib.sha256()
     with _read_member(parent, name) as (src, before):
@@ -102,6 +102,8 @@ def _file(parent, name, target=None):
                 if sink is not None:
                     sink.write(block)
             if sink is not None:
+                if keep_executable and before.st_mode & stat.S_IXUSR:
+                    os.fchmod(sink.fileno(), 0o700)
                 sink.flush()
                 os.fsync(sink.fileno())
         finally:
@@ -110,10 +112,13 @@ def _file(parent, name, target=None):
         after = os.fstat(src.fileno())
         if total != before.st_size or after.st_ctime_ns != before.st_ctime_ns:
             raise ValueError("File changed during snapshot")
-    return {"bytes": total, "sha256": digest.hexdigest()}
+    result = {"bytes": total, "sha256": digest.hexdigest()}
+    if keep_executable:
+        result["executable"] = bool(before.st_mode & stat.S_IXUSR)
+    return result
 
 
-def _workspace(source, target=None):
+def _workspace(source, target=None, *, keep_executable=False):
     files, directories = {}, []
     if target is not None:
         target.mkdir(0o700)
@@ -138,7 +143,7 @@ def _workspace(source, target=None):
                         os.close(child)
                 else:
                     _regular(info)
-                    files[relative.as_posix()] = _file(fd, entry.name, location)
+                    files[relative.as_posix()] = _file(fd, entry.name, location, keep_executable=keep_executable)
                 if len(files) + len(directories) > 100_000:
                     raise ValueError("Workspace exceeds 100,000 snapshot entries")
         if os.fstat(fd).st_mtime_ns != stamp:
@@ -196,44 +201,54 @@ def verify(archive):
     return _inspect(archive)
 
 
+def _validate_source(root):
+    # Never open a linked DB sidecar or instance lock under SQLite or flock.
+    for name in [DATABASE, ".instance.lock", DATABASE+"-wal", DATABASE+"-shm", DATABASE+"-journal"]:
+        path = root / name
+        if name == DATABASE or os.path.lexists(path):
+            _regular(path.lstat())
+
+
+def _backup_locked(root, staged, *, allow_missing_workspace=False):
+    Store.restore(root / DATABASE, staged / DATABASE)
+    with closing(sqlite3.connect(staged / DATABASE)) as db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+    workspace = root / "workspace"
+    if allow_missing_workspace and not os.path.lexists(workspace):
+        # A native owner CLI can create its audit database before any app workspace.
+        (staged / "workspace").mkdir(0o700)
+        _sync_directory(staged / "workspace")
+        inventory = {"files": {}, "directories": []}
+    else:
+        inventory = _workspace(workspace, staged / "workspace")
+    fd = os.open(staged, DIR)
+    try:
+        snapshot = {"format": 1, "schema": version, "database": _file(fd, DATABASE),
+                    "workspace": inventory}
+    finally:
+        os.close(fd)
+    with os.fdopen(os.open(staged / MANIFEST, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
+        json.dump(snapshot, out, sort_keys=True, separators=(",", ":"))
+        out.write("\n")
+        out.flush()
+        os.fsync(out.fileno())
+    _inspect(staged)
+    return snapshot
+
+
 def backup(data_dir, archive, *, allow_missing_workspace=False):
     root = Path(data_dir)
     with _publish(root, archive) as staged:
-        # Never open a linked DB sidecar or instance lock under SQLite or flock.
-        for name in [DATABASE, ".instance.lock", DATABASE+"-wal", DATABASE+"-shm", DATABASE+"-journal"]:
-            path = root / name
-            if name == DATABASE or os.path.lexists(path):
-                _regular(path.lstat())
+        _validate_source(root)
         with InstanceLock(root):
-            Store.restore(root / DATABASE, staged / DATABASE)
-            with closing(sqlite3.connect(staged / DATABASE)) as db:
-                version = db.execute("PRAGMA user_version").fetchone()[0]
-            workspace = root / "workspace"
-            if allow_missing_workspace and not os.path.lexists(workspace):
-                # A native owner CLI can create its audit database before any app workspace.
-                (staged / "workspace").mkdir(0o700)
-                _sync_directory(staged / "workspace")
-                inventory = {"files": {}, "directories": []}
-            else:
-                inventory = _workspace(workspace, staged / "workspace")
-            fd = os.open(staged, DIR)
-            try:
-                snapshot = {"format": 1, "schema": version, "database": _file(fd, DATABASE),
-                            "workspace": inventory}
-            finally:
-                os.close(fd)
-        with os.fdopen(os.open(staged / MANIFEST, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
-            json.dump(snapshot, out, sort_keys=True, separators=(",", ":"))
-            out.write("\n")
-            out.flush()
-            os.fsync(out.fileno())
-        _inspect(staged)
+            snapshot = _backup_locked(root, staged, allow_missing_workspace=allow_missing_workspace)
     return snapshot
 
 
 def restore(archive, destination):
     with _publish(archive, destination) as staged:
         snapshot = _inspect(archive, staged)
+        mark_restored_state(staged)
     return snapshot
 
 

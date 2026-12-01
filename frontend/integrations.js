@@ -193,6 +193,37 @@ function invokeForm(entries, invoke, browser) {
   review);
 }
 
+function pullRequestForm(profile, approvals, prepare) {
+  const records = approvals.filter((item) => item.integration === profile.id && item.revision === profile.revision
+    && item.status === "completed" && item.effect === "read" && item.result);
+  const options = (cap, predicate, label) => records.filter((item) => item.capability === cap && predicate(item.result))
+    .map((item) => el("option", { value: item.id }, label(item.result)));
+  const baseBranch = profile.config.base_branch || "main";
+  const branchLabel = (branch) => branch.name + " · " + branch.sha.slice(0, 12);
+  const issue = el("select", { required: true }, options("issue.inspect", (v) => v.state === "open", (v) => "#" + v.number + " " + v.title));
+  const base = el("select", { required: true }, options("branch.inspect", (v) => v.name === baseBranch, branchLabel));
+  const head = el("select", { required: true }, options("branch.inspect", (v) => v.name.startsWith("relay/"), branchLabel));
+  const comparison = el("select", { required: true });
+  const submitDraft = submit("Prepare draft for review", "הכנת טיוטה לבדיקה");
+  function matchBranches() {
+    const source = (control) => records.find((item) => item.id === control.value)?.result.sha;
+    comparison.replaceChildren(...options("compare.inspect", (v) => v.base === source(base) && v.head === source(head),
+      (v) => v.base.slice(0, 12) + " → " + v.head.slice(0, 12) + " · " + v.files.length + " " + t("files", "קבצים")));
+    submitDraft.disabled = !issue.value || !comparison.value;
+  }
+  base.onchange = head.onchange = matchBranches;
+  matchBranches();
+  return el("details", { class: "integration-details" },
+    el("summary", {}, t("Prepare a draft pull request", "הכנת בקשת משיכה כטיוטה") + " · " + profile.config.repository),
+    el("form", { class: "form", onsubmit: guarded(submitDraft, () => prepare({
+      integration: profile.id, issue: issue.value, base: base.value, head: head.value, comparison: comparison.value,
+    })) },
+    muted("Use completed issue, branch and comparison reads from this integration. An administrator reviews the exact draft before sending.",
+      "יש לבחור קריאות שהושלמו עבור סוגיה, ענפים והשוואה באינטגרציה זו. מנהל יבדוק את הטיוטה לפני שליחתה."),
+    field(t("Open issue", "סוגיה פתוחה"), issue), field(t("Base branch", "ענף בסיס"), base),
+    field(t("Feature branch", "ענף פיתוח"), head), field(t("Commit comparison", "השוואת גרסאות"), comparison), submitDraft));
+}
+
 export function integrationsPage(view, { project, session, openConversations }) {
   if (session.role === "viewer") {
     view.append(muted("Integrations require an operator or administrator key.", "לאינטגרציות נדרש מפתח מפעיל או מנהל."));
@@ -202,13 +233,15 @@ export function integrationsPage(view, { project, session, openConversations }) 
   const isAdmin = session.role === "admin";
   const configuration = el("div", { class: "stack" });
   const capabilities = el("div", {});
+  const drafts = el("div", {});
+  let profiles = [];
   const inbox = el("div", { "aria-live": "polite" });
   const refresh = button(t("Refresh approvals", "רענון אישורים"), null);
   refresh.onclick = guarded(refresh, async () => renderApprovals((await request()).approvals));
   view.append(el("div", { class: "integration-layout" },
     el("div", { class: "stack" },
       panel(t("Approval inbox", "תיבת אישורים"), refresh, inbox),
-      panel(t("Available capabilities", "יכולות זמינות"), capabilities),
+      panel(t("Available capabilities", "יכולות זמינות"), capabilities, drafts),
     ),
     panel(t("Project integrations", "אינטגרציות בפרויקט"), configuration),
   ));
@@ -220,15 +253,20 @@ export function integrationsPage(view, { project, session, openConversations }) 
     await load();
     notify(t("Integration updated", "האינטגרציה עודכנה"));
   }
-  async function decide(id, approve) {
+  async function decide(id, approve, acknowledgeBranchRace) {
     try {
-      await request("/approvals" + route(id) + "/decision", "POST", { approve });
+      const decision = acknowledgeBranchRace ? { approve, acknowledge_branch_race: true } : { approve };
+      await request("/approvals" + route(id) + "/decision", "POST", decision);
     } finally {
       if (!signal.aborted) renderApprovals((await request()).approvals, id);
     }
   }
   function renderApprovals(approvals, current) {
     if (signal.aborted) return;
+    drafts.replaceChildren(...profiles.map((profile) => pullRequestForm(profile, approvals, async (args) => {
+      const entry = await request("/prepare-pull-request", "POST", args);
+      renderApprovals((await request()).approvals, entry.id);
+    })));
     const opened = new Set([...inbox.querySelectorAll("details[open]")].map((entry) => entry.dataset.approval));
     if (current) opened.add(current);
     inbox.replaceChildren(...approvals.map((entry) => approvalCard(
@@ -244,6 +282,8 @@ export function integrationsPage(view, { project, session, openConversations }) 
   async function load() {
     const data = await request();
     if (signal.aborted) return;
+    profiles = data.integrations.filter((item) => item.kind === "github" && item.enabled && item.config.write
+      && item.capabilities.some((cap) => cap.name === "compare.inspect"));
     const installations = data.integrations.map((item) => integrationCard(item, isAdmin, change));
     configuration.replaceChildren(
       ...(isAdmin ? [installForm(data.providers, (value) => change("", "POST", value))] : []),

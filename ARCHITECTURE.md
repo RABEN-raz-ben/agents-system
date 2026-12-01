@@ -1,5 +1,13 @@
 # Architecture
 
+## Phase 14 integration boundaries
+
+The workspace calls the project conversation API with an operator-authored goal. A small bilingual recognizer can route explicit delivery requests into an existing engineering, managed application or repository strategy. The API checks the broker's advertised project capability before dispatch. Conversation admission, budget accounting, staged adoption and administrator approvals still apply. The ordinary planner handles other goals, including requests to explain how to build something. Explicit mode selection remains available.
+
+The project dashboard reads count and usage columns from SQLite. It samples the latest 24 task rows and 24 runs across the newest 24 project threads. Missing historical measures remain unavailable. The endpoint requires operator or administrator and returns neither prompts nor results. A saved message enters durable project knowledge by operator action. Each record binds to the source project, conversation and message and has its own context opt-in. PR preparation derives a pending draft from approved, project-bound issue, branch and comparison receipts. The ordinary integration decision controls any dispatch.
+
+The native restore procedure treats the workbench and broker roots as a single stopped generation. The broker has its own lifetime lease. Recovered automation state requires an explicit administrator decision before dispatch, including when an old source database had scheduling enabled. The separate lab owner controls its ledger, evaluation inputs and private release stage. [Recovery boundaries](BACKUP_AND_RECOVERY.md) · [Security review](SECURITY.md) · [Capability evidence](docs/PHASE14_ACCEPTANCE.md)
+
 A single ASGI process owns admission and execution capacity for both the conversation scheduler and the existing task engine. The same-origin console reaches both through the same authorization layer. The runtime constructs a bounded graph from registered roles and stores results and events in SQLite. The registry validates and executes named capabilities using grants from trusted application code.
 
 The validation harness sits outside the serving process. It runs bounded suites against disposable state. Compose recovery, broker isolation, interactive browser behavior and installed-model quality have individual evidence gates. SQLite write serialization, process-local admission, bounded retrieval and the broker's two execution slots constrain scaling. The backlog ties each boundary to a workload and measurement. [Validation backlog](docs/VALIDATION_BACKLOG.md)
@@ -158,6 +166,10 @@ The FastAPI lifespan owns the scheduler under the existing single-instance lock.
 The reviewed definition is immutable. The app maps its sequential steps to a host-owned capability registry and persists the exact scope digest. Conditions compare one top-level field from a prior receipt. Each step starts durably before external work and commits its bounded receipt before a dependent step. Replays and automatic retries apply only to eligible local operations. An unknown outcome pauses the schedule and records an actionable alert. A saved conversation step is pinned to the plan and attempt count and receives a reduced token and time envelope.
 
 The out-of-process broker and model gateway retain their own boundaries. The global kill switch persists in SQLite and cancels active work. It can also be forced off on a restore target. Notifications live in the same database and work independently of an open browser. [Operator guide](docs/AUTOMATIONS.md)
+
+## General improvement cycle
+
+A reviewed scheduler handoff carries a bounded, text-free window of project outcomes. The independent lab records triage, repeats visible failures, searches a typed planning parameter space, then sends candidate configurations to a separate trusted grader. A single CPU and wall allowance bounds both child processes. Frozen same-input comparisons and host-owned controls determine eligibility. Versioned releases and the recovery archive live under a private lab stage. The administrator dashboard receives a read-only projection. [Interfaces and measurements](docs/GENERAL_IMPROVEMENT.md)
 
 ## Controlled improvement laboratory
 

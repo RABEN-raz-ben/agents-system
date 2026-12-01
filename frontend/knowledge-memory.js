@@ -30,6 +30,7 @@ const STATUS = {
   stale: ["Stale", "לא עדכני"],
 };
 const SOURCE = {
+  conversation: ["Saved conversation message", "הודעה שנשמרה משיחה"],
   manual: ["Manual entry", "רשומה ידנית"],
   upload: ["Uploaded file", "קובץ שהועלה"],
   repository: ["Managed repository", "מאגר מנוהל"],

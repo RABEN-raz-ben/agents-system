@@ -1,4 +1,5 @@
 import { api, badge, safe, t } from "./app.js";
+import { goalComposer, projectPicker } from "./workspace-goal.js";
 import { actions, button, el, facts, panel } from "./dom.js";
 
 const route = encodeURIComponent;
@@ -87,7 +88,7 @@ function inbox(fileApprovals, integration, hasIntegrations, choose) {
       ...(hasIntegrations ? [[t("Integration requests", "בקשות אינטגרציה"), pending(integration?.approvals) ?? "—"]] : []),
     ]),
     actions(
-      button(t("Review file approvals", "בדיקת אישורי קבצים"), () => choose("operations")),
+      button(t("Review file approvals", "בדיקת אישורי קבצים"), () => choose("operations", "approvals")),
       hasIntegrations ? button(t("Review integration approvals", "בדיקת אישורי אינטגרציה"), () => choose("integrations")) : null,
     ),
   ];
@@ -130,7 +131,28 @@ function improvementReviews(record) {
       "בדיקת תוצרי המעבדה ותיעוד החלטות מתבצעים בכלי המעבדה במחשב המארח.")];
 }
 
-export function workspacePage(view, { session, project, choose }) {
+function insightsPanel(info) {
+  if (!info) return [unavailable()];
+  const samples = [[t("Tasks", "משימות"), info.tasks], [t("Conversation runs", "הרצות בשיחות"), info.conversation_runs]];
+  return [
+    mute(`Up to ${info.sample_limit} recent runs per source, including runs from ${info.threads_sampled} sampled conversations.`,
+      `עד ${info.sample_limit} הרצות אחרונות מכל מקור, כולל הרצות מתוך ${info.threads_sampled} שיחות שנדגמו.`),
+    ...samples.map(([title, row]) => el("details", {},
+      el("summary", {}, title, " · ", number(row.sampled)), facts([
+        [t("Completed", "הושלמו"), row.completed], [t("Failed", "נכשלו"), row.failed],
+        [t("Interrupted", "נקטעו"), row.interrupted], [t("Cancelled", "בוטלו"), row.cancelled],
+        [t("Active", "פעילות"), row.active], [t("Runs with recorded usage", "הרצות עם נתוני שימוש"), row.usage_records],
+        [t("Recorded tokens", "טוקנים שתועדו"), row.total_tokens == null ? "—" : number(row.total_tokens)],
+        [t("Runs with reported cost", "הרצות עם דיווח עלות"), row.cost_records],
+        [t("Reported cost (USD)", "עלות מדווחת בדולר"), row.cost_usd == null ? "—" : row.cost_usd],
+        [t("Calls with uncertain outcome", "קריאות שתוצאתן אינה ודאית"), row.uncertain_calls],
+        [t("Runs with recorded duration", "הרצות עם משך מתועד"), row.elapsed_records],
+        [t("Median recorded duration", "חציון משך ההרצות המתועדות"), row.median_elapsed_ms == null ? "—" : number(row.median_elapsed_ms) + " ms"],
+      ]))),
+  ];
+}
+
+export function workspacePage(view, { session, project, choose, chooseProject, draft }) {
   const lifecycle = new AbortController();
   const signal = lifecycle.signal;
   const canWrite = session.role !== "viewer";
@@ -138,12 +160,16 @@ export function workspacePage(view, { session, project, choose }) {
   const canConverse = has("conversations");
   const canIntegrate = has("integrations");
   const canSchedule = has("automations");
+  const canMeasure = has("project_insights");
   const canReview = session.role === "admin" && session.features?.lab_reviews;
   const base = "projects/" + route(project);
   const get = async (path) => path ? api(path, "GET", undefined, signal).catch(() => null) : null;
   const label = el("h2", { dir: "auto", "data-workspace-project": project }, project);
   const part = () => el("div", {}, waiting());
   const health = part(), work = part(), review = part(), automation = part(), lab = part();
+  const insight = part(), goal = el("div", {});
+  const picker = canConverse ? projectPicker(project, chooseProject, choose, signal) : null;
+  const goalForm = canConverse ? goalComposer(project, session.features, draft, choose, signal) : null;
   let pending = false;
   const refresh = button(t("Refresh workspace", "רענון סביבת העבודה"), safe(async () => {
     if (pending) return;
@@ -151,10 +177,14 @@ export function workspacePage(view, { session, project, choose }) {
     refresh.disabled = true;
     grid.setAttribute("aria-busy", "true");
     try {
-      const selectedProject = get(canConverse && "projects").then((items) => {
-        if (!items) return { record: null, known: null };
-        const record = items.find((item) => item.id === project);
-        return { record, known: Boolean(record) || items.length >= 100 };
+      const selectedProject = picker ? picker.selection() : Promise.resolve({ record: null, known: null });
+      selectedProject.then(selection => {
+        if (signal.aborted) return;
+        label.textContent = selection.record?.title || project;
+        if (canConverse && selection.known && goal.firstChild !== goalForm) show(goal, [goalForm]);
+        if (canConverse && !selection.known) show(goal, [selection.known === false
+          ? mute("Save this project in Conversations to start a goal.", "כדי להתחיל משימה יש לשמור את הפרויקט בשיחות.")
+          : unavailable()]);
       });
       const scoped = (path) => selectedProject.then(({ known }) => known ? get(base + path) : null);
       const healthData = Promise.all([get("readiness"), get("metrics")]);
@@ -167,35 +197,43 @@ export function workspacePage(view, { session, project, choose }) {
       const integrationData = canIntegrate && scoped("/integrations");
       const scheduleData = canSchedule && scoped("/automations");
       const labData = get(canReview && "lab/reviews");
-      const [selection, [ready, metrics], [tasks, conversations], files, integrations, scheduled, proposals] = await Promise.all([
-        selectedProject, healthData, workData, fileData, integrationData, scheduleData, labData,
+      const [selection, [ready, metrics], [tasks, conversations], files, integrations, scheduled, proposals, measurements] = await Promise.all([
+        selectedProject, healthData, workData, fileData, integrationData, scheduleData, labData, canMeasure && scoped("/insights"),
       ]);
       if (signal.aborted) return;
-      label.textContent = selection.record?.title || project;
+      if (canMeasure) show(insight, insightsPanel(measurements));
       show(health, healthBox(ready, metrics, session));
       show(work, recentWork(tasks, conversations, canConverse, choose));
       if (canWrite) show(review, inbox(files, integrations, canIntegrate, choose));
       if (canSchedule) show(automation, schedules(scheduled, choose, selection.known));
-      if (canReview) show(lab, improvementReviews(proposals));
+      if (canReview) show(lab, [...improvementReviews(proposals),session.features?.lab_dashboard
+        ? button(t("Open laboratory dashboard","פתיחת לוח המעבדה"),()=>choose("laboratory")) : null]);
     } finally {
       pending = false;
       refresh.disabled = false;
       grid.removeAttribute("aria-busy");
     }
   }));
-  const open = (name, en, he) => button(t(en, he), () => choose(name));
+  const open = (name, en, he, target) => button(t(en, he), () => choose(name, target));
   const grid = el("div", { class: "workspace-grid" },
     canWrite ? panel(t("Approval inbox", "תיבת אישורים"), review) : null,
     panel(t("Recent project work", "פעילות אחרונה בפרויקט"), work),
+    canMeasure ? panel(t("Project analytics", "ניתוח פעילות הפרויקט"), insight) : null,
     canSchedule ? panel(t("Scheduled work", "עבודה מתוזמנת"), automation) : null,
     canReview ? panel(t("Improvement reviews", "בדיקת הצעות שיפור"), lab) : null,
     panel(t("Runtime health", "זמינות המערכת"), health));
   const intro = el("section", { class: "panel workspace-intro" },
-    el("div", { class: "workspace-heading" }, label, refresh));
+    el("div", { class: "workspace-heading" }, label, refresh), picker?.node, goal);
   const shortcuts = el("nav", { class: "actions workspace-shortcuts", "aria-label": t("Workspace shortcuts", "קיצורי דרך בסביבת העבודה") },
       canConverse ? open("conversations", "Open conversations", "פתיחת שיחות") : null,
       open("tasks", "Open task desk", "פתיחת שולחן המשימות"),
       canWrite ? open("knowledge", "Open project knowledge", "פתיחת מאגר הידע בפרויקט") : null,
+      has("engineering") ? open("tools", "Browse source files", "עיון בקובצי המקור", "source") : null,
+      has("engineering") ? open("tools", "Open sandbox terminal", "פתיחת מסוף הסביבה המבודדת", "terminal") : null,
+      has("engineering") ? open("tools", "Export source artifacts", "ייצוא תוצרי קוד המקור", "artifacts") : null,
+      has("application") ? open("tools", "Manage application previews", "ניהול תצוגות היישום", "preview") : null,
+      has("skills") ? open("skills", "Find reviewed skills", "חיפוש מיומנויות מאושרות") : null,
+      open("operations", "Inspect model settings", "בדיקת הגדרות המודל", "models"),
       canIntegrate ? open("research", "Start research", "התחלת מחקר") : null,
       open("operations", "Open runtime controls", "פתיחת בקרות תפעול"));
   view.append(el("div", { class: "workspace-home" }, intro, grid, shortcuts));

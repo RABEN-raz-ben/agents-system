@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "cases": [
+    {"id":"v-w01","family":"workflow","goal":"List the findings, then draft a report from them.","expected":"workflow"},
+    {"id":"v-w02","family":"workflow","goal":"חשב את הסכום, ואז בדוק את התוצאה מול הרשימה.","expected":"workflow"},
+    {"id":"v-w03","family":"workflow","goal":"Read the draft, then annotate it.","expected":"workflow"},
+    {"id":"v-w04","family":"workflow","goal":"What was the result then?","expected":"direct"},
+    {"id":"v-w05","family":"workflow","goal":"Define a directed graph.","expected":"direct"},
+    {"id":"v-w06","family":"workflow","goal":"Read the project documents.","expected":"specialist"},
+    {"id":"v-w07","family":"workflow","goal":"Prepare three independent estimates.\n- Summarize records\n- Count samples\n- Assess uncertainty","expected":"multi_agent"},
+    {"id":"v-r01","family":"routing","goal":"Calculate the median response time for the observers.","expected":"data_analyst"},
+    {"id":"v-r02","family":"routing","goal":"Plan a backup for a folder of codebooks.","expected":"devops"},
+    {"id":"v-r03","family":"routing","goal":"Assess privacy requirements for a barcode label.","expected":"security_reviewer"},
+    {"id":"v-r04","family":"routing","goal":"Investigate the source and compare the findings.","expected":"research"},
+    {"id":"v-r05","family":"routing","goal":"Implement a python function to index letters.","expected":"software_engineer"},
+    {"id":"v-r06","family":"routing","goal":"Calculate statistics for the dataset.","expected":"data_analyst"},
+    {"id":"v-r07","family":"routing","goal":"Propose an automation schedule.","expected":"automation"}
+  ]
+}

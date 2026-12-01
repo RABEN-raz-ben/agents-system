@@ -102,6 +102,7 @@ class BenchmarkTest(unittest.IsolatedAsyncioTestCase):
         report = await benchmark(gateway, "tasks", (2,), 1, 2)
         row = report["levels"][0]
         self.assertTrue(report["simulated"])
+        self.assertEqual(report["evidence_class"], "mock")
         self.assertEqual(row["completed"], 4)
         self.assertEqual([r["calls"] for r in row["cases"]], [4] * 4)
         self.assertEqual(row["cost_usd"], 0)
@@ -134,9 +135,22 @@ class BenchmarkTest(unittest.IsolatedAsyncioTestCase):
                                    transport=httpx.MockTransport(fixture))
         report = await benchmark(gateway, "model", (1,), 1, 2)
         row = report["levels"][0]
+        self.assertEqual(report["evidence_class"], "transport_fixture")
         self.assertEqual(row["completed"], 3)
         self.assertEqual(row["quality_exact"], 2)
         self.assertEqual(row["quality_total"], 4)
         self.assertEqual(row["cases"][-1]["uncertain_calls"], 1)
         self.assertEqual(row["cases"][-1]["status"], "failed")
         self.assertEqual(row["completed_output_tokens"], 6)
+
+    async def test_cli_local_model_requires_matching_response_identity(self):
+        settings = make_gateway("local", "unit", "http://127.0.0.1/v1", 2, env={}).settings
+        for identity, completed in [({}, 0), ({"model": "another"}, 0), ({"model": "unit"}, 4)]:
+            def fixture(request):
+                return httpx.Response(200, json={**identity, "choices": [{"message": {"content": "91"}}],
+                                                 "usage": {"prompt_tokens": 12, "completion_tokens": 2}})
+            with self.subTest(identity=identity):
+                gateway = Gateway(settings, transport=httpx.MockTransport(fixture))
+                report = await benchmark(gateway, "model", (1,), 1, 2)
+                self.assertEqual(report["evidence_class"], "transport_fixture")
+                self.assertEqual(report["levels"][0]["completed"], completed)

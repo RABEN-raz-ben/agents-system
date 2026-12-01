@@ -10,7 +10,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agents import AgentRegistry
-from orchestration.auto_routing import PlanMode, task_affinity
+from orchestration.auto_routing import LIST_ITEM, PlanMode, task_affinity
+from orchestration.improvement_policy import validate_config
 from orchestration.planning import EngineLimits, InvalidTask
 from orchestration.strength import STRENGTH_CAPS, Strength
 from orchestration.reports import InvalidReport, _unique_fields, _valid_text
@@ -76,6 +77,32 @@ def read_object(raw: str, limit: int) -> dict:
 
 def memory_requested(goal: str) -> bool:
     return bool(_MEMORY_REQUEST.search(goal))
+
+
+_ORDERED_GOAL = re.compile(r"\b(?:then|afterwards|after that)\b|(?:לאחר מכן|אחר כך|ואז)", re.I)
+
+
+def heuristic_mode(goal: str, registry: AgentRegistry, *, ordered_min_chars: int = 160) -> PlanMode:
+    if memory_requested(goal):
+        return "workflow" if _ORDERED_GOAL.search(goal) else "specialist"
+    if len(goal) >= ordered_min_chars and _ORDERED_GOAL.search(goal):
+        return "workflow"
+    if len(LIST_ITEM.findall(goal)) >= 3:
+        return "multi_agent"
+    if len(goal) > 600:
+        return "specialist" if registry.ranked(goal)[0].affinity(goal) else "direct"
+    return "direct"
+
+
+def planning_preferences(goal, registry, requested_mode, *, planning_config=None):
+    """Apply an explicitly supplied policy before existing capacity, grant and DAG checks."""
+    if planning_config is None:
+        selected = heuristic_mode(goal, registry) if requested_mode == "auto" else requested_mode
+        return selected, registry.ranked(goal)
+    config = validate_config(planning_config)
+    selected = (heuristic_mode(goal, registry, ordered_min_chars=config["ordered_min_chars"])
+                if requested_mode == "auto" else requested_mode)
+    return selected, registry.ranked(goal, keyword_boundary_weight=config["keyword_boundary_weight"])
 
 
 @dataclass(frozen=True)
@@ -192,7 +219,8 @@ def _role_objective(agent_id: str, registry: AgentRegistry, goal: str) -> str:
 
 def build_plan(goal: str, requested: str, selected: PlanMode, proposal: PlanProposal | None,
                registry: AgentRegistry, limits: EngineLimits, candidates: list[str], allowance: int,
-               objectives: tuple[str, ...] = (), *, worker_cap: int | None = None) -> GoalPlan:
+               objectives: tuple[str, ...] = (), *, worker_cap: int | None = None,
+               use_policy_ranking: bool = False) -> GoalPlan:
     """Place bounded work on deterministically generated stages, independent of model output."""
     mode = selected if requested == "auto" else requested
     capacity = min(limits.max_workers, limits.max_nodes - 1, len(candidates), allowance,
@@ -244,7 +272,7 @@ def build_plan(goal: str, requested: str, selected: PlanMode, proposal: PlanProp
             int(memory_requested(goal) and "memory.search" in registry[item].tools),
             int(suggestion is not None and suggestion.specialist == item),
             task_affinity(registry[item], objective) if objective else 0,
-            relevant[item],
+            0 if use_policy_ranking else relevant[item],
             int(item in delegates),
             int(item == "quality_assurance" and bool(nodes)),
         ))

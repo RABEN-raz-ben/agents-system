@@ -89,6 +89,8 @@ class CapabilityWorkflowTests(unittest.TestCase):
         self.keys = {role+"_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
         self.client = self.enterContext(TestClient(create_app({**self.keys, "MODEL_PROVIDER":"mock", "DATA_DIR": root})))
         self.base = "/api/projects/default"
+        self.client.post("/api/automations/kill-switch", json={"enabled": True}, headers={
+            "Authorization": "Bearer " + self.keys["ADMIN_TOKEN"]}).raise_for_status()
 
     def call(self, method, path, body=None, *, role="ADMIN", status=200):
         response = self.client.request(method, self.base + path, json=body,

@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts import validation_evidence as evidence
 
@@ -99,6 +99,18 @@ class ValidationEvidenceTests(unittest.TestCase):
                 self.assertEqual(evidence.measure("oci", image="sha256:" + "0"*64)["status"], "BLOCKED")
             run.assert_not_called()
 
+    def test_conflicting_inventory_blocks_inference_before_dispatch(self):
+        pin = {"name": evidence.MODEL, "digest": "a" * 64}
+        for extra in ({"digest": "b" * 64}, {"remote_model": "unit"}, {"digest": ""}):
+            response = Mock(status=200)
+            response.read.return_value = json.dumps({"models": [pin, {**pin, **extra}]}).encode()
+            with (self.subTest(extra=extra), patch("lab.local_inventory.http.client.HTTPConnection") as connect,
+                  patch.object(evidence, "run_gate") as run):
+                connect.return_value.getresponse.return_value = response
+                receipt = evidence.measure("real-model", run_local_model=True)
+                self.assertEqual(receipt["reason"], "installed_loopback_model_unavailable")
+                run.assert_not_called()
+
     def test_model_unavailable_or_opt_in_absent_never_submits_inference(self):
         for digest, opt_in in [(None, True), ("sha256:" + "0"*64, False)]:
             with (self.subTest(digest=digest), patch.object(evidence, "installed_model_digest", return_value=digest),
@@ -111,7 +123,8 @@ class ValidationEvidenceTests(unittest.TestCase):
     def test_real_model_requires_exact_answers_calls_and_zero_cost(self):
         case = {"status": "completed", "correct": True, "calls": 4, "uncertain_calls": 0,
                 "cost_usd": 0, "observed_answer": "SYNTHETIC_PRIVATE_ANSWER"}
-        report = {"provider": "local", "model": evidence.MODEL, "mode": "tasks", "simulated": False}
+        report = {"provider": "local", "model": evidence.MODEL, "mode": "tasks", "simulated": False,
+                  "evidence_class": "response_name_checked_local"}
         for overrides, simulated, expected in [({}, False, "VERIFIED"), ({}, True, "FAILED"),
                 ({"correct": False}, False, "FAILED"), ({"calls": 0}, False, "FAILED"), ({"case": "hebrew"}, False, "FAILED"),
                 ({"cost_usd": 1}, False, "FAILED"), ({"uncertain_calls": 1}, False, "FAILED")]:
@@ -124,6 +137,12 @@ class ValidationEvidenceTests(unittest.TestCase):
                 receipt = evidence.measure("real-model", run_local_model=True)
             self.assertEqual(receipt["status"], expected)
             self.assertNotIn("SYNTHETIC_PRIVATE_ANSWER", json.dumps(receipt))
+
+    def test_transport_and_legacy_reports_cannot_be_real_model_evidence(self):
+        report = {"provider": "local", "model": evidence.MODEL, "mode": "tasks", "simulated": False}
+        for source in ({}, {"evidence_class": "transport_fixture"}, {"evidence_class": "mock"}):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "configuration"):
+                evidence.model_counts(json.dumps({**report, **source}))
 
     def test_revision_switch_invalidates_an_otherwise_passing_run(self):
         self.revision.side_effect = [(self.sha, True), ("b"*40, True)]

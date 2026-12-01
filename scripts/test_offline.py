@@ -40,6 +40,8 @@ SELECTORS = {
         "test_external", "test_history", "test_ingress", "test_integration_providers",
         "test_integrations", "test_lab_evaluation", "test_lab_handoff",
         "test_lab_maintenance", "test_lab_proposals", "test_lab_release",
+        "test_lab_general", "test_lab_config_release", "test_lab_config_experiments", "test_lab_engineering",
+        "test_lab_research_assessment", "test_lab_observations", "test_lab_model_policy", "test_lab_lessons",
         "test_lab_reviews", "test_lab_workspace", "test_mcp", "test_memory",
         "test_memory_ingestion", "test_memory_retrieval", "test_model_admin",
         "test_models", "test_model_stream", "test_project_memory", "test_recipes", "test_server_host",
@@ -47,6 +49,7 @@ SELECTORS = {
         "test_development_environment", "test_repository_agent.DevelopmentApprovalResumeTests",
         "test_repository_workflow", "test_repository_checks", "test_repository_adoption",
         "test_setup", "test_tools", "test_validation_inputs",
+        "test_system_archive", "test_website_acceptance",
     },
     "container": {
         "test_lab_workspace.WorkspaceTests.test_actual_isolated_retrieval",

@@ -26,9 +26,15 @@ class Agent:
     model: str
     max_output_tokens: int
 
-    def affinity(self, text: str) -> int:
+    def affinity(self, text: str, *, keyword_boundary_weight: int = 0) -> int:
         folded = text.casefold()
-        return sum(word.casefold() in folded for word in self.keywords)
+        score = sum(word.casefold() in folded for word in self.keywords)
+        if keyword_boundary_weight:
+            # Keep partial matches useful for inflected words; prefer unambiguous whole terms.
+            score += keyword_boundary_weight * sum(
+                bool(re.search(r"(?<!\w)" + re.escape(word.casefold()) + r"(?!\w)", folded))
+                for word in self.keywords)
+        return score
 
     def describe(self) -> dict:
         return {
@@ -122,9 +128,9 @@ class AgentRegistry:
     def __getitem__(self, agent_id: str) -> Agent:
         return self._agents[agent_id]
 
-    def ranked(self, prompt: str) -> list[Agent]:
+    def ranked(self, prompt: str, *, keyword_boundary_weight: int = 0) -> list[Agent]:
         workers = (agent for agent in self._agents.values() if agent.id != "manager")
-        return sorted(workers, key=lambda agent: -agent.affinity(prompt))
+        return sorted(workers, key=lambda agent: -agent.affinity(prompt, keyword_boundary_weight=keyword_boundary_weight))
 
     def describe(self) -> list[dict]:
         return [agent.describe() for agent in self._agents.values()]

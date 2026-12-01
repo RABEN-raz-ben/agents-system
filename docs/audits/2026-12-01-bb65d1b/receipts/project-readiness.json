@@ -1,0 +1,205 @@
+{
+  "suite": "project-readiness",
+  "status": "BLOCKED",
+  "scope": "requested checks",
+  "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+  "dirty_before": false,
+  "dirty_after": false,
+  "finished_utc": "2026-12-01T12:39:06+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_project_readiness",
+    "--live-research",
+    "--output",
+    "output/validation/project-readiness.json"
+  ],
+  "cases": {
+    "06_memory": {
+      "status": "VERIFIED",
+      "provider": "deterministic reviewed memory-search skill",
+      "setup_provider": "mock, initial conversation only",
+      "model_digest": null,
+      "fresh_chat_after_service_restart": true,
+      "recalled_exact_unprompted_value": true,
+      "memory_revision": 1,
+      "foreign_or_unshared_excerpts": 0,
+      "source_message_sha256": "272dd3b7c8928cc00ab3a37c614fb292f8dc7195003f5dabb7a078cbfad45396",
+      "model_calls_on_recall": 0,
+      "cost_usd": 0
+    },
+    "07_recurring": {
+      "status": "VERIFIED",
+      "provider": "deterministic scheduler",
+      "cadence_seconds": 30,
+      "actual_timer_occurrences": 2,
+      "duplicate_occurrences": 0,
+      "service_restarted_between_occurrences": true,
+      "completed_conversations_observed": [
+        0,
+        1
+      ],
+      "schedule_paused_after_check": true
+    },
+    "08_research_fixture": {
+      "status": "VERIFIED",
+      "sources": [
+        {
+          "url": "https://docs.python.org/3.12/library/contextlib.html",
+          "status": 200,
+          "sha256": "8baeaeb106f4cd78b9c2ed1fec4075eb1eef5a6fb15b2ae0e61ef02b7dda47ab"
+        },
+        {
+          "url": "https://peps.python.org/pep-0343/",
+          "status": 200,
+          "sha256": "6bc368acb408d03774a5f76a305df9db74736315d877ba921d702e53524a9b47"
+        }
+      ],
+      "live_requests": 0,
+      "provider": "fixture HTTPS responses",
+      "method": "extractive",
+      "citations": 2,
+      "report_sha256": "646061f5667f0c23f4a2033aa354b56f85b7ac01ca2f87d6a87c23a06b579877",
+      "note_survived_restart": true,
+      "inference_calls": 0
+    },
+    "09_draft_pull_request": {
+      "status": "VERIFIED",
+      "provider": "in-memory GitHub protocol fixture",
+      "inputs": [
+        "issue",
+        "base branch",
+        "head branch",
+        "commit comparison"
+      ],
+      "files_graded": 2,
+      "review_body_sha256": "e7d5b546aa779ec71457793d625cc2bed7ddc25840335c8e96c70706a0c4b0d7",
+      "prepared_without_dispatch": true,
+      "operator_write_denied": true,
+      "explicit_branch_risk_consent_required": true,
+      "stale_inputs_denied": true,
+      "simulated_draft_writes": 1,
+      "real_remote_writes": 0,
+      "real_pull_requests_created": 0
+    },
+    "10_measured_candidate": {
+      "status": "VERIFIED",
+      "provider": "deterministic planner and specialist registry",
+      "dataset_sha256": "26a824c5decb7902922a2235854c23d3c78129980a3410ea4a015d74e83adb89",
+      "candidates": {
+        "workflow": {
+          "id": "6c8ecc7c2ab3796cd4fbb0e4c1240cbf35d862d981b4f4b567d86efceb3b5fd3",
+          "kind": "workflow",
+          "verdict": "regressed",
+          "baseline": 3,
+          "candidate": 6,
+          "cohort": 6,
+          "regressions": 1,
+          "reproduction": {
+            "correct": 4,
+            "failed": 3,
+            "reproduced_failures": 3,
+            "total": 7
+          },
+          "metrics": {
+            "heldout": {
+              "baseline_correct": 3,
+              "candidate_correct": 6,
+              "total": 6
+            },
+            "mandatory": {
+              "baseline_correct": 1,
+              "candidate_correct": 0,
+              "total": 1
+            },
+            "visible": {
+              "baseline_correct": 4,
+              "candidate_correct": 7,
+              "total": 7
+            }
+          },
+          "controls": {
+            "baseline_passed": 7,
+            "candidate_passed": 7,
+            "failed": [],
+            "total": 7
+          },
+          "evidence_sha256": "9c9a62edf6d255a5ffb008c2669fc30edb3ed2ff93f907b883cbaafd62d4490b",
+          "staging_denied": true
+        },
+        "routing": {
+          "id": "ec08be2c8969efd41a16300007604af67395f86f87852e924e4917f74741e300",
+          "kind": "routing",
+          "verdict": "qualified_for_review",
+          "baseline": 5,
+          "candidate": 7,
+          "cohort": 7,
+          "regressions": 0,
+          "reproduction": {
+            "correct": 4,
+            "failed": 3,
+            "reproduced_failures": 3,
+            "total": 7
+          },
+          "metrics": {
+            "heldout": {
+              "baseline_correct": 5,
+              "candidate_correct": 7,
+              "total": 7
+            },
+            "mandatory": {
+              "baseline_correct": 0,
+              "candidate_correct": 0,
+              "total": 0
+            },
+            "visible": {
+              "baseline_correct": 4,
+              "candidate_correct": 7,
+              "total": 7
+            }
+          },
+          "controls": {
+            "baseline_passed": 7,
+            "candidate_passed": 7,
+            "failed": [],
+            "total": 7
+          },
+          "evidence_sha256": "5fed67ba15e3e9e9da4b8ecf0e610069d84cfe56d1e438faa6d327c86b9528b3",
+          "stage_visible_correct": 7,
+          "rollback_visible_correct": 4,
+          "rollback_exact": true,
+          "approval_replay_denied": true
+        }
+      },
+      "stage_transitions": 2,
+      "public_probes": true,
+      "production_changes": 0,
+      "external_requests": 0,
+      "inference_calls": 0
+    },
+    "08_public_research": {
+      "status": "BLOCKED",
+      "reason": "guarded_public_source_unavailable",
+      "sources": [
+        {
+          "url": "https://docs.python.org/3.12/library/contextlib.html",
+          "error": "NetworkUnavailable"
+        },
+        {
+          "url": "https://peps.python.org/pep-0343/",
+          "error": "NetworkUnavailable"
+        }
+      ],
+      "live_requests": 2
+    },
+    "06_real_model_recall": {
+      "status": "IMPLEMENTED_NOT_VERIFIED",
+      "requires": "--real-memory"
+    }
+  }
+}

@@ -1,5 +1,9 @@
 # ביקורת טכנית עצמאית · Relay
 
+## Current Cloud review
+
+Phase 14 inspected current ingress, scheduler defaults, broker isolation, SQLite recovery, returned model identity, integration approval bindings, browser roles and the management surface. The Phase 7 records below describe an earlier revision and machine. [Phase 14 security findings](SECURITY.md) · [Current capability matrix](docs/PHASE14_ACCEPTANCE.md)
+
 ## Phase 7 platform audit · 1 December 2026
 
 Reviewed the Phase 6 baseline `6c9e873` as an integrated, single-owner deployment. Work covered browser and application APIs, task and conversation schedulers, SQLite and archives, broker operation and isolation, model routing, network and MCP permissions, deployment profiles and the separate improvement lab. Findings came from independent module reviews, reproduced defects and tests on new disposable state. Model inference used installed Apple Silicon Ollama weights. Browser acceptance used Google Chrome for the console and isolated Chromium for generated applications. The Docker Desktop VM supplied Linux ARM64 execution. [Final matrix](docs/PLATFORM_ACCEPTANCE.md) · [Reproduction commands](TESTING.md)

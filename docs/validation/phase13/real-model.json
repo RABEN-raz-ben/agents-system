@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "suite": "real-model",
+  "commit_sha": "9033cda731c91056dbdde93656a6e9486c4bdfed",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T11:54:23+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "Relay local task engine on four public exact-answer cases",
+  "command": [
+    "python",
+    "-m",
+    "scripts.benchmark",
+    "--provider",
+    "local",
+    "--model",
+    "qwen2.5:7b",
+    "--url",
+    "http://127.0.0.1:11434/v1",
+    "--mode",
+    "tasks",
+    "--parallel",
+    "1",
+    "--repeat",
+    "1",
+    "--timeout",
+    "90",
+    "--require-exact"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "real-model",
+    "--output",
+    "output/validation/real-model.json"
+  ],
+  "executed": false,
+  "exit_code": null,
+  "model": {
+    "provider": "local",
+    "name": "qwen2.5:7b",
+    "digest": null,
+    "fallback": null
+  },
+  "reason": "installed_loopback_model_unavailable",
+  "dirty_after": false,
+  "status": "BLOCKED",
+  "duration_seconds": 0.012
+}

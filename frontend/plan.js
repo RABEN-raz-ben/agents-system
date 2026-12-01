@@ -115,6 +115,13 @@ export const modeLabels = () => ({
   skill: t("Reviewed skill", "מיומנות מאושרת"),
 });
 
+export function availableModes(features) {
+  return Object.entries(modeLabels()).filter(([value]) => {
+    if (value === "skill") return features?.skills;
+    return !["engineering", "repository", "application"].includes(value) || features?.[value];
+  });
+}
+
 const stageLabels = () => ({
   understand: t("Understanding", "הבנת הבקשה"),
   plan: t("Planning", "תכנון"),

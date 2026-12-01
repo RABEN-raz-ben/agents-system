@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "suite": "repository-model",
+  "cohort": "public-invoices-and-report-fences-v2",
+  "started_utc": "2026-12-01T12:26:06+00:00",
+  "commit_sha": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "dirty_before": false,
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_repository_model",
+    "--image",
+    "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+    "--run-local-model",
+    "--output",
+    "output/validation/repository-model.json"
+  ],
+  "image_id": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+  "model": {
+    "provider": "local",
+    "name": "qwen2.5:7b",
+    "digest": null,
+    "fallback": null,
+    "task_tokens": 56000,
+    "task_timeout_seconds": 300
+  },
+  "actor": "Relay proposes changes, harness authorizes synthetic adoption",
+  "status": "BLOCKED",
+  "blockers": [
+    "installed_loopback_model_unavailable",
+    "enforcing_local_engine_or_image_unavailable"
+  ],
+  "executed": false,
+  "scenarios": [],
+  "dirty_after": false
+}

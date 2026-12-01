@@ -156,6 +156,29 @@ class IntegrationService:
             job.cancel()
         await asyncio.gather(*jobs, return_exceptions=True)
 
+    def prepare_pull_request(self, project, integration, issue, base, head, comparison, actor):
+        profile = self.state.get(project, integration)
+        if not profile["enabled"] or profile["kind"] != "github" or not profile["config"].get("write"):
+            raise IntegrationError("capability_denied", "Choose a project GitHub integration approved for draft pull requests")
+        issue = self.state.completed_read(profile, issue, "issue.inspect")
+        target = self.state.completed_read(profile, base, "branch.inspect")
+        feature = self.state.completed_read(profile, head, "branch.inspect")
+        changes = self.state.completed_read(profile, comparison, "compare.inspect")
+        if (issue["state"] != "open" or target["name"] != profile["config"].get("base_branch", "main")
+                or not feature["name"].startswith("relay/") or target["sha"] == feature["sha"]
+                or (target["sha"], feature["sha"]) != (changes["base"], changes["head"])):
+            raise IntegrationError("conflict", "Review the open issue and the same exact base, branch and comparison")
+        title = f"Review #{issue['number']}: {' '.join(issue['title'].split())}"[:240]
+        lines = [f"Related issue #{issue['number']}", "", f"Changes from `{target['sha']}` to `{feature['sha']}`", ""]
+        lines.extend(f"- `{f['path']}` (+{f['additions']}, -{f['deletions']})" for f in changes["files"])
+        args = {"branch": feature["name"].removeprefix("relay/"), "head_sha": feature["sha"],
+                "base_sha": target["sha"], "title": title, "body": "\n".join(lines)}
+        provider = self.providers.build("github", profile["config"])
+        capability = provider.capabilities["pull.create_pinned"]
+        validate_value(capability.input_schema, args)
+        reviewed = self._review_action(provider, capability, args)
+        return self.state.request(profile, reviewed, args, actor)
+
     def _configured_action(self, project, integration, name, arguments):
         profile = self.state.get(project, integration)
         if not profile["enabled"]:
@@ -249,10 +272,11 @@ class IntegrationService:
         except TimeoutError as error:
             raise IntegrationError("busy", "The integration worker pool is busy") from error
 
-    async def decide(self, project, key, approve, actor):
+    async def decide(self, project, key, approve, actor, *, acknowledge_branch_race=False):
         await self._acquire_slot()
         try:
-            item, profile, secret = self.state.claim(project, key, approve, actor)
+            item, profile, secret = self.state.claim(project, key, approve, actor,
+                                                   acknowledge_branch_race=acknowledge_branch_race)
             if profile is None:
                 return item
             return await self._execute_claimed(item, profile, secret, actor)

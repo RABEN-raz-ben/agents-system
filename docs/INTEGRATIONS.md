@@ -54,7 +54,9 @@ In the project's GitHub profile, request `branch.inspect` with `{"name":"relay/e
 
 The `pull.create_pinned` operation takes `branch` (the suffix under `relay/`), `title`, `body`, `head_sha` and `base_sha`. A write-enabled GitHub profile and a scoped credential are required. In the administrator review, check the message, commits, two branch GET destinations and final pull-request POST destination. After approval Relay reads both branch tips. A mismatch ends the request before publication. GitHub's creation endpoint takes mutable branch names, so a change can still occur during the POST. Relay checks the returned draft flag, repository identities, refs and commit SHAs and records an uncertain outcome if confirmation differs. Inspect the repository before taking further action.
 
-The existing `pull.create` remains available for an expressly reviewed branch-name draft. Use the revision-checked operation when approval depends on exact source and base commits.
+To have Relay prepare the text, review an open issue, both branches and a `compare.inspect` read of those commits. Comparisons must be ahead of the configured base, with at most 30 commits and ten changed source paths. Open **Prepare a draft pull request** in Integrations and select those four completed reads. Relay builds the title from the issue and the body from the exact commit pair and file change counts. Preparation creates a pending local approval.
+
+The API equivalent is `POST /api/projects/{project}/integrations/prepare-pull-request` with the integration ID and four completed approval IDs in `issue`, `base`, `head` and `comparison`. Reads must belong to the currently enabled project integration revision. The separate administrator decision for `pull.create_pinned` requires both `approve: true` and `acknowledge_branch_race: true`. The checkbox starts clear. It authorizes one branch-based submission that may already have created a draft at different commits if GitHub cannot confirm the reviewed tips. An uncertain outcome requires manual reconciliation. The existing `pull.create` remains available for an expressly reviewed branch-name draft.
 
 ### Request and retry behavior
 

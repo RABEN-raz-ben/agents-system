@@ -1,4 +1,4 @@
-# Phase 7 threat model and dependency review
+# Threat model and defensive verification
 
 ## Scope
 
@@ -15,6 +15,19 @@ Relay is a single-owner application. The administrator, OS, filesystem, applicat
 | Persistence and host | SQLite and artifacts stay local, vaults keep secrets separate and backups are verified in disposable state. Debian and PyPI package evidence is scoped to the measured artifacts. | Encrypt disks and backup destinations. Protect credentials from archive access. The target's exact image architectures, kernel, CUDA driver, inference stack and separate backup media need evidence before production use. |
 
 ## Defensive verification
+
+The Phase 14 review found two paths that started with dispatch enabled. A fresh automation schema seeded the global switch on, and a restored archive retained the original host's active switch. A new database now starts paused. The native importer and the Compose receiver create a hold in the destination after verifying the archive. The API persists the global pause before the scheduler can recover or dispatch a queued run. Administrator-reviewed definitions and completed receipts survive both upgrade and restore. Opening the original installation normally preserves its chosen global setting.
+
+For older enabled databases, startup checks the durable administrator authorization. It accepts a recorded global enablement or, where there was no switch decision, a recorded administrator approval for a current plan in that project. An inherited enabled bit with no matching authorization is paused. The prior definitions remain available for review.
+
+The host owner can maintain a hard hold using `RELAY_AUTOMATIONS_DISABLED=1`. Invalid values stop startup. Only an administrator can release the database switch after the host permits dispatch. The web process starts no lab worker. A scheduled lab experiment requires a configured private outbox, an approved workflow, enabled global dispatch, and a separately launched worker with the corresponding profile. Controlled experiments additionally intersect worker and schedule budgets and approved research sources. During recovery leave any independent worker stopped until its queue and grants have been reviewed. Older releases and filesystem-level copies require an explicit host hold during cutover.
+
+The Cloud checks below used disposable databases, synthetic credentials and fixed provider responses. They covered native and streamed restore admission, role and origin denials, tool grants, private-address and redirect rejection, vault paths, signed delivery, interrupted dispatch, worker and broker limits, and lab budget and release controls. The transport checks exercised Relay's clients and authorization decisions. Target proxy configuration, physical isolation, credential rotation procedures and external provider behavior require independent target-host evidence. The advisory table below retains its historical scope.
+
+```sh
+.venv/bin/python -m unittest -q tests.test_automations_api tests.test_automation_state tests.test_compose_state tests.test_lab_handoff tests.test_capability_workflows tests.test_skill_acceptance tests.test_lab_observations tests.test_automation_webhooks
+RELAY_TEST_BROKER_SOCKET=1 .venv/bin/python -m unittest -q tests.test_ingress tests.test_tools tests.test_integration_providers tests.test_mcp tests.test_external tests.test_integrations tests.test_broker_admission tests.test_lab_general tests.test_lab_model_policy tests.test_lab_config_release
+```
 
 The broker now watches for disconnect before admitting a queued request. It cancels active work on disconnect and keeps the slot occupied while the worker cleans up. A disposable Unix-socket regression held two jobs open, closed a queued client and verified the abandoned request never reached the worker. It then closed an active client and verified the replacement waited until cleanup completed. Use `RELAY_TEST_BROKER_SOCKET=1 .venv/bin/python -m unittest tests.test_broker_admission -v` on a host that allows Unix sockets.
 

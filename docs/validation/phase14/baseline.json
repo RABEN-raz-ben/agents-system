@@ -1,0 +1,38 @@
+{
+  "suite": "pristine-offline",
+  "status": "VERIFIED",
+  "commit_sha": "7888dfa285162c646dc206b08b29f84e405cf12e",
+  "upstream_main_at_inspection": "7888dfa285162c646dc206b08b29f84e405cf12e",
+  "date_utc": "2026-12-01",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "command": [
+    "python",
+    "-m",
+    "scripts.test_offline",
+    "all"
+  ],
+  "dirty_before": false,
+  "dirty_after": false,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "counts": {
+    "run": 532,
+    "skipped": 0,
+    "failures": 0,
+    "errors": 0
+  },
+  "duration_seconds": 47.548,
+  "separate_pristine_probes": {
+    "fresh_http_status": 200,
+    "fresh_automation_enabled": true,
+    "insights_http_status": 404,
+    "benchmark_enforces_response_identity": false
+  },
+  "probe_method": "Start a disposable native Relay API with three synthetic keys. Read authenticated GET /api/projects/default/automations and /api/projects/default/insights, then inspect make_gateway(local).settings.require_local_response_model."
+}

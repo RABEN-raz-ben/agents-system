@@ -1,0 +1,39 @@
+{
+  "commit_sha": "9033cda731c91056dbdde93656a6e9486c4bdfed",
+  "dirty_before": false,
+  "environment": {
+    "system": "Linux",
+    "python": "3.12.14",
+    "architecture": "x86_64"
+  },
+  "started_utc": "2026-12-01T11:54:23+00:00",
+  "suite": "engineering-model",
+  "command": [
+    "python",
+    "-m",
+    "lab",
+    "--home",
+    "<fresh-private-lab>",
+    "pilot",
+    "--repository",
+    "<cloud-checkout>",
+    "--base",
+    "9033cda731c91056dbdde93656a6e9486c4bdfed",
+    "--image",
+    "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+    "--engineering-model",
+    "qwen2.5:7b"
+  ],
+  "model": {
+    "provider": "local",
+    "name": "qwen2.5:7b",
+    "fallback": null
+  },
+  "status": "BLOCKED",
+  "exit_code": 1,
+  "reason": "sandbox_unavailable",
+  "requested_image": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+  "dirty_after": false,
+  "executed": "lab preflight",
+  "inference_calls": 0
+}

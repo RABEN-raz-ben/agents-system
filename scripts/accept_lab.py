@@ -34,6 +34,7 @@ async def handoff(directory):
                     raise RuntimeError(f"Automation acceptance received {response.status_code}: {response.text[:500]}")
                 return response.json()
 
+            await send("POST", "/api/automations/kill-switch", {"enabled": True})
             draft = await send("POST", base + "/interpret", {"timezone": "Asia/Jerusalem", "instruction":
                 "Every Sunday, examine your recent failures and propose a measured improvement and draft pull request."})
             assert draft["trigger"]["weekdays"] == [6] and draft["steps"][0]["action"] == "lab.enqueue", draft

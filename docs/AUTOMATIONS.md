@@ -44,7 +44,11 @@ Use `integration.read` for an exact unattended read on an approved HTTP, GitHub 
 
 Open a workflow to inspect its next due time, latest outcome and approved definition. An operator can run an enabled workflow immediately, pause it, cancel its active run, and read or acknowledge notifications. An administrator can resume a paused workflow after the current scope is checked. Pause blocks future dispatch for that workflow. Inspect the active run if an action was already dispatched. Use its **Cancel run** control to request cancellation.
 
-The global switch stops new automation dispatch and requests cancellation of active work across all projects. The host can enforce the disabled state with `RELAY_AUTOMATIONS_DISABLED=1`. After removing that override and restarting, an administrator enables scheduling explicitly.
+New databases and upgrades from a release without scheduling start with global dispatch off. An administrator enables the global switch after reviewing the definitions and target host. Each workflow also needs its own reviewed activation. An ordinary restart retains the existing switch and approved definitions. The global switch stops new dispatch and requests cancellation of active work across all projects.
+
+Earlier releases initialized the switch to on. At startup Relay checks the latest recorded switch decision. In a database that has never recorded a switch decision, Relay preserves the old enabled setting only when the audit records an administrator creating or resuming a current plan in the same project. Otherwise Relay pauses dispatch and retains the definitions for administrator review.
+
+Native and Compose imports place the restored copy on hold before its first scheduler tick. Startup cancels queued occurrences and retains uncertain dispatches for inspection. Review completed, cancelled, and uncertain work, pause any unwanted definitions, and stop the old scheduler before enabling the new copy. The host can enforce the hold with `RELAY_AUTOMATIONS_DISABLED=1`. After changing that setting to `0` and restarting, the administrator must still enable the global switch. The independent laboratory worker needs its own approved profiles and outbox. [Restore procedures](../BACKUP_AND_RECOVERY.md)
 
 **Skip missed runs** records an overdue occurrence as skipped when it is more than 30 seconds late. **Latest eligible slot** can run the most recent eligible occurrence after a restart. Multiple missed slots coalesce and each workflow has at most one queued or running occurrence. An event or timer that overlaps an active occurrence can be recorded as skipped. Run deadlines and schedule expiration still apply.
 
@@ -90,3 +94,28 @@ with urlopen(request, timeout=5) as response:
 A reviewed lab profile can send a maintenance intent to a separately configured worker. The lab owns candidate evaluation and release review. [Lab schedules](LAB.md)
 
 Relay stores workflow definitions, run checkpoints and notifications in SQLite. Keep webhook credentials with the installation's protected credential backups, outside standard data archives. Reissue a key after restoring when its original file is unavailable. [Backup and recovery](../BACKUP_AND_RECOVERY.md)
+
+## Schedule a controlled improvement study
+
+In **Scheduled workflows**, enter “Every Sunday at 09:15, analyze recent task failures, test candidate improvements and prepare a review.” The Hebrew phrase “שיפור מבוקר” also selects the controlled experiment. Review the time zone, local calendar time, project, outbox and step arguments. An administrator activates the exact reviewed definition. Existing `improvement` workflows keep their original retrieval experiment and OCI requirements.
+
+The `controlled-improvement` profile starts with these reviewed defaults.
+
+```json
+{
+  "profile": "controlled-improvement",
+  "limits": {"max_candidates": 2, "wall_seconds": 60, "cpu_seconds": 20, "max_cost_usd": 0},
+  "research_sources": []
+}
+```
+
+The scheduler accepts one or two candidates, 1–120 wall seconds, 1–60 CPU seconds and zero external spend. The separate worker applies the lower of its operator-set ceiling and each approved limit. The CPU limit covers the isolated comparison process. The wall limit also covers any reviewed research. An operator can run the following command on an owner-only Cloud lab home and outbox to consume one eligible occurrence.
+
+```sh
+.venv/bin/python -m lab --home "$lab_home" worker --once --outbox "$outbox" \
+  --profile controlled-improvement --max-candidates 1 --cpu-seconds 8 --wall-seconds 45
+```
+
+The project administrator can inspect the input window using authenticated `GET /api/projects/{project}/automations/lab-outcomes`. At dispatch Relay snapshots up to eight recent terminal outcomes. Rows carry opaque references, source, status, recorded provenance, allowlisted diagnostic codes and an optional verification digest. The queue omits task text, model output, credentials, source code and project file paths. Duplicate delivery uses the original run ID. The lab ledger retains a claimed or interrupted request for inspection and refuses automatic redispatch.
+
+Research defaults to an empty source list. Add at most two source IDs to the step and grant each intended source separately to the lab worker with `--allow-source`. The intersection determines which fixed public metadata endpoints the worker can read. The model catalog covers two embedding publishers. The tool catalog includes `github-ruff-project` for Ruff's GitHub project metadata and `github-ruff-release` for its latest stable release metadata. `github-relay-dependencies` provides bounded defensive advisory metadata. Use `python -m lab --home "$lab_home" sources` to inspect every destination offline. Project identity, timestamps, source hashes, reported licenses and selected binary sizes can inform a review. Resource consumption, local compatibility and benchmark improvements still require separate measurements. [Lab operator guide](LAB.md)

@@ -6,6 +6,16 @@ from pathlib import Path
 
 INSTANCE_LOCK = ".instance.lock"
 RESTORE_IN_PROGRESS = ".restore-in-progress"
+AUTOMATION_RESTORE_HOLD = ".automation-restore-hold"
+
+
+def mark_restored_state(directory):
+    """The importer originates this hold. No file from the archive can grant dispatch."""
+    fd = os.open(Path(directory) / AUTOMATION_RESTORE_HOLD, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 class InstanceLock:

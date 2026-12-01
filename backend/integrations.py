@@ -52,6 +52,15 @@ class Research(Input):
 
 class Decision(Input):
     approve: StrictBool
+    acknowledge_branch_race: StrictBool = False
+
+
+class PullRequestSources(Input):
+    integration: ID
+    issue: ApprovalID
+    base: ApprovalID
+    head: ApprovalID
+    comparison: ApprovalID
 
 
 def service(request):
@@ -103,7 +112,13 @@ def research(request: Request, project: Project, value: Research):
                                     value.model_dump(exclude={"integration"}), request.state.role)
 
 
+@router.post("/prepare-pull-request", status_code=202)
+def prepare_pull_request(request: Request, project: Project, value: PullRequestSources):
+    return service(request).prepare_pull_request(project, **value.model_dump(), actor=request.state.role)
+
+
 @router.post("/approvals/{key}/decision")
 async def decide(request: Request, project: Project, key: ApprovalID, value: Decision,
                  role: str = Depends(administrator)):
-    return await service(request).decide(project, key, value.approve, role)
+    return await service(request).decide(project, key, value.approve, role,
+                                         acknowledge_branch_race=value.acknowledge_branch_race)

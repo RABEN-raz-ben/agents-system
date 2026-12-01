@@ -1,0 +1,16 @@
+{
+  "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+  "dirty_before": false,
+  "dirty_after": false,
+  "started_utc": "2026-12-01T12:53:33.269692+00:00",
+  "deadline": 300,
+  "seconds": 0.206,
+  "exit_code": 0,
+  "command": [
+    ".venv/bin/python",
+    "output/phase15-audit-bb65d1b/backlog/receipt_shapes.py"
+  ],
+  "output": "{\"zero_calls\": {\"status\": \"FAILED\", \"counts\": {\"submitted\": 4, \"completed\": 4, \"exact\": 4, \"calls\": 0}}, \"fractional_calls\": {\"status\": \"VERIFIED\", \"counts\": {\"submitted\": 4, \"completed\": 4, \"exact\": 4, \"calls\": 0}}, \"missing_toplevel_fields\": {\"status\": \"FAILED\", \"reason\": \"missing_or_invalid_result_summary\"}, \"changed_digest\": {\"status\": \"FAILED\", \"reason\": \"model_revision_changed_or_unavailable_after_run\", \"counts\": {\"submitted\": 4, \"completed\": 4, \"exact\": 4, \"calls\": 8}}, \"nonobject\": {\"exception\": \"AttributeError\"}}\n",
+  "python": "3.12.14",
+  "platform": "Linux x86_64"
+}

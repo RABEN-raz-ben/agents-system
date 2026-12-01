@@ -1,0 +1,31 @@
+{
+  "suite": "pristine-offline",
+  "commit_sha": "3ba114f862ef49b024fdf68e22fa2d1333305420",
+  "upstream_main_at_inspection": "3ba114f862ef49b024fdf68e22fa2d1333305420",
+  "started_utc": "2026-12-01",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "dirty_before": false,
+  "dirty_after": false,
+  "counts": {
+    "run": 489,
+    "skipped": 0,
+    "failures": 0,
+    "errors": 0
+  },
+  "duration_seconds": 39.823,
+  "command": [
+    "python",
+    "-m",
+    "scripts.test_offline",
+    "all"
+  ],
+  "status": "VERIFIED"
+}

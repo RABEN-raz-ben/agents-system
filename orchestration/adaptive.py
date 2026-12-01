@@ -10,7 +10,7 @@ from models import BudgetExceeded, ProviderUnavailable
 from models.routing import RouteRequest
 from orchestration.hebrew import mixed_words
 from orchestration.auto_routing import route_goal
-from orchestration.goals import EXCERPT_INSTRUCTIONS, MODES, GoalPlan, PlanProposal, Step, build_plan, memory_requested, read_object
+from orchestration.goals import EXCERPT_INSTRUCTIONS, MODES, GoalPlan, PlanProposal, Step, build_plan, memory_requested, planning_preferences, read_object
 from orchestration.planning import InvalidTask
 from orchestration.strength import STRENGTH_CAPS, Strength
 from orchestration.reports import InvalidReport, _valid_text
@@ -90,18 +90,23 @@ class AdaptiveRun:
         self.limits = limits
 
     async def prepare(self, goal: str, context: list[dict], mode: str, budget, emit, *,
-                      strength: Strength | None = None) -> GoalPlan:
+                      strength: Strength | None = None, planning_config=None) -> GoalPlan:
         if not _valid_text(goal, self.limits.max_prompt_chars) or mode not in MODES:
             raise InvalidTask("Invalid goal or execution mode")
         if strength is not None and strength not in STRENGTH_CAPS:
             raise InvalidTask("Invalid execution strength")
         worker_cap = min(self.limits.max_workers, STRENGTH_CAPS[strength]) if strength else self.limits.max_workers
         history = _context(context)
-        decision = route_goal(goal, self.registry, needs_memory=memory_requested(goal))
-        selected = decision.mode if mode == "auto" else mode
+        if planning_config is None:
+            decision = route_goal(goal, self.registry, needs_memory=memory_requested(goal))
+            selected = decision.mode if mode == "auto" else mode
+            objectives = decision.objectives
+            ranked = self.registry.ranked(goal)
+        else:
+            selected, ranked = planning_preferences(goal, self.registry, mode, planning_config=planning_config)
+            objectives = ()
         if mode == "auto" and strength == "instant":
             selected = "direct"
-        ranked = self.registry.ranked(goal)
         input_bytes = len(_data(task=goal, conversation=history).encode("utf-8"))
         candidates = [agent.id for agent in ranked if self.gateway.local_route_available(
             agent.model, RouteRequest("analysis"), input_bytes + 1_000, min(agent.max_output_tokens, 384), budget,
@@ -114,7 +119,7 @@ class AdaptiveRun:
         planning_cost = len((_PLANNER + prompt).encode("utf-8")) + 604
         answer_headroom = input_bytes + 950
         # Concrete user assignments can be scheduled directly without model-authored replacements.
-        needs_planner = selected != "direct" and not (decision.objectives and (mode == "auto" or strength is not None))
+        needs_planner = selected != "direct" and not (objectives and (mode == "auto" or strength is not None))
         if needs_planner and candidates and remaining >= planning_cost + answer_headroom:
             try:
                 reply = await self._generate("planner", "manager", _PLANNER, prompt, budget, emit,
@@ -126,7 +131,7 @@ class AdaptiveRun:
             except (ProviderUnavailable, BudgetExceeded, InvalidReport):
                 proposal = None
                 emit("plan.fallback", {"reason": "Model planning did not return a usable proposal."})
-            if proposal is not None and mode == "auto" and not decision.objectives:
+            if proposal is not None and mode == "auto" and not objectives:
                 selected = proposal.mode
                 if memory_requested(goal) and selected == "direct":
                     selected = "specialist"
@@ -134,7 +139,7 @@ class AdaptiveRun:
         # Reserve a synthesis-sized share before delegating. Actual calls still reserve their exact caps.
         allowance = max(0, remaining // (input_bytes + 1_450) - int(selected in ("multi_agent", "workflow")))
         plan = build_plan(goal, mode, selected, proposal, self.registry, self.limits, candidates, allowance,
-                          decision.objectives, worker_cap=worker_cap)
+                          objectives, worker_cap=worker_cap, use_policy_ranking=planning_config is not None)
         return GoalPlan.from_data(plan.as_data(), self.registry, self.limits, strength=strength)
 
     async def execute_step(self, step: Step, *, plan: GoalPlan, goal: str, context: list[dict], prior: dict,

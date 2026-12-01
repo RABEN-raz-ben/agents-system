@@ -2,12 +2,34 @@ import tempfile
 import unittest
 import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 from unittest.mock import patch
 from scripts.config import initialize, load_env, ROLES
 from security.ingress import Access
 
 
 class SetupTest(unittest.TestCase):
+    def test_setup_rejects_unsupported_python_before_touching_lower_version_environment(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "scripts").mkdir()
+            setup = Path(__file__).resolve().parents[1] / "scripts/setup"
+            shutil.copy2(setup, root / "scripts/setup")
+            old_python = root / "old-python"
+            old_python.write_text(
+                f"#!{sys.executable}\nimport sys\n"
+                "assert sys.argv[1] == '-c'\nsys.version_info = (3, 11, 9)\nexec(sys.argv[2])\n"
+            )
+            old_python.chmod(0o700)
+            result = subprocess.run([root / "scripts/setup"], env={**os.environ, "PYTHON": str(old_python)},
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Python 3.12", result.stderr)
+            self.assertFalse((root / ".env").exists())
+            self.assertFalse((root / ".venv").exists())
+
     def test_fresh_and_partially_filled_configuration(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

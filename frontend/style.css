@@ -791,3 +791,11 @@ textarea {
 }
 
 .skill-controls { border: 0; margin: 0; padding: 0; min-width: 0; }
+
+.skip-link { position: fixed; inset-inline-start: .75rem; top: .5rem; z-index: 20; padding: .7rem 1rem; background: white; color: #132c2a; transform: translateY(-170%); }
+.skip-link:focus { transform: none; }
+.content:focus { outline: none; }
+.workspace-goal textarea { min-height: 5rem; }
+.workspace-goal .actions { align-items: end; }
+.tools-output pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace-intro > .actions { margin-block: .75rem; }

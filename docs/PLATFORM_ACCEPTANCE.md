@@ -1,5 +1,7 @@
 # Relay Phase 7 acceptance
 
+The current Phase 14 Cloud matrix grades all twelve scenarios on the reviewed Linux checkout and links the remaining server gates. The measurements below are historical. [Current acceptance matrix](PHASE14_ACCEPTANCE.md)
+
 Evidence was collected on 1 December 2026 from the Phase 7 feature branch, starting at `6c9e873`. The application ran on macOS ARM64. OCI tests ran in Docker Desktop's Linux ARM64 VM. These measurements apply to the tested configurations and workloads. See the [server acceptance runbook](SERVER_ACCEPTANCE.md) for Ubuntu, rootless execution, NVIDIA, remote access and recovery gates.
 
 - **VERIFIED** means the stated behavior ran and produced observable evidence.

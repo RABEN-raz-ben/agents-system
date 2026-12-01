@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from backend.app import create_app
-from backend.runtime import RESTORE_IN_PROGRESS, InstanceLock
+from backend.runtime import AUTOMATION_RESTORE_HOLD, RESTORE_IN_PROGRESS, InstanceLock
 from memory.store import Store
 from scripts import archive, compose_state
 
@@ -48,6 +48,7 @@ class ComposeTransferTests(unittest.TestCase):
                 compose = ("docker", "compose")
                 compose_state.import_state(compose, snapshot)
                 stopped.assert_called_once_with(compose, require_existing=False)
+            self.assertTrue((target / AUTOMATION_RESTORE_HOLD).is_file())
             self.assertEqual((target / "workspace" / "proof.txt").read_text(), "verified input")
 
     def test_volume_receiver_checks_startup_lock_and_preserves_verified_state(self):

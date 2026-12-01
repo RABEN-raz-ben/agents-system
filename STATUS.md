@@ -1,5 +1,9 @@
 # Status
 
+## Combined chat and platform release · 2026-12-01
+
+The chat-first branch integrates the five mainline updates through `27166ec`. On the combined source, 614 Linux unit and integration tests passed on disposable state. Chrome exercised chat, platform workspace and automations with synthetic data. The local service passed authenticated readiness with database schema 10.
+
 ## Chat interface · 2026-12-01
 
 Chrome verified progressive Hebrew text, reload, final Markdown and cancellation against a paused provider fixture. In a separate direct chat through the local conversation API, Qwen 3.6 27B produced 66 fragments. The first was available at 1.0 seconds while the run was active, and the completed transcript matched the concatenated fragments at 3.4 seconds.
@@ -11,6 +15,18 @@ The composer now offers Quick, Light, Medium, Deep and High. Quick uses a direct
 In a fresh project, Automatic chat starts a keyless DuckDuckGo search for changing facts. Pasted public links and project-configured Web profiles require an inline administrator decision. Chrome verified that a Hebrew question reached a cited answer with two previously unconfigured hosts without a review click. Its transport used fixtures. The test also reopened the source cards after reloading the chat. A separate run with the installed Qwen 2.5 7B produced a cited Hebrew answer from the fixture. A live Ashdod weather query initially received HTTP 202 from DuckDuckGo. With the Open-Meteo fallback, the same Hebrew question returned a timestamped temperature and daily range on 2026-12-01. [Research setup](docs/INTEGRATIONS.md#web-and-cited-research)
 
 The web console opens a project conversation for operators and administrators. The sidebar, composer and work-tool pages adapt to viewport size, reading direction and device appearance. Model answers use locally bundled Markdown and syntax highlighting. The local Linux ARM64 offline gates passed 80 unit and 409 integration tests on disposable state. Chrome checked 416 combinations of screen, language, appearance and viewport from 320 to 1920 pixels. The browser scenarios use Mock inference or scripted transport fixtures. All eleven browser scenarios completed on Linux Chromium. The managed-application scenario used an actual private worker. The frontend and browser harness are recorded at `352f130`. Physical phone and software-keyboard validation remains open. [Browser scenarios](TESTING.md#chat-interface)
+
+## שלב 15 · ביקורת קבלה · 1 בדצמבר 2026
+
+בגרסת `bb65d1bcbf06a3899ec8a99f1a86d236e667f985` נבדקו 56 קריטריונים. 38 עברו, אחד נכשל ו־17 חסומים. המוכנות המשוקללת היא 65.03 מתוך 100. באותו מקור עברו 558 בדיקות אופליין ו־11 מסעות דפדפן. הביקורת מצאה טענה שסתרה מקור בדוח מחקר וכן קבלת מודל שגויה מקלט פגום. שימוש מתאים כיום הוא ניסוי פרטי בפיקוח. תוצאות העבר נשמרו להלן. [דוח מלא](docs/audits/2026-12-01-bb65d1b/FINAL_AUDIT_REPORT.md) · [כרטיס קבלה](docs/audits/2026-12-01-bb65d1b/CAPABILITY_SCORECARD.md) · [ממצאים והמשך](docs/audits/2026-12-01-bb65d1b/FINDINGS_AND_NEXT_STEPS.md)
+
+## Phase 14 · Platform integration and deployment readiness
+
+The Cloud audit covers twelve independent scenarios, the bilingual operating workspace and a private deployment rehearsal. The new workspace accepts goals directly, exposes project source and execution results, and retrieves operator-promoted conversation memory. Fresh and restored installations hold recurring execution for authorization. Current checkout acceptance for real inference, constrained code execution and the physical server requires additional qualification. [Detailed matrix](docs/PHASE14_ACCEPTANCE.md) · [Checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Operations](DEPLOYMENT.md)
+
+## Phase 13 · Controlled improvement laboratory · 2026-12-01
+
+Relay generated two typed challengers after repeated failures in its actual planning paths. The workflow challenger failed a mandatory case and was rejected. The routing challenger improved from 5/7 to 7/7 on independently authored cases and passed private stage and rollback checks. Real model-led quality, software patch generation with live inference, and target-host performance remain open. [Phase checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Operator guide](docs/GENERAL_IMPROVEMENT.md)
 
 ## Phase 12 · Skills, integrations and project intelligence · 2026-12-01
 

@@ -1,0 +1,16 @@
+{
+  "new_gate_files": [
+    "app.js",
+    "index.html",
+    "styles.css"
+  ],
+  "new_goal_explicitly_excludes_build_script": true,
+  "old_goal_requires_npm_build": true,
+  "old_gate_checks_successful_build_and_output": true,
+  "framework_route": false,
+  "checked_files": {
+    "scripts/accept_website.py": "b6763796c6d5a62c7fa311075331e3bbffeea254b4ae6fec375ac3bbe09af403",
+    "scripts/accept_engineering.py": "875bdf80ad8224563420f46388ae6cd76f9c3b813e1184c05bf536aba6c185a7",
+    "backend/engineering.py": "c76815dd70381d0bcef3e862e3c9e2ff5e21208d8ee157c3a1e1df4622824c0e"
+  }
+}

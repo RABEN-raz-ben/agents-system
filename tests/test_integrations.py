@@ -164,7 +164,10 @@ class IntegrationAPITests(unittest.IsolatedAsyncioTestCase):
         return response.json()
 
     async def approve(self, action):
-        reply = await self.call("POST", self.decision(action), {"approve": True}, role="ADMIN")
+        decision = {"approve": True}
+        if action["capability"] == "pull.create_pinned":
+            decision["acknowledge_branch_race"] = True
+        reply = await self.call("POST", self.decision(action), decision, role="ADMIN")
         self.assertEqual(reply.status_code, 200, reply.json())
         return reply.json()
 
@@ -193,7 +196,12 @@ class IntegrationAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.fixture.calls)
         different = {**keyed, "arguments": {**draft["arguments"], "body": "Changed message"}}
         self.assertEqual((await self.call("POST", self.scope + "/actions", different)).status_code, 409)
-        results = await asyncio.gather(*(self.call("POST", self.decision(pending), {"approve": True}, role="ADMIN") for _ in range(2)))
+        unacknowledged = await self.call("POST", self.decision(pending), {"approve": True}, role="ADMIN")
+        self.assertEqual(unacknowledged.status_code, 403)
+        self.assertIn("different commits", pending["dispatch_notice"])
+        self.assertFalse(self.fixture.calls)
+        consent = {"approve": True, "acknowledge_branch_race": True}
+        results = await asyncio.gather(*(self.call("POST", self.decision(pending), consent, role="ADMIN") for _ in range(2)))
         self.assertEqual(sorted(response.status_code for response in results), [200, 409])
         done = next(response.json() for response in results if response.status_code == 200)
         self.assertEqual(done["result"], {"id": 18, "url": "https://github.com/owner/example/pull/18",
@@ -243,7 +251,7 @@ class IntegrationAPITests(unittest.IsolatedAsyncioTestCase):
         draft = await self.github()
         pending = await self.pending_action(draft)
         # Simulate loss of the process between the committed claim and its completion receipt.
-        self.app.state.integrations.state.claim("one", pending["id"], True, "admin")
+        self.app.state.integrations.state.claim("one", pending["id"], True, "admin", acknowledge_branch_race=True)
         await self.stop_app()
         await self.start_app()
         old = await self.pending_action({**draft, "idempotency_key": "resume"})

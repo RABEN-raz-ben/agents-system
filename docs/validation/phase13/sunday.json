@@ -1,0 +1,39 @@
+{
+  "suite": "exact-sunday-instruction",
+  "status": "VERIFIED",
+  "commit_sha": "9033cda731c91056dbdde93656a6e9486c4bdfed",
+  "dirty_before": false,
+  "dirty_after": false,
+  "environment": {
+    "system": "Linux",
+    "python": "3.12.14"
+  },
+  "date_utc": "2026-12-01T11:56:38+00:00",
+  "command": "POST /api/projects/default/automations/interpret with the Phase 13 Sunday instruction and timezone Asia/Jerusalem",
+  "model": {
+    "provider": "deterministic interpreter",
+    "live_inference": false
+  },
+  "trigger": {
+    "kind": "calendar",
+    "timezone": "Asia/Jerusalem",
+    "time": "09:00",
+    "weekdays": [
+      6
+    ],
+    "day": null
+  },
+  "action": "lab.enqueue",
+  "arguments": {
+    "profile": "controlled-improvement",
+    "limits": {
+      "max_candidates": 2,
+      "wall_seconds": 60,
+      "cpu_seconds": 20,
+      "max_cost_usd": 0
+    },
+    "research_sources": []
+  },
+  "queue_entries_after_interpretation": 0,
+  "activated": false
+}

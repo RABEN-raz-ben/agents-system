@@ -1,5 +1,17 @@
 # Implementation roadmap
 
+## Priorities after Phase 14
+
+| Priority | Deliverable and exit condition |
+|---|---|
+| P0 · Qualify the physical trust boundary | Verify private access from allowed and disallowed devices, cgroup v2 CPU/memory/PID enforcement, broker identity, volume ownership, emergency stop and independent restore on the exact Ubuntu release. |
+| P0 · Establish an inference baseline | Pin installed weights, driver, model runtime and digests. Run exact-answer and two-turn CRM, website, repository repair and memory challenges independently, with bounded calls, measured GPU placement, latency, memory, failures and artifacts. |
+| P1 · Qualify integrations | Use approved public sources and a designated test repository. Inspect the proposed change, obtain an exact write grant, create one draft PR, verify identity and replay rejection. |
+| P1 · Exercise service recovery | Record RTO/RPO and restored application/ledger fingerprints after reboot and off-host restore. Dry-run a reviewed upgrade and roll back with the previous storage generation. |
+| P2 · Measure scaling before changing limits | Benchmark single-writer SQLite contention, project query plans, retrieval beyond the working set, broker queue saturation, and interactive latency on the target. Revisit architecture using these measurements. |
+
+[Cloud evidence and physical-server gates](docs/PHASE14_ACCEPTANCE.md)
+
 | Phase | Scope and exit gate |
 |---|---|
 | 1 · Personal orchestration | Durable projects and conversations, adaptive planning and execution, scoped typed tools, checkpoint recovery, auditable model routing and a bilingual console. Exercise failure paths and compare direct and delegated model quality on the same fixtures. |
@@ -14,7 +26,8 @@
 | 10 · Development environments | Detect project profiles, review exact package locks, cache approved bytes per project and compare repeated isolated builds. Qualify the Bottle full stack on an enforcing Cloud engine. [Development guide](docs/DEVELOPMENT_ENVIRONMENTS.md) |
 | 11 · Managed full-stack applications | Submit a Hebrew CRM brief and a follow-up through Relay. Grade the running application, database, API, browser and portable releases independently. The managed runtime supports a single typed collection. [Profile and acceptance criteria](docs/MANAGED_APPLICATIONS.md) |
 | 12 · Skills, integrations and persistent intelligence | Review and run typed skills, derive project workflows, compare bilingual retrieval and exercise project-scoped recurring tasks with durable action receipts. [Skills guide](docs/PROJECT_SKILLS.md) |
-| 13–14 · Subsequent iterations | Record the operator's scope at the start of each phase. Define an observable capability gate, test the change on its feature branch and carry unresolved gates into the next checkpoint. [Development contract](docs/NEXT_ITERATION_CONTRACT.md) |
+| 13 · General improvement laboratory | Reproduce observed failures, derive two bounded configurations, reject any regression, and require independent comparison and explicit private staging review. [Measured experiments](docs/GENERAL_IMPROVEMENT.md) |
+| 14 · Integrated workspace and deployment readiness | Qualify twelve outcomes independently, preserve scoped operator decisions and exercise full-system recovery. Remaining live-model, integration and physical host gates are listed above. [Acceptance matrix](docs/PHASE14_ACCEPTANCE.md) |
 
 Ordinary chat replies stream at provider speed, with cursor recovery for interrupted connections.
 

@@ -42,6 +42,7 @@ class AutomationStateTests(unittest.TestCase):
         self.database = Store(":memory:")
         self.addCleanup(self.database.close)
         self.state = AutomationStore(self.database)
+        self.state.set_global(True, "admin", T0)
 
     def make(self, project="default", **settings):
         return self.state.create(project, spec(**settings), "admin", T0)
@@ -231,6 +232,7 @@ class AutomationRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.database.close)
         self.clock = T0
         self.state = AutomationStore(self.database)
+        self.state.set_global(True, "admin", T0)
 
     async def wait_status(self, run_id, expected):
         async with asyncio.timeout(3):

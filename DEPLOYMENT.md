@@ -18,6 +18,42 @@ Set TASK_ACTIVE and TASK_QUEUED in the private configuration to bound admission.
 
 Clean Ubuntu Server 24.04.5 on ARM64 passed the installer, local-only HTTP checks and a complete VM power cycle with persisted task verification. Physical power restoration, NVIDIA drivers, Tailscale device policy and the selected production model still need acceptance on the purchased machine. [Evidence](STATUS.md)
 
+## Choose an installation
+
+| Mode | Installation and application lifecycle | Persistent state and model |
+| --- | --- | --- |
+| Native private development, Ubuntu or macOS | From a reviewed checkout with CPython 3.12, run `./scripts/setup`, then `./scripts/start`. Stop with Ctrl-C. The launcher binds `127.0.0.1:8780` and runs one worker. | Keep the private `.env` and its `DATA_DIR` (default `.data`). Start with Mock. An optional installed loopback model has its own lifecycle. macOS is a documented option. Phase 14 validation ran in Linux Codex Cloud. |
+| Managed private Ubuntu 24.04 host | From the reviewed root-owned release at `/opt/relay`, run `./scripts/server-install --dry-run --profile mock`. An authorized administrator applies the reviewed plan and operates the systemd unit. | `COMPOSE_PROJECT_NAME` selects the state and Ollama weights volumes. The app binds the host loopback port. Select one of `mock`, Ollama `cpu` or `gpu`, or `vllm`. |
+
+For repeatable native setup without an index, stage the exact locked wheels for the operating system, architecture and CPython version in an owner-managed directory. Include the pip wheel from `infrastructure/pip-bootstrap.txt`. Both lock files enable pip hash checking. In a new checkout run the following with the absolute path to the wheel directory.
+
+```sh
+PIP_NO_INDEX=1 PIP_FIND_LINKS="$wheelhouse" ./scripts/setup
+.venv/bin/python -m pip check
+```
+
+Use a dedicated unprivileged account and independent state for a native execution broker. The standard Compose systemd unit starts the app and its selected model service. Managed application editing, sandbox execution, lab workers and deliveries each require their documented private runtime and storage. See the commissioning matrix for the conditions under which those capabilities can be enabled. [Host topology](docs/SERVER_ACCEPTANCE.md) · [Execution setup](docs/ENGINEERING.md)
+
+## Operate a managed host
+
+Run from `/opt/relay`. The first command checks the rendered profile and the running containers for the configured project. It reports the configured console port, allowlisted health states, additional running containers and unexpected published ports. It exits unsuccessfully for an absent, unhealthy or mismatched deployment. Authenticated readiness checks access to the database and the work queues. [Server installation](SERVER_SETUP.md)
+
+```sh
+sudo /usr/bin/python3 -B -m scripts.server_host status
+sudo systemctl status relay-workbench.service --no-pager
+sudo /opt/relay-admin-venv/bin/python -B -m scripts.check_server --port 8780
+```
+
+- **Start and stop.** Use `sudo systemctl start relay-workbench.service` for the installed release. To stop, pause automation dispatch, drain or cancel accepted work, then use `sudo systemctl stop relay-workbench.service`. The service retains containers and volumes and starts again from already prepared images. Run readiness again after startup. A custom `RELAY_PORT` applies to host probes and tunnels. The container uses port 8780 internally.
+- **Scheduling.** A fresh installation starts with global automation dispatch off. Ordinary upgrades retain the prior reviewed database setting. A successful restore requests a persistent global pause on its first startup. Set `RELAY_AUTOMATIONS_DISABLED=1` on any rehearsal target as a hard hold. Review the schedules, uncertain runs, integrations and sole active installation before an administrator explicitly re-enables dispatch. [Automation controls](docs/AUTOMATIONS.md)
+- **Private access.** Keep model ports internal. Use the console directly on loopback, a restricted SSH forward, or Tailscale Serve with reviewed grants. An allowed device must still authenticate to Relay. Verify denial from a second unauthorized device. [Access and reboot checks](docs/SERVER_ACCEPTANCE.md#restore-reboot-and-private-access)
+- **Diagnostics.** For an unhealthy or missing app, check `sudo journalctl -u relay-workbench -b -n 80`, free storage, then authenticated readiness. For an unhealthy runtime, check the selected service, staged inventory and resource limits. On NVIDIA use `nvidia-smi -L` and sample device use during an authorized local test. Inspect logs privately. Compose's full rendered configuration contains the role keys. An operator-authorized external inference request uses the separate terminal review and spend limit. [Model diagnostics](MODEL_COMPATIBILITY.md) · [Owner operations](#optional-owner-operations)
+- **Upgrade and rollback.** Record the running Git SHA, app image ID, profile, project, configuration and task/file fingerprints before the change. Stop the service, verify an independent snapshot, and test the reviewed release with a fresh project or native data path and dispatch held. Preserve the old release, image, project volumes and private configuration. For rollback, stop the candidate, preserve its new writes for reconciliation, reopen the matched old release and storage, then compare the original fingerprints. [Cutover steps](MIGRATION_GUIDE.md#upgrades-and-rollback) · [Backup and recovery](BACKUP_AND_RECOVERY.md)
+
+For a native app plus broker, stop both processes and use the combined recovery bundle to preserve installed application schemas, records and repository workspaces in the same recovery point. Back up credentials separately. Restore into a fresh generation and point the app at its `data` and the broker at its `broker` directory. [Combined recovery procedure](BACKUP_AND_RECOVERY.md)
+
+Qualify the physical server before accepting sustained operation. Record the target's software versions, loopback and second-device access results, real-model identity, GPU placement and peak resources, non-mock workload score and p95 against owner-selected limits, time to readiness after reboot, and the restored task/file fingerprints from independent media. The Cloud install and Mock checks establish their measured scopes. Physical Ubuntu/NVIDIA commissioning, macOS on the current revision and live external credentials need their own observations. [Qualification steps](docs/SERVER_ACCEPTANCE.md)
+
 ## First boot
 
 On Ubuntu Server 24.04 LTS install Python 3.12 with its venv module. For containers, install Docker Engine and its Compose plugin from Docker's Ubuntu repository. Give Docker administration to the deployment owner. Disk encryption and an encrypted backup destination protect the local SQLite database, workspace and role keys. [Ubuntu installation](https://ubuntu.com/server/docs/how-to/installation/) · [Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Moby engine license](https://github.com/moby/moby/blob/master/LICENSE)
@@ -48,7 +84,7 @@ The application exposes only administrator-installed project profiles. Deploy wi
 
 Set `MODEL_PROVIDER=local` and `MODEL_LOCAL_NAME=qwen2.5:7b` in the private configuration. Native runs use `MODEL_LOCAL_URL=http://127.0.0.1:11434/v1`; start a loopback Ollama service with `OLLAMA_NO_CLOUD=1`. For vLLM, point the local URL at its loopback OpenAI-compatible server and select a model with a chat template. An operator must provision the exact model before the first task. Ollama's runtime uses MIT, and vLLM uses Apache-2.0. Check the specific weights' license and disk requirements when selecting a tag. [Ollama local-only mode](https://docs.ollama.com/faq) · [Ollama license](https://github.com/ollama/ollama/blob/main/LICENSE) · [vLLM serving](https://docs.vllm.ai/en/stable/serving/online_serving/) · [vLLM license](https://github.com/vllm-project/vllm/blob/main/LICENSE) · [Qwen 7B model](https://ollama.com/library/qwen2.5:7b) · [Qwen 7B license](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/main/LICENSE)
 
-Both Compose model profiles share a `weights` volume at `/root/.ollama` and the private service alias `ollama`. Activate one profile at a time. Stop any previously running model service before provisioning. The following examples use the default project. Supply the same `-p` project name throughout when running a migrated instance.
+The two Ollama Compose profiles share a `weights` volume at `/root/.ollama` and the private service alias `ollama`. vLLM mounts a separate staged snapshot. Activate one profile at a time. Stop any previously running model service before provisioning. The following examples use the default project. Supply the same `-p` project name throughout when running a migrated instance.
 
 Each inference container defaults to a quota of four CPUs, 8 GiB of system RAM and 256 processes/threads. To size the service for a larger model or context, set `OLLAMA_CPU_LIMIT`, `OLLAMA_MEMORY_LIMIT` and `OLLAMA_PIDS_LIMIT` in the deployment's private `.env`, then recreate the selected service. Reserve RAM and CPU time for the app and OS, including the Docker Desktop VM when applicable. The GPU profile requests one NVIDIA device. Its VRAM capacity and model placement are separate from the container's system RAM limit. Use `ollama ps`, `docker stats` and, on NVIDIA hosts, `nvidia-smi` during a representative task to verify the allocation.
 

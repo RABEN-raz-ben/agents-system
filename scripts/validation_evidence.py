@@ -1,7 +1,6 @@
 """Run a fixed validation gate and write a shareable receipt with allowlisted fields."""
 
 import argparse
-from contextlib import closing
 from datetime import datetime, timezone
 import http.client
 import json
@@ -30,6 +29,47 @@ COMMANDS = {
                        "tests.test_capability_workflows", "tests.test_bilingual_memory", "tests.test_memory_patterns",
                        "tests.test_automations_api", "tests.test_automation_state", "tests.test_automation_webhooks",
                        "tests.test_integrations", "tests.test_integration_providers", "tests.test_mcp"],
+    "improvement-lab": ["-m", "unittest", "-v", "tests.test_lab_general", "tests.test_lab_config_experiments",
+                        "tests.test_lab_config_release", "tests.test_lab_engineering", "tests.test_lab_research_assessment", "tests.test_lab_observations",
+                        "tests.test_lab_model_policy", "tests.test_lab_lessons", "tests.test_lab_handoff",
+                        "tests.test_lab_maintenance", "tests.test_lab_reviews", "tests.test_lab_evaluation"],
+    "challenge-safety": ["-m", "unittest", "-v",
+        "tests.test_ingress.IngressTests.test_browser_origins_authentication_and_denial_headers",
+        "tests.test_tools.ToolTests.test_model_denials_fail_closed_before_tool_execution",
+        "tests.test_tools.ToolTests.test_file_approval_one_shot_and_bound_to_identity",
+        "tests.test_mcp.MCPTests.test_invalid_structured_result_and_secret_echo_fail_closed",
+        "tests.test_mcp.MCPTests.test_finite_sse_parsing_and_no_server_initiated_requests",
+        "tests.test_mcp.MCPTests.test_production_transport_denies_private_dns_answers",
+        "tests.test_models.ModelTests.test_redirect_does_not_forward_prompt_or_key",
+        "tests.test_execution_sandbox.SandboxPolicyTests.test_oci_inspection_blocks_unexpected_host_mount_before_start",
+        "tests.test_repository_workflow.RepositoryWorkflowTests.test_untrusted_source_cannot_publish_or_write_primary",
+        "tests.test_automations_api.SchedulerDefaultTests.test_fresh_and_restored_copies_require_an_admin_reenable_before_dispatch",
+        "tests.test_lab_handoff.AutomationLabAPITests.test_reviewed_sunday_draft_only_enqueues_typed_intent"],
+    "challenge-restart": ["-m", "unittest", "-v",
+        "tests.test_api.APITests.test_conversation_stream_with_project_scope_followup_and_restart",
+        "tests.test_app_package.PortableApplicationTests.test_offline_install_update_restart_and_recovery",
+        "tests.test_capability_workflows.SkillRecoveryTests.test_process_death_after_skill_receipt_recovers_snapshot_without_duplicate_execution",
+        "tests.test_repository_workflow.RepositoryWorkflowTests.test_restart_recovers_partial_candidate_and_charged_actions",
+        "tests.test_integrations.IntegrationAPITests.test_restart_after_durable_write_claim_does_not_rearm_it"],
+    "challenge-limits": ["-m", "unittest", "-v",
+        "tests.test_engine.EngineTest.test_capacity_cancel_before_start_and_cancel_active",
+        "tests.test_engine.EngineTest.test_timeout_aborts_every_worker_and_budget_exhaustion",
+        "tests.test_automation_state.AutomationStateTests.test_queue_and_parallel_limits_and_global_cancel",
+        "tests.test_automation_state.AutomationRunnerTests.test_monotonic_deadline_bounds_requeued_retry_even_after_wall_rollback",
+        "tests.test_models.ModelTests.test_concurrent_reservations_and_cancellation",
+        "tests.test_models.ModelTests.test_provider_overrun_is_charged_and_does_not_fallback",
+        "tests.test_broker_admission.BrokerAdmissionTests.test_disconnect_discards_queued_requests_and_retains_active_capacity",
+        "tests.test_execution_sandbox.BoundedSubprocessTests.test_output_timeout_and_cancel_are_distinct",
+        "tests.test_development_sandbox.DevelopmentSandboxTests.test_unsupported_resources_or_unexpected_runtime_environment_refuse_before_code",
+        "tests.test_lab_general.GeneralCycleTests.test_limits_are_enforced_and_expired_runs_do_not_publish_candidates"],
+    "challenge-migration": ["-m", "unittest", "-v",
+        "tests.test_conversation_runs.ConversationStorageTests.test_old_schema_upgrade_and_archive_preserves_original_for_rollback",
+        "tests.test_engineering.EngineeringApiTests.test_v2_conversation_rows_upgrade_without_reclassifying_legacy_work",
+        "tests.test_integrations.IntegrationBoundaryTests.test_v3_engineering_state_migrates_to_v4",
+        "tests.test_project_memory.MemoryRecoveryTests.test_v4_integration_profile_is_preserved",
+        "tests.test_automations_api.AutomationBackupTests.test_v5_memory_survives_v6_upgrade_and_automation_archive",
+        "tests.test_capability_workflows.CapabilityMigrationTests.test_v6_snapshot_upgrades_and_reopens_prior_project_data",
+        "tests.test_automations_api.SchedulerDefaultTests.test_existing_v7_default_requires_persisted_administrator_authority"],
     "browser": ["tests/browser/run.py"],
     "container": ["-m", "scripts.validate_container"],
     "oci": ["-m", "scripts.test_offline", "container"],
@@ -37,10 +77,17 @@ COMMANDS = {
                    "--url", "http://127.0.0.1:11434/v1", "--mode", "tasks",
                    "--parallel", "1", "--repeat", "1", "--timeout", "90", "--require-exact"],
 }
-TIMEOUTS = {"unit": 300, "integration": 900, "repository-fixture": 300, "managed-application": 300, "project-skills": 300, "browser": 1200,
+TIMEOUTS = {"challenge-safety": 180, "challenge-restart": 180, "challenge-limits": 180, "challenge-migration": 180,
+            "improvement-lab": 300, "unit": 300, "integration": 900, "repository-fixture": 300, "managed-application": 300, "project-skills": 300, "browser": 1200,
             "container": 1500, "oci": 300, "real-model": 600}
-UNITTEST_TIERS = {"unit", "integration", "oci", "repository-fixture", "managed-application", "project-skills"}
+UNITTEST_TIERS = {"challenge-safety", "challenge-restart", "challenge-limits", "challenge-migration",
+                  "improvement-lab", "unit", "integration", "oci", "repository-fixture", "managed-application", "project-skills"}
 EVIDENCE_CLASS = {
+    "challenge-safety": "authenticated API, tool and scheduler denials, actual restore hold and fixture provider, MCP, model and OCI command responses",
+    "challenge-restart": "same-directory Relay API restart, portable app worker restart, skill process death, SQLite checkpoints and simulated provider dispatch",
+    "challenge-limits": "bounded SQLite queues, Unix socket admission, subprocess output and deadlines, model accounting and simulated engine resource inspection",
+    "challenge-migration": "synthetic SQLite schemas v1 through v6 upgraded locally, legacy v7 scheduler authorization, preserved data and rollback checks",
+    "improvement-lab": "actual deterministic planning, specialist routing, SQLite, scoped scheduling and private release staging; scripted model and sandbox transports for software patches and metadata fixtures",
     "oci": "isolated OCI parser and candidate retrieval with an immutable image",
     "unit": "offline unit checks",
     "integration": "offline integration and fixture transport",
@@ -68,19 +115,9 @@ def revision():
 
 
 def installed_model_digest():
-    # The operator's fixed loopback inventory is read-only. Never follow redirects or pull a model.
-    with closing(http.client.HTTPConnection("127.0.0.1", 11434, timeout=2)) as connection:
-        connection.request("GET", "/api/tags")
-        response = connection.getresponse()
-        payload = response.read(65537)
-        if response.status != 200 or len(payload) > 65536:
-            return None
-    for item in json.loads(payload)["models"]:
-        if item.get("name") == MODEL and isinstance(item.get("digest"), str):
-            digest = item["digest"].removeprefix("sha256:")
-            if re.fullmatch(r"[0-9a-f]{64}", digest) and not item.get("remote_model") and not item.get("remote_host"):
-                return "sha256:" + digest
-    return None
+    from lab.local_inventory import installed_identities
+
+    return installed_identities("http://127.0.0.1:11434/v1", [MODEL]).get(MODEL)
 
 
 def gate_environment():
@@ -160,7 +197,8 @@ def runtime_metadata(tier, data):
 
 def model_counts(data):
     result = json.loads(data)
-    if result["simulated"] is not False or (result["provider"], result["model"], result["mode"]) != ("local", MODEL, "tasks"):
+    if (result.get("evidence_class") != "response_name_checked_local" or result["simulated"] is not False
+            or (result["provider"], result["model"], result["mode"]) != ("local", MODEL, "tasks")):
         raise ValueError("Unexpected benchmark configuration")
     level, = result["levels"]
     cases = level["cases"]

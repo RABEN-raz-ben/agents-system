@@ -11,14 +11,22 @@ export function approvalCard(record, isAdmin, decide, renderResult = jsonView, o
   const status = record.status === "pending" && expires <= Date.now() ? "expired" : record.status;
   const approve = button(t("Approve and run", "אישור והפעלה"), null, "primary");
   const reject = button(t("Reject action", "דחיית הפעולה"), null);
+  const branchRace = record.capability === "pull.create_pinned";
+  const consent = el("input", { type: "checkbox" });
+  if (branchRace) {
+    approve.disabled = true;
+    consent.onchange = () => { approve.disabled = !consent.checked; };
+  }
   for (const [control, allowed] of [[approve, true], [reject, false]]) {
     control.onclick = guarded(control, async () => {
       const peer = allowed ? reject : approve;
       peer.disabled = true;
+      consent.disabled = true;
       try {
-        await decide(id, allowed);
+        await decide(id, allowed, branchRace && allowed && consent.checked);
       } finally {
-        peer.disabled = false;
+        consent.disabled = false;
+        peer.disabled = !allowed && branchRace && !consent.checked;
       }
     });
   }
@@ -37,6 +45,11 @@ export function approvalCard(record, isAdmin, decide, renderResult = jsonView, o
     el("div", { class: "integration-request" },
       el("strong", {}, t("Exact request arguments", "ארגומנטים מדויקים לבקשה")),
       jsonView(record.arguments)),
+    branchRace ? el("p", { class: "integration-request" }, t(
+      "GitHub creates a draft from branch names. The tips may move during submission. A draft may already exist on different commits if confirmation fails. Check GitHub manually before any further action.",
+      "GitHub יוצר טיוטה לפי שמות הענפים. ראשי הענפים עשויים להשתנות במהלך השליחה. אם האימות נכשל, ייתכן שכבר קיימת טיוטה לגרסאות אחרות. יש לבדוק זאת ב־GitHub לפני פעולה נוספת.")) : null,
+    isAdmin && status === "pending" && branchRace ? el("label", { class: "row" }, consent,
+      t("I authorize one branch-based draft with this risk.", "אני מאשר שליחת טיוטה אחת לפי הענפים עם סיכון זה.")) : null,
     isAdmin && status === "pending" ? actions(approve, reject) : null,
     status === "pending" && !isAdmin
       ? el("p", { class: "muted" }, t("An administrator must review this request.", "נדרשת בדיקה של מנהל."))

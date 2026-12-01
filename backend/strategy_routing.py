@@ -2,6 +2,8 @@
 
 import re
 
+from orchestration.delivery_intent import delivery_mode
+
 
 _REQUEST = r"^(?:(?:please|can you|could you|בבקשה|אנא)\s+)?"
 _BUILD = _REQUEST + r"(?:build|create|implement|make|בנה|בני|תבנה|צור|צרי|תיצור|פתח|תפתח)\s+"
@@ -28,6 +30,9 @@ def broker_strategy(prompt):
         return None
     if _MANAGED.match(prompt):
         return "application"
+    explicit = delivery_mode("auto", prompt)
+    if explicit != "auto":
+        return explicit
     if _SOURCE_APP.match(prompt):
         return "engineering"
     if _REPOSITORY.match(prompt):

@@ -9,7 +9,9 @@ import { conversationsPage } from "./conversations.js";
 import { integrationsPage } from "./integrations.js";
 import { researchPage } from "./research.js";
 import { automationsPage } from "./automations.js";
+import { laboratoryPage } from "./laboratory.js";
 import { skillsPage } from "./skills.js";
+import { projectTools } from "./project-tools.js";
 import { workspacePage } from "./workspace.js";
 
 let language = localStorage.getItem("relay-language") || "he";
@@ -24,6 +26,8 @@ let token = "",
   noticeTimer,
   disposePage;
 const conversationState = new Map();
+const goalDrafts = new Map();
+let sectionTarget;
 let lastChatProject = null;
 const main = document.querySelector("#app");
 export const t = (en, he) => (language === "he" ? he : en);
@@ -31,6 +35,7 @@ const pages = () => ({
   ...(session.features?.workspace && {
     workspace: t("Workspace", "סביבת עבודה"),
   }),
+  ...(session.role !== "viewer" && (session.features?.engineering || session.features?.application) && { tools: t("Project tools", "כלי הפרויקט") }),
   tasks: t("Task desk", "שולחן המשימות"),
   ...(session.features?.conversations && session.role !== "viewer" && {
     conversations: t("Conversations", "שיחות"),
@@ -46,6 +51,7 @@ const pages = () => ({
     integrations: t("Integrations", "אינטגרציות"),
     research: t("Research", "מחקר"),
   }),
+  ...(session.role === "admin" && session.features?.lab_dashboard && { laboratory:t("Laboratory","מעבדה") }),
   operations: t("Operations", "תפעול"),
 });
 export function notify(message) {
@@ -105,6 +111,8 @@ function logout() {
   selected = null;
   agents = [];
   conversationState.clear();
+  goalDrafts.clear();
+  sectionTarget = null;
   lastChatProject = null;
   resetNavigation();
   project = "default";
@@ -180,15 +188,17 @@ function login() {
           "אפשר לקבל מפתח גישה ממנהל שרת Relay. בהתקנה עצמית, המפתח המתאים להרשאה שלך נמצא בקובץ ‎.env בשרת.")))));
 
 }
-function choose(next, target) {
+function choose(next, target, goalSeed) {
   if (next === "tasks" && target) selected = target;
   if (next === "conversations" && target !== undefined) {
     const saved = conversationState.get(project) || {};
     if (saved.conversationRecord?.id !== target) delete saved.conversationRecord;
     saved.conversation = target;
+    if (goalSeed) saved.goalSeed = goalSeed;
     conversationState.set(project, saved);
   }
   page = next;
+  sectionTarget = (next === "operations" || next === "tools") ? target : null;
   if (next === "conversations") resetNavigation();
   render();
   focusDestination();
@@ -225,7 +235,7 @@ function render() {
     return;
   }
   const titles = pages(),
-    view = el("main", { class: "content", tabindex:"-1", "aria-label":titles[page] });
+    view = el("main", { class: "content", id: "workspace-content", tabindex:"-1", "aria-label":titles[page] });
   const {shell, rail, titleSlot, historyRail, closeDrawer, openSidebar, dispose} = createShell({
     t, titles, page, project, role:session.role, choose, chooseProject, languageButton:langButton, logout, view,
     recents:conversationState.get(project)?.recents ?? [],
@@ -233,11 +243,15 @@ function render() {
     loadProjectChoices: titles.conversations ? (signal) => api("projects", "GET", undefined, signal) : null,
   });
   disposeShell = dispose;
-  main.replaceChildren(shell);
+  main.replaceChildren(el("a", { class: "skip-link", href: "#workspace-content" }, t("Skip to content", "דילוג לתוכן")), shell);
   if (page !== "conversations") view.append(el("h1", {class:"title", tabindex:"-1"}, titles[page]));
-  const state = { session, agents, project, redraw: render };
+  const state = { session, agents, project, redraw: render, sectionTarget };
   const openConversations = titles.conversations ? () => choose("conversations") : null;
-  if (page === "workspace") disposePage = workspacePage(view, { ...state, choose });
+  if (page === "workspace") {
+    if (!goalDrafts.has(project)) goalDrafts.set(project, {});
+    disposePage = workspacePage(view, { ...state, choose, chooseProject, draft: goalDrafts.get(project) });
+  }
+  if (page === "tools") disposePage = projectTools(view, state);
   if (page === "tasks") taskPage(view);
   if (page === "conversations") {
     lastChatProject = project;
@@ -249,6 +263,7 @@ function render() {
     });
   }
   if (page === "agents") agentsPage(view);
+  if (page === "laboratory") disposePage = laboratoryPage(view);
   if (page === "skills") disposePage = skillsPage(view,state);
   if (page === "knowledge") disposePage = knowledgePage(view, state);
   if (page === "recipes") safe(() => recipesPage(view, state))();

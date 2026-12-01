@@ -28,6 +28,40 @@ class HistoryTests(unittest.IsolatedAsyncioTestCase):
         self.store.create_task(task_id, project, "private question", previous_task_id=parent)
         self.store.set_task(task_id, "completed", result="private answer", usage={"calls": 1})
 
+    async def test_insights_are_scoped_bounded_and_report_only_recorded_measures(self):
+        self.completed("other", "elsewhere")
+        for index in range(25):
+            self.store.create_task(f"t{index}", "lab", "private transcript")
+            self.store.set_task(f"t{index}", "completed", usage={"total_tokens": 4, "elapsed_ms": 10})
+        self.store.create_task("old-format", "lab", "private question")
+        self.store.set_task("old-format", "failed", usage={"total_tokens": True, "elapsed_ms": "bad"})
+        repo = self.store.conversations
+        for index in range(25):
+            thread = repo.create_conversation("lab", f"private title {index}", actor="operator")
+            run = repo.create_run("lab", thread["id"], "private transcript", "direct", 100, actor="operator")
+            repo.start(run["id"])
+            repo.finish(run["id"], "completed", result={"answer": "private reply"}, usage={"elapsed_ms": 12, "total_tokens": 5, "cost_usd": 0})
+        path = "/api/projects/lab/insights"
+        self.assertEqual((await self.client.get(path)).status_code, 401)
+        self.assertEqual((await self.client.get(path, headers=self.auth("viewer"))).status_code, 403)
+        for role in ("operator", "admin"):
+            response = await self.client.get(path, headers=self.auth(role))
+            summary = response.raise_for_status().json()
+            self.assertTrue(summary["more_threads"])
+            self.assertEqual(summary["threads_sampled"], 24)
+            tasks, runs = summary["tasks"], summary["conversation_runs"]
+            self.assertEqual((tasks["sampled"], tasks["failed"], tasks["total_tokens"]), (24, 1, 92))
+            self.assertEqual((tasks["elapsed_records"], tasks["median_elapsed_ms"]), (23, 10))
+            self.assertIsNone(tasks["cost_usd"])
+            self.assertEqual((runs["sampled"], runs["total_tokens"], runs["median_elapsed_ms"]), (24, 120, 12))
+            self.assertEqual((runs["cost_records"], runs["cost_usd"]), (24, 0))
+            self.assertNotIn("private", response.text)
+        self.assertEqual((await self.client.get(path.replace("lab", "missing"), headers=self.auth())).status_code, 404)
+        foreign = (await self.client.get(path.replace("lab", "elsewhere"), headers=self.auth())).json()
+        self.assertEqual(foreign["tasks"]["sampled"], 1)
+        self.assertIsNone(foreign["tasks"]["total_tokens"])
+        self.assertEqual(foreign["conversation_runs"]["sampled"], 0)
+
     async def test_page_is_stable_across_insertions_and_equal_timestamps(self):
         with patch("memory.store.now", return_value="2026-01-01T01:02:03.000001+00:00"):
             for key in ("a", "b", "c", "d"):

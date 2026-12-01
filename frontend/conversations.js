@@ -1,7 +1,8 @@
+import { messageMemory } from "./message-memory.js";
 import { depthLabel, depthSlider } from "./strength.js";
 import { actions, button, el, field } from "./dom.js";
 import { api, apiResponse, badge, notify, safe, t } from "./app.js";
-import { currentStage, executionPlan, modeLabels, verificationSummary } from "./plan.js";
+import { availableModes, currentStage, executionPlan, verificationSummary } from "./plan.js";
 import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
 import { developmentEnvironment } from "./development.js";
@@ -387,6 +388,12 @@ export function conversationsPage(
     const welcome = el("header", { class: "chat-welcome" },
       el("h1", {}, t("How can I help?", "במה אפשר לעזור?")));
     const title = el("h1", { class: "chat-title", dir: "auto" }, conversation.title ?? "");
+    if (saved.goalSeed && saved.goalSeed.id === id) {
+      if (!conversation.messages.length && !drafts.has(id)) {
+        drafts.set(id, { text: saved.goalSeed.prompt, mode: saved.goalSeed.mode, paths: "" });
+      }
+      delete saved.goalSeed;
+    }
     const draftState = drafts.get(id) ?? { text: "", mode: "auto", paths: "" };
     const draft = el("textarea", {
       maxlength: 4000,
@@ -451,9 +458,7 @@ export function conversationsPage(
     const mode = el(
       "select",
       { "aria-label": t("Execution mode", "מצב ביצוע") },
-      Object.entries(modeLabels())
-        .filter(([value]) => value === "skill" ? session.features?.skills
-          : !["engineering", "repository", "application"].includes(value) || session.features?.[value])
+      availableModes(session.features)
         .map(([value, label]) => el("option", { value }, label)),
     );
     if ([...mode.options].some(option => option.value === draftState.mode)) mode.value = draftState.mode;
@@ -637,6 +642,7 @@ export function conversationsPage(
             if (message.content) node.append(el("div", {class:"message-text", dir:"auto"}, message.content));
             node.append(copyMessageButton(message));
           }
+          if (session.features?.conversation_memory) node.append(messageMemory(project, id, message, request.signal));
           if (!preview && animate && message.id > lastMessageId) {
             node.classList.add("new-message");
             node.addEventListener("animationend", () => node.classList.remove("new-message"), {once:true});

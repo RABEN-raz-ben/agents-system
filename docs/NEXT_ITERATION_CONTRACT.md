@@ -35,6 +35,7 @@ Use a reviewed commit for the verification run. Write receipts under ignored `ou
 | IMPLEMENTED_NOT_VERIFIED | The entry point exists and the required end-to-end observation is still pending. Name the missing observation. |
 | BLOCKED | An identified environmental prerequisite, resource or authorization prevents the check. Record the prerequisite and exact next check. |
 | FAILED | The check ran and missed its criterion, or a regression prevents the feature from working. Record the failing observation and keep the regression case. |
+| NOT_IMPLEMENTED | The requested behavior has no functioning implementation path. Identify the missing boundary or component. |
 
 Attach status to a specific claim. A verified Mock scheduler, a verified browser interaction and a blocked real-model run can coexist. Implementation gaps belong in the backlog with an explicit description. Historical evidence retains its original revision, environment and actor.
 

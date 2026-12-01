@@ -142,6 +142,22 @@ class AutomationStore:
         with self.store._lock:
             return bool(self.db.execute("SELECT enabled FROM automation_settings WHERE id=1").fetchone()[0])
 
+    def has_dispatch_authorization(self):
+        """An older schema seeded enabled=1 before any administrator used the scheduler."""
+        with self.store._lock:
+            switch = self.db.execute(
+                "SELECT actor,action FROM audit WHERE action IN ('automation.global_enable','automation.global_disable') "
+                "ORDER BY id DESC LIMIT 1").fetchone()
+            if switch is not None:
+                return switch["actor"] == "admin" and switch["action"] == "automation.global_enable"
+            return self.db.execute(
+                """SELECT 1 FROM audit a JOIN automation_schedules s
+                       ON s.id=json_extract(CASE WHEN json_valid(a.detail) THEN a.detail END,'$.schedule')
+                      AND s.project=json_extract(CASE WHEN json_valid(a.detail) THEN a.detail END,'$.project')
+                   WHERE a.actor='admin' AND a.action IN ('automation.create','automation.resume')
+                     AND s.status IN ('enabled','paused') LIMIT 1"""
+            ).fetchone() is not None
+
     def set_global(self, enabled, actor, now):
         with self.store._write():
             self.db.execute("UPDATE automation_settings SET enabled=? WHERE id=1", (int(enabled),))

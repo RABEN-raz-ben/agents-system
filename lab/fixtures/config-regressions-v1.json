@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "cases": [
+    {"id":"mention-of-temporal-word","family":"workflow","goal":"Explain how historians use the word then in a single sentence.","expected":"direct"}
+  ]
+}

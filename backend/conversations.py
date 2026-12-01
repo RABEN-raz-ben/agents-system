@@ -66,15 +66,13 @@ async def send_message(request: Request, project: Project, conversation: RunID, 
         latest = request.app.state.store.conversations.conversation(project, conversation, limit=1)["runs"]
         if latest and latest[-1]["status"] == "completed":
             candidate = latest[-1].get("strategy")
-    if broker and candidate in {"application", "repository", "engineering"}:
-        strategies = await broker.strategies(project)
-        if automatic:
-            if candidate in strategies:
-                mode = candidate
-        elif not strategies:
+    if candidate in {"application", "repository", "engineering"}:
+        strategies = await broker.strategies(project) if broker else ()
+        if not strategies:
             raise ExecutionError("broker_unavailable", "The execution broker is unavailable")
-        elif candidate not in strategies:
+        if candidate not in strategies:
             raise ExecutionError("capability_denied", "The configured broker does not support this conversation mode")
+        mode = candidate
     return await request.app.state.conversation_runs.submit(
         project, conversation, message.prompt, mode=mode, strength=message.strength, actor=request.state.role,
         editable_paths=message.editable_paths, replies=[reply.model_dump() for reply in message.replies])

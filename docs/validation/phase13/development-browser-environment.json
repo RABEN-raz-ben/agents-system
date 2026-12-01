@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "suite": "browser",
+  "commit_sha": "3ba114f862ef49b024fdf68e22fa2d1333305420",
+  "dirty_before": true,
+  "started_utc": "2026-12-01T11:49:13+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "actual browser, Relay API and private managed app with SQLite, login, CRUD and additive migration; Mock or scripted generation, fixture egress, synthetic wheels and simulated repository/development commands",
+  "command": [
+    "python",
+    "tests/browser/run.py"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "browser",
+    "--output",
+    "output/validation/browser.json"
+  ],
+  "executed": true,
+  "exit_code": 2,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "reason": "missing_runtime_prerequisite",
+  "dirty_after": true,
+  "status": "BLOCKED",
+  "duration_seconds": 0.12,
+  "resolution": "Reran with locked playwright-cli on PATH. See browser.json on the clean tested revision."
+}

@@ -40,6 +40,11 @@ async (page) => {
   await shell.project(project);
   await shell.navigate("Scheduled workflows");
 
+  await pane("Background scheduler").getByText("Paused", { exact: true }).waitFor();
+  await button("Enable scheduling").click();
+  await button("Confirm global enable").click();
+  await pane("Background scheduler").getByText("Active", { exact: true }).waitFor();
+
   await shell.details(/^New workflow$/);
   const composer = pane("Create a workflow");
   const triggerForm = composer.locator("form").first();

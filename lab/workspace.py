@@ -269,14 +269,16 @@ def evaluate_retrieval(sandbox, source, cases, *, timeout=25):
     return verify_retrieval(sandbox, source, cases, timeout=timeout)["rankings"]
 
 
-def draft_review(candidate, evidence):
+def draft_review(candidate, evidence, *, generated=False):
     """Render an offline PR description. Publication remains an operator action."""
     receipt = candidate.receipt()
     data = json.dumps(evidence, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False)
     if len(data.encode()) > 48_000:
         raise ValueError("Review evidence exceeds its size limit")
+    scope = ("Review the generated text normalizer for the pinned lexical retrieval module." if generated else
+             "Scope: preserve Hebrew words across pointed and unpointed note search.")
     return "\n".join([
-        "# Candidate for Relay review", "", "Scope: preserve Hebrew words across pointed and unpointed note search.",
+        "# Candidate for Relay review", "", scope,
         "", f"Reviewed base: `{receipt['base_commit']}`", f"Source file: `{receipt['target']}`",
         f"Candidate SHA-256: `{receipt['candidate_sha256']}`", f"Patch SHA-256: `{receipt['patch_sha256']}`",
         "", "## Independent evaluation", "", "<pre>",
