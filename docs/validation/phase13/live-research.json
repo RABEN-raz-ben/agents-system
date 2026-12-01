@@ -1,0 +1,32 @@
+{
+  "suite": "live-research-provider",
+  "status": "BLOCKED",
+  "reason": "no_live_metadata_source_selected_or_authorized",
+  "executed": false,
+  "commit_sha": "9033cda731c91056dbdde93656a6e9486c4bdfed",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "date_utc": "2026-12-01",
+  "model": {
+    "provider": "none",
+    "live_inference": false
+  },
+  "external_requests": 0,
+  "reproduce_after_explicit_source_review": [
+    "python",
+    "-m",
+    "lab",
+    "--home",
+    "<fresh-private-lab>",
+    "monitor",
+    "--profile",
+    "tool-discovery",
+    "--allow-source",
+    "github-ruff-project",
+    "--allow-source",
+    "github-ruff-release"
+  ]
+}

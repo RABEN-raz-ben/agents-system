@@ -1,0 +1,23 @@
+{
+  "commit_sha": "9033cda731c91056dbdde93656a6e9486c4bdfed",
+  "dirty_before": false,
+  "environment": {
+    "system": "Linux",
+    "python": "3.12.14",
+    "architecture": "x86_64"
+  },
+  "started_utc": "2026-12-01T11:54:23+00:00",
+  "suite": "gpu-telemetry",
+  "model": {
+    "provider": "none"
+  },
+  "command": [
+    "nvidia-smi",
+    "--query-gpu=name",
+    "--format=csv,noheader"
+  ],
+  "executed": false,
+  "status": "BLOCKED",
+  "reason": "no_nvidia_smi",
+  "dirty_after": false
+}

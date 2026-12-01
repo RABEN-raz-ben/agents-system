@@ -1,0 +1,107 @@
+{
+  "suite": "general-improvement",
+  "commit_sha": "3ba114f862ef49b024fdf68e22fa2d1333305420",
+  "dirty_before": true,
+  "started_utc": "2026-12-01T11:34:26+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_general_lab",
+    "--output",
+    "output/validation/general-improvement.json"
+  ],
+  "provider": "deterministic Relay planner and specialist registry, no model or provider transport",
+  "approval_scope": "Codex exercised review on a temporary lab stage only",
+  "dataset_sha256": "659e74d318e60d75b6085f6f1bacdf2de7d96a07056273c23622fd59add6210a",
+  "candidates": {
+    "workflow": {
+      "id": "6c8ecc7c2ab3796cd4fbb0e4c1240cbf35d862d981b4f4b567d86efceb3b5fd3",
+      "kind": "workflow",
+      "verdict": "qualified_for_review",
+      "baseline": 3,
+      "candidate": 6,
+      "cohort": 6,
+      "regressions": 0,
+      "reproduction": {
+        "correct": 4,
+        "failed": 3,
+        "reproduced_failures": 3,
+        "total": 7
+      },
+      "metrics": {
+        "heldout": {
+          "baseline_correct": 3,
+          "candidate_correct": 6,
+          "total": 6
+        },
+        "visible": {
+          "baseline_correct": 4,
+          "candidate_correct": 7,
+          "total": 7
+        }
+      },
+      "controls": {
+        "baseline_passed": 7,
+        "candidate_passed": 7,
+        "failed": [],
+        "total": 7
+      },
+      "evidence_sha256": "d9a68f6d22e7927d51073ae4af8ac33f6e1dcd5c9cdcf3178d87518d4876fd71",
+      "stage_visible_correct": 7,
+      "rollback_visible_correct": 4,
+      "rollback_exact": true,
+      "approval_replay_denied": true
+    },
+    "routing": {
+      "id": "ec08be2c8969efd41a16300007604af67395f86f87852e924e4917f74741e300",
+      "kind": "routing",
+      "verdict": "qualified_for_review",
+      "baseline": 5,
+      "candidate": 7,
+      "cohort": 7,
+      "regressions": 0,
+      "reproduction": {
+        "correct": 4,
+        "failed": 3,
+        "reproduced_failures": 3,
+        "total": 7
+      },
+      "metrics": {
+        "heldout": {
+          "baseline_correct": 5,
+          "candidate_correct": 7,
+          "total": 7
+        },
+        "visible": {
+          "baseline_correct": 4,
+          "candidate_correct": 7,
+          "total": 7
+        }
+      },
+      "controls": {
+        "baseline_passed": 7,
+        "candidate_passed": 7,
+        "failed": [],
+        "total": 7
+      },
+      "evidence_sha256": "118068c763b8464a7118ff563466396d670640d1dd70736fc70d182e1bbaaa24",
+      "stage_visible_correct": 7,
+      "rollback_visible_correct": 4,
+      "rollback_exact": true,
+      "approval_replay_denied": true
+    }
+  },
+  "stage_transitions": 4,
+  "public_probes": true,
+  "production_changes": 0,
+  "external_requests": 0,
+  "inference_calls": 0,
+  "status": "VERIFIED",
+  "dirty_after": true,
+  "historical_scope": "Development run on an earlier cohort before the temporal-mention regression became mandatory. The current grader refuses the workflow configuration and its old approval."
+}

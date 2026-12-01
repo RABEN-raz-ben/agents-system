@@ -1,0 +1,42 @@
+{
+  "commit_sha": "9033cda731c91056dbdde93656a6e9486c4bdfed",
+  "dirty_before": false,
+  "environment": {
+    "system": "Linux",
+    "python": "3.12.14",
+    "architecture": "x86_64"
+  },
+  "started_utc": "2026-12-01T11:54:23+00:00",
+  "suite": "model-policy-study",
+  "command": [
+    "python",
+    "-m",
+    "lab",
+    "--home",
+    "<fresh-private-lab>",
+    "model-study",
+    "--model",
+    "qwen2.5:7b",
+    "--challenger-model",
+    "qwen2.5:3b",
+    "--max-tokens",
+    "12000",
+    "--model-timeout",
+    "60"
+  ],
+  "model": {
+    "provider": "local",
+    "transport": "loopback inventory",
+    "names": [
+      "qwen2.5:7b",
+      "qwen2.5:3b"
+    ],
+    "installed_identities": null,
+    "fallback": null
+  },
+  "status": "BLOCKED",
+  "reason": "installed_loopback_model_unavailable",
+  "inference_calls": 0,
+  "executed": "inventory preflight only",
+  "dirty_after": false
+}

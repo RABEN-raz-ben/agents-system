@@ -1,0 +1,24 @@
+{
+  "suite": "phase12-planner-and-specialist-config-baseline",
+  "commit_sha": "3ba114f862ef49b024fdf68e22fa2d1333305420",
+  "dirty": false,
+  "python": "3.12.14",
+  "os": "Linux",
+  "provider": "deterministic production entry points, no inference",
+  "corpus_sha256": "437c024c98382e34f959edab147b9c34ee6334a43590cb3fd5bf3f86c25a9231",
+  "measured": {
+    "workflow": {
+      "cases": 6,
+      "correct": 3,
+      "stable_misses": 3
+    },
+    "routing": {
+      "cases": 7,
+      "correct": 5,
+      "stable_misses": 2
+    }
+  },
+  "status": "VERIFIED",
+  "date_utc": "2026-12-01",
+  "command": "Execute the detached Phase 12 comparison command in TESTING.md, Phase 13 section. Two calls per case using the pristine classifier and registry."
+}
