@@ -45,7 +45,7 @@ Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the genera
 
 Open **Conversations** from the Workspace, create or select a project, and send a message. Automatic mode chooses a direct answer for straightforward requests. You can request a single specialist, independent specialists or a sequence of dependent steps. The plan shows the chosen roles, step status, acceptance criteria and any verification limits. Stop or resume eligible work and reopen a conversation to send a follow-up.
 
-The task desk still supports explicit worker selection, the live execution tree and task follow-ups. Search or export saved knowledge, run a recipe, approve a file deletion and inspect usage. Hebrew RTL is the default. The language switch selects English.
+The task desk still supports explicit worker selection, the live execution tree and task follow-ups. Search or export saved knowledge, run a recipe, approve a file deletion and inspect usage. Hebrew conversation requests default to Hebrew replies unless the operator requests another language. Hebrew RTL is the default. The language switch selects English.
 
 ![Hebrew workspace with disposable acceptance data and Mock inference](docs/workspace-he.png)
 
