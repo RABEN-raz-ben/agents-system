@@ -135,6 +135,18 @@ class _ProviderTransport:
 
 
 class BuiltinProviderTests(unittest.IsolatedAsyncioTestCase):
+    def test_research_excerpt_keeps_heading_and_distant_fact_together(self):
+        from integrations.research import extract_excerpt
+
+        text = ("Archive index. " * 18 + "Observatory bulletin\n" + "Site description. " * 43
+                + "\nReopening on 14 June. " + "Visitor information. " * 55)
+        excerpt, relevance = extract_excerpt({"text": text}, "When is the observatory reopening?")
+        self.assertIn("Observatory bulletin", excerpt)
+        self.assertIn("Reopening on 14 June.", excerpt)
+        self.assertIn(excerpt, text)
+        self.assertLessEqual(len(excerpt), 900)
+        self.assertEqual(relevance, 2)
+
     async def test_comparison_binds_both_commits_and_returns_only_bounded_change_counts(self):
         provider = build_provider("github", {"repository": "owner/demo"})
         base, head = "ab" * 20, "de" * 20
