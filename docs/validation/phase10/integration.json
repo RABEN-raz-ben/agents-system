@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "suite": "integration",
+  "commit_sha": "f5ade866206e13712024b7f86b331af3f3ffdad3",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T10:11:35+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "offline integration and fixture transport",
+  "command": [
+    "python",
+    "-m",
+    "scripts.test_offline",
+    "integration"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "integration",
+    "--output",
+    "output/validation/integration.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "counts": {
+    "run": 330,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 21.533
+}

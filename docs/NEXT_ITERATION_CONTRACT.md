@@ -46,4 +46,6 @@ Run paid inference, downloads of large models, external transfers, production ch
 
 ## Handoff at every phase boundary
 
+The operator keeps `main` as the only permanent branch. Use temporary Cloud feature branches for work in progress. When consolidation and publication are authorized, verify each branch tip is included in `main`, push the final commits there, remove fully integrated temporary branches and compare the remaining local and remote refs.
+
 Before committing, run the offline suite and all affected available gates. Update the checkpoint with base and tested revision, work completed, receipts, failures and blockers, authorship, data compatibility, and the first reproducible next step. Update the backlog for changed capabilities and measurable architectural limits. Keep the project index documents consistent. Review the staged diff and tracked-input guard, then prepare a scoped feature-branch commit. Push, merge and release only on the operator's instruction.

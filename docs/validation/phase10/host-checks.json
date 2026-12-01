@@ -1,0 +1,59 @@
+{
+  "suite": "cloud-capabilities",
+  "status": "VERIFIED",
+  "scope": "dependency and input checks, daemon features and installed image identity",
+  "commit_sha": "f5ade866206e13712024b7f86b331af3f3ffdad3",
+  "dirty": false,
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14",
+    "docker": "29.9.2"
+  },
+  "date_utc": "2026-12-01T10:12:11+00:00",
+  "model": null,
+  "checks": [
+    {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "pip",
+        "check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "scripts.check_validation_inputs"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "daemon_command": [
+    "docker",
+    "--host=unix:///var/run/docker.sock",
+    "info",
+    "--format",
+    "{{json .}}"
+  ],
+  "capabilities": {
+    "MemoryLimit": false,
+    "SwapLimit": false,
+    "CpuCfsQuota": false,
+    "PidsLimit": false,
+    "CgroupVersion": "2",
+    "CgroupDriver": "none"
+  },
+  "image_command": [
+    "docker",
+    "--host=unix:///var/run/docker.sock",
+    "image",
+    "inspect",
+    "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+    "--format",
+    "{{.Id}}"
+  ],
+  "installed_image": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115"
+}

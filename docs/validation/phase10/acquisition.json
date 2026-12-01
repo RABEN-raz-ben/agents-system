@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "suite": "development-acquisition",
+  "fixture": "bottle-status-v1",
+  "started_utc": "2026-12-01T10:11:36+00:00",
+  "commit_sha": "f5ade866206e13712024b7f86b331af3f3ffdad3",
+  "dirty_before": false,
+  "image_id": null,
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_development",
+    "acquisition",
+    "--allow-wheel-download",
+    "--cloud-registry-proxy",
+    "--output",
+    "output/validation/development-acquisition.json"
+  ],
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "provider": "none",
+    "calls": 0
+  },
+  "actor": "Codex fixture; Relay HTTP, broker and cache",
+  "executed": true,
+  "blockers": [],
+  "rounds": [],
+  "registry_route": "operator_selected_cloud_proxy",
+  "status": "VERIFIED",
+  "revision": "665a3fb1a2eedff22e1a81c7dd4edce39ae9323e9127a477e20e9f839236968d",
+  "lock_id": "bad4be684aca0af3acbea681e6252a9b6954c0f0cae6178d681812c80e3f3a6b",
+  "acquisition": {
+    "name": "bottle",
+    "version": "0.13.4",
+    "first_download_bytes": 103807,
+    "filename": "bottle-0.13.4-py2.py3-none-any.whl",
+    "sha256": "045684fbd2764eac9cdeb824861d1551d113e8b683d8d26e296898d3dd99a12e",
+    "wheel_metadata_verified": true,
+    "unauthorized_request_denied": true,
+    "approval_replays_denied": 2,
+    "cache_hit_after_reapproval": true
+  },
+  "dirty_after": false,
+  "duration_seconds": 1.193
+}
