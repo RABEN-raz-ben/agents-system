@@ -139,6 +139,10 @@ async (page) => {
     {id: 5, role: "user", run_id: failed.id, content: "Try retrieving a newer observation."},
   );
   await shell.account("English");
+  const reportDialog = page.getByRole("dialog", {name:"Error report for Codex"});
+  await reportDialog.waitFor();
+  ensure((await reportDialog.getByRole("textbox").inputValue()).includes("Conversation run failed"), "Missing run failure report");
+  await reportDialog.getByRole("button", {name:"Close"}).click();
   await shell.conversation(title);
   await panelFor(failed).waitFor();
   for (const [index, run] of runs.entries()) {

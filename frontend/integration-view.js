@@ -6,7 +6,7 @@ export function projectIntegrations(project) {
   const base = "projects/" + encodeURIComponent(project) + "/integrations";
   return {
     signal: controller.signal,
-    request: (path = "", method = "GET", data) => api(base + path, method, data, controller.signal),
+    request: (path = "", method = "GET", data) => api(base + path, method, data, controller.signal, {allowMissing:!path && method === "GET"}),
     dispose: () => controller.abort(),
   };
 }

@@ -31,7 +31,7 @@ export function projectPicker(project, chooseProject, choose, signal) {
         const rows = await load(true);
         const record = rows.find(row => row.id === project);
         if (record || rows.length < 100 || project < rows.at(-1).id) return { record, known: !!record };
-        const selected = await api("projects/" + encodeURIComponent(project), "GET", undefined, signal);
+        const selected = await api("projects/" + encodeURIComponent(project), "GET", undefined, signal, {allowMissing:true});
         select.options[0].textContent = selected.title;
         return { record: selected, known: true };
       } catch (error) { return { record: null, known: error.status === 404 ? false : null }; }

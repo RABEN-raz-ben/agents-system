@@ -799,3 +799,21 @@ textarea {
 .workspace-goal .actions { align-items: end; }
 .tools-output pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .workspace-intro > .actions { margin-block: .75rem; }
+
+.error-report {
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.25rem;
+}
+.error-report::backdrop { background: rgb(0 0 0 / 45%); }
+.error-report h2 { margin: 0 0 .75rem; }
+.error-report textarea { width: 100%; font: .9rem/1.5 var(--mono); }
+.error-report .actions { margin-block-start: .75rem; }
+.error-report [role=status]:empty { display: none; }
+.error-report label:not([hidden]) { display: flex; align-items: center; gap: .5rem; }
+.error-report input[type=checkbox] { width: auto; }

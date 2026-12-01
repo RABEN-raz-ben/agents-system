@@ -213,7 +213,7 @@ export function mountProjectMemory(view, { project, session }) {
   const base = "projects/" + encodeURIComponent(project) + "/memory";
   const page = new AbortController();
   const live = () => !page.signal.aborted && view.isConnected;
-  const call = (path = "", method = "GET", body, signal = page.signal) => api(base + path, method, body, signal);
+  const call = (path = "", method = "GET", body, signal = page.signal, options) => api(base + path, method, body, signal, options);
   let listAbort, detailAbort, offset = 0, selected = null;
   const query = el("input", { type: "search", maxlength: 500, dir: "auto" });
   const category = select(CATEGORIES, Object.keys(CATEGORIES), ["All categories", "כל הקטגוריות"]);
@@ -265,7 +265,7 @@ export function mountProjectMemory(view, { project, session }) {
     if (canEdit) controls.prepend(button(t("Edit memory", "עריכת זיכרון"), safe(async () => {
       let source;
       if (item.source.kind === "reference") {
-        try { source = await call("/" + encodeURIComponent(item.source.locator), "GET", undefined, signal); }
+        try { source = await call("/" + encodeURIComponent(item.source.locator), "GET", undefined, signal, {allowMissing:true}); }
         catch (error) { if (error.status !== 404) throw error; }
         if (!live() || signal.aborted) return;
         if (source?.status !== "active" || source.conflict) source = undefined;
@@ -350,7 +350,7 @@ export function mountProjectMemory(view, { project, session }) {
     const params = new URLSearchParams({ ...filters, limit: PAGE_SIZE, offset: Math.max(0, position) });
     let data;
     try {
-      data = await call("?" + params, "GET", undefined, signal);
+      data = await call("?" + params, "GET", undefined, signal, {allowMissing:true});
     } catch (error) {
       if (error.status !== 404) throw error;
       if (live()) {
