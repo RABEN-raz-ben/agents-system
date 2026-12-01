@@ -12,7 +12,7 @@ async (page) => {
   const ensure = (condition, summary) => { if (!condition) throw Error(summary); };
   const get = async () => {
     const response = await page.request.get(endpoint(base), { headers: auth });
-    ensure(response.ok(), "Could not inspect scheduled workflow state");
+    ensure(response.ok(), `Could not inspect scheduled workflow state (${response.status()})`);
     return response.json();
   };
   const waitForRun = async (id, source) => {
@@ -24,7 +24,7 @@ async (page) => {
       if (run && ["failed", "expired", "skipped", "uncertain", "cancelled"].includes(run.status)) {
         throw Error("Workflow ended in state " + run.status);
       }
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await new Promise((resolve) => setTimeout(resolve, 750));
     }
     throw Error("Timed out waiting for the " + source + " run");
   };

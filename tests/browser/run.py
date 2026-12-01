@@ -26,9 +26,11 @@ def main():
     parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
-    parser.add_argument("--flow", choices=("all", "automations"), default="all", help="Select the browser scenarios")
+    parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
+    parser.add_argument("--flow", choices=("all", "automations", "workspace"), default="all", help="Select the browser scenarios")
     args = parser.parse_args()
-    for target in (args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot):
+    for target in (args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
+                   args.workspace_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="relay-browser-") as tmp, closing(
@@ -37,14 +39,22 @@ def main():
         root = Path(tmp)
         key = secrets.token_urlsafe(32)
         operator = secrets.token_urlsafe(32)
+        viewer = secrets.token_urlsafe(32)
         old_secret = secrets.token_urlsafe(32)
         rotated_secret = secrets.token_urlsafe(32)
         transport_log = root / "transport.jsonl"
         lab_outbox = root / "lab-outbox"
         lab_outbox.mkdir(mode=0o700)
+        lab_reviews = root / "lab-reviews.json"
+        lab_reviews.write_text(json.dumps({"version": 1, "items": [{
+            "experiment": "e" * 32, "created_at": "2026-12-01T08:00:00Z", "recipe": "hebrew-tokenization",
+            "state": "review", "baseline": 4, "candidate": 9, "cohort": 9, "regressions": 0,
+        }]}))
+        lab_reviews.chmod(0o600)
         settings = dict(
             DATA_DIR=str(root / "state"),
             RELAY_LAB_OUTBOX=str(lab_outbox),
+            RELAY_LAB_REVIEW_FILE=str(lab_reviews),
             MODEL_PROVIDER="mock",
             MODEL_ROUTES="{}",
             MODEL_FALLBACK="",
@@ -52,7 +62,7 @@ def main():
             WORKBENCH_AGENT_PROFILES="",
             ADMIN_TOKEN=key,
             OPERATOR_TOKEN=operator,
-            VIEWER_TOKEN=secrets.token_urlsafe(32),
+            VIEWER_TOKEN=viewer,
         )
         # A source checkout's .env and any model credentials stay outside this isolated factory.
         shutil.copyfile(Path(__file__).with_name("integration_fixture.py"), root / "integration_fixture.py")
@@ -66,28 +76,33 @@ def main():
         sock.bind(("127.0.0.1", 0))
         sock.listen()
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
-        server = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "uvicorn",
-                "--app-dir",
-                str(root),
-                "--factory",
-                "browser_fixture:app",
-                "--fd",
-                str(sock.fileno()),
-                "--no-access-log",
-                "--log-level",
-                "warning",
-            ],
-            pass_fds=(sock.fileno(),),
-            cwd=ROOT,
-        )
+        command = [sys.executable, "-m", "uvicorn", "--app-dir", str(root), "--factory", "browser_fixture:app",
+                   "--fd", str(sock.fileno()), "--no-access-log", "--log-level", "warning"]
+
+        def start_server():
+            process = subprocess.Popen(command, pass_fds=(sock.fileno(),), cwd=ROOT)
+            try:
+                with httpx.Client(trust_env=False, timeout=0.6) as client:
+                    for _ in range(20):
+                        try:
+                            if client.get(url + "/healthz").status_code == 200:
+                                return process
+                        except httpx.TransportError:
+                            pass
+                        if process.poll() is not None:
+                            raise RuntimeError("Server exited during startup")
+                        time.sleep(0.1)
+                raise RuntimeError("Server failed readiness")
+            except BaseException:
+                process.terminate()
+                process.wait(timeout=10)
+                raise
+
+        server = start_server()
         session = "relay-" + secrets.token_hex(5)
 
         def redact(message):
-            for value in (key, operator, old_secret, rotated_secret):
+            for value in (key, operator, viewer, old_secret, rotated_secret):
                 message = message.replace(value, "[fixture secret]")
             return message
 
@@ -111,9 +126,14 @@ def main():
                     raise
 
         def open_chrome(*, fresh=False):
-            nonlocal session
+            nonlocal server, session
             if fresh:
                 close_chrome()
+                # Keep the disposable database and reset per-process request windows between
+                # independent scenarios, without changing the app's production request limits.
+                server.terminate()
+                server.wait(timeout=10)
+                server = start_server()
                 session = "relay-" + secrets.token_hex(5)
             cli("open", url, "--browser", "chrome")
             cli("snapshot")
@@ -140,22 +160,24 @@ def main():
                   "and global controls, signed webhook deduplication, unattended timer, lab schedule review, "
                   "and Hebrew/English mobile.")
 
+        def verify_workspace():
+            verify_flow(
+                "workspace.js", "RELAY_WORKSPACE_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
+                FIXTURE_OPERATOR_KEY=operator, FIXTURE_VIEWER_KEY=viewer,
+                FIXTURE_WORKSPACE_SCREENSHOT_PATH=(str(args.workspace_screenshot.resolve())
+                                                   if args.workspace_screenshot else None),
+            )
+            print("Chrome E2E passed: unified bilingual workspace, project-scoped work and approvals, "
+                  "linked task and conversation evidence, scheduler state, measured usage, "
+                  "scheduled work and administrator-only lab review projection (Mock and local fixtures).")
+
         try:
-            with httpx.Client(trust_env=False, timeout=0.6) as client:
-                for _ in range(20):
-                    try:
-                        if client.get(url + "/healthz").status_code == 200:
-                            break
-                    except httpx.TransportError:
-                        pass
-                    if server.poll() is not None:
-                        raise RuntimeError("Server exited during startup")
-                    time.sleep(0.1)
-                else:
-                    raise RuntimeError("Server failed readiness")
             open_chrome()
             if args.flow == "automations":
                 verify_automations()
+                return
+            if args.flow == "workspace":
+                verify_workspace()
                 return
             verify_flow(
                 "console.js", "RELAY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
@@ -227,6 +249,8 @@ def main():
                   "(local SQLite and Mock model).")
             open_chrome(fresh=True)
             verify_automations()
+            open_chrome(fresh=True)
+            verify_workspace()
         finally:
             try:
                 close_chrome()

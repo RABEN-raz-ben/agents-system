@@ -6,6 +6,7 @@ import { conversationsPage } from "./conversations.js";
 import { integrationsPage } from "./integrations.js";
 import { researchPage } from "./research.js";
 import { automationsPage } from "./automations.js";
+import { workspacePage } from "./workspace.js";
 
 let language = localStorage.getItem("relay-language") || "he";
 let token = "",
@@ -22,6 +23,9 @@ const conversationState = new Map();
 const main = document.querySelector("#app");
 export const t = (en, he) => (language === "he" ? he : en);
 const pages = () => ({
+  ...(session.features?.workspace && {
+    workspace: t("Workspace", "סביבת עבודה"),
+  }),
   tasks: t("Task desk", "שולחן המשימות"),
   ...(session.features?.conversations && {
     conversations: t("Conversations", "שיחות"),
@@ -39,6 +43,7 @@ const pages = () => ({
   operations: t("Operations", "תפעול"),
 });
 const navSymbols = {
+  workspace: "⌂",
   tasks: "▦",
   conversations: "▱",
   agents: "◇",
@@ -142,6 +147,7 @@ function login() {
           const info = await api("session");
           agents = await api("agents");
           session = info;
+          page = session.features?.workspace ? "workspace" : "tasks";
           key.value = "";
           render();
         } catch (e) {
@@ -198,7 +204,14 @@ function login() {
     ),
   );
 }
-function choose(next) {
+function choose(next, target) {
+  if (next === "tasks" && target) selected = target;
+  if (next === "conversations" && target) {
+    const saved = conversationState.get(project) || {};
+    if (saved.conversationRecord?.id !== target) delete saved.conversationRecord;
+    saved.conversation = target;
+    conversationState.set(project, saved);
+  }
   page = next;
   render();
 }
@@ -288,6 +301,7 @@ function render() {
   view.append(el("h1", { class: "title" }, titles[page]));
   const state = { session, agents, project, redraw: render };
   const openConversations = titles.conversations ? () => choose("conversations") : null;
+  if (page === "workspace") disposePage = workspacePage(view, { ...state, choose });
   if (page === "tasks") taskPage(view);
   if (page === "conversations") {
     if (!conversationState.has(project)) conversationState.set(project, {});

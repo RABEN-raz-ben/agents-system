@@ -15,6 +15,7 @@ from execution.sandbox import ContainerSandbox
 from .maintenance import MAINTENANCE_SOURCES, source_catalog
 from .pipeline import monitor, run_controls, run_model_comparison, run_pilot
 from .release import apply_reviewed_install, review_install
+from .reviews import export_reviews
 from .state import LabLedger
 from .workspace import CandidateWorkspace
 
@@ -136,6 +137,8 @@ def main():
     status.add_argument("--requests", action="store_true")
     status.add_argument("--learnings", action="store_true")
     status.add_argument("--champions", action="store_true")
+    export = sub.add_parser("export-reviews", help="Publish a read-only review summary for the operator console")
+    export.add_argument("destination", type=Path)
     for name in ("review-install", "install"):
         release = sub.add_parser(name, help="Review or materialize an exact release into a fresh destination")
         release.add_argument("release", type=Path)
@@ -172,6 +175,8 @@ def main():
                     result = (ledger.inspect(args.run) if args.run else ledger.request_history() if args.requests
                               else ledger.learning_history() if args.learnings else ledger.champions() if args.champions
                               else ledger.history())
+                elif args.command == "export-reviews":
+                    result = export_reviews(ledger, args.destination)
                 else:
                     profile = {"pilot": "improvement", "evaluate": "model-evaluation", "controls": "code-quality"}
                     result = asyncio.run(execute(ledger, args, args.profile if args.command == "monitor"

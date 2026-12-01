@@ -25,7 +25,7 @@ async (page) => {
 
   await input("מפתח גישה").fill(FIXTURE_ROLE_KEY);
   await button("כניסה לסביבת העבודה").click();
-  await page.getByRole("heading", { name: "שולחן המשימות" }).waitFor();
+  await page.getByRole("heading", { name: "סביבת עבודה", exact: true }).waitFor();
   const project = input("פרויקט");
   await project.fill("wrong name");
   ensure(

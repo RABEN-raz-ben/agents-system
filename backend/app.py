@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from agents import AgentRegistry
 from automation.actions import AutomationActions
 from automation.lab_intents import LabOutbox
+from automation.lab_reviews import read_reviews
 from automation.runner import AutomationRunner
 from automation.state import AutomationError, AutomationStore, utc_now
 from automation.webhooks import router as automation_webhooks
@@ -41,7 +42,7 @@ from orchestration import Engine, EngineBusy, EngineLimits, EngineUnavailable
 from orchestration.adaptive import AdaptiveRun
 from orchestration.capacity import JobCapacity
 from scripts.config import ROOT, load_env
-from security.ingress import Access, Ingress, writer
+from security.ingress import Access, Ingress, administrator, writer
 from security.integration_vault import Vault
 from tools.registry import ToolRegistry
 
@@ -57,6 +58,9 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     broker = BrokerClient(socket_path) if socket_path else None
     automation_disabled = env.get("RELAY_AUTOMATIONS_DISABLED", "0") == "1"
     lab_path = env.get("RELAY_LAB_OUTBOX")
+    review_file = env.get("RELAY_LAB_REVIEW_FILE")
+    if review_file and not Path(review_file).is_absolute():
+        raise ValueError("Use an absolute lab review file path")
     limits = EngineLimits(
         max_active=int(env.get("TASK_ACTIVE", 2)),
         max_queued=int(env.get("TASK_QUEUED", 8)),
@@ -195,8 +199,21 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             "models": gateway.describe(),
             "limits": asdict(limits),
             "features": {"conversations": True, "engineering": broker is not None, "integrations": True,
-                         "memory": True, "automations": True},
+                         "memory": True, "automations": True, "workspace": True,
+                         "lab_reviews": request.state.role == "admin"},
         }
+
+    @app.get("/api/lab/reviews", dependencies=[Depends(administrator)])
+    def lab_reviews():
+        if not review_file:
+            return {"configured": False, "items": []}
+        try:
+            items = read_reviews(review_file)["items"]
+        except FileNotFoundError:
+            items = []
+        except (OSError, ValueError, RecursionError):
+            raise HTTPException(503, "Lab review summary unavailable") from None
+        return {"configured": True, "items": items}
 
     @app.get("/api/agents")
     def agents():
