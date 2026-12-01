@@ -1,4 +1,5 @@
 async page => {
+  const shell = (BROWSER_SHELL)(page);
   page.setDefaultTimeout(12000);
   const fixture = FIXTURE_LAB_RUNS;
   const button = (name,owner=page)=>owner.getByRole("button",{name,exact:true});
@@ -10,10 +11,10 @@ async page => {
   await page.evaluate(()=>localStorage.setItem("relay-language","en"));await page.reload();
   async function signIn(key){
     await page.getByLabel("Access key",{exact:true}).fill(key);await button("Open workbench").click();
-    await button("Workspace").waitFor();
+    await shell.navigate("Workspace");
   }
   await signIn(FIXTURE_ADMIN_KEY);
-  await button("Workspace").click();await button("Open laboratory dashboard").click();
+  await button("Open laboratory dashboard").click();
   const pending=panel("Pending proposals"),history=panel("Experiment history"),learning=panel("Learning records");
   await pending.waitFor();
   ensure(await pending.locator("article").count()===1,"Only the routing candidate should qualify");
@@ -53,15 +54,15 @@ async page => {
   const missing = await inspectStudy(fixture.missing_runtime);
   ensure((await missing.innerText()).includes("Software improvement · Blocked") && (await missing.innerText()).includes("Sandbox unavailable"),
     "Blocked software attempt omitted");
-  await button("עברית").click();await heading("היסטוריית ניסויים").waitFor();
+  await shell.account("עברית");await heading("היסטוריית ניסויים").waitFor();
   await page.setViewportSize({width:390,height:844});
   ensure(await page.evaluate(()=>document.documentElement.dir==="rtl" && document.documentElement.scrollWidth<=innerWidth),
     "Hebrew laboratory overflows on mobile");
-  await button("English").click();await heading("Experiment history").waitFor();
+  await shell.account("English");await heading("Experiment history").waitFor();
   ensure(calls.length && calls.every(method=>method==="GET"),"Unexpected dashboard mutation");
   for(const key of [FIXTURE_OPERATOR_KEY,FIXTURE_VIEWER_KEY]){
     const count = calls.length;
-    await button("Sign out").click();await signIn(key);
+    await shell.account("Sign out");await signIn(key);
     ensure(!await button("Laboratory").count() && !await button("Open laboratory dashboard").count() && calls.length===count,
       "Non-administrator queried the lab dashboard");
     const response=await page.request.get(new URL("/api/lab/dashboard",page.url()).href,{headers:{Authorization:"Bearer "+key}});

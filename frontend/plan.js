@@ -1,3 +1,4 @@
+import { plannedTeam } from "./strength.js";
 import { el } from "./dom.js";
 import { t } from "./app.js";
 import { agentName } from "./activity.js";
@@ -5,6 +6,12 @@ import { engineeringDelivery, engineeringFailure } from "./engineering.js";
 
 // These strings are emitted by the planner and verifier. Free-form text remains verbatim.
 const builtInText = new Map([
+  ["Select the next repository action from observed evidence.", "פעולת הקוד הבאה תיבחר לפי הממצאים שנאספו במאגר."],
+  ["Execute the enabled local workflow selected for this request.", "הפעלת המיומנות המקומית שנבחרה לבקשה."],
+  ["Design and verify a managed application for administrator review.", "תכנון ובדיקה של יישום מנוהל לקראת סקירת מנהל המערכת."],
+  ["Pass the protected project tests.", "לעבור את בדיקות הפרויקט המוגנות."],
+  ["Complete the pinned workflow.", "להשלים את כל שלבי המיומנות בגרסה שנבחרה."],
+  ["Pass the declared application cases.", "לעבור את הבדיקות שהוגדרו ליישום."],
   ["Design, build, verify and deliver in a private sandbox.", "תכנון, בנייה, אימות ומסירה בסביבה מבודדת."],
   ["Analyze the project and design the application.", "ניתוח הפרויקט ותכנון היישום."],
   ["Propose revision-bound source changes.", "הצעת שינויים לפי גרסת קובצי המקור."],
@@ -91,7 +98,7 @@ function criterionText(row) {
       t(prefix, "שמור על הטקסט המדויק: "),
       el("bdi", {}, row.description.slice(prefix.length)),
     ];
-  if (["arithmetic", "synthesis-anchors", "sandbox", "delivery"].includes(row.id))
+  if (["arithmetic", "synthesis-anchors", "sandbox", "delivery", "original-checks", "reviewed-steps", "application-checks"].includes(row.id))
     return localizeBuiltIn(row.description);
   return row.description;
 }
@@ -148,90 +155,103 @@ function nodeStates(run, events) {
   return states;
 }
 
+export function verificationSummary(review, compact = true) {
+  if (!review) return "";
+  if (review.status === "simulated") return compact ? t("Simulated checks", "אימות מדומה")
+    : t("Simulated verification (Mock)", "אימות מדומה (Mock)");
+  if (review.status === "passed") return t("Checks passed", "הבדיקות עברו");
+  if (review.status !== "needs_review") return review.status;
+
+  const rows = review.criteria ?? [];
+  const failed = rows.filter((row) => row.status === "failed").length;
+  const unverified = rows.filter((row) => row.status === "unverified").length;
+  const counts = [];
+  if (failed) {
+    const label = failed === 1 ? t("1 failed check", "בדיקה אחת נכשלה")
+      : t(`${failed} failed checks`, `${failed} בדיקות נכשלו`);
+    counts.push(compact ? t(`${failed} failed`, failed === 1 ? "בדיקה נכשלה" : `${failed} נכשלו`) : label);
+  }
+  if (unverified) {
+    const label = unverified === 1 ? t("1 criterion awaiting review", "תנאי אחד ממתין לבדיקה")
+      : t(`${unverified} criteria awaiting review`, `${unverified} תנאים ממתינים לבדיקה`);
+    counts.push(compact ? t(`${unverified} awaiting review`,
+      unverified === 1 ? "תנאי לבדיקה" : `${unverified} תנאים לבדיקה`) : label);
+  }
+  return counts.join(" · ") || t("Needs review", "נדרשת בדיקה");
+}
+
 function checks(plan, review) {
   const rows = review?.criteria ?? plan.acceptance_criteria;
-  const reviewLabels = {
-    passed: t("Checks passed", "הבדיקות עברו"),
-    needs_review: t("Needs review", "נדרשת בדיקה"),
-    simulated: t("Simulated verification (Mock)", "אימות מדומה (Mock)"),
-  };
+  if (!rows.length && !review) return null;
   const criterionLabels = {
     passed: t("Passed", "עבר"),
     failed: t("Failed", "נכשל"),
     unverified: t("Unverified", "לא אומת"),
   };
-  if (!rows.length && !review) return null;
+  const firstStatus = rows[0]?.status;
+  const sharedState = rows.length > 1 && Object.hasOwn(criterionLabels, firstStatus) &&
+    rows.every((row) => row.status === firstStatus) ? firstStatus : null;
+  const pendingNote = "This criterion still needs review.";
+  const firstDetail = rows[0]?.detail;
+  // Keep case-specific findings on their own rows, even when their text is identical.
+  let sharedDetail = null;
+  if (rows.length > 1 && builtInText.has(firstDetail) && rows.every((row) => row.detail === firstDetail))
+    sharedDetail = firstDetail;
+  else if (rows.filter((row) => row.detail === pendingNote).length > 1)
+    sharedDetail = pendingNote;
+  const title = el("span", { class: "plan-check-title" }, review
+    ? t("Verification", "אימות התוצאה") : t("Acceptance criteria", "תנאי קבלה"));
+  // A simulated or fallback review can differ from every individual criterion.
+  const summaryShowsSharedState = review?.status === "needs_review"
+    ? ["unverified", "failed"].includes(sharedState) : review?.status === "passed" && sharedState === "passed";
+  let stateNote = null;
+  if (sharedState && !summaryShowsSharedState) {
+    stateNote = {
+      passed: t("All criteria passed.", "כל התנאים עברו את הבדיקה."),
+      failed: t("All criteria failed.", "כל התנאים נכשלו בבדיקה."),
+      unverified: t("All criteria are unverified.", "כל התנאים ממתינים לאימות."),
+    }[sharedState];
+  }
+  const count = el("span", { class: "plan-check-count" }, review ? verificationSummary(review, false)
+    : t(`${rows.length} ${rows.length === 1 ? "criterion" : "criteria"}`,
+      rows.length === 1 ? "תנאי אחד" : `${rows.length} תנאים`));
+  if (!rows.length && !review.fallback)
+    return el("div", { class: "plan-criteria plan-check-empty" }, title, count);
   return el(
-    "section",
-    { class: "plan-criteria" },
-    el(
-      "h3",
-      {},
-      review
-        ? t("Verification", "אימות התוצאה")
-        : t("Acceptance criteria", "תנאי קבלה"),
+    "details",
+    { class: "plan-criteria", "data-plan-section": "criteria" },
+    el("summary", {}, title, count),
+    el("div", { class: "plan-check-body" },
+      review?.fallback ? el("p", { class: "muted" },
+        t("Used a fallback answer.", "נעשה שימוש בתשובת גיבוי.")) : null,
+      stateNote ? el("p", { class: "plan-check-group-note" }, stateNote) : null,
+      sharedDetail && !(sharedState === "unverified" && sharedDetail === pendingNote)
+        ? el("p", { class: "muted", dir: "auto" }, sharedDetail === pendingNote
+        ? t("Unverified criteria still need review.", "התנאים שסומנו כלא מאומתים עדיין דורשים בדיקה.")
+        : localizeBuiltIn(sharedDetail)) : null,
+      rows.length ? el("ul", { class: "plan-check-list", role: "list", "data-shared-state": sharedState,
+        "aria-label": criterionLabels[sharedState] }, rows.map((row) =>
+        el("li", { "data-state": row.status || "pending" },
+          el("span", { class: "plan-check-description", dir: "auto" }, criterionText(row)),
+          row.status && !sharedState ? el("small", { class: "plan-check-state" },
+            criterionLabels[row.status] || row.status) : null,
+          row.detail && row.detail !== sharedDetail && !(sharedState === "unverified" && row.detail === pendingNote)
+            ? el("small", { class: "plan-check-detail", dir: "auto" }, localizeBuiltIn(row.detail)) : null,
+          row.added?.length ? el("small", { class: "plan-check-detail" },
+            t("Unsupported in answer", "ללא ביסוס בתשובה"), " · ", el("bdi", {}, row.added.join(", "))) : null,
+          row.omitted?.length ? el("small", { class: "plan-check-detail" },
+            t("Missing from answer", "חסר בתשובה"), " · ", el("bdi", {}, row.omitted.join(", "))) : null,
+        ),
+      )) : null,
     ),
-    review
-      ? el(
-          "p",
-          { class: "plan-mode" },
-          reviewLabels[review.status] || review.status,
-        )
-      : null,
-    review?.fallback
-      ? el(
-          "p",
-          { class: "muted" },
-          t("Used a fallback answer.", "נעשה שימוש בתשובת גיבוי."),
-        )
-      : null,
-    rows.length
-      ? el(
-          "ul",
-          {},
-          rows.map((row) =>
-            el(
-              "li",
-              {},
-              el("span", { dir: "auto" }, criterionText(row)),
-              row.status
-                ? el(
-                    "small",
-                    { class: "muted", dir: "auto" },
-                    criterionLabels[row.status] || row.status,
-                    row.detail ? [" · ", localizeBuiltIn(row.detail)] : null,
-                  )
-                : null,
-              row.added?.length
-                ? el(
-                    "small",
-                    { dir: "auto" },
-                    t("Unsupported in answer", "ללא ביסוס בתשובה"),
-                    " · ",
-                    el("bdi", {}, row.added.join(", ")),
-                  )
-                : null,
-              row.omitted?.length
-                ? el(
-                    "small",
-                    { dir: "auto" },
-                    t("Missing from answer", "חסר בתשובה"),
-                    " · ",
-                    el("bdi", {}, row.omitted.join(", ")),
-                  )
-                : null,
-            ),
-          ),
-        )
-      : null,
   );
 }
 
-function evidence(sources, open) {
+function evidence(sources) {
   if (!sources?.length) return null;
   return el(
     "details",
-    { class: "plan-evidence", open },
+    { class: "plan-evidence", "data-plan-section": "sources" },
     el(
       "summary",
       {},
@@ -259,7 +279,7 @@ function evidence(sources, open) {
   );
 }
 
-export function executionPlan(run, events, agents, evidenceOpen) {
+export function executionPlan(run, events, agents, caps) {
   if (!run.plan)
     return el(
       "p",
@@ -286,69 +306,70 @@ export function executionPlan(run, events, agents, evidenceOpen) {
   return el(
     "div",
     { class: "plan-content" },
-    el("p", { class: "plan-mode" }, modeLabels()[run.strategy] || modeLabels()[plan.mode] || plan.mode),
-    plan.rationale
-      ? el("p", { class: "muted", dir: "auto" }, rationaleText(plan.rationale))
-      : null,
-    el(
-      "div",
-      { class: "plan-progress" },
-      el("progress", {
-        max: plan.nodes.length,
-        value: completed,
-        "aria-label": t("Plan completion", "התקדמות התוכנית"),
-      }),
-      el("small", { class: "time" }, `${completed} / ${plan.nodes.length}`),
+    el("div", { class: "plan-intro" },
+      el("div", { class: "plan-overview" },
+        el("p", { class: "plan-mode" }, modeLabels()[run.strategy] || modeLabels()[plan.mode] || plan.mode),
+        plan.nodes.length > 1 ? el("span", {
+          class: "plan-count", role: "progressbar",
+          "aria-label": t("Plan completion", "התקדמות התוכנית"),
+          "aria-valuemin": 0, "aria-valuenow": completed, "aria-valuemax": plan.nodes.length,
+        }, t(`${completed} of ${plan.nodes.length} complete`, `${completed} מתוך ${plan.nodes.length} הושלמו`)) : null,
+      ),
+      plannedTeam(t, run, caps),
+      plan.rationale ? el("p", { class: "plan-rationale", dir: "auto" }, rationaleText(plan.rationale)) : null,
     ),
     el(
       "ol",
-      { class: "plan-steps", "aria-label": t("Plan steps", "שלבי התוכנית") },
-      plan.nodes.map((node) => {
+      { class: "plan-steps", role: "list", "aria-label": t("Plan steps", "שלבי התוכנית") },
+      plan.nodes.map((node, index) => {
         const agent = agentName(node.agent, agents, t);
         const status = states.get(node.id);
-        const label =
-          status === "started" && !["queued", "running"].includes(run.status)
-            ? stepLabels[run.status]
-            : stepLabels[status];
+        const state = status === "started" && !["queued", "running"].includes(run.status)
+          ? run.status : status;
         return el(
           "li",
-          {},
-          el(
-            "div",
-            { class: "plan-step-heading" },
-            el("strong", { dir: "auto" }, agent),
-            el("small", { class: "muted" }, label || t("Pending", "ממתין")),
+          { "data-state": state || "pending" },
+          el("span", { class: "plan-marker", "aria-hidden": true }),
+          el("div", { class: "plan-step-body" },
+            el(
+              "div",
+              { class: "plan-step-heading" },
+              el("strong", { dir: "auto" },
+                plan.nodes.length > 1 ? [el("bdi", { class: "plan-step-number" }, `${index + 1}.`), " "] : null,
+                agent),
+              el("small", { class: "plan-step-state" }, stepLabels[state] || t("Pending", "ממתין")),
+            ),
+            el("p", { class: "plan-objective", dir: "auto" }, localizeBuiltIn(node.objective)),
+            node.dependencies.length
+              ? el(
+                  "small",
+                  { class: "muted" },
+                  t("Depends on steps", "תלוי בשלבים"),
+                  " ",
+                  el(
+                    "bdi",
+                    {},
+                    node.dependencies.map((id) => named.get(id) || id).join(", "),
+                  ),
+                )
+              : null,
+            node.capabilities.length
+              ? el(
+                  "ul",
+                  {
+                    class: "plan-capabilities",
+                    "aria-label": t("Capabilities", "יכולות"),
+                  },
+                  node.capabilities.map((name) => el("li", { dir: "ltr" }, name)),
+                )
+              : null,
           ),
-          el("p", { dir: "auto" }, localizeBuiltIn(node.objective)),
-          node.dependencies.length
-            ? el(
-                "small",
-                { class: "muted" },
-                t("Depends on steps", "תלוי בשלבים"),
-                " ",
-                el(
-                  "bdi",
-                  {},
-                  node.dependencies.map((id) => named.get(id) || id).join(", "),
-                ),
-              )
-            : null,
-          node.capabilities.length
-            ? el(
-                "ul",
-                {
-                  class: "plan-capabilities",
-                  "aria-label": t("Capabilities", "יכולות"),
-                },
-                node.capabilities.map((name) => el("li", { dir: "ltr" }, name)),
-              )
-            : null,
         );
       }),
     ),
     checks(plan, run.result?.verification),
     engineeringFailure(events),
     engineeringDelivery(run.result),
-    evidence(run.result?.sources, evidenceOpen),
+    evidence(run.result?.sources),
   );
 }

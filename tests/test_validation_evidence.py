@@ -83,6 +83,16 @@ class ValidationEvidenceTests(unittest.TestCase):
                 with self.subTest(tier=tier, code=code), patch.object(evidence, "run_gate", return_value=(code, data)):
                     self.assertEqual(evidence.measure(tier)["status"], status)
 
+    def test_failed_browser_receipt_reports_only_a_known_scenario(self):
+        output = (b"RELAY_BROWSER_SCENARIO appearance.js\nRELAY_BROWSER_SCENARIO chat-history.js\n"
+                  b"RELAY_BROWSER_SCENARIO private-detail.js\nprivate fixture error")
+        with patch.object(evidence, "run_gate", return_value=(1, output)):
+            receipt = evidence.measure("browser")
+        self.assertEqual(receipt["last_scenario"], "chat-history.js")
+        self.assertEqual(receipt["status"], "FAILED")
+        self.assertNotIn("private-detail", json.dumps(receipt))
+        self.assertNotIn("private fixture error", json.dumps(receipt))
+
     def test_untrusted_tool_version_lines_never_become_receipt_fields(self):
         for data in (b"", b"RELAY_BROWSER_RUNTIME Chromium NOT_A_VERSION 0.1.25", b"RELAY_BROWSER_RUNTIME Chrome 1.2 2.3 extra"):
             with self.subTest(data=data), patch.object(evidence, "run_gate", return_value=(0, data)):

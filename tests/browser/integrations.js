@@ -1,4 +1,5 @@
 async (page) => {
+  const shell = (BROWSER_SHELL)(page);
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -17,19 +18,21 @@ async (page) => {
     "Mobile integration overflow or wrong reading direction",
   );
 
-  await button("English").click();
+  await shell.account("English");
   await page.getByLabel("Access key", { exact: true }).fill(FIXTURE_ROLE_KEY);
   await button("Open workbench").click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await input("Project").fill("integration-lab");
-  await input("Project").press("Tab");
-  await button("Integrations").click();
+  await shell.project("integration-lab");
+  await shell.navigate("Integrations");
   await button("Open Conversations").click();
+  await shell.projects();
+  await shell.details(/^New project$/);
   await input("Project name").fill("Integration lab");
   await button("Create project").click();
   await page.getByRole("option", { name: "Integration lab" }).waitFor({ state: "attached" });
-  await button("Integrations").click();
+  await shell.navigate("Integrations");
   await heading("Project integrations").waitFor();
+  await shell.details(/^Install an integration$/);
   const provider = page.getByRole("combobox", { name: "Provider", exact: true });
   const config = input("Provider configuration");
   const operation = {
@@ -90,6 +93,7 @@ async (page) => {
   await apiCard.getByRole("button", { name: "Disable", exact: true }).click();
   await apiCard.getByText("Disabled", { exact: true }).waitFor();
   await page.getByText("No enabled capabilities in this project.").waitFor();
+  await shell.details(/^Install an integration$/);
   await provider.selectOption("web");
   await input("Integration ID").fill("fixture-web");
   await config.fill(JSON.stringify({ search_provider: "wikimedia", allowed_hosts: ["en.wikipedia.org"] }));
@@ -97,29 +101,29 @@ async (page) => {
   await webCard.getByRole("button", { name: "Enable", exact: true }).click();
   await webCard.getByText("Enabled", { exact: true }).waitFor();
 
-  await button("Sign out").click();
+  await shell.account("Sign out");
   await page.getByLabel("Access key", { exact: true }).fill(FIXTURE_OPERATOR_KEY);
   await button("Open workbench").click();
-  await input("Project").fill("integration-lab");
-  await input("Project").press("Tab");
-  await button("Integrations").click();
+  await shell.project("integration-lab");
+  await shell.navigate("Integrations");
   await webCard.waitFor();
   ensure((await button("Install disabled").count()) === 0 && (await button("Remove integration").count()) === 0,
     "Operator saw administrative controls");
-  await button("Research").click();
+  await shell.navigate("Research");
+  await shell.details(/^Start research$/);
   await input("Research question").fill("What did the brown bird census count?");
+  await shell.details(/^Source settings$/);
   await page.getByRole("combobox", { name: "Maximum sources", exact: true }).selectOption("1");
   await button("Request research").click();
   await page.getByText("An administrator must review this request.").waitFor();
   ensure((await button("Approve and run").count()) === 0, "Operator saw approval control");
   await narrow("ltr");
 
-  await button("Sign out").click();
+  await shell.account("Sign out");
   await page.getByLabel("Access key", { exact: true }).fill(FIXTURE_ROLE_KEY);
   await button("Open workbench").click();
-  await input("Project").fill("integration-lab");
-  await input("Project").press("Tab");
-  await button("Research").click();
+  await shell.project("integration-lab");
+  await shell.navigate("Research");
   await button("Approve and run").click();
   await summary(/research.run · Completed/).waitFor();
   await page.getByText("Saved to the project library", { exact: false }).waitFor();
@@ -127,7 +131,7 @@ async (page) => {
   await citation.waitFor();
   ensure((await citation.getAttribute("href")) === "https://en.wikipedia.org/wiki/Relay_fixture", "Cited source URL changed");
   ensure((await page.locator(".integration-report").innerText()).includes("exactly 17 brown birds"), "Report lost exact evidence");
-  await button("עברית").click();
+  await shell.account("עברית");
   await heading("דוחות ואישורים").waitFor();
   await summary(/research.run · הושלם/).click();
   await page.getByRole("link", { name: "Relay fixture source", exact: true }).waitFor();
@@ -138,8 +142,8 @@ async (page) => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: screenshot, fullPage: true, style: "#notice { visibility: hidden; }" });
   }
-  await button("English").click();
-  await button("Integrations").click();
+  await shell.account("English");
+  await shell.navigate("Integrations");
   const remove = apiCard.getByRole("button", { name: "Remove integration", exact: true });
   const confirm = apiCard.getByRole("button", { name: "Confirm removal", exact: true });
   await remove.click();
@@ -149,6 +153,7 @@ async (page) => {
   await remove.click();
   await confirm.click();
   await apiCard.waitFor({ state: "detached" });
+  await shell.details(/^Install an integration$/);
   const gitCard = page.locator('[data-integration="fixture-git"]');
   await provider.selectOption("github");
   await input("Integration ID").fill("fixture-git");
@@ -177,12 +182,11 @@ async (page) => {
     await card.getByRole("button", { name: "Approve and run" }).click();
     await card.waitFor({ state: "detached" });
   }
-  await button("Sign out").click();
+  await shell.account("Sign out");
   await page.getByLabel("Access key", { exact: true }).fill(FIXTURE_OPERATOR_KEY);
   await button("Open workbench").click();
-  await input("Project").fill("integration-lab");
-  await input("Project").press("Tab");
-  await button("Integrations").click();
+  await shell.project("integration-lab");
+  await shell.navigate("Integrations");
   await page.locator("summary").filter({ hasText: /Prepare a draft pull request/ }).click();
   await prepare.click();
   const draft = approval(/pull.create_pinned · Pending/);
@@ -190,12 +194,11 @@ async (page) => {
   ensure([baseSha, headSha, "Retain sample totals", "src/totals.py", "(+4, -1)"].every((text) => body.includes(text)),
     "Prepared draft lost its reviewed issue, branch identities or file changes");
   ensure((await draft.getByRole("button", { name: "Approve and run" }).count()) === 0, "Operator saw draft dispatch control");
-  await button("Sign out").click();
+  await shell.account("Sign out");
   await page.getByLabel("Access key", { exact: true }).fill(FIXTURE_ROLE_KEY);
   await button("Open workbench").click();
-  await input("Project").fill("integration-lab");
-  await input("Project").press("Tab");
-  await button("Integrations").click();
+  await shell.project("integration-lab");
+  await shell.navigate("Integrations");
   await draft.locator("summary").click();
   const send = draft.getByRole("button", { name: "Approve and run", exact: true });
   const risk = draft.getByRole("checkbox", { name: "I authorize one branch-based draft with this risk." });

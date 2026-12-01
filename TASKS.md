@@ -1,5 +1,17 @@
 # Task ledger
 
+## Chat interface
+
+- [x] Verify that the first Hebrew fragment is visible before the provider finishes, including reload, cancellation and final Markdown in the same bubble.
+- [x] Keep drafts across tool navigation and make an uncertain send recoverable from the conversation.
+
+- [x] Exercise automatic keyless discovery in a fresh project and verify its cited answer and restored source cards in Chrome with fixture responses.
+- [ ] Qualify live DuckDuckGo search and source availability on the target network.
+- [x] Exercise automatic team selection, delegation ceilings and recovery through the conversation API.
+- [ ] Qualify Hebrew final-answer fluency on a broader real-model workload.
+- [x] Exercise first-message creation, recovery, switching projects, desktop and mobile navigation and appearance in both languages.
+- [ ] Verify touch and software-keyboard behavior on a physical handset.
+
 ## Phase 14 handoff
 
 - [x] Audit the twelve requested outcomes with separate infrastructure, live-provider, model and hardware observations.

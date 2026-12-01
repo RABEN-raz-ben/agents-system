@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Use names relative to the tests package, matching unittest's case IDs.
 SELECTORS = {
     "unit": {
+        "test_web_intent",
         "test_bilingual_memory",
         "test_automation_triggers",
         "test_engine.ProfileTest",
@@ -27,10 +28,11 @@ SELECTORS = {
         "test_validation_evidence",
     },
     "integration": {
+        "test_chat_research",
         "test_capability_workflows", "test_memory_patterns", "test_skill_acceptance", "test_skills",
         "test_app_package", "test_app_runtime", "test_app_schema", "test_app_server",
         "test_application_approvals", "test_application_workflow", "test_managed_acceptance",
-        "test_adaptive", "test_api", "test_archive", "test_automation_state",
+        "test_execution_strength", "test_adaptive", "test_api", "test_archive", "test_automation_state",
         "test_automation_webhooks", "test_automations_api", "test_benchmark",
         "test_broker_admission", "test_compose_state", "test_conversation_runs",
         "test_engine", "test_engineering", "test_evaluate", "test_execution_delivery",
@@ -42,7 +44,7 @@ SELECTORS = {
         "test_lab_research_assessment", "test_lab_observations", "test_lab_model_policy", "test_lab_lessons",
         "test_lab_reviews", "test_lab_workspace", "test_mcp", "test_memory",
         "test_memory_ingestion", "test_memory_retrieval", "test_model_admin",
-        "test_models", "test_project_memory", "test_recipes", "test_server_host",
+        "test_models", "test_model_stream", "test_project_memory", "test_recipes", "test_server_host",
         "test_development_cache", "test_development_sandbox", "test_development_acceptance",
         "test_development_environment", "test_repository_agent.DevelopmentApprovalResumeTests",
         "test_repository_workflow", "test_repository_checks", "test_repository_adoption",

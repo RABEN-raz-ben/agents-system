@@ -29,8 +29,8 @@ def package(name, data, version="1.0"):
 
 class DevelopmentCacheTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = self.enterContext(TemporaryDirectory())
-        self.directory = Path(self.tmp) / "dev-wheels" / "project"
+        self.tmp = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.directory = self.tmp / "dev-wheels" / "project"
         self.a = package("alpha", b"first synthetic wheel")
         self.b = package("beta", b"second synthetic wheel")
         self.data = {self.a["filename"]: b"first synthetic wheel", self.b["filename"]: b"second synthetic wheel"}
@@ -187,7 +187,7 @@ with patch.object(cache.DevelopmentCache, '_download', lambda self, row, deadlin
         blob.write_bytes(b"x"*self.a["size"])
         self.expect_code("digest_mismatch", lambda: self.cache.bundle(LOCK, [self.a]))
         blob.unlink()
-        outside = Path(self.tmp) / "outside"
+        outside = self.tmp / "outside"
         outside.write_bytes(self.data[self.a["filename"]])
         outside.chmod(0o600)
         for link in (lambda: blob.symlink_to(outside), lambda: os.link(outside, blob)):
@@ -195,7 +195,7 @@ with patch.object(cache.DevelopmentCache, '_download', lambda self, row, deadlin
             self.expect_code("cache_unsafe", lambda: self.cache.bundle(LOCK, [self.a]))
             self.expect_code("cache_unsafe", lambda: self.cache.acquire(LOCK, [self.a]))
             blob.unlink()
-        category_alias = Path(self.tmp) / "alias"
+        category_alias = self.tmp / "alias"
         category_alias.symlink_to(self.directory.parent)
         self.expect_code("cache_unsafe", lambda: DevelopmentCache(category_alias / "project").bundle(LOCK, [self.a]))
         self.assertEqual(outside.read_bytes(), self.data[self.a["filename"]])

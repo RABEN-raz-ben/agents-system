@@ -1,4 +1,5 @@
 async (page) => {
+  const shell = (BROWSER_SHELL)(page);
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -29,26 +30,27 @@ async (page) => {
     throw Error("Timed out waiting for the " + source + " run");
   };
 
-  await button("English").click();
+  await shell.account("English");
   await field("Access key").fill(FIXTURE_ROLE_KEY);
   await button("Open workbench").click();
   const create = await page.request.post(endpoint("/api/projects"), {
     headers: auth, data: { id: project, title: "Scheduled workflow audit" },
   });
   ensure(create.status() === 201, "Could not create an isolated workflow project");
-  await field("Project").fill(project);
-  await field("Project").press("Tab");
-  await button("Scheduled workflows").click();
+  await shell.project(project);
+  await shell.navigate("Scheduled workflows");
 
   await pane("Background scheduler").getByText("Paused", { exact: true }).waitFor();
   await button("Enable scheduling").click();
   await button("Confirm global enable").click();
   await pane("Background scheduler").getByText("Active", { exact: true }).waitFor();
 
+  await shell.details(/^New workflow$/);
   const composer = pane("Create a workflow");
   const triggerForm = composer.locator("form").first();
   await field("IANA time zone", triggerForm).fill("Asia/Jerusalem");
   const interpret = async (instruction, title) => {
+    await shell.details(/^New workflow$/);
     await field("Schedule instruction", composer).fill(instruction);
     await button("Interpret schedule", composer).click();
     await field("Workflow title", composer).fill(title);
@@ -155,9 +157,9 @@ async (page) => {
   await review();
   const timed = await activate("Unattended project report");
   const timedID = await timed.getAttribute("data-schedule-id");
-  await button("Task desk").click();
+  await shell.navigate("Task desk");
   await waitForRun(timedID, "scheduled");
-  await button("Scheduled workflows").click();
+  await shell.navigate("Scheduled workflows");
   await pane("Run history").getByRole("button", { name: /Unattended project report/ }).waitFor();
   await interpret("Every Sunday, examine your recent failures and prepare an improvement", "Sunday lab experiment");
   const labReview = await review();
@@ -166,7 +168,7 @@ async (page) => {
   await page.setViewportSize({ width: 390, height: 844 });
   ensure(await page.evaluate(() => document.documentElement.dir === "ltr" &&
     document.documentElement.scrollWidth === window.innerWidth), "English mobile scheduler overflowed");
-  await button("עברית").click();
+  await shell.account("עברית");
   await page.getByRole("heading", { name: "תהליכים בפרויקט", exact: true }).waitFor();
   ensure(await page.evaluate(() => document.documentElement.dir === "rtl" &&
     document.documentElement.scrollWidth === window.innerWidth), "Hebrew mobile scheduler overflowed");

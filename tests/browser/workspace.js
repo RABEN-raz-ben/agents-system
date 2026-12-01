@@ -1,4 +1,5 @@
 async (page) => {
+  const shell = (BROWSER_SHELL)(page);
   page.setDefaultTimeout(10000);
   const errors = [];
   const labRequests = [];
@@ -30,7 +31,7 @@ async (page) => {
   };
   async function selectProject(project, label, title) {
     await field(label).fill(project);
-    await field(label).press("Tab");
+    await field(label).press("Enter");
     await heading(title).waitFor();
     await page.locator(".workspace-grid:not([aria-busy])").waitFor();
   }
@@ -73,6 +74,7 @@ async (page) => {
 
   await field("מפתח גישה").fill(FIXTURE_ROLE_KEY);
   await button("כניסה לסביבת העבודה").click();
+  await shell.navigate("סביבת עבודה");
   await heading("סביבת עבודה").waitFor();
   await selectProject(primary, "פרויקט", "פרויקט ראשי");
   await live();
@@ -101,23 +103,23 @@ async (page) => {
   await heading("שולחן המשימות").waitFor();
   await page.getByRole("textbox", { name: "שאלת המשך על התוצאה" }).waitFor();
   ensure((await page.locator('.item[aria-pressed="true"]').innerText()).includes(first), "Workspace opened the wrong task");
-  await button("סביבת עבודה").click();
+  await shell.navigate("סביבת עבודה");
   await work.getByRole("button", { name: new RegExp("^" + conversation) }).click();
   await heading(conversation).waitFor();
   const draft = field("הודעה ל־Relay");
   await draft.fill("טיוטה שמורה לפני מעבר");
-  await button("סביבת עבודה").click();
+  await shell.navigate("סביבת עבודה");
   await work.getByRole("button", { name: new RegExp("^" + conversation) }).click();
   ensure((await draft.inputValue()) === "טיוטה שמורה לפני מעבר", "Opening a saved conversation cleared its draft");
 
-  await button("סביבת עבודה").click();
+  await shell.navigate("סביבת עבודה");
   await button("בדיקת אישורי קבצים").click();
   await button("אישור מחיקה").waitFor();
-  await button("סביבת עבודה").click();
+  await shell.navigate("סביבת עבודה");
   await button("בדיקת אישורי אינטגרציה").click();
   await page.locator(".integration-approval summary").filter({ hasText: "ping" }).waitFor();
-  await button("סביבת עבודה").click();
-  await button("English").click();
+  await shell.navigate("סביבת עבודה");
+  await shell.account("English");
   await page.setViewportSize({ width: 390, height: 844 });
   await selectProject(sibling, "Project", "פרויקט נוסף");
   const fits = (dir) => page.evaluate((expected) => document.documentElement.dir === expected
@@ -125,15 +127,16 @@ async (page) => {
   ensure(await fits("ltr"), "Workspace overflowed in English mobile layout");
   ensure((await fact(pane("Approval inbox"), "Integration requests").innerText()) === "0",
     "Integration approval crossed project scope");
-  await button("עברית").click();
+  await shell.account("עברית");
   await heading("סביבת עבודה").waitFor();
   ensure(await fits("rtl"), "Workspace overflowed in Hebrew mobile layout");
 
   const adminCalls = labRequests.length;
   for (const [key, canWrite] of [[FIXTURE_OPERATOR_KEY, true], [FIXTURE_VIEWER_KEY, false]]) {
-    await button("יציאה").click();
+    await shell.account("יציאה");
     await field("מפתח גישה").fill(key);
     await button("כניסה לסביבת העבודה").click();
+    if (canWrite) await shell.navigate("סביבת עבודה");
     await live();
     ensure(!(await heading("בדיקת הצעות שיפור").count()), "Non-admin saw lab review controls");
     ensure(Boolean(await heading("תיבת אישורים").count()) === canWrite, "Workspace approval scope was incorrect by role");

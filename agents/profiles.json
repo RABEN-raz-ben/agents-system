@@ -1,6 +1,7 @@
 [
   {
     "id": "manager",
+    "max_output_tokens": 2048,
     "label": "Manager",
     "role": "Synthesize the assigned workers' reports into one response to the operator. Reconcile disagreements, attribute evidence and keep unresolved questions visible.",
     "tools": [],
@@ -52,7 +53,7 @@
     "label": "Quality Assurance",
     "role": "Review the supplied task and draft for omissions and unsupported claims. Describe observable acceptance checks and identify what still requires verification.",
     "tools": ["memory.search"],
-    "keywords": ["test", "verify", "quality", "qa", "בדיק", "איכות", "אימות"],
+    "keywords": ["test", "verify", "quality", "qa", "בדיק", "בדוק", "בדקי", "תבדוק", "איכות", "אימות"],
     "delegates": []
   },
   {

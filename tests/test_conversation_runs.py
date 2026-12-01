@@ -62,6 +62,31 @@ class ConversationStorageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "manifest schema mismatch"):
                 verify(next_archive)
 
+    def test_interrupted_answer_replays_once_and_resumes_from_a_clean_cursor(self):
+        with closing(Store(":memory:")) as store:
+            repo = store.conversations
+            conversation = repo.create_conversation("default", "Chat", actor="operator")["id"]
+            key = ("default", conversation)
+            run_id = repo.create_run(*key, "Hello", "direct", 100, actor="operator")["id"]
+            repo.start(run_id)
+            repo.event(run_id, "answer_delta", {"text": "א"})
+            repo.event(run_id, "answer_delta", {"text": " ב"})
+            repo.finish(run_id, "interrupted")
+            run = repo.conversation(*key)["runs"][0]
+            self.assertEqual(run["partial_answer"], "א ב")
+            replay = repo.events(*key, run_id, after=run["answer_cursor"])
+            self.assertEqual([event["kind"] for event in replay], ["run.status"])
+            resumed = repo.resume(*key, run_id, actor="operator")
+            self.assertGreater(resumed["answer_cursor"], run["answer_cursor"])
+            self.assertFalse(resumed.get("partial_answer"))
+            repo.start(run_id)
+            repo.event(run_id, "answer_delta", {"text": "חדש"})
+            self.assertEqual(repo.run(*key, run_id)["partial_answer"], "חדש")
+            repo.finish(run_id, "completed", result={"answer": "חדש"})
+            transcript = repo.conversation(*key)
+            self.assertNotIn("partial_answer", transcript["runs"][0])
+            self.assertEqual([msg["content"] for msg in transcript["messages"]], ["Hello", "חדש"])
+
     def test_project_scope_paging_and_legacy_project_discovery(self):
         with closing(Store(":memory:")) as store:
             repo = store.conversations

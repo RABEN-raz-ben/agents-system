@@ -209,6 +209,45 @@ class BuiltinProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item["title"] for item in rows["items"]], ["Approved"])
         self.assertEqual(transport.calls[0][2]["headers"]["X-Subscription-Token"], "fixture-token")
 
+    async def test_discovery_only_expands_research_reads_and_pins_the_selected_origin(self):
+        provider = build_provider("web", {"search_provider": "brave", "allowed_hosts": [],
+                                          "discover_sources": True})
+        url = "https://forecast.example/today"
+        transport = _ProviderTransport((200, "application/json", {"web": {"results": [
+            {"title": "Forecast", "url": url}, {"title": "Private", "url": "https://server.internal/info"},
+        ]}}), (200, "text/plain", b"Forecast fixture"))
+        rows = await provider.invoke("search", {"query": "forecast"}, credential="search-only", transport=transport)
+        self.assertEqual([row["url"] for row in rows["items"]], [url])
+        with self.assertRaises(IntegrationError):
+            await provider.invoke("fetch", {"url": url}, transport=transport)
+        with self.assertRaises(IntegrationError):
+            await provider.snapshot(url, transport=transport)
+        source = await provider.read_research_source(url, transport=transport)
+        self.assertEqual(source["text"], "Forecast fixture")
+        _, _, options = transport.calls[1]
+        self.assertEqual(options["allowed_hosts"], ("forecast.example",))
+        self.assertEqual(set(options["headers"]), {"Accept"})
+        for invalid in (False, "true", 1):
+            with self.subTest(discover=invalid), self.assertRaises(IntegrationError):
+                build_provider("web", {"search_provider": "brave", "allowed_hosts": [], "discover_sources": invalid})
+
+    async def test_discovery_refuses_private_dns_and_redirects(self):
+        provider = build_provider("web", {"search_provider": "brave", "allowed_hosts": [], "discover_sources": True})
+        async def private(_):
+            return ["93.184.216.34", "10.1.2.3"]
+
+        backend = _RecordingBackend(b"")
+        with self.assertRaises(IntegrationError) as denied:
+            await provider.read_research_source("https://forecast.example/today",
+                                                transport=PublicHTTP(resolver=private, backend=backend))
+        self.assertEqual(denied.exception.code, "destination_denied")
+        self.assertEqual(backend.calls, [])
+        redirect = _ProviderTransport((302, "text/plain", b""))
+        with self.assertRaises(IntegrationError) as denied:
+            await provider.read_research_source("https://forecast.example/today", transport=redirect)
+        self.assertEqual(denied.exception.code, "redirect_denied")
+        self.assertEqual(len(redirect.calls), 1)
+
     async def test_fixed_http_binds_route_query_and_limits_production(self):
         provider = build_provider("http", {"origin": "https://example.com", "operations": {
             "status": {"method": "GET", "path": "/v1/health", "effect": "read",
@@ -315,3 +354,84 @@ class BuiltinProviderTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(IntegrationError) as error:
                 await provider.invoke("fetch", {"url": "https://en.wikipedia.org/wiki/Example_domain"}, transport=response)
             self.assertNotIn("SERVER-TOKEN", str(error.exception))
+
+
+class KeylessDiscoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ranked_results_use_fixed_endpoint_and_filtered_public_links(self):
+        provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": ["weather.example"]})
+        page = b"""
+          <a href="https://weather.example/menu">Menu</a>
+          <a class="result__a" href="https://offscope.example/">Unapproved</a>
+          <a class="result__a" href="/l/?uddg=https%3A%2F%2F127.0.0.1%2F">Private</a>
+          <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fweather.example%2Ftoday%23hour">Local <b>weather</b></a>
+          <a class="result__a" href="https://weather.example/today">Duplicate</a>
+          <a class="result__a" href="https://weather.example/radar">Radar</a>
+          <a class="result__a" href="https://weather.example/week">Extra</a>"""
+        transport = _ProviderTransport((200, "text/html; charset=utf-8", page))
+        query = "מזג האוויר באשדוד היום?"
+        results = await provider.invoke("search", {"query": query, "limit": 2}, credential="unrelated",
+                                        transport=transport)
+        self.assertEqual(results["items"], [
+            {"url": "https://weather.example/today", "title": "Local weather", "snippet": ""},
+            {"url": "https://weather.example/radar", "title": "Radar", "snippet": ""},
+        ])
+        (method, url, options), = transport.calls
+        self.assertEqual((method, urlsplit(url).netloc, urlsplit(url).path), ("GET", "html.duckduckgo.com", "/html/"))
+        self.assertEqual(parse_qs(urlsplit(url).query), {"q": [query]})
+        self.assertEqual(options["allowed_hosts"], ("html.duckduckgo.com",))
+        self.assertEqual(options["headers"], {"Accept": "text/html"})
+
+    async def test_challenges_and_non_html_do_not_become_evidence(self):
+        provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": ["weather.example"]})
+        for status, media in [(202, "text/html"), (200, "text/plain")]:
+            with self.subTest(status=status, media=media), self.assertRaises(IntegrationError) as err:
+                await provider.invoke("search", {"query": "weather"}, transport=_ProviderTransport(
+                    (status, media, b'<a class="result__a" href="https://weather.example/">Challenge</a>')))
+            self.assertEqual(err.exception.code, "search_unavailable" if status == 202 else "provider_unavailable")
+
+    async def test_named_city_weather_can_recover_from_ddg_challenge_or_empty_results(self):
+        from integrations import research, weather
+
+        question = "מה המזג אוויר באשדוד היום?"
+        self.assertEqual(weather.location(build_provider("web", {"search_provider": "duckduckgo",
+                         "allowed_hosts": [], "discover_sources": True}), "Weather in New York today?"), ("New York", "en"))
+        provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True})
+        geo = {"results": [{"name": "אשדוד", "country_code": "IL", "latitude": 31.79, "longitude": 34.65}]}
+        forecast = {"current": {"time": "2026-12-01T10:00", "temperature_2m": 21}, "current_units": {"temperature_2m": "°C"},
+                    "daily": {"time": ["2026-12-01"], "temperature_2m_min": [15], "temperature_2m_max": [22]},
+                    "daily_units": {"temperature_2m_min": "°C", "temperature_2m_max": "°C"}}
+        for status in (200, 202):
+            events = []
+            transport = _ProviderTransport((status, "text/html", b"<p>No results</p>"),
+                                           (200, "application/json", geo), (200, "application/json", forecast))
+            report, answer = await research.run(provider, {"query": question}, credential="unused", transport=transport,
+                                                private=(), gateway=None, activity=lambda *event: events.append(event))
+            self.assertIn("21°C", answer)
+            self.assertIn("אשדוד", answer)
+            self.assertIn("מינימום 15°C ומקסימום 22°C", answer)
+            self.assertEqual(report["sources"][0]["url"], transport.calls[-1][1])
+            self.assertEqual(events, [("search", "html.duckduckgo.com"), ("search", "geocoding-api.open-meteo.com"),
+                                      ("fetch", "api.open-meteo.com"), ("synthesize",)])
+            self.assertEqual(parse_qs(urlsplit(transport.calls[1][1]).query)["name"], ["אשדוד"])
+            for method, url, options in transport.calls:
+                self.assertEqual(method, "GET")
+                self.assertEqual(options["allowed_hosts"], (urlsplit(url).hostname,))
+                self.assertNotIn("Authorization", options["headers"])
+
+    async def test_weather_fallback_enforces_policy_location_and_coordinates(self):
+        from integrations import research
+
+        for discover, question, geocode, expected in [
+            (False, "Weather in Ashdod today?", None, "search_unavailable"),
+            (True, "What's in the news today?", None, "search_unavailable"),
+            (True, "Weather in Ashdod today?", {"name": "Other", "country_code": "IL"}, "weather_unavailable"),
+            (True, "Weather in Ashdod today?", {"name": "Ashdod", "country_code": "IL",
+                                                "latitude": "https://private.local", "longitude": 34}, "weather_unavailable"),
+        ]:
+            transport = _ProviderTransport((202, "text/html", b"challenge"), (200, "application/json", {"results": [geocode]}))
+            provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": ["weather.example"],
+                                               "discover_sources": discover})
+            with self.subTest(discover=discover, question=question, geocode=geocode), self.assertRaises(IntegrationError) as err:
+                await research.run(provider, {"query": question}, credential=None, transport=transport, private=(), gateway=None)
+            self.assertEqual(err.exception.code, expected)
+            self.assertEqual(len(transport.calls), 2 if geocode else 1)

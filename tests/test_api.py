@@ -13,6 +13,7 @@ import httpx
 from backend.app import create_app
 from backend.runtime import InstanceLock
 from memory.store import Store
+from models import Gateway
 
 
 class APITests(unittest.IsolatedAsyncioTestCase):
@@ -101,6 +102,137 @@ class APITests(unittest.IsolatedAsyncioTestCase):
         async with self.server() as client:
             self.assertEqual((await client.get(path, headers=self.auth())).json(), conversation)
 
+    async def test_answer_events_are_visible_while_local_provider_is_still_generating(self):
+        release = asyncio.Event()
+        first = "שלום "
+        last = "לכולם"
+
+        class PausedReply(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                for text in (first, last):
+                    data = {"choices": [{"index": 0, "delta": {"content": text}, "finish_reason": None}]}
+                    yield ("data: " + json.dumps(data) + "\n\n").encode()
+                    if text == first:
+                        await release.wait()
+                yield b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+
+        def answer(request):
+            self.assertTrue(json.loads(request.content)["stream"])
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=PausedReply())
+
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local"}, transport=httpx.MockTransport(answer))
+        with patch("backend.app.Gateway.from_env", return_value=gateway):
+            async with self.server() as client:
+                path = await self.new_conversation(client)
+                async def get(suffix):
+                    response = await client.get(suffix, headers=self.auth())
+                    response.raise_for_status()
+                    return response.json()
+
+                sent = await client.post(path + "/messages", headers=self.auth(),
+                                         json={"prompt": "כתוב ברכה קצרה", "mode": "direct"})
+                sent.raise_for_status()
+                run_path = path + "/runs/" + sent.json()["id"]
+                try:
+                    async with asyncio.timeout(5):
+                        while True:
+                            events = await get(run_path + "/events")
+                            delta = next((event for event in events if event["kind"] == "answer_delta"), None)
+                            if delta:
+                                break
+                            await asyncio.sleep(0.01)
+                    self.assertEqual(delta["detail"]["text"], first)
+                    self.assertEqual((await get(run_path))["status"], "running")
+                    self.assertEqual([item["role"] for item in (await get(path))["messages"]], ["user"])
+                finally:
+                    release.set()
+                replay = await client.get(run_path + f"/stream?after={delta['id']}", headers=self.auth())
+                replay.raise_for_status()
+                events = [json.loads(line[6:]) for line in replay.text.splitlines() if line.startswith("data: ")]
+                self.assertEqual("".join(event["detail"]["text"] for event in events if event["kind"] == "answer_delta"), last)
+                messages = (await get(path))["messages"]
+                self.assertEqual([(m["role"], m["content"]) for m in messages[1:]], [("assistant", first + last)])
+
+    async def test_strength_persists_through_restart_and_bounds_dispatched_team(self):
+        async with self.server() as client:
+            path = await self.new_conversation(client)
+            profile = (await client.get("/api/session", headers=self.auth())).json()["execution_strength"]
+            self.assertEqual(profile, {"default": "medium", "caps": {"instant": 1, "weak": 1, "medium": 2, "deep": 3, "strong": 4}})
+            goal = "Tasks:\n- Review the code\n- Analyze the dataset\n- Inspect server deployment\n- Audit privacy"
+            denied = await client.post(path + "/messages", headers=self.auth(), json={"prompt": goal, "strength": "extreme"})
+            self.assertEqual(denied.status_code, 422)
+            for strength, count in profile["caps"].items():
+                job = await client.post(path + "/messages", headers=self.auth(), json={"prompt": goal, "strength": strength})
+                self.assertEqual(job.status_code, 202, job.text)
+                run_path = path + "/runs/" + job.json()["id"]
+                await client.get(run_path + "/stream", headers=self.auth())
+                run = (await client.get(run_path, headers=self.auth())).json()
+                self.assertEqual((run["status"], run["strength"]), ("completed", strength), run.get("error"))
+                workers = [node for node in run["plan"]["nodes"] if node["agent"] != "manager"]
+                self.assertEqual(len(workers), 0 if strength == "instant" else count)
+                self.assertTrue(all(run["steps"][node["id"]]["checkpoint"] for node in workers))
+        async with self.server() as client:
+            history = (await client.get(path, headers=self.auth())).json()
+            self.assertEqual([row["strength"] for row in history["runs"]], ["instant", "weak", "medium", "deep", "strong"])
+
+    async def test_excerpt_replies_reach_the_model_in_pairs_and_survive_restart(self):
+        quote = "Check the latest weather online.\n".ljust(4000, "א")
+        pairs = [{"quote": quote, "comment": "  Explain the phrase.  "},
+                 {"quote": "A second line.\nAnother.", "comment": "Give a contrasting example."}]
+        submitted = [
+            {"prompt": "", "replies": pairs},
+            {"prompt": "Compare the excerpts.", "replies": [pairs[0], dict(pairs[1], comment="")]},
+        ]
+        requests = []
+
+        def answer(request):
+            wire = json.loads(request.content)["messages"]
+            self.assertIn("Address all comments", wire[0]["content"])
+            requests.append(json.loads(wire[-1]["content"]))
+            return httpx.Response(200, json={"choices": [{"message": {"content": "A fixture explanation."}}],
+                                             "usage": {"prompt_tokens": 10, "completion_tokens": 4}})
+
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local"}, transport=httpx.MockTransport(answer))
+        with patch("backend.app.Gateway.from_env", return_value=gateway):
+            async with self.server() as client:
+                path = await self.new_conversation(client)
+                for body, expected_mode in zip(submitted, ("direct", "specialist"), strict=True):
+                    sent = await client.post(path + "/messages", headers=self.auth(), json=body)
+                    self.assertEqual(sent.status_code, 202, sent.text)
+                    run_path = path + "/runs/" + sent.json()["id"]
+                    await client.get(run_path + "/stream", headers=self.auth())
+                    run = (await client.get(run_path, headers=self.auth())).json()
+                    self.assertEqual((run["status"], run["plan"]["mode"]), ("completed", expected_mode), run)
+        self.assertEqual([request["replies"] for request in requests], [body["replies"] for body in submitted])
+        self.assertEqual(requests[-1]["task"], submitted[-1]["prompt"])
+        async with self.server() as client:
+            messages = (await client.get(path, headers=self.auth())).json()["messages"]
+            self.assertEqual([{"prompt": user["content"], "replies": user["replies"]} for user in messages[::2]],
+                             submitted)
+            self.assertTrue(all("replies" not in assistant for assistant in messages[1::2]))
+
+    async def test_excerpt_limits_and_comments_are_validated_before_appending_a_turn(self):
+        valid = {"quote": "fragment", "comment": "comment"}
+        invalid = [
+            ("", []), ("", [dict(valid, comment="  ")]), ("", [valid, dict(valid, comment="")]),
+            ("general", [dict(valid, quote=" ")]), ("general", [dict(valid, quote="x" * 4001)]),
+            ("general", [dict(valid, comment="א" * 4001)]), ("general", [valid] * 9),
+            ("general", [{"quote": "x"*4000, "comment": "y"*4000}] * 2 + [valid]),
+        ]
+        async with self.server() as client:
+            path = await self.new_conversation(client)
+            for prompt, replies in invalid:
+                response = await client.post(path + "/messages", headers=self.auth(),
+                                             json={"prompt": prompt, "replies": replies})
+                self.assertEqual(response.status_code, 422, response.text)
+            self.assertEqual((await client.get(path, headers=self.auth())).json()["messages"], [])
+            boundary = [{"quote": "x"*1000, "comment": "y"*1000}] * 8
+            response = await client.post(path + "/messages", headers=self.auth(),
+                                         json={"prompt": "  ", "replies": boundary})
+            self.assertEqual(response.status_code, 202, response.text)
+            user = (await client.get(path, headers=self.auth())).json()["messages"][0]
+            self.assertEqual((user["content"], user["replies"]), ("", boundary))
+
     async def test_legacy_and_conversation_routes_share_admission_and_readiness(self):
         self.env.update(TASK_ACTIVE="1", TASK_QUEUED="0", MODEL_MOCK_DELAY_MS="1500")
         async with self.server() as client:
@@ -122,6 +254,32 @@ class APITests(unittest.IsolatedAsyncioTestCase):
             cancelled = await client.post(run_path + "/cancel", headers=self.auth())
             self.assertEqual(cancelled.status_code, 200)
             self.assertEqual((await client.get(run_path, headers=self.auth())).json()["status"], "cancelled")
+
+    async def test_chat_default_builds_an_ordered_plan_and_honors_a_direct_override(self):
+        async with self.server() as client:
+            path = await self.new_conversation(client)
+            english = "Review the code,\nthen test the proposed fix."
+            hebrew = "סקור את הקוד ואז בדוק את התיקון."
+            for message, expected in [({"prompt": english}, "workflow"), ({"prompt": hebrew}, "workflow"),
+                                      ({"prompt": hebrew, "mode": "direct"}, "direct")]:
+                with self.subTest(message=message):
+                    sent = await client.post(path + "/messages", headers=self.auth(), json=message)
+                    self.assertEqual(sent.status_code, 202, sent.text)
+                    run_path = path + "/runs/" + sent.json()["id"]
+                    async with asyncio.timeout(5):
+                        stream = await client.get(run_path + "/stream", headers=self.auth())
+                    self.assertEqual(stream.status_code, 200)
+                    run = (await client.get(run_path, headers=self.auth())).json()
+                    self.assertEqual(run["status"], "completed", run)
+                    self.assertTrue(run["result"]["simulated"])
+                    self.assertEqual(run["plan"]["mode"], expected)
+                    nodes = run["plan"]["nodes"]
+                    if expected == "workflow":
+                        self.assertEqual([node["agent"] for node in nodes[:-1]], ["software_engineer", "quality_assurance"])
+                        self.assertEqual(nodes[1]["dependencies"], [nodes[0]["id"]])
+                        self.assertEqual(nodes[-1]["dependencies"], [step["id"] for step in nodes[:-1]])
+                    else:
+                        self.assertEqual([step["agent"] for step in nodes], ["manager"])
 
     async def test_private_task_tree_followup_and_restart(self):
         async with self.server() as c:

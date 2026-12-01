@@ -1,4 +1,5 @@
 async (page) => {
+  const shell = (BROWSER_SHELL)(page);
   page.setDefaultTimeout(12000);
   const errors = [];
   const approvals = [];
@@ -24,8 +25,9 @@ async (page) => {
   async function signIn(key) {
     await field("Access key").fill(key);
     await button("Open workbench").click();
-    await button("Conversations").click();
-    await page.getByRole("combobox", { name: /^Saved projects/ }).selectOption("invoice");
+    await field("Message Relay").waitFor();
+    await shell.savedProject("invoice");
+    await shell.conversation("Invoice work");
     await heading("Invoice work").waitFor();
   }
 
@@ -33,7 +35,7 @@ async (page) => {
   await page.reload();
   await signIn(FIXTURE_OPERATOR_KEY);
   const original = await source("invoice.py");
-  await page.getByRole("combobox", { name: /^Execution mode/ }).selectOption("repository");
+  await shell.mode("repository");
   await page.locator("summary").filter({ hasText: /^Project instructions$/ }).click();
   await button("Load instructions").click();
   await field("AGENTS.md").fill("Keep the existing protected invoice tests.");
@@ -43,6 +45,8 @@ async (page) => {
   await field("Permitted paths (optional, one per line)").fill("invoice.py\npricing.py");
   await field("Message Relay").fill(FIXTURE_REPAIR);
   await button("Send message").click();
+  await button("Review candidate").waitFor();
+  await shell.plan();
   await heading("Repository progress").waitFor();
   await button("Review candidate diff").waitFor();
   ensure(submitted?.mode === "repository" && submitted.editable_paths.join("|") === "invoice.py|pricing.py",
@@ -55,8 +59,9 @@ async (page) => {
   ensure(!(await button("Approve adoption").count()), "Operator saw the administrative adoption control");
   ensure((await source("invoice.py")).sha256 === original.sha256, "Submission or review changed the primary source");
 
-  await button("Sign out").click();
+  await shell.account("Sign out");
   await signIn(FIXTURE_ROLE_KEY);
+  await shell.plan();
   await button("Review candidate diff").click();
   await button("Approve adoption").waitFor();
   const diff = await page.locator("pre.report").filter({ hasText: "invoice.py" }).last().innerText();
@@ -65,21 +70,24 @@ async (page) => {
   await button("Approve adoption").click();
   await page.getByText("Adopted", { exact: true }).waitFor();
   ensure((await source("invoice.py")).sha256 !== original.sha256, "Administrative adoption did not change the source");
-  await button("עברית").click();
+  await shell.account("עברית");
+  await shell.plan();
   await button("בדיקת השינויים המוצעים").click();
   await button("אישור החזרה לגרסה הקודמת").click();
   await page.getByText("הגרסה שוחזרה", { exact: true }).waitFor();
   ensure((await source("invoice.py")).sha256 === original.sha256, "Rollback did not restore the original");
   ensure(approvals.join("|") === "repository.adopt|repository.rollback", "Wrong administrative approval sequence");
 
-  await button("English").click();
-  await page.getByRole("combobox", { name: /^Execution mode/ }).selectOption("repository");
+  await shell.account("English");
+  await shell.mode("repository");
   await field("Permitted paths (optional, one per line)").fill("pricing.py");
   await field("Message Relay").fill(FIXTURE_REPAIR + " Only edit the selected module.");
   await button("Send message").click();
   await page.locator(".run-error").filter({ hasText: /scope/i }).waitFor();
+  await shell.plan();
   await heading("Remaining tasks").waitFor();
-  ensure(!(await button("Review candidate diff").count()), "Failed task exposed candidate adoption");
+  ensure(!(await page.locator(".chat-run").last().getByRole("button", {name: "Review candidate diff"}).count()),
+    "Failed task exposed candidate adoption");
   ensure((await source("invoice.py")).sha256 === original.sha256, "Failed scope-limited run changed primary source");
   ensure(errors.length === 0, "Script error in repository controls: " + errors.join(" | "));
   return "RELAY_REPOSITORY_BROWSER_PASS";

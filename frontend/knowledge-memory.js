@@ -1,5 +1,6 @@
 import { actions, button, el, facts, field, panel } from "./dom.js";
 import { api, notify, safe, t } from "./app.js";
+import { toolAction, toolOptions } from "./tool-panels.js";
 
 const PAGE_SIZE = 16;
 const UPLOAD_BYTES = 192 * 1024;
@@ -185,7 +186,7 @@ async function fileBase64(file) {
 export function memorySources(memory) {
   if (!memory?.items?.length) return null;
   const sourceLabel = t("Project memory sources", "מקורות מזיכרון הפרויקט");
-  return el("details", { class: "memory-sources" },
+  return el("details", { class: "memory-sources", "data-plan-section": "memory-sources" },
     el("summary", {}, sourceLabel + " · " + memory.items.length),
     memory.method && el("p", { class: "muted" }, label(METHOD, memory.method)),
     el("ul", {},
@@ -222,7 +223,7 @@ export function mountProjectMemory(view, { project, session }) {
   const list = el("div", { class: "memory-results" });
   const detail = el("div", { class: "stack memory-detail" });
   const meta = el("div", { class: "muted memory-list-meta", role: "status" });
-  const tools = el("div", { class: "stack" });
+  const tools = el("div", { class: "memory-tools" });
   const activity = el("div", { class: "muted", role: "status" });
   const search = submit("Search memory", "חיפוש בזיכרון");
   const previous = button(t("Previous results", "תוצאות קודמות"), safe(() => load(offset - PAGE_SIZE)));
@@ -232,9 +233,11 @@ export function mountProjectMemory(view, { project, session }) {
 
   function closeItem() {
     detailAbort?.abort();
+    const previous = list.querySelector('[aria-pressed="true"]');
     selected = null;
     detail.replaceChildren();
     for (const row of list.children) row.setAttribute("aria-pressed", "false");
+    previous?.focus();
   }
 
   async function openItem(id) {
@@ -351,6 +354,7 @@ export function mountProjectMemory(view, { project, session }) {
       if (error.status !== 404) throw error;
       if (live()) {
         list.replaceChildren(muted("Create this project in Conversations to add memory.", "יש ליצור את הפרויקט במסך השיחות כדי להוסיף זיכרון."));
+        closeItem();
         tools.hidden = true;
       }
       return;
@@ -373,7 +377,12 @@ export function mountProjectMemory(view, { project, session }) {
         item.excerpt && el("span", { class: "muted memory-hit-excerpt", dir: "auto" }, item.excerpt.slice(0, 240)),
       );
     }));
-    if (!data.items.length) list.append(muted("No matching memories.", "לא נמצאו רשומות זיכרון מתאימות."));
+    if (!data.items.length) {
+      const filtered = filters.q || filters.category || filters.trust || (filters.status && filters.status !== "active");
+      list.append(filtered
+        ? muted("No matching memories. Try another word or change the filters.", "לא נמצאו רשומות מתאימות. אפשר לנסות מילה אחרת או לשנות את המסננים.")
+        : muted("No active memories. Add a memory or import a project document.", "אין רשומות זיכרון פעילות. אפשר להוסיף רשומה או לייבא מסמך מהפרויקט."));
+    }
     previous.hidden = offset === 0;
     next.hidden = offset + data.items.length >= data.total || !data.items.length;
     renderTools(data.capabilities || {});
@@ -445,9 +454,10 @@ export function mountProjectMemory(view, { project, session }) {
           "טקסט, Markdown, ‏CSV וקובצי פרויקט עד 192 KiB.");
   }
   tools.append(
-    detail,
-    panel(t("Record memory", "תיעוד בזיכרון"), newMemory),
-    panel(t("Import and index", "קליטה ואינדוקס"), uploadForm, repoUnavailable, repository, activity),
+    toolAction(t("New memory", "רשומת זיכרון חדשה"),
+      panel(t("Record memory", "תיעוד בזיכרון"), newMemory)),
+    toolAction(t("Import a source", "ייבוא מקור"),
+      panel(t("Import and index", "קליטה ואינדוקס"), uploadForm, repoUnavailable, repository, activity)),
   );
   tools.hidden = true;
 
@@ -482,19 +492,19 @@ export function mountProjectMemory(view, { project, session }) {
     await load();
   }) },
     field(t("Search query", "שאילתת חיפוש"), query),
-    el("div", { class: "memory-filters" },
-      field(t("Category filter", "סינון קטגוריה"), category),
-      field(t("Trust filter", "סינון רמת אמון"), trust),
-      field(t("Status filter", "סינון מצב"), status),
-    ),
-    rerankField,
+    toolOptions(t("Search filters", "מסנני חיפוש"),
+      el("div", { class: "memory-filters" },
+        field(t("Category filter", "סינון קטגוריה"), category),
+        field(t("Trust filter", "סינון רמת אמון"), trust),
+        field(t("Status filter", "סינון מצב"), status)),
+      rerankField),
     actions(search),
   );
   const browser = panel(t("Project memory records", "רשומות זיכרון בפרויקט"),
     filtersForm, meta, list, actions(previous, next),
     el("div", { class: "form memory-export" }, revisionsField, actions(download)),
   );
-  view.append(el("div", { class: "cols memory-layout" }, browser, tools));
+  view.append(tools, el("div", { class: "cols memory-layout" }, browser, detail));
   filters = { status: status.value };
   list.append(muted("Loading project memory…", "זיכרון הפרויקט נטען…"));
   void safe(() => load())();

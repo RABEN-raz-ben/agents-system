@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 
 from agents import Agent, AgentRegistry
+from orchestration.auto_routing import task_affinity
+from orchestration.strength import STRENGTH_CAPS, Strength
 
 
 class InvalidTask(ValueError):
@@ -70,9 +72,21 @@ def _assign_items(prompt: str, workers: list[Agent]) -> dict[str, list[tuple[int
 
 
 def plan(prompt: str, workers: list[str] | None, registry: AgentRegistry,
-         limits: EngineLimits) -> tuple[Node, ...]:
+         limits: EngineLimits, *, strength: Strength | None = None) -> tuple[Node, ...]:
     capacity = min(limits.max_workers, limits.max_nodes - 1)
-    if workers is None:
+    if strength is not None:
+        if strength not in STRENGTH_CAPS:
+            raise InvalidTask("Unknown execution strength")
+        capacity = min(capacity, STRENGTH_CAPS[strength])
+
+    if workers is None and strength == "instant":
+        return ()
+    if workers is None and strength is not None:
+        ranked = sorted(registry.ranked(prompt), key=lambda role: -task_affinity(role, prompt))
+        chosen = [role for role in ranked if task_affinity(role, prompt)][:capacity]
+        if not chosen:
+            return ()
+    elif workers is None:
         chosen = registry.ranked(prompt)[:min(2, capacity)]
     else:
         if (not isinstance(workers, list) or not 1 <= len(workers) <= capacity
@@ -92,8 +106,10 @@ def plan(prompt: str, workers: list[str] | None, registry: AgentRegistry,
     for index, agent in enumerate(chosen, 1):
         branch = [agent]
         while (not delegated and len(branch) < limits.max_depth
-               and len(taken) < limits.max_nodes):
-            following = next((key for key in branch[-1].delegates if key not in taken), None)
+               and len(taken) < limits.max_nodes
+               and (strength is None or len(taken) - 1 < capacity)):
+            following = next((key for key in branch[-1].delegates if key not in taken
+                              and (strength is None or task_affinity(registry[key], prompt))), None)
             if following is None:
                 break
             taken.add(following)

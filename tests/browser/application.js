@@ -1,4 +1,5 @@
 async page => {
+  const shell = (BROWSER_SHELL)(page);
   page.setDefaultTimeout(15000);
   const followup = FIXTURE_FOLLOWUP;
   const key = FIXTURE_ADMIN_KEY;
@@ -14,20 +15,23 @@ async page => {
     ensure((await request(scope+"/conversations",{title:"Equipment inventory"})).ok(),"Chat fixture creation failed");
   }
   await page.evaluate(()=>localStorage.setItem("relay-language","en")); await page.reload();
-  await field("Access key").fill(key);await button("Open workbench").click();await button("Conversations").click();
-  await page.getByRole("combobox",{name:/^Saved projects/}).selectOption(project);
+  await field("Access key").fill(key);await button("Open workbench").click();
+  await shell.savedProject(project);
+  await shell.conversation("Equipment inventory");
   await page.getByRole("heading",{name:"Equipment inventory",exact:true}).waitFor();
-  await page.getByRole("combobox",{name:/^Execution mode/}).selectOption("application");
+  await shell.mode("application");
   await field("Message Relay").fill(FIXTURE_GOAL);
   const submitted = page.waitForResponse(r=>r.url().endsWith("/messages") && r.request().method()==="POST");
   await button("Send message").click();
   const submission = await submitted;
   ensure(submission.status()===202,"Application mode was not accepted");
   const id = (await submission.json()).id;
-  await page.waitForFunction(id=>Array.from(document.querySelectorAll("select")).some(s=>s.value===id),id);
-  await page.locator(".run-status .badge").filter({hasText:/completed/i}).waitFor();
+  const run=page.locator('.chat-run[data-run-id="'+id+'"]');
+  await run.locator(".run-status .badge").filter({hasText:/completed/i}).waitFor();
+  await shell.plan();
   await text("Design source: simulated model").waitFor();
   const revision=await page.locator("p.code.break").filter({hasText:/^[0-9a-f]{64}$/}).textContent();
+  await shell.projectTools();
   await page.locator("summary").filter({hasText:/^Managed application$/}).click();
   await button("Inspect application").click();
   const confirm = async name => { await button(name).click(); await button("Confirm · "+name).click(); };

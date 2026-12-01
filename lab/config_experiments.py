@@ -27,7 +27,7 @@ def execute_plan(family, goal, config, registry, *, limits=None, eligible=None, 
     requested = "auto" if family == "workflow" else "specialist"
     selected, ordered = planning_preferences(goal, registry, requested, planning_config=config)
     candidates = [worker.id for worker in ordered if eligible is None or worker.id in eligible]
-    plan = build_plan(goal, requested, selected, None, registry, limits, candidates, allowance)
+    plan = build_plan(goal, requested, selected, None, registry, limits, candidates, allowance, use_policy_ranking=True)
     return GoalPlan.from_data(plan.as_data(), registry, limits)
 
 

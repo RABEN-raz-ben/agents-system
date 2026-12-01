@@ -283,6 +283,12 @@ def measure(tier, run_local_model=False, image=None):
         receipt["executed"] = True
         code, data = run_gate(tier, env)
         receipt["exit_code"] = code
+        if tier == "browser" and code == 1:
+            scenarios = {path.name for path in (ROOT / "tests/browser").glob("*.js")}
+            for match in re.finditer(rb"^RELAY_BROWSER_SCENARIO ([a-z-]+\.js)$", data, re.M):
+                name = match[1].decode("ascii")
+                if name in scenarios:
+                    receipt["last_scenario"] = name
         if code is None:
             status, receipt["reason"] = "FAILED", "test_timeout"
         elif code == 2 and tier in {"browser", "container"}:

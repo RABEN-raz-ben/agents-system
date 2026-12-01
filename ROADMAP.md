@@ -16,7 +16,7 @@
 |---|---|
 | 1 · Personal orchestration | Durable projects and conversations, adaptive planning and execution, scoped typed tools, checkpoint recovery, auditable model routing and a bilingual console. Exercise failure paths and compare direct and delegated model quality on the same fixtures. |
 | 2 · Secure software engineering | Verify the private broker, managed source and Git, disposable command and browser jobs, reviewed dependency input, structured engineering and artifact delivery. Compare simulated infrastructure tests with real local model acceptance. |
-| 3 · Tool ecosystem, MCP and research | Exercise registered providers, exact-action approvals, credential lifecycle, pinned public HTTPS, isolated Chromium and persistent research. Qualify live account-backed providers and agreed dynamic browser requirements in a separate acceptance pass. |
+| 3 · Tool ecosystem, MCP and research | Exercise registered providers, exact-action approvals, credential lifecycle, pinned public HTTPS, isolated Chromium and persistent research. Qualify live DuckDuckGo discovery, account-backed providers and agreed dynamic browser requirements in a separate acceptance pass. |
 | 4 · Persistent memory and project intelligence | Verify SQLite memories and provenance, project isolation, bounded ingestion, incremental indexing, retrieval and continuation across restart. Qualify a dedicated multilingual embedding model against the cross-language gate. |
 | 5 · Durable scheduling and background workflows | Verify persistent time and event triggers, exact scope review, bounded replay-safe jobs, missed-run handling and restart recovery. Qualify schedule and ledger capacity on the target host before extending providers or notifications. |
 | 6 · Controlled improvement laboratory | Isolate candidate construction and execution, compare cohorts independently, preserve an incumbent and rehearse reviewed release and rollback. Expand beyond the reviewed retrieval recipe after qualification and validate staging on the target host. |
@@ -28,6 +28,10 @@
 | 12 · Skills, integrations and persistent intelligence | Review and run typed skills, derive project workflows, compare bilingual retrieval and exercise project-scoped recurring tasks with durable action receipts. [Skills guide](docs/PROJECT_SKILLS.md) |
 | 13 · General improvement laboratory | Reproduce observed failures, derive two bounded configurations, reject any regression, and require independent comparison and explicit private staging review. [Measured experiments](docs/GENERAL_IMPROVEMENT.md) |
 | 14 · Integrated workspace and deployment readiness | Qualify twelve outcomes independently, preserve scoped operator decisions and exercise full-system recovery. Remaining live-model, integration and physical host gates are listed above. [Acceptance matrix](docs/PHASE14_ACCEPTANCE.md) |
+
+Ordinary chat replies stream at provider speed, with cursor recovery for interrupted connections.
+
+The chat-first interface includes task-specific team selection, three delegation ceilings, project history, grouped work tools with a direct return to the last chat and formatted answers with copyable code. Browser acceptance covers the interaction and appearance in Hebrew and English. [Interface checks](TESTING.md#chat-interface)
 
 Prioritize the target host and recovery gates before enabling unattended workloads. Measure model quality and capacity with tasks that reflect the owner's work. Keep candidate adoption review-bound. [Platform acceptance](docs/PLATFORM_ACCEPTANCE.md) · [Server runbook](docs/SERVER_ACCEPTANCE.md)
 

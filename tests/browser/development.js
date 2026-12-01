@@ -1,4 +1,5 @@
 async (page) => {
+  const shell = (BROWSER_SHELL)(page);
   page.setDefaultTimeout(12000);
   const errors = [];
   const challenges = [];
@@ -34,11 +35,12 @@ async (page) => {
   async function signIn(key) {
     await field("Access key").fill(key);
     await button("Open workbench").click();
-    await button("Conversations").click();
+    await field("Message Relay").waitFor();
   }
   async function inspect(id) {
-    await page.getByRole("combobox", { name: /^Saved projects/ }).selectOption(id);
-    await page.locator("summary").filter({ hasText: /^Development environment$/ }).click();
+    await shell.savedProject(id);
+    await shell.projectTools();
+    await shell.details(/^Development environment$/);
     await button("Inspect environment").click();
   }
   await setup(project, FIXTURE_PROJECT_FILES);
@@ -69,7 +71,7 @@ async (page) => {
     { operation: "environment.inspect", arguments: {} });
   ensure(viewer.status() === 403, "Viewer read private project environment metadata");
 
-  await button("Sign out").click();
+  await shell.account("Sign out");
   await signIn(FIXTURE_ADMIN_KEY);
   await inspect(project);
   await button("Review dependency acquisition").click();
@@ -94,13 +96,14 @@ async (page) => {
   ensure(runs.length === 1 && Object.keys(runs[0].arguments).sort().join("|") === "action|lock_id|revision"
     && runs[0].arguments.action === "build" && runs[0].arguments.lock_id === used.arguments.lock_id
     && runs[0].arguments.revision === used.arguments.revision, "The run was not bound to the reviewed project");
-  await button("Sign out").click();
+  await shell.account("Sign out");
   await signIn(FIXTURE_OPERATOR_KEY);
   await inspect(project);
   await button("Build").waitFor();
   ensure(!(await button("Approve and acquire dependencies").count()), "Operator received admin controls after approval");
-  await button("עברית").click();
-  await page.locator("summary").filter({ hasText: /^סביבת פיתוח$/ }).click();
+  await shell.account("עברית");
+  await shell.projectTools();
+  await shell.details(/^סביבת פיתוח$/);
   await button("בדיקת הסביבה").click();
   await button("בדיקה").click();
   await text("נכשל").waitFor();

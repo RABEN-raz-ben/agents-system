@@ -1,6 +1,7 @@
 import { el, field, panel, actions, button, facts } from "./dom.js";
 import { api, safe, t, notify } from "./app.js";
 import { mountProjectMemory } from "./knowledge-memory.js";
+import { toolAction, toolOptions } from "./tool-panels.js";
 
 export function knowledgePage(view, options) {
   const { session } = options;
@@ -39,6 +40,8 @@ export function knowledgePage(view, options) {
 
 async function documentLibrary(view, { project, agents, session }) {
   const base = "projects/" + encodeURIComponent(project);
+  const newLabel = t("New library item", "פריט חדש במאגר");
+  const editor = toolAction(newLabel);
   const title = el("input", { required: true, maxlength: 160, dir: "auto" }),
     content = el("textarea", { required: true, maxlength: 64000, dir: "auto" });
   const scope = el(
@@ -82,6 +85,7 @@ async function documentLibrary(view, { project, agents, session }) {
   );
   const clearEdit = () => {
     editId = null;
+    editor.querySelector("summary").textContent = newLabel;
     title.value = "";
     content.value = "";
     scope.value = "private";
@@ -97,6 +101,7 @@ async function documentLibrary(view, { project, agents, session }) {
     q = el("input", {
       maxlength: 500,
       type: "search",
+      placeholder: t("Search knowledge", "חיפוש במאגר"),
       "aria-label": t("Search knowledge", "חיפוש במאגר"),
     });
   const edit = (n) => {
@@ -111,6 +116,8 @@ async function documentLibrary(view, { project, agents, session }) {
     kind = n.kind;
     file.disabled = true;
     save.textContent = t("Update item", "עדכון פריט");
+    editor.open = true;
+    editor.querySelector("summary").textContent = t("Edit library item", "עריכת פריט במאגר");
     title.focus();
   };
   const pageSize = 10;
@@ -123,12 +130,14 @@ async function documentLibrary(view, { project, agents, session }) {
     const items = await api(base + "/knowledge?" + params);
     if (request !== requestNumber) return;
     const notes = query ? items : items.slice(0, pageSize);
+    if (!query && offset > 0 && !notes.length) return refresh(offset - pageSize, query);
     list.replaceChildren(
       ...notes.map((n) =>
         el(
           "details",
           { class: "note" },
-          el("summary", { dir: "auto" }, n.title + " · " + n.scope),
+          el("summary", {}, el("bdi", {}, n.title), " · ",
+            Array.from(scope.options).find((option) => option.value === n.scope)?.textContent || n.scope),
           el("pre", { class: "report", dir: "auto" }, n.content),
           actions(
             button(t("Edit", "עריכה"), () => edit(n)),
@@ -165,7 +174,9 @@ async function documentLibrary(view, { project, agents, session }) {
         el(
           "p",
           { class: "muted" },
-          t("No matching items.", "לא נמצאו פריטים."),
+          query
+            ? t("No items match this search. Try a different word.", "לא נמצאו פריטים מתאימים. אפשר לנסות מילת חיפוש אחרת.")
+            : t("Add a note or import a document with “New library item”.", "אפשר לשמור הערה או לטעון מסמך דרך ״פריט חדש במאגר״."),
         ),
       );
     if (!query && (offset > 0 || items.length > pageSize))
@@ -201,6 +212,8 @@ async function documentLibrary(view, { project, agents, session }) {
             kind,
           });
         clearEdit();
+        editor.open = false;
+        editor.querySelector("summary").focus();
         await refresh();
         notify(t("Saved", "נשמר"));
       }),
@@ -226,24 +239,13 @@ async function documentLibrary(view, { project, agents, session }) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }),
   );
-  view.append(
-    el(
-      "div",
-      { class: "cols" },
-      panel(
-        t("Project library", "ספריית הפרויקט"),
-        el(
-          "form",
-          { class: "actions", onsubmit: safe(() => refresh()) },
-          q,
-          el("button", {}, t("Search", "חיפוש")),
-        ),
-        list,
-        exportBtn,
-      ),
-      panel(t("Knowledge editor", "עריכת ידע"), form),
-    ),
-  );
+  editor.append(form);
+  view.append(panel(
+    t("Project library", "ספריית הפרויקט"),
+    el("form", { class: "actions tool-search", onsubmit: safe(() => refresh()) },
+      q, el("button", {}, t("Search", "חיפוש"))),
+    editor, list, exportBtn,
+  ));
   await refresh();
 }
 
@@ -251,7 +253,18 @@ export async function operationsPage(view, { project, session, redraw, sectionTa
   function focus(section) {
     if (section && view.isConnected) { section.tabIndex = -1; section.focus(); }
   }
-  const metric = await api("metrics");
+  const [metric, ready] = await Promise.all([api("metrics"), api("readiness").catch(() => null)]);
+  const schedulerReady = ready?.scheduler?.ready;
+  const service = panel(t("Service status", "מצב השירותים"),
+    el("div", { class: "service-state" },
+      el("strong", {}, t("Scheduler", "מתזמן")),
+      el("span", { class: "badge " + (schedulerReady === true ? "completed" : "failed") },
+        schedulerReady === true ? t("Ready", "זמין") : t("Unavailable", "אינו זמין"))),
+    facts([
+      [t("Running", "בביצוע"), ready?.scheduler?.running],
+      [t("Queued", "בתור"), ready?.scheduler?.queued],
+      [t("Model provider", "ספק מודל"), session.models.provider],
+    ]));
   const left = el(
     "div",
     { class: "stack" },
@@ -275,6 +288,8 @@ export async function operationsPage(view, { project, session, redraw, sectionTa
       facts([
         [t("Default provider", "ספק ברירת מחדל"), cfg.provider],
         [t("Local model", "מודל מקומי"), cfg.models.local],
+      ]),
+      toolOptions(t("Model routing and limits", "ניתוב מודלים ומגבלות"), facts([
         [t("Role models", "מודלים לפי סוכן"), JSON.stringify(cfg.local_models)],
         [t("Fallback", "ספק גיבוי"), cfg.fallback || "—"],
         [t("Routing overrides", "דריסות ניתוב"), JSON.stringify(cfg.routes)],
@@ -291,10 +306,11 @@ export async function operationsPage(view, { project, session, redraw, sectionTa
           "Edit .env on the host and restart to apply model settings.",
           "הגדרות המודל נקבעות בקובץ ‎.env ונכנסות לתוקף בהפעלה מחדש.",
         ),
-      ),
+      )),
     ),
   );
-  view.append(el("div", { class: "cols" }, left, right));
+  view.append(el("div", { class: "stack operations-layout" }, service,
+    el("div", { class: "cols" }, left, right)));
   if (sectionTarget === "models") focus(right.querySelector("h2"));
   if (session.role === "viewer") return;
   const base = "projects/" + encodeURIComponent(project) + "/files",
@@ -353,7 +369,14 @@ export async function operationsPage(view, { project, session, redraw, sectionTa
       "div",
       { class: "note" },
       el("strong", { dir: "auto" }, a.path),
-      el("div", { class: "muted" }, a.status + " · " + a.actor),
+      el("div", { class: "muted" }, ({
+        pending: t("Awaiting review", "ממתין לבדיקה"),
+        executing: t("Deleting", "בתהליך מחיקה"),
+        executed: t("Deleted", "נמחק"),
+        expired: t("Expired", "פג תוקף"),
+        failed: t("Deletion failed", "המחיקה נכשלה"),
+        rejected: t("Rejected", "נדחה"),
+      })[a.status] || a.status, " · ", el("bdi", {}, a.actor)),
       a.status === "pending" && session.role === "admin"
         ? actions(
             ...[true, false].map((approve) =>
@@ -380,7 +403,7 @@ export async function operationsPage(view, { project, session, redraw, sectionTa
         : null,
     ),
   );
-  right.append(
+  right.prepend(
     panel(
       t("File approvals", "אישורי קבצים"),
       ...(rows.length

@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic
 import unittest
 from unittest.mock import patch
 
@@ -66,7 +67,8 @@ class GeneralCycleTests(unittest.TestCase):
             request = envelope(["index_timeout"])
             lab.queue(request)
             with self.assertRaises(TimeoutError):
-                run_general(lab, request=lab.take({"controlled-improvement"}), started=0)
+                run_general(lab, request=lab.take({"controlled-improvement"}),
+                            started=monotonic() - request["limits"]["wall_seconds"] - 1)
             self.assertEqual(lab.history()[0]["status"], "failed")
             self.assertFalse(lab.learning_history())
 

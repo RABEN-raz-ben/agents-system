@@ -1,8 +1,11 @@
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from orchestration.strength import STRENGTH_CAPS, Strength
+
 Project = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$")]
 Short = Annotated[str, Field(min_length=1, max_length=160)]
+WorkerIDs = Annotated[list[Short], Field(min_length=1, max_length=STRENGTH_CAPS["strong"])]
 Content = Annotated[str, Field(min_length=1, max_length=64000)]
 
 
@@ -13,7 +16,8 @@ class Input(BaseModel):
 class Job(Input):
     project: Project = "default"
     prompt: Annotated[str, Field(min_length=1, max_length=4000)]
-    workers: list[Short] | None = Field(default=None, min_length=1, max_length=3)
+    strength: Strength | None = None
+    workers: WorkerIDs | None = None
 
 
 class NoteEdit(Input):
@@ -44,6 +48,7 @@ class Confirm(Input):
 
 
 class Followup(Input):
+    strength: Strength | None = None
     prompt: Annotated[str, Field(min_length=1, max_length=1800)]
 
 
@@ -59,8 +64,15 @@ class ConversationCreate(Input):
     title: ConversationTitle
 
 
+class ExcerptReply(Input):
+    quote: Annotated[str, Field(min_length=1, max_length=4000)]
+    comment: Annotated[str, Field(max_length=4000)]
+
+
 class ConversationMessage(Input):
-    prompt: Annotated[str, Field(min_length=1, max_length=4000)]
+    strength: Strength = "medium"
+    prompt: Annotated[str, Field(max_length=4000)]
+    replies: list[ExcerptReply] = Field(default_factory=list, max_length=8)
     mode: Literal["auto", "direct", "specialist", "multi_agent", "workflow", "engineering", "repository", "application", "skill"] = "auto"
     editable_paths: list[Annotated[str, Field(min_length=1, max_length=180)]] | None = Field(
         default=None, min_length=1, max_length=24)

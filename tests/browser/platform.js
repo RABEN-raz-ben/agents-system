@@ -1,4 +1,5 @@
 async (page) => {
+  const shell = (BROWSER_SHELL)(page);
   page.setDefaultTimeout(10000);
   const errors = [], viewerRequests = [];
   let viewer = false;
@@ -20,9 +21,10 @@ async (page) => {
     })).ok(), "Scoped source setup failed");
   }
   await page.setViewportSize({ width: 1360, height: 900 });
-  await button("English").click();
+  await shell.account("English");
   await field("Access key").fill(FIXTURE_OPERATOR_KEY);
   await button("Open workbench").click();
+  await shell.navigate("Workspace");
   const skip = page.getByRole("link", { name: "Skip to content" });
   await skip.focus();
   await page.keyboard.press("Enter");
@@ -51,7 +53,7 @@ async (page) => {
     "Source-bound memory or opt-in state missing");
   ensure((await (await api("GET", "projects/" + sibling + "/memory/export")).json()).items.length === 0, "Memory crossed projects");
 
-  await button("Workspace").click();
+  await shell.navigate("Workspace");
   await heading("Project analytics").waitFor();
   const analytics = page.locator(".panel").filter({ has: heading("Project analytics") });
   await analytics.locator("summary").filter({ hasText: "Conversation runs · 1" }).click();
@@ -74,30 +76,31 @@ async (page) => {
   const packet = await page.request.get(href);
   ensure(packet.ok() && (await packet.body()).readUInt32LE(0) === 0x04034b50, "Broker did not serve a ZIP");
   await field("Project").fill(sibling);
-  await field("Project").press("Tab");
+  await field("Project").press("Enter");
   await button("List source files").click();
   await button("Read selected file").click();
   await page.getByText("Second project source", { exact: true }).waitFor();
   ensure(await download.count() === 0 && !await page.getByText("First project source", { exact: true }).count(), "Prior source or artifact crossed project boundary");
-  await button("Workspace").click();
+  await shell.navigate("Workspace");
   await button("Manage application previews").click();
   await page.locator("details[open] > summary").filter({ hasText: "Managed application" }).waitFor();
-  await button("Workspace").click();
+  await shell.navigate("Workspace");
   await button("Inspect model settings").click();
   await heading("Model configuration").waitFor();
   ensure(await heading("Model configuration").evaluate(node => node === document.activeElement), "Model shortcut failed to focus its destination");
-  await button("Workspace").click();
+  await shell.navigate("Workspace");
   await goal.fill("There is no reviewed fixture skill with this trigger");
   await field("Goal execution mode").selectOption("skill");
   await button("Start goal").click();
   await button("Open saved conversation").waitFor();
   ensure(await button("Start goal").isDisabled(), "An ambiguous submit could be repeated automatically");
   await button("Open saved conversation").click();
-  await page.getByText("No messages yet.", { exact: true }).waitFor();
+  await field("Message Relay").waitFor();
+  ensure(await page.locator(".user-message").count() === 0, "Rejected goal created a transcript message");
   ensure(await field("Message Relay").inputValue() === "There is no reviewed fixture skill with this trigger", "Recovering a rejected goal dropped its message");
   const threads = await (await api("GET", "projects/" + sibling + "/conversations")).json();
   ensure(threads.length === 1, "Recovery created duplicate conversations");
-  await button("Workspace").click();
+  await shell.navigate("Workspace");
   // Hold only the normal API's accepted response while the user switches projects.
   let release, entered;
   const pause = new Promise(resolve => { release = resolve; });
@@ -125,18 +128,18 @@ async (page) => {
   await page.locator(".user-message .message-text").filter({ hasText: /^Check the delivery date in South$/ }).waitFor();
   await page.locator(".assistant-message").waitFor();
   ensure(await page.locator(".user-message").count() === 1, "Recovering an accepted goal sent it twice");
-  await button("Workspace").click();
+  await shell.navigate("Workspace");
   for (const width of [1360, 375]) {
     await page.setViewportSize({ width, height: width < 800 ? 812 : 900 });
     for (const [toggle, direction] of [["עברית", "rtl"], ["English", "ltr"]]) {
-      await button(toggle).click();
+      await shell.account(toggle);
       const destination = direction === "rtl" ? "מה המטרה שלך?" : "What is your goal?";
       await field(destination).waitFor();
       ensure(await page.evaluate(dir => document.documentElement.dir === dir && document.documentElement.scrollWidth === window.innerWidth, direction),
         "Workspace overflowed at " + width + " " + direction);
     }
   }
-  await button("Sign out").click();
+  await shell.account("Sign out");
   viewer = true;
   await field("Access key").fill(FIXTURE_VIEWER_KEY);
   await button("Open workbench").click();

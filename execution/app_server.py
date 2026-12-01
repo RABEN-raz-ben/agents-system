@@ -404,12 +404,18 @@ def restrict_child():
     if sys.platform != "linux" or os.geteuid() == 0:
         raise ValueError("Application service requires an unprivileged Linux account")
     os.umask(0o077)
+    # glibc may reserve a large virtual arena for each request thread. Share
+    # one arena so concurrent SQLite requests fit under the address-space cap.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if hasattr(libc, "gnu_get_libc_version"):
+        libc.mallopt(-8, 1)  # M_ARENA_MAX
+    threading.stack_size(1 << 20)
     for which, ceiling in ((resource.RLIMIT_CPU, 60), (resource.RLIMIT_AS, 256 << 20),
                            (resource.RLIMIT_FSIZE, 64 << 20), (resource.RLIMIT_NOFILE, 48), (resource.RLIMIT_CORE, 0)):
         soft, hard = resource.getrlimit(which)
         limit = min([ceiling] + [bound for bound in (soft, hard) if bound != resource.RLIM_INFINITY])
         resource.setrlimit(which, (limit, limit))
-    if ctypes.CDLL(None, use_errno=True).prctl(38, 1, 0, 0, 0) != 0:
+    if libc.prctl(38, 1, 0, 0, 0) != 0:
         raise ValueError("Application child requires Linux no-new-privileges")
 
 

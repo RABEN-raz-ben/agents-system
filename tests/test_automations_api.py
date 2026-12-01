@@ -422,34 +422,39 @@ class AutomationAPITests(unittest.IsolatedAsyncioTestCase):
 
 
 class SchedulerDefaultTests(unittest.TestCase):
-    def test_existing_v7_default_requires_persisted_administrator_authority(self):
+    def test_existing_default_requires_persisted_administrator_authority(self):
         keys = {role + "_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
         auth = {"Authorization": "Bearer " + keys["ADMIN_TOKEN"]}
-        for grant in ("none", "operator", "foreign-plan", "admin-plan", "admin-switch"):
-            with self.subTest(grant=grant), TemporaryDirectory() as name:
-                with closing(Store(Path(name) / "workbench.sqlite3")) as store:
-                    # Exact pre-Phase-14 settings row. Its schema version and DDL are unchanged.
-                    self.assertEqual(check_schema(store._db), 7)
-                    with store._write():
-                        store._db.execute("UPDATE automation_settings SET enabled=1 WHERE id=1")
-                    state = AutomationStore(store)
-                    if grant == "admin-switch":
-                        state.set_global(True, "admin", utc_now())
-                    if grant in {"operator", "foreign-plan", "admin-plan"}:
-                        definition = {
-                            "title": "Previously reviewed schedule", "trigger": {"kind": "event", "event": "test.review"},
-                            "steps": [{"id": "summary", "action": "project.summary", "arguments": {}, "replay_safe": True}],
-                            "budget": {"max_tokens": 0, "max_steps": 1, "max_attempts": 1, "timeout_seconds": 20,
-                                       "max_cost_usd": 0}, "misfire": "skip", "expires_at": None, "grants": []}
-                        creator = "admin" if grant == "admin-plan" else "operator"
-                        old = state.create("default", definition, creator, utc_now())
-                        if grant == "foreign-plan":
-                            store.audit("admin", "automation.create", {"project": "other", "schedule": old["id"]})
-                with TestClient(create_app({**keys, "DATA_DIR": name}), headers=auth) as api:
-                    snapshot = api.get("/api/projects/default/automations").raise_for_status().json()
-                    self.assertEqual(snapshot["enabled"], grant in {"admin-plan", "admin-switch"})
-                    if grant in {"operator", "foreign-plan", "admin-plan"}:
-                        self.assertEqual(snapshot["items"][0]["spec"], old["spec"])
+        for version in (7, SCHEMA_VERSION):
+            for grant in ("none", "operator", "foreign-plan", "admin-plan", "admin-switch"):
+                with self.subTest(version=version, grant=grant), TemporaryDirectory() as name:
+                    with closing(Store(Path(name) / "workbench.sqlite3")) as store:
+                        with store._write():
+                            store._db.execute("UPDATE automation_settings SET enabled=1 WHERE id=1")
+                        state = AutomationStore(store)
+                        if grant == "admin-switch":
+                            state.set_global(True, "admin", utc_now())
+                        if grant in {"operator", "foreign-plan", "admin-plan"}:
+                            definition = {
+                                "title": "Previously reviewed schedule", "trigger": {"kind": "event", "event": "test.review"},
+                                "steps": [{"id": "summary", "action": "project.summary", "arguments": {}, "replay_safe": True}],
+                                "budget": {"max_tokens": 0, "max_steps": 1, "max_attempts": 1, "timeout_seconds": 20,
+                                           "max_cost_usd": 0}, "misfire": "skip", "expires_at": None, "grants": []}
+                            creator = "admin" if grant == "admin-plan" else "operator"
+                            old = state.create("default", definition, creator, utc_now())
+                            if grant == "foreign-plan":
+                                store.audit("admin", "automation.create", {"project": "other", "schedule": old["id"]})
+                        if version == 7:
+                            with store._write():
+                                store._db.execute("ALTER TABLE conversation_messages DROP COLUMN replies")
+                                store._db.execute("ALTER TABLE conversation_runs DROP COLUMN strength")
+                                store._db.execute("PRAGMA user_version=7")
+                        self.assertEqual(check_schema(store._db), version)
+                    with TestClient(create_app({**keys, "DATA_DIR": name}), headers=auth) as api:
+                        snapshot = api.get("/api/projects/default/automations").raise_for_status().json()
+                        self.assertEqual(snapshot["enabled"], grant in {"admin-plan", "admin-switch"})
+                        if grant in {"operator", "foreign-plan", "admin-plan"}:
+                            self.assertEqual(snapshot["items"][0]["spec"], old["spec"])
 
     def test_fresh_and_restored_copies_require_an_admin_reenable_before_dispatch(self):
         switch = "/api/automations/kill-switch"

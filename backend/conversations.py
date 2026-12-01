@@ -10,8 +10,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import Field
 
 from backend.schemas import ConversationCreate, ConversationMessage, Project, ProjectCreate
+from backend.strategy_routing import broker_strategy, continues_project_work
 from execution.protocol import ExecutionError
-from orchestration.delivery_intent import delivery_mode
 from security.ingress import writer
 
 
@@ -59,16 +59,23 @@ def conversation(request: Request, project: Project, conversation: RunID,
 @router.post("/{project}/conversations/{conversation}/messages", status_code=202)
 async def send_message(request: Request, project: Project, conversation: RunID, message: ConversationMessage):
     broker = request.app.state.execution_broker
-    mode = delivery_mode(message.mode, message.prompt)
-    if broker and mode in {"application", "repository", "engineering"}:
-        strategies = await broker.strategies(project)
+    mode = message.mode
+    automatic = mode == "auto" and not message.replies
+    candidate = broker_strategy(message.prompt) if automatic else mode
+    if broker and automatic and candidate is None and continues_project_work(message.prompt):
+        latest = request.app.state.store.conversations.conversation(project, conversation, limit=1)["runs"]
+        if latest and latest[-1]["status"] == "completed":
+            candidate = latest[-1].get("strategy")
+    if candidate in {"application", "repository", "engineering"}:
+        strategies = await broker.strategies(project) if broker else ()
         if not strategies:
             raise ExecutionError("broker_unavailable", "The execution broker is unavailable")
-        if mode not in strategies:
+        if candidate not in strategies:
             raise ExecutionError("capability_denied", "The configured broker does not support this conversation mode")
+        mode = candidate
     return await request.app.state.conversation_runs.submit(
-        project, conversation, message.prompt, mode=mode, actor=request.state.role,
-        editable_paths=message.editable_paths)
+        project, conversation, message.prompt, mode=mode, strength=message.strength, actor=request.state.role,
+        editable_paths=message.editable_paths, replies=[reply.model_dump() for reply in message.replies])
 
 
 @router.get(_RUN)
@@ -113,6 +120,7 @@ async def stream(request: Request, project: Project, conversation: RunID, run_id
         try:
             while loop.time() < deadline:
                 # Check status first so an outcome committed between reads still gets streamed.
+                signal = request.app.state.conversation_runs.progress_signal(run_id)
                 active = store.status(*key) in _ACTIVE
                 batch = store.events(*key, after=cursor)
                 for event in batch:
@@ -126,7 +134,13 @@ async def stream(request: Request, project: Project, conversation: RunID, run_id
                 if loop.time() >= heartbeat:
                     yield ": heartbeat\n\n"
                     heartbeat = loop.time() + 8
-                await asyncio.sleep(0.25)
+                if signal is None:
+                    await asyncio.sleep(0.25)
+                else:
+                    try:
+                        await asyncio.wait_for(signal.wait(), timeout=0.25)
+                    except TimeoutError:
+                        pass
         except (KeyError, sqlite3.Error):
             # The authenticated snapshot endpoint exposes the sanitized underlying failure.
             return

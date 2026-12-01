@@ -1,5 +1,17 @@
 # Verification
 
+## Chat interface
+
+The chat browser flow checks inline sign-in errors, the first editable draft, and recovery when a message is saved but its response is lost. The history scenario switches projects from a tool on a narrow screen and returns to the original conversation and draft.
+
+Run `.venv/bin/python tests/browser/run.py --flow chat-streaming` to verify that a Hebrew fragment appears while the fixture provider is paused. The browser reloads the partial answer, releases the provider, checks the final Markdown in the same bubble, and cancels a second reply.
+
+The `chat-markdown` browser flow covers mouse selection, keyboard activation and emulated touch. It checks persistent passage highlights, reopening a reply directly from its text, the floating editor's placement, editing and removal, an optional general message, draft recovery and the saved transcript. Run `.venv/bin/python tests/browser/run.py --flow chat-markdown` and optionally add `--quote-screenshot docs/chat-quote-he.png` to refresh the Hebrew example.
+
+Run `.venv/bin/python tests/browser/run.py --flow chat-research` to exercise Hebrew automatic search, in-progress source indicators and the cited reply without a review click. This scenario uses Chrome, the real chat API, Mock inference and an offline web transport.
+
+Run `.venv/bin/python tests/browser/run.py --flow chat` for first-send recovery, keyboard navigation, responsive history, themes and Markdown rendering. The code fixture checks syntax colors, exact Unicode clipboard text, literal HTML and the direction of Python containing Hebrew identifiers. Use `--flow appearance` to exercise the tool screens in Hebrew and English across eight viewport sizes, including landscape and a shortened phone viewport, in both color schemes. The full runner also exercises task, conversation, integration, memory, scheduling, workspace, repository, development, managed application and skill workflows using disposable state. Use `--flow dashboards` for the console through workspace scenarios.
+
 ## Phase 14 Cloud qualification
 
 Use the twelve-scenario matrix for commands and independent pass conditions. The component suites use disposable state. The website fixture also runs real Chromium against the actual static delivery frame. The live website gate grades the bytes returned from Relay independently. Managed application tests exercise private HTTP and actual SQLite with a scripted design. Only an independently graded output from an installed, identified model counts for autonomous delivery.
@@ -290,7 +302,9 @@ The discovery suite uses temporary data and injected HTTP transports. It require
 
 ## Repeatable Chrome E2E
 
-In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the nine browser flows.
+Use `--flow console` to exercise the task desk, including its delegation ceiling, cancellation and follow-up. The chat and plan scenarios check strength selection, retry persistence and the team shown on each turn.
+
+In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the eleven browser flows.
 
 ```sh
 browser_tools=$(mktemp -d)
@@ -299,9 +313,9 @@ npm ci --prefix "$browser_tools" --cache "$browser_tools/cache" --ignore-scripts
 PATH="$browser_tools/node_modules/.bin:$PATH" .venv/bin/python -m scripts.validation_evidence browser --output output/validation/browser.json
 ```
 
-The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the console, integrations, memory, automations, workspace, repository, development environment, managed application, skills and laboratory scenarios must all succeed. The repository scenario uses the real API, SQLite and Unix broker transport with a scripted model transport and simulated sandbox test results. Run it alone with `--flow repository`. The development flow checks project inspection, dependency approval, download integrity and build and failure receipts through the real API and private broker. It uses a synthetic test catalog, injected registry transport and scripted sandbox results. Select it with `--flow development`.
+The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the appearance, chat, console, integrations, memory, automations, workspace, repository, development environment, managed application skills and laboratory scenarios must all succeed. The repository scenario uses the real API, SQLite and Unix broker transport with a scripted model transport and simulated sandbox test results. Run it alone with `--flow repository`. The development flow checks project inspection, dependency approval, download integrity and build and failure receipts through the real API and private broker. It uses a synthetic test catalog, injected registry transport and scripted sandbox results. Select it with `--flow development`.
 
-The runner starts a disposable loopback server with Mock inference, creates ephemeral credentials and storage, and cleans up its own browser session and process. An injected legacy session response checks that serving the new assets from an older process keeps the existing task desk available. The remaining flow uses the actual API. It checks Hebrew RTL sign-in, knowledge creation and pagination, the four-node graph, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API. The conversation scenario creates a saved project and thread, checks live progress through SSE, stops and resumes the same run, views verification and evidence, and reopens the thread to send a follow-up. Pass `--screenshot docs/conversations-he.png` to refresh the synthetic README image.
+The runner starts a disposable loopback server with Mock inference, creates ephemeral credentials and storage, and cleans up its own browser session and process. An injected legacy session response checks that serving the new assets from an older process keeps the existing task desk available. The remaining flow uses the actual API. It checks Hebrew RTL sign-in, knowledge creation and pagination, the two assigned specialists and their manager, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API. The conversation scenario creates a saved project and thread, checks live progress through SSE, stops and resumes the same run, views verification and evidence, and reopens the thread to send a follow-up. Use `--mobile-screenshot docs/chat-mobile-he.png` for the 390px layout, `--code-screenshot docs/chat-code-he.png` for the synthetic Python example, `--home-screenshot docs/chat-home-he.png` for the welcome screen and `--screenshot docs/conversations-he.png` for a completed synthetic conversation.
 
 ## Phase 1 model comparison
 

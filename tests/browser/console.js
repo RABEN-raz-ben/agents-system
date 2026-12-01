@@ -1,4 +1,5 @@
 async (page) => {
+  const shell = (BROWSER_SHELL)(page);
   page.setDefaultTimeout(9000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -20,29 +21,32 @@ async (page) => {
   await button("כניסה לסביבת העבודה").click();
   await page.getByRole("heading", { name: "שולחן המשימות" }).waitFor();
   ensure((await button("שיחות").count()) === 0, "Legacy session advertised unsupported conversations");
-  await button("יציאה").click();
+  await shell.account("יציאה");
   await page.unroute("**/api/session");
 
   await input("מפתח גישה").fill(FIXTURE_ROLE_KEY);
   await button("כניסה לסביבת העבודה").click();
+  await input("הודעה ל־Relay").waitFor();
+  await shell.navigate("סביבת עבודה");
   await page.getByRole("heading", { name: "סביבת עבודה", exact: true }).waitFor();
-  const project = input("פרויקט");
+  const project = page.getByLabel("פרויקט", {exact:true});
   await project.fill("wrong name");
   ensure(
     await project.evaluate((el) => el.validity.patternMismatch),
     "Project field accepted a space",
   );
   await project.fill("audit-lab");
-  await project.press("Tab");
+  await project.press("Enter");
 
-  await button("מאגר הידע").click();
+  await shell.navigate("מאגר הידע");
+  await shell.details(/^פריט חדש במאגר$/);
   await input("כותרת").fill("בדיקת מעבדה");
   await input("תוכן").fill("מסמך בדיקה סינתטי לצוות.");
   await page
     .getByRole("combobox", { name: "הרשאת קריאה" })
     .selectOption("shared");
   await button("שמירה במאגר").click();
-  await page.getByText("בדיקת מעבדה · shared", { exact: true }).waitFor();
+  await page.getByText("בדיקת מעבדה · משותף לצוות", { exact: true }).waitFor();
   // Add ten fixtures via the real authenticated endpoint, then page through the library in Chrome.
   for (let i = 0; i < 10; i++) {
     const response = await page.request.post(
@@ -56,18 +60,20 @@ async (page) => {
   }
   await button("חיפוש").click();
   await button("פריטים נוספים").click();
-  await page.getByText("בדיקת מעבדה · shared", { exact: true }).waitFor();
+  await page.getByText("בדיקת מעבדה · משותף לצוות", { exact: true }).waitFor();
   await button("פריטים קודמים").click();
   await button("פריטים נוספים").waitFor();
 
-  await button("שולחן המשימות").click();
+  await shell.navigate("שולחן המשימות");
+  await shell.details(/^אפשרויות משימה$/);
+  await page.getByRole("combobox", { name: "עוצמת ביצוע" }).selectOption("medium");
   await input("תוכן המשימה").fill("השווה מקורות ותכנן מימוש תוכנה.");
   await button("הפעלת משימה").click();
   const followup = input("שאלת המשך על התוצאה");
   await followup.waitFor();
   ensure(
-    (await page.locator(".execution .agent-node").count()) === 4,
-    "Expected four executed agent nodes",
+    (await page.locator(".execution .agent-node").count()) === 3,
+    "Expected research and software specialists plus the manager",
   );
   await followup.fill("טיוטת המשך");
   await Promise.all([
@@ -109,9 +115,9 @@ async (page) => {
   await button("הפעלת משימה").click();
   await submitted;
   await project.fill("empty-project");
-  await project.press("Tab");
+  await project.press("Enter");
   await page
-    .getByText("עדיין אין משימות בפרויקט הזה.", { exact: true })
+    .getByText("אפשר להתחיל בתיאור העבודה בשדה המשימה החדשה.", { exact: true })
     .waitFor();
   const receipt = page.waitForResponse(
     (r) => r.url().endsWith("/api/tasks") && r.status() === 202,
@@ -125,29 +131,31 @@ async (page) => {
     "A task from the previous project appeared",
   );
 
-  await button("שיחות").click();
+  // The earlier knowledge save shows a timed success notice. Start the chat check after it clears.
+  await page.locator("#notice").filter({hasText:/^נשמר$/}).waitFor({state:"hidden"});
+  await shell.navigate("שיחות");
+  await shell.projects();
+  await shell.details(/^פרויקט חדש$/);
   await input("מזהה פרויקט").fill("conversation-lab");
   await input("שם הפרויקט").fill("פרויקט שיחות");
   await button("יצירת פרויקט").click();
-  await input("שם השיחה").fill("בדיקת המשכיות");
-  await button("יצירת שיחה").click();
-  await page.getByRole("heading", { name: "בדיקת המשכיות" }).waitFor();
+  await page.locator(".header-project").filter({hasText: "conversation-lab"}).waitFor();
   const message = input("הודעה ל־Relay");
-  const mode = page.getByRole("combobox", { name: "מצב ביצוע" });
-  const run = page.getByRole("combobox", { name: "הרצה", exact: true });
   await message.fill("1. סקור את משימות הפיתוח\n2. בדוק את סדר הביצוע");
-  await mode.selectOption("workflow");
+  await shell.mode("workflow");
   const progressResponse = page.waitForResponse(
     (r) => /\/runs\/.*\/stream\?after=/.test(r.url()) && r.status() === 200,
   );
   await button("שליחת הודעה").click();
+  const progressStream = await progressResponse;
   ensure(
-    (await progressResponse)
-      .headers()
-      ["content-type"].startsWith("text/event-stream"),
+    progressStream.headers()["content-type"].startsWith("text/event-stream"),
     "Live plan did not connect to the SSE endpoint",
   );
+  await shell.plan();
   await page.getByRole("progressbar", { name: "התקדמות התוכנית" }).waitFor();
+  await page.getByRole("list", { name: "שלבי התוכנית" }).waitFor();
+  await page.getByText("גודל הצוות · 2 מתוך 2 תתי־סוכנים · בינוני", {exact:true}).waitFor();
   await page
     .getByText(
       "הסוכנים המומחים עובדים לפי סדר השלבים, ואז המנהל מסכם את הממצאים.",
@@ -165,18 +173,18 @@ async (page) => {
     .getByText(/תלוי בשלבים/)
     .first()
     .waitFor();
-  const originalRun = await run.inputValue();
+  const originalRun = new URL(progressStream.url()).pathname.split("/").at(-2);
   await button("עצירת הרצה").click();
+  const resumed = page.waitForResponse(response => response.url().endsWith("/runs/" + originalRun + "/resume") &&
+    response.request().method() === "POST" && response.ok());
   await button("המשך הרצה").click();
+  ensure((await (await resumed).json()).id === originalRun, "Resume started a different run");
   await page.locator(".assistant-message").first().waitFor();
-  ensure(
-    (await run.inputValue()) === originalRun,
-    "Resume started a different run",
-  );
   ensure(
     (await page.locator(".user-message").count()) === 1,
     "Resume duplicated the original message",
   );
+  await shell.plan();
   await page.getByText("אימות מדומה (Mock)", { exact: true }).waitFor();
   const evidence = page.locator(".plan-evidence");
   await evidence.locator("summary").click();
@@ -186,41 +194,39 @@ async (page) => {
     "The run did not disclose recorded specialist findings",
   );
   await evidence.locator("summary").click();
-  ensure(
-    !(await page.locator("#notice").textContent()),
-    "Conversation UI reported an unexpected error",
-  );
+  const notice = await page.locator("#notice").textContent();
+  ensure(!notice, "Conversation UI reported an unexpected error: " + notice);
   const screenshot = FIXTURE_SCREENSHOT_PATH;
   if (screenshot) {
     await page.setViewportSize({ width: 1480, height: 1100 });
+    await page.locator("summary").filter({hasText: /^תוכנית ביצוע/}).click();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: screenshot, fullPage: true });
   }
 
   await message.fill('ועכשיו סכם לי את התוצאה. כלול בדיוק "RELAY-QA-31"');
-  await mode.selectOption("direct");
+  await shell.mode("direct");
   await button("שליחת הודעה").click();
   await page.locator(".assistant-message").nth(1).waitFor();
+  await shell.plan();
+  await shell.details(/^אימות התוצאה/, page.locator(".chat-run").last());
   await page
     .locator(".plan-criteria")
     .getByText("שמור על הטקסט המדויק: RELAY-QA-31", { exact: true })
     .waitFor();
-  await button("יציאה").click();
+  await shell.account("יציאה");
   await input("מפתח גישה").fill(FIXTURE_ROLE_KEY);
   await button("כניסה לסביבת העבודה").click();
-  await button("שיחות").click();
-  await page
-    .getByRole("combobox", { name: "פרויקטים שמורים" })
-    .selectOption("conversation-lab");
+  await shell.savedProject("conversation-lab");
+  await shell.conversation("סקור את משימות הפיתוח");
   await page.locator(".assistant-message").nth(1).waitFor();
   ensure(
     (await page.locator(".user-message").count()) === 2,
     "Persisted conversation lost its turns",
   );
-  await project.fill("empty-project");
-  await project.press("Tab");
-
-  await button("אוטומציות").click();
+  await shell.navigate("תבניות עבודה");
+  await shell.project("empty-project");
+  await shell.details(/^תבנית חדשה$/);
   await input("שם").fill("בדיקה");
   await input("משימה לסוכן המנהל").fill("משימת מעבדה שמורה.");
   await button("שמירת תבנית").click();
@@ -230,7 +236,7 @@ async (page) => {
     .click();
   await button("הפעלת משימה").click();
   await page.getByText(/נשלחה לשולחן המשימות/).waitFor();
-  await button("תפעול").click();
+  await shell.navigate("תפעול");
   await page.getByRole("heading", { name: "מדדי התהליך" }).waitFor();
   await input("נתיב יחסי").fill("audit-proof.txt");
   await input("תוכן").fill("קובץ בדיקה זמני");
@@ -238,10 +244,10 @@ async (page) => {
   await page.getByText("הקובץ נוצר", { exact: true }).waitFor();
   await button("בקשת מחיקה").click();
   await button("אישור מחיקה").waitFor();
-  await button("English").click();
+  await shell.account("English");
   await page.getByRole("heading", { name: "Process measurements" }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
-  await button("Task desk").click();
+  await shell.navigate("Task desk");
   ensure(
     await page.evaluate(
       () =>
@@ -250,11 +256,11 @@ async (page) => {
     ),
     "Mobile English layout overflow",
   );
-  await button("Conversations").click();
-  await page
-    .getByRole("combobox", { name: "Saved projects" })
-    .selectOption("conversation-lab");
-  await page.getByRole("heading", { name: "Execution plan" }).waitFor();
+  await shell.navigate("Conversations");
+  await shell.savedProject("conversation-lab");
+  await shell.conversation("סקור את משימות הפיתוח");
+  await shell.plan();
+  ensure(await page.locator(".chat-run").count() === 2, "A saved turn lost its execution plan");
   await page
     .getByText("Answer the current request.", { exact: true })
     .waitFor();
@@ -264,10 +270,8 @@ async (page) => {
     ),
     "Mobile conversations layout overflow",
   );
-  const englishProject = input("Project");
-  await englishProject.fill("empty-project");
-  await englishProject.press("Tab");
-  await button("Operations").click();
+  await shell.navigate("Operations");
+  await shell.project("empty-project");
   await button("Approve deletion").waitFor();
   ensure(errors.length === 0, "Console errors: " + errors.join(" | "));
   return "RELAY_BROWSER_PASS";

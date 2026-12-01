@@ -5,7 +5,7 @@ import { effectLabel, guarded, jsonInput, jsonView, missingProject, muted, objec
 
 const route = (part) => "/" + encodeURIComponent(part);
 const examples = {
-  web: { search_provider: "wikimedia", allowed_hosts: ["en.wikipedia.org"] },
+  web: { search_provider: "duckduckgo", discover_sources: true, allowed_hosts: [] },
   http: { origin: "https://example.com", operations: { read: { method: "GET", path: "/", effect: "read", format: "text" } } },
   github: { repository: "owner/repository", write: false },
   infrastructure: { origin: "https://status.example.com", operations: { health: { method: "GET", path: "/health", effect: "read", format: "json" } } },
@@ -50,7 +50,7 @@ function installForm(providers, install) {
   selectExample();
   kind.onchange = selectExample;
   const save = submit("Install disabled", "התקנה במצב כבוי");
-  return el("details", { class: "integration-details", open: true },
+  return el("details", { class: "integration-details tool-action" },
     el("summary", {}, t("Install an integration", "התקנת אינטגרציה")),
     el("form", {
       class: "form",
@@ -114,7 +114,8 @@ function integrationCard(entry, admin, change) {
     confirmRemoval.onclick = guarded(confirmRemoval, () => change(path, "DELETE", { confirm: entry.id }));
     const cancelRemoval = button(t("Cancel removal", "ביטול ההסרה"), null);
     const removal = el("div", { hidden: true, class: "integration-request" },
-      el("p", {}, t("Remove this integration and its stored credential?", "להסיר את האינטגרציה ואת פרטי הגישה השמורים שלה?")),
+      el("p", {}, t("Remove the integration and its stored credential?", "להסיר את האינטגרציה ואת פרטי הגישה השמורים שלה?"),
+        " ", el("bdi", {}, entry.id)),
       actions(cancelRemoval, confirmRemoval));
     const remove = button(t("Remove integration", "הסרת אינטגרציה"), () => {
       removal.hidden = false;
@@ -239,8 +240,8 @@ export function integrationsPage(view, { project, session, openConversations }) 
   refresh.onclick = guarded(refresh, async () => renderApprovals((await request()).approvals));
   view.append(el("div", { class: "integration-layout" },
     el("div", { class: "stack" },
-      panel(t("Available capabilities", "יכולות זמינות"), capabilities, drafts),
       panel(t("Approval inbox", "תיבת אישורים"), refresh, inbox),
+      panel(t("Available capabilities", "יכולות זמינות"), capabilities, drafts),
     ),
     panel(t("Project integrations", "אינטגרציות בפרויקט"), configuration),
   ));
@@ -285,9 +286,10 @@ export function integrationsPage(view, { project, session, openConversations }) 
       && item.capabilities.some((cap) => cap.name === "compare.inspect"));
     const installations = data.integrations.map((item) => integrationCard(item, isAdmin, change));
     configuration.replaceChildren(
-      ...installations,
-      !installations.length ? muted("No integrations installed.", "אין אינטגרציות מותקנות.") : null,
-      isAdmin ? installForm(data.providers, (value) => change("", "POST", value)) : null,
+      ...(isAdmin ? [installForm(data.providers, (value) => change("", "POST", value))] : []),
+      ...(installations.length ? installations : [isAdmin
+        ? muted("Choose “Install an integration” to connect a service to this project.", "לחיבור שירות לפרויקט, בחרו ב״התקנת אינטגרציה״.")
+        : muted("An administrator can connect a service to this project.", "מנהל יכול לחבר שירות לפרויקט הזה.")]),
     );
     capabilities.replaceChildren(invokeForm(data.integrations, invoke, data.features?.browser));
     renderApprovals(data.approvals);

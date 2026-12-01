@@ -1,14 +1,59 @@
-import { actions, button, el, field, panel } from "./dom.js";
-import { api, apiResponse, badge, notify, safe, stateName, t } from "./app.js";
 import { messageMemory } from "./message-memory.js";
-import { availableModes, currentStage, executionPlan } from "./plan.js";
+import { depthLabel, depthSlider } from "./strength.js";
+import { actions, button, el, field } from "./dom.js";
+import { api, apiResponse, badge, notify, safe, t } from "./app.js";
+import { availableModes, currentStage, executionPlan, verificationSummary } from "./plan.js";
 import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
 import { developmentEnvironment } from "./development.js";
 import { managedApplication } from "./application.js";
+import { copyText } from "./message-format.js";
+import { renderChatAnswer } from "./chat-sources.js";
+import { historyEntries } from "./chat-history.js";
+import { quotedPassage, replyCards, selectionReply } from "./chat-quotes.js";
+import { chatError, researchPlan, updateWebReview, webActivity } from "./chat-research.js";
 
 const active = (run) => ["queued", "running"].includes(run?.status);
 const route = (part) => encodeURIComponent(part);
+
+function lineIcon(pathData) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("chat-icon");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", pathData);
+  svg.append(path);
+  return svg;
+}
+
+function copyMessageButton(message) {
+  const label = t("Copy message", "העתקת הודעה");
+  const icon = el("i", {class:"copy-icon", "aria-hidden":"true"});
+  let feedback;
+  const copy = el("button", {type:"button", class:"copy-message", title:label, "aria-label":label,
+    onclick:async () => {
+      const parts = (message.replies ?? []).flatMap(({quote, comment}) => [quote, comment]);
+      const content = [...parts, message.content].filter(Boolean).join("\n\n");
+      try {
+        if (await copyText(content, copy)) {
+          clearTimeout(feedback);
+          icon.className = "";
+          icon.textContent = "✓";
+          copy.setAttribute("aria-label", t("Copied", "הועתק"));
+          feedback = setTimeout(() => {
+            icon.textContent = "";
+            icon.className = "copy-icon";
+            copy.setAttribute("aria-label", label);
+          }, 1800);
+          return;
+        }
+      } catch { /* Clipboard access can be unavailable. */ }
+      notify(t("Could not copy the message", "העתקת ההודעה נכשלה"));
+    }}, icon);
+  return copy;
+}
 
 async function readEvents(path, cursor, signal, receive) {
   const response = await apiResponse(
@@ -49,7 +94,7 @@ const empty = (en, he) => el("p", { class: "muted" }, t(en, he));
 
 export function conversationsPage(
   view,
-  { project, chooseProject, agents, saved, session },
+  { project, chooseProject, agents, saved, session, rail, historyRail = rail, titleSlot, closeDrawer, openSidebar, isSessionCurrent },
 ) {
   if (session.role === "viewer") {
     view.append(
@@ -62,28 +107,63 @@ export function conversationsPage(
   }
 
   const page = new AbortController();
+  const stage = view.closest(".stage");
+  const viewport = window.visualViewport;
+  function fitViewport() {
+    // Some mobile browsers shrink only the visual viewport when the keyboard opens.
+    // Pinch zoom stays under browser control.
+    if (viewport.scale === 1 && viewport.height < window.innerHeight - 1) {
+      stage.style.setProperty("--chat-visible-height", Math.floor(viewport.height) + "px");
+    } else {
+      stage.style.removeProperty("--chat-visible-height");
+    }
+  }
+  if (viewport) {
+    fitViewport();
+    viewport.addEventListener("resize", fitViewport, {signal:page.signal});
+  }
+  const drafts = saved.drafts ??= new Map();
+  const sending = saved.sending ??= new Map();
   const application = session.features?.application ? managedApplication(project, session.role === "admin", page.signal) : null;
-  if (application) { application.hidden = true; view.append(application); }
   const environment = session.features?.development
     ? developmentEnvironment(project, session.role === "admin", page.signal) : null;
-  if (environment) {
-    environment.hidden = true;
-    view.append(environment);
-  }
-  let turn, stream;
+  const projectTools = el("details", { class: "chat-project-tools", hidden: true },
+    el("summary", {}, t("Project tools", "כלי הפרויקט")), el("div", {}, environment, application));
+  let turn;
   const base = "projects/" + route(project) + "/conversations";
   const read = (path, signal = page.signal) =>
     api(path, "GET", undefined, signal);
-  const projects = el("div", {});
+  const projects = el("div", { class: "chat-projects" });
+  const projectMenu = el("details", { class:"chat-project-menu" },
+    el("summary", {},
+      lineIcon("M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V8z"),
+      t("Projects", "פרויקטים")), projects, projectTools);
   const list = el("div", { class: "conversation-list" });
-  const thread = el("div", { class: "stack conversation-thread" });
-  const side = el(
-    "div",
-    { class: "stack conversation-sidebar" },
-    panel(t("Projects", "פרויקטים"), projects),
-  );
-  const layout = el("div", { class: "conversation-layout" }, side, thread);
-  view.append(layout);
+  const filterLabel = t("Filter loaded chats", "סינון השיחות שנטענו");
+  const filter = el("input", {class:"chat-history-filter", type:"search", dir:"auto",
+    value:saved.historyFilter ?? "", placeholder:filterLabel, "aria-label":filterLabel, hidden:true});
+  const noMatches = el("p", {class:"chat-no-matches", hidden:true, role:"status"},
+    t("No matches in loaded chats.", "לא נמצאו התאמות בשיחות שנטענו."));
+  function filterChats() {
+    saved.historyFilter = filter.value;
+    const match = filter.hidden ? "" : filter.value.trim().toLocaleLowerCase();
+    let count = 0;
+    for (const row of list.children) {
+      row.hidden = !row.dataset.title.toLocaleLowerCase().includes(match);
+      if (!row.hidden) count++;
+    }
+    noMatches.hidden = !match || count > 0;
+  }
+  filter.addEventListener("input", filterChats);
+  const thread = el("section", { class: "chat-thread" });
+  const newChat = button(t("New chat", "שיחה חדשה"), safe(() => {
+    closeDrawer();
+    return showConversation(null, true);
+  }), "chat-new");
+  newChat.prepend(el("span", { "aria-hidden": "true" }, "+"));
+  newChat.disabled = true;
+  view.classList.add("chat-view");
+  view.append(thread);
   let items = [];
   let beforeConversation = null;
   const moreConversations = button(
@@ -101,6 +181,11 @@ export function conversationsPage(
       }
     }),
   );
+  moreConversations.hidden = true;
+  const history = el("section", { class: "chat-history", hidden: true },
+    el("h2", {}, t("Chat history", "היסטוריית שיחות")), filter, list, noMatches, moreConversations);
+  rail.append(newChat, projectMenu);
+  historyRail.append(history);
 
   async function loadProjects() {
     let pageItems = await read("projects");
@@ -191,65 +276,29 @@ export function conversationsPage(
       actions(moreProjects),
       create,
     );
-    if (environment) environment.hidden = !selectedProject;
-    if (application) application.hidden = !selectedProject;
+    projectTools.hidden = !selectedProject || !(application || environment);
+    if (!selectedProject) projectMenu.open = true;
     if (selectedProject) await loadConversations();
     else
       thread.replaceChildren(
-        empty(
+        el("div", {class:"project-setup"}, empty(
           "Save this project to start a conversation.",
           "יש לשמור את הפרויקט כדי להתחיל שיחה.",
-        ),
+        ), button(t("Set up project", "הגדרת פרויקט"), () => {
+          projectMenu.open = create.open = true;
+          openSidebar();
+          title.focus();
+        })),
       );
   }
 
-  async function loadConversations(wanted = saved.conversation) {
+  async function loadConversations() {
     const pageItems = await read(base);
     if (page.signal.aborted) return;
     items = pageItems;
     beforeConversation = items.length === 100 ? items.at(-1).id : null;
-    const id =
-      items.find((item) => item.id === wanted)?.id ??
-      saved.conversationRecord?.id ??
-      items[0]?.id;
-    if (!side.contains(list)) {
-      const name = el("input", { required: true, maxlength: 100, dir: "auto" });
-      const submit = submitButton("Create conversation", "יצירת שיחה");
-      side.append(
-        panel(
-          t("Conversation list", "רשימת שיחות"),
-          list,
-          actions(moreConversations),
-          el(
-            "form",
-            {
-              class: "form conversation-create",
-              onsubmit: safe(async () => {
-                submit.disabled = true;
-                try {
-                  const result = await api(base, "POST", {
-                    title: name.value.trim(),
-                  });
-                  if (page.signal.aborted) return;
-                  name.value = "";
-                  await loadConversations(result.id);
-                } finally {
-                  submit.disabled = false;
-                }
-              }),
-            },
-            field(t("Conversation name", "שם השיחה"), name),
-            submit,
-          ),
-        ),
-      );
-    }
-    renderConversationList(id);
-    if (id) await showConversation(id);
-    else
-      thread.replaceChildren(
-        empty("Create a conversation to begin.", "צרו שיחה כדי להתחיל."),
-      );
+    newChat.disabled = false;
+    await showConversation(saved.conversation ?? null);
   }
 
   function renderConversationList(id) {
@@ -260,8 +309,9 @@ export function conversationsPage(
       !choices.has(id)
     )
       choices.set(id, saved.conversationRecord);
+    saved.recents = historyEntries([...choices.values()], document.documentElement.lang);
     list.replaceChildren(
-      ...[...choices.values()].map((item) =>
+      ...saved.recents.map((item) =>
         el(
           "button",
           {
@@ -269,36 +319,44 @@ export function conversationsPage(
             class: "item",
             "aria-pressed": item.id === id,
             "data-conversation": item.id,
-            onclick: safe(() => showConversation(item.id)),
+            "data-title": item.title,
+            title:item.title,
+            onclick: safe(() => { closeDrawer(); return showConversation(item.id, true); }),
           },
           el("span", { dir: "auto" }, item.title),
+          item.duplicateLabel ? el("time", {datetime:item.created_at}, item.duplicateLabel) : null,
         ),
       ),
     );
     moreConversations.hidden = beforeConversation == null;
+    history.hidden = choices.size === 0;
+    filter.hidden = choices.size < 6;
+    filterChats();
   }
 
-  async function showConversation(id) {
+  async function showConversation(id, focus = false) {
     turn?.abort();
-    stream?.abort();
+    titleSlot?.replaceChildren();
     const request = new AbortController();
     turn = request;
     const visible = () => !page.signal.aborted && !request.signal.aborted;
-    const url = base + "/" + route(id);
     saved.conversation = id;
-    saved.drafts ??= new Map();
-    for (const item of list.children)
-      item.setAttribute(
-        "aria-pressed",
-        String(item.dataset.conversation === id),
-      );
-    thread.replaceChildren(empty("Loading conversation…", "השיחה נטענת…"));
-
-    let conversation = await read(url, request.signal);
+    renderConversationList(id);
+    if (id || sending.has(id))
+      thread.replaceChildren(empty("Loading conversation…", "השיחה נטענת…"));
+    // A new view may mount while the previous view is still posting this draft.
+    // Wait before reading its transcript or offering another submit button.
+    if (sending.has(id)) {
+      await sending.get(id).catch(() => {});
+      if (!visible()) return;
+      id = saved.conversation;
+    }
+    let url = id && base + "/" + route(id);
+    let conversation = id ? await read(url, request.signal) : { messages: [], runs: [], next_cursor: null };
     if (!visible()) return;
-    saved.conversationRecord = { id, title: conversation.title };
-    let selectedRun = null;
-    let runRecord = null;
+    if (id) saved.conversationRecord = { id, title: conversation.title, created_at:conversation.created_at };
+    renderConversationList(id);
+    const runPanels = new Map();
     let pending = false;
     let conversationRequest = 0;
     let before = conversation.next_cursor;
@@ -315,77 +373,228 @@ export function conversationsPage(
         try {
           const history = await read(`${url}?before=${before}`, request.signal);
           if (!visible()) return;
+          const previousHeight = scroller.scrollHeight;
+          const previousTop = scroller.scrollTop;
           olderMessages = [...history.messages, ...olderMessages];
           olderRuns = [...history.runs, ...olderRuns];
           before = history.next_cursor;
-          renderConversation();
+          renderConversation(false);
+          scroller.scrollTop = previousTop + scroller.scrollHeight - previousHeight;
         } finally {
           older.disabled = false;
         }
       }),
     );
-    const transcript = panel(conversation.title, actions(older), messages);
-    transcript.querySelector("h2").dir = "auto";
+    const welcome = el("header", { class: "chat-welcome" },
+      el("h1", {}, t("How can I help?", "במה אפשר לעזור?")));
+    const title = el("h1", { class: "chat-title", dir: "auto" }, conversation.title ?? "");
+    if (saved.goalSeed && saved.goalSeed.id === id) {
+      if (!conversation.messages.length && !drafts.has(id)) {
+        drafts.set(id, { text: saved.goalSeed.prompt, mode: saved.goalSeed.mode, paths: "" });
+      }
+      delete saved.goalSeed;
+    }
+    const draftState = drafts.get(id) ?? { text: "", mode: "auto", paths: "" };
     const draft = el("textarea", {
       maxlength: 4000,
       required: true,
       dir: "auto",
+      rows: 1,
+      "aria-label": t("Message Relay", "הודעה ל־Relay"),
       placeholder: t(
-        "Ask a question or describe the work",
-        "אפשר לשאול שאלה או לתאר משימה",
+        "Message Relay",
+        "כתבו הודעה ל־Relay",
       ),
     });
-    const recoveredGoal = saved.goalSeed?.id === id && !conversation.messages.length ? saved.goalSeed : null;
-    if (saved.goalSeed?.id === id) delete saved.goalSeed;
-    if (recoveredGoal && !saved.drafts.has(id)) saved.drafts.set(id, recoveredGoal.prompt);
-    draft.value = saved.drafts.get(id) ?? "";
-    draft.addEventListener("input", () => saved.drafts.set(id, draft.value));
+    draft.value = draftState.text;
+    const replies = draftState.replies ??= [];
+    // Keep a lost-response check with the draft if the user visits another tool.
+    function matchingMessage(receipt) {
+      return conversation.messages.find(message => message.id > receipt.after &&
+        message.role === "user" && message.content === receipt.prompt &&
+        (message.replies?.length ?? 0) === receipt.submitted.length &&
+        receipt.submitted.every((reply, index) => reply.quote === message.replies[index].quote &&
+          reply.comment === message.replies[index].comment));
+    }
+    function clearSubmitted({typedText, originalReplies, submitted}) {
+      if (draftState.text === typedText) draftState.text = "";
+      originalReplies.forEach((reply, index) => {
+        const position = replies.indexOf(reply);
+        if (position >= 0 && reply.comment === submitted[index].comment) replies.splice(position, 1);
+      });
+      draft.value = draftState.text;
+    }
+    function saveDraft() {
+      drafts.set(id, draftState);
+      updateControls();
+    }
+    draft.addEventListener("input", () => {
+      draftState.text = draft.value;
+      saveDraft();
+    });
+    const replyEditor = replyCards(replies, draft, t, notify, saveDraft, request.signal, messages);
+    const suggestions = [
+      [t("Plan a task", "תכנון משימה"),
+        t("Help me break this task into steps: ", "עזור לי לחלק את המשימה הבאה לשלבים: "),
+        "M9 6h11M9 12h11M9 18h11M3 6l1 1 2-3M3 12l1 1 2-3M3 18l1 1 2-3"],
+      [t("Summarize notes", "סיכום הערות"),
+        t("Summarize these notes and list the next steps: ", "סכם את ההערות הבאות וציין מה כדאי לעשות בהמשך: "),
+        "M5 3h10l4 4v14H5z M14 3v5h5 M8.5 12h7M8.5 16h5"],
+      [t("Compare options", "השוואת אפשרויות"),
+        t("Compare the benefits and tradeoffs of these options: ", "השווה בין האפשרויות הבאות ופרט את היתרונות והחסרונות של כל אחת: "),
+        "M4 5h6v14H4z M14 5h6v14h-6z M6.5 9h1M16.5 9h1 M6.5 12h1M16.5 12h1"],
+    ];
+    const starters = el("div", {class:"chat-starters", role:"group",
+      "aria-label":t("Conversation starters", "הצעות לפתיחת שיחה")},
+      suggestions.map(([label, prompt, icon]) => el("button", {
+        type:"button", onclick:() => {
+          if (draft.value || pending) return;
+          draft.value = prompt;
+          draft.dispatchEvent(new Event("input"));
+          draft.focus();
+          draft.setSelectionRange(prompt.length, prompt.length);
+        },
+      }, lineIcon(icon), label)));
     const mode = el(
       "select",
-      {},
+      { "aria-label": t("Execution mode", "מצב ביצוע") },
       availableModes(session.features)
         .map(([value, label]) => el("option", { value }, label)),
     );
-    if (recoveredGoal) mode.value = recoveredGoal.mode;
+    if ([...mode.options].some(option => option.value === draftState.mode)) mode.value = draftState.mode;
+    const strengthPolicy = session.execution_strength;
+    const strength = strengthPolicy ? depthSlider(t, strengthPolicy,
+      draftState.strength ?? conversation.runs.at(-1)?.strength) : null;
     const paths = el("textarea", { dir: "ltr", rows: 2 });
-    const repositoryOptions = el("div", { class: "stack", hidden: true },
+    paths.value = draftState.paths;
+    paths.addEventListener("input", () => { draftState.paths = paths.value; drafts.set(id, draftState); });
+    const repositoryOptions = el("div", { class: "stack chat-repository-options", hidden: mode.value !== "repository" },
       field(t("Permitted paths (optional, one per line)", "נתיבים מותרים (אופציונלי, נתיב בכל שורה)"), paths),
       el("small", { class: "muted" }, t(
         "Leave blank to use eligible existing modules. List up to 24 exact paths to restrict edits or permit a new file.",
         "אפשר להשאיר ריק כדי להשתמש במודולים המותרים הקיימים. ניתן לציין עד 24 נתיבים מדויקים להגבלת עריכות או להוספת קובץ.",
       )), projectInstructions(project, request.signal));
-    repositoryOptions.hidden = mode.value !== "repository";
-    mode.addEventListener("change", () => { repositoryOptions.hidden = mode.value !== "repository"; });
-    const send = submitButton("Send message", "שליחת הודעה");
-    const runPicker = el("select", {
-      onchange: safe(() => openRun(runPicker.value)),
+    const optionsLabel = t("Chat options", "אפשרויות שיחה");
+    const selection = el("span", {class:"chat-mode-label"});
+    const optionsToggle = el("button", {type:"button", class:"chat-options-toggle",
+      "aria-label":optionsLabel, title:optionsLabel, "aria-expanded":"false", "aria-controls":"chat-options"},
+      lineIcon("M4 7h5m4 0h7M4 17h10m4 0h2M9 4v6m5 4v6"), selection);
+    const options = el("div", {id:"chat-options", class:"chat-options-popover", hidden:true},
+      strength?.element,
+      el("details", {class:"chat-routing-options", open:mode.value !== "auto"},
+        el("summary", {}, t("Choose a specific mode", "בחירת מצב ביצוע ידני")),
+        field(t("Execution mode", "מצב ביצוע"), mode),
+        el("p", {class:"muted"}, t("Automatic lets Relay choose how to handle each message.",
+          "במצב אוטומטי Relay בוחר איך לטפל בכל הודעה."))));
+    const optionsGroup = el("div", {class:"chat-options-group"}, optionsToggle, options);
+    function setOptions(open, focusTarget) {
+      options.hidden = !open;
+      optionsToggle.setAttribute("aria-expanded", String(open));
+      focusTarget?.focus({preventScroll:true});
+    }
+    optionsToggle.onclick = () => setOptions(options.hidden, options.hidden ? (strength?.control ?? options.querySelector("summary")) : optionsToggle);
+    optionsGroup.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !options.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        setOptions(false, optionsToggle);
+      }
     });
-    const pickerField = field(t("Run", "הרצה"), runPicker);
-    const progress = el("div", { class: "run-status row", role: "status" });
+    document.addEventListener("pointerdown", event => {
+      if (!options.hidden && !optionsGroup.contains(event.target)) setOptions(false);
+    }, {signal:request.signal});
+    optionsGroup.addEventListener("focusout", event => {
+      if (event.relatedTarget && !optionsGroup.contains(event.relatedTarget)) setOptions(false);
+    });
+    function showMode() {
+      const settings = [mode.value !== "auto" && mode.selectedOptions[0].textContent,
+        strength && depthLabel(t, strength.value())].filter(Boolean);
+      selection.textContent = [optionsLabel, ...settings].join(" · ");
+      optionsToggle.setAttribute("aria-description", settings.join(" · "));
+    }
+    showMode();
+    strength?.control.addEventListener("input", () => {
+      draftState.strength = strength.value();
+      drafts.set(id, draftState);
+      showMode();
+    });
+    mode.addEventListener("change", () => {
+      draftState.mode = mode.value;
+      drafts.set(id, draftState);
+      repositoryOptions.hidden = mode.value !== "repository";
+      showMode();
+      setOptions(false, draft);
+    });
+    const sendLabel = t("Send message", "שליחת הודעה");
+    const send = el("button", { type: "submit", class: "chat-send", "aria-label": sendLabel, title: sendLabel },
+      lineIcon("M12 19V5m-6 6 6-6 6 6"));
+    const sendingStatus = el("span", { class: "chat-sending", role: "status" });
     const stop = button(
       t("Stop run", "עצירת הרצה"),
       safe(() => action("cancel")),
       "danger",
     );
-    const resume = button(
-      t("Resume run", "המשך הרצה"),
-      safe(() => action("resume")),
+    const scroller = el("div", { class: "chat-scroll" },
+      el("div", { class: "chat-column" }, titleSlot ? null : title, older, messages));
+    selectionReply(scroller, request.signal, t, replyEditor.add, notify);
+    const jumpLabel = t("Jump to latest message", "מעבר להודעה האחרונה");
+    const jump = el("button", {type:"button", class:"jump-latest", hidden:true, "aria-label":jumpLabel,
+      title:jumpLabel, onclick:() => {
+        scroller.scrollTop = scroller.scrollHeight;
+        jump.hidden = true;
+        draft.focus({preventScroll:true});
+      }}, lineIcon("M12 4v15m-6-6 6 6 6-6"));
+    const nearLatest = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    scroller.addEventListener("scroll", () => {
+      if (!jump.hidden && nearLatest()) jump.hidden = true;
+    }, {passive:true});
+    const errorText = el("span", {role:"alert"});
+    let reloadNeeded = false;
+    const retryLabel = t("Try again", "ניסיון חוזר");
+    const retrySend = button(retryLabel, safe(async () => {
+      if (!reloadNeeded) {
+        composer.requestSubmit();
+        return;
+      }
+      await showConversation(id, true);
+    }));
+    function resolveDraft(useExisting) {
+      if (useExisting) clearSubmitted(draftState.receipt);
+      delete draftState.receipt;
+      sendError.hidden = true;
+      deliveryChoices.hidden = true;
+      retrySend.hidden = false;
+      replyEditor.render();
+      updateControls();
+      draft.focus({preventScroll:true});
+    }
+    const deliveryChoices = actions(
+      button(t("Use existing message", "שימוש בהודעה הקיימת"), () => resolveDraft(true)),
+      button(t("Keep editing draft", "המשך עריכת הטיוטה"), () => resolveDraft(false)),
     );
-    const controls = el("div", { class: "actions run-controls" }, stop, resume);
-    const plan = el("div", { class: "run-plan" });
-    const candidatePanel = el("div", {});
-    const runPanel = panel(
-      t("Execution plan", "תוכנית ביצוע"),
-      pickerField,
-      progress,
-      controls,
-      plan,
-      candidatePanel,
-    );
-    const streamIssue = el("div", { role: "status" });
-    runPanel.append(streamIssue);
+    deliveryChoices.hidden = true;
+    const sendError = el("div", {class:"chat-send-error", hidden:true}, errorText, retrySend, deliveryChoices);
+    function checkReceipt(receipt) {
+      const match = matchingMessage(receipt);
+      if (!match) {
+        delete draftState.receipt;
+        return false;
+      }
+      // Matching text can also come from another operator. Only the user can resolve this draft.
+      errorText.textContent = t("A matching message is already in this chat. Your draft is saved.",
+        "הודעה זהה כבר מופיעה בשיחה. הטיוטה שלך שמורה.");
+      retrySend.hidden = true;
+      deliveryChoices.hidden = false;
+      sendError.hidden = false;
+      return true;
+    }
+    const messageNodes = new Map();
+    let lastMessageId = null;
 
-    function renderConversation() {
+    function renderConversation(follow = true) {
+      const nearEnd = nearLatest();
+      const latest = conversation.messages.at(-1)?.id ?? 0;
+      const arrived = lastMessageId !== null && latest > lastMessageId;
       const allMessages = new Map(
         [...olderMessages, ...conversation.messages].map((message) => [
           message.id,
@@ -395,60 +604,93 @@ export function conversationsPage(
       const allRuns = new Map(
         [...olderRuns, ...conversation.runs].map((run) => [run.id, run]),
       );
-      const rendered = [...allMessages.values()].map((message) =>
-        el(
-          "li",
-          {
-            class:
-              "message " +
-              (message.role === "assistant"
-                ? "assistant-message"
-                : "user-message"),
-          },
-          el(
-            "strong",
-            {},
-            message.role === "assistant" ? "Relay" : t("You", "אתם"),
-          ),
-          el("div", { class: "message-text", dir: "auto" }, message.content),
-          session.features?.conversation_memory ? messageMemory(project, id, message, request.signal) : null,
-        ),
-      );
-      messages.replaceChildren(...rendered);
+      let position = 0;
+      function place(node) {
+        if (messages.children[position] !== node)
+          messages.insertBefore(node, messages.children[position] ?? null);
+        position++;
+      }
+      const answeredRuns = new Set(Array.from(allMessages.values()).filter(message => message.role === "assistant")
+        .map(message => message.run_id));
+      const placedRuns = new Set();
+      function placePlan(runId) {
+        const run = allRuns.get(runId);
+        if (!run || placedRuns.has(runId)) return;
+        if (!runPanels.has(runId)) runPanels.set(runId, createRunPanel(run));
+        const panel = runPanels.get(runId);
+        panel.updateActions();
+        place(panel.node);
+        if (panel.preview && !answeredRuns.has(runId)) place(panel.preview);
+        placedRuns.add(runId);
+      }
+      const animate = lastMessageId !== null && follow && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      for (const message of allMessages.values()) {
+        let node = messageNodes.get(message.id);
+        if (!node) {
+          const assistant = message.role === "assistant";
+          const preview = assistant && runPanels.get(message.run_id)?.finishAnswer();
+          node = preview || el("li", {class:"message " + (assistant ? "assistant-message" : "user-message")});
+          node.dataset.messageId = message.id;
+          node.replaceChildren(el("strong", {}, assistant ? "Relay" : t("You", "אתם")));
+          if (assistant) {
+            node.append(renderChatAnswer(message.content, allRuns.get(message.run_id)?.web_sources, t));
+          } else {
+            for (const {quote, comment} of message.replies ?? []) {
+              node.append(el("div", {class:"message-reply"}, quotedPassage(quote, t),
+                comment && el("div", {class:"message-quote-comment", dir:"auto"}, comment)));
+            }
+            if (message.content) node.append(el("div", {class:"message-text", dir:"auto"}, message.content));
+            node.append(copyMessageButton(message));
+          }
+          if (session.features?.conversation_memory) node.append(messageMemory(project, id, message, request.signal));
+          if (!preview && animate && message.id > lastMessageId) {
+            node.classList.add("new-message");
+            node.addEventListener("animationend", () => node.classList.remove("new-message"), {once:true});
+          }
+          messageNodes.set(message.id, node);
+        }
+        if (message.role === "assistant") placePlan(message.run_id);
+        place(node);
+        if (message.role === "user") placePlan(message.run_id);
+      }
+      for (const [messageId, node] of messageNodes) {
+        if (!allMessages.has(messageId)) {
+          node.remove();
+          messageNodes.delete(messageId);
+        }
+      }
+      replyEditor.refreshMarks();
+      lastMessageId = latest;
       older.hidden = before == null;
-      if (!rendered.length)
-        messages.append(
-          el(
-            "li",
-            { class: "muted" },
-            t("No messages yet.", "עדיין אין הודעות."),
-          ),
-        );
-      runPicker.replaceChildren(
-        ...[...allRuns.values()].reverse().map((run, n) =>
-          el(
-            "option",
-            {
-              value: run.id,
-            },
-            `${allRuns.size - n} · ${stateName(run.id === runRecord?.id ? runRecord.status : run.status)}`,
-          ),
-        ),
-      );
-      if (selectedRun) runPicker.value = selectedRun;
-      runPanel.hidden = !conversation.runs.length;
+      const isFresh = !id && !allMessages.size && !conversation.runs.length;
+      thread.classList.toggle("is-fresh", isFresh);
+      welcome.hidden = !isFresh;
+      starters.hidden = !isFresh;
+      scroller.hidden = isFresh;
+      title.textContent = conversation.title ?? "";
+      title.hidden = !id;
+      if (titleSlot && id && title.parentNode !== titleSlot) titleSlot.replaceChildren(title);
+      if (follow && nearEnd) scroller.scrollTop = scroller.scrollHeight;
+      if (follow && arrived && !nearEnd) jump.hidden = false;
     }
 
     function updateControls() {
       const latest = conversation.runs.at(-1);
-      const busy = active(runRecord?.id === latest?.id ? runRecord : latest);
-      send.disabled = pending || busy;
+      const panel = runPanels.get(latest?.id);
+      const busy = active(panel?.record ?? latest);
+      const completeReplies = replies.length > 0 && replies.every(reply => reply.comment.trim());
+      send.disabled = pending || busy || !deliveryChoices.hidden || (!draft.value.trim() && !completeReplies);
+      retrySend.disabled = pending || (!reloadNeeded && send.disabled);
+      send.hidden = busy;
       mode.disabled = pending || busy;
-      runPicker.disabled = busy || pending;
-      stop.hidden = !active(runRecord);
-      resume.hidden = !runRecord?.resumable || busy;
+      optionsToggle.disabled = pending || busy;
+      if (strength) strength.control.disabled = pending || busy;
+      if (pending || busy) setOptions(false);
+      starters.classList.toggle("has-input", Boolean(draft.value));
+      starters.inert = Boolean(draft.value) || pending;
+      stop.hidden = !busy;
       stop.disabled = pending;
-      resume.disabled = pending;
+      if (panel) panel.updateActions();
     }
 
     async function refreshConversation(signal = request.signal) {
@@ -472,10 +714,11 @@ export function conversationsPage(
       conversation = updated;
       renderConversation();
       updateControls();
+      return true;
     }
 
     async function action(name) {
-      const runId = selectedRun;
+      const runId = conversation.runs.at(-1)?.id;
       if (pending || !runId) return;
       pending = true;
       updateControls();
@@ -483,11 +726,36 @@ export function conversationsPage(
         const result = await api(`${url}/runs/${route(runId)}/${name}`, "POST");
         if (!visible()) return;
         await refreshConversation();
-        if (visible() && selectedRun === runId) await openRun(runId, result);
+        if (visible() && conversation.runs.at(-1)?.id === runId) runPanels.get(runId)?.watch(result);
       } finally {
         pending = false;
         if (visible()) updateControls();
       }
+    }
+
+    async function postMessage(payload, receipt) {
+      if (!id) {
+        const words = Array.from(payload.prompt.trim().replace(/\s+/gu, " "));
+        const title = words.length > 64 ? words.slice(0, 63).join("") + "…" : words.join("");
+        const created = await api(base, "POST", { title });
+        id = created.id;
+        url = base + "/" + route(id);
+        conversation.title = created.title;
+        drafts.delete(null);
+        drafts.set(id, draftState);
+        sending.set(id, sending.get(null));
+        if (saved.conversation == null) {
+          saved.conversation = id;
+          saved.conversationRecord = created;
+        }
+        items.unshift(created);
+        if (!page.signal.aborted) renderConversationList(saved.conversation);
+        // A second write must never be issued with a subsequently changed session.
+        if (!isSessionCurrent()) return null;
+      }
+      draftState.receipt = receipt;
+      drafts.set(id, draftState);
+      return api(url + "/messages", "POST", payload);
     }
 
     const composer = el(
@@ -495,185 +763,374 @@ export function conversationsPage(
       {
         class: "form conversation-composer",
         onsubmit: safe(async () => {
-          const prompt = draft.value;
-          if (pending || send.disabled || !prompt.trim()) return;
+          const typedText = draft.value;
+          const prompt = typedText.trim() ? typedText : "";
+          if (pending || send.disabled) return;
+          const originalReplies = replies.slice();
+          const submitted = replies.map(({quote, comment}) => ({quote, comment}));
+          const total = submitted.reduce((n, reply) => n + Array.from(reply.quote).length + Array.from(reply.comment).length, 0);
+          if (total > 16000)
+            throw Error(t("Shorten the passages or replies to fit 16,000 characters.", "יש לקצר את הקטעים או התגובות לעד 16,000 תווים יחד."));
+          const receipt = {after:conversation.messages.at(-1)?.id ?? 0, typedText, prompt, originalReplies, submitted};
+          let posted = false;
           const editablePaths = paths.value.split("\n").map((path) => path.trim()).filter(Boolean);
           if (mode.value === "repository" && editablePaths.length > 24)
             throw Error(t("Choose up to 24 paths.", "אפשר לבחור עד 24 נתיבים."));
           pending = true;
+          reloadNeeded = false;
+          retrySend.textContent = retryLabel;
+          sendError.hidden = true;
+          sendingStatus.textContent = t("Sending…", "שולח…");
           updateControls();
+          const originalId = id;
+          const payload = {
+            prompt, mode: mode.value,
+            ...(strength ? {strength: strength.value()} : {}),
+            ...(submitted.length ? {replies:submitted} : {}),
+            ...(mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
+          };
+          async function submit() {
+            if (draftState.receipt) {
+              // Reconnect first when both a POST response and the subsequent transcript read were lost.
+              if (!await refreshConversation()) return null;
+              if (checkReceipt(draftState.receipt)) {
+                runPanels.get(conversation.runs.at(-1)?.id)?.watch();
+                return null;
+              }
+            }
+            const result = await postMessage(payload, receipt);
+            if (result) {
+              posted = true;
+              clearSubmitted(receipt);
+              delete draftState.receipt;
+              if (visible()) replyEditor.render();
+            }
+            return result;
+          }
+          const submission = submit();
+          sending.set(originalId, submission);
           try {
-            const result = await api(url + "/messages", "POST", {
-              prompt,
-              mode: mode.value,
-              ...(mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
-            });
-            if (saved.drafts.get(id) === prompt) saved.drafts.delete(id);
-            if (!visible()) return;
-            if (draft.value === prompt) draft.value = "";
+            const result = await submission;
+            if (!visible() || !result) return;
             await refreshConversation();
-            if (visible()) await openRun(result.id, result);
+            if (visible()) runPanels.get(result.id)?.watch(result);
+          } catch (error) {
+            if (error.status && error.status < 500 && draftState.receipt === receipt)
+              delete draftState.receipt;
+            if (!visible()) return;
+            reloadNeeded = posted;
+            errorText.textContent = posted ? t("Message sent. The conversation could not be refreshed.",
+              "ההודעה נשלחה. לא ניתן היה לטעון את השיחה המעודכנת.") : error.message;
+            if (posted) retrySend.textContent = t("Reload conversation", "טעינת השיחה מחדש");
+            sendError.hidden = false;
+            if (draftState.receipt === receipt) {
+              try {
+                if (!await refreshConversation()) return;
+              } catch {
+                // Retain the receipt. The next submit checks delivery before any new write.
+                return;
+              }
+              if (!visible()) return;
+              if (checkReceipt(receipt)) {
+                runPanels.get(conversation.runs.at(-1)?.id)?.watch();
+              }
+            }
           } finally {
+            if (sending.get(originalId) === submission) sending.delete(originalId);
+            if (sending.get(id) === submission) sending.delete(id);
+            sendingStatus.textContent = "";
             pending = false;
             if (visible()) updateControls();
           }
         }),
       },
-      field(t("Message Relay", "הודעה ל־Relay"), draft),
-      actions(field(t("Execution mode", "מצב ביצוע"), mode), send),
+      replyEditor.list, draft,
+      el("div", { class: "chat-compose-controls" }, optionsGroup, sendingStatus, send, stop),
       session.features?.repository ? repositoryOptions : null,
     );
-    transcript.append(composer);
-    thread.replaceChildren(transcript, runPanel);
+    draft.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229 ||
+          event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      if (!send.disabled) composer.requestSubmit();
+    });
+    const liveRow = el("div", {class:"chat-live-row"});
+    const dock = el("div", { class: "chat-dock" }, jump, liveRow, sendError, composer, starters);
+    thread.replaceChildren(scroller, welcome, dock);
+    if (draftState.receipt) checkReceipt(draftState.receipt);
     renderConversation();
     updateControls();
-    if (conversation.runs.length) await openRun(conversation.runs.at(-1).id);
+    if (focus || (!id && document.activeElement === document.body)) draft.focus({ preventScroll: true });
+    runPanels.get(conversation.runs.at(-1)?.id)?.watch();
 
-    async function openRun(runId, knownRun) {
-      stream?.abort();
-      const connection = new AbortController();
-      stream = connection;
-      const attached = () => visible() && !connection.signal.aborted;
-      const path = url + "/runs/" + route(runId);
-      selectedRun = runId;
-      runPicker.value = runId;
-      runRecord = knownRun ?? null;
-      progress.replaceChildren(empty("Loading run…", "ההרצה נטענת…"));
-      plan.replaceChildren();
-      candidatePanel.replaceChildren();
-      let reviewKey = null;
-      streamIssue.replaceChildren();
-      updateControls();
-      const events = [];
-      let cursor = 0;
-      let initial = true;
-
-      function renderRun() {
-        const stage = active(runRecord) ? currentStage(events) : null;
-        const summary = [runRecord.status, stage].join("|");
-        if (
-          progress.dataset.summary !== summary ||
-          !progress.querySelector(".badge")
-        ) {
-          progress.dataset.summary = summary;
-          progress.replaceChildren(badge(runRecord.status));
-          if (stage) progress.append(el("span", {}, stage));
+    function createRunPanel(run) {
+      const runId = run.id;
+      const progress = el("span", { class: "run-status row", role: "status", "aria-atomic": "true" }, badge(run.status));
+      const resume = button(
+        t("Resume run", "המשך הרצה"),
+        safe(() => action("resume")),
+      );
+      const plan = el("div", { class: "run-plan" });
+      const candidatePanel = el("div", {});
+      const reviewHint = el("span", { class: "chat-plan-review-hint", hidden: true });
+      const planSummary = el("summary", {}, el("span", {}, t("Execution plan", "תוכנית ביצוע")), reviewHint);
+      const runDetails = el("details", { class: "chat-run-details" }, planSummary, plan, candidatePanel);
+      const streamIssue = el("div", { role: "status" });
+      const runError = el("p", { class: "run-error", role: "status", hidden: true });
+      const reviewNotice = button(t("Review candidate", "סקירת ההצעה"), () => {
+        runDetails.open = true;
+        runDetails.querySelector("summary").focus();
+      }, "chat-review-notice");
+      reviewNotice.hidden = true;
+      const runRow = el("div", {class:"chat-run-row"}, progress, resume, reviewNotice);
+      const webReview = el("section", { hidden: true, "aria-label": t("Web research", "בדיקה באינטרנט") });
+      const runPanel = el("li", { class: "chat-run", "data-run-id": run.id }, webReview, runRow, runDetails, runError, streamIssue);
+      let runRecord = run;
+      let controller;
+      let preview = null;
+      let partialText;
+      let interrupted;
+      let answerCursor = 0;
+      let pendingText = "";
+      let paintFrame = 0;
+      let finished = run.status === "completed";
+      function paintAnswer() {
+        paintFrame = 0;
+        if (finished || request.signal.aborted || !pendingText) return;
+        const follow = nearLatest();
+        if (!preview) {
+          partialText = document.createTextNode("");
+          interrupted = el("small", {class:"muted", hidden:true}, t("Response interrupted", "התשובה נקטעה"));
+          preview = el("li", {class:"message assistant-message", "data-streaming-answer":runId},
+            el("strong", {}, "Relay"), el("div", {class:"message-text", dir:"auto"}, partialText), interrupted);
+          runPanel.after(preview);
         }
-        const evidenceOpen = plan.querySelector(".plan-evidence")?.open;
-        const memoryOpen = plan.querySelector(".memory-sources")?.open;
-        const receiptsOpen = plan.querySelector("[data-repository-receipts]")?.open;
-        const sources = memorySources(runRecord.result?.memory);
-        if (sources) sources.open = memoryOpen ?? false;
-        plan.replaceChildren(
-          executionPlan(runRecord, events, agents, evidenceOpen),
-        );
-        if (runRecord.mode === "repository" || runRecord.strategy === "repository") {
-          const details = repositoryProgress(runRecord, events);
-          if (details) {
-            const receipts = details.querySelector("[data-repository-receipts]");
-            if (receipts) receipts.open = receiptsOpen ?? false;
-            plan.append(details);
-          }
-          const candidate = runRecord.result?.repository?.adoption;
-          if (candidate?.candidate_id && reviewKey !== candidate.candidate_id && runRecord.status === "completed") {
-            reviewKey = candidate.candidate_id;
-            candidatePanel.replaceChildren(repositoryReview(project, candidate, session.role === "admin", connection.signal));
-          }
-        }
-        const olderContext = runRecord.result?.compacted?.excerpts;
-        if (olderContext > 0) plan.append(empty(
-          `Earlier conversation excerpts carried forward · ${olderContext}`,
-          `קטעים מוקדמים מהשיחה שנכללו בהקשר · ${olderContext}`,
-        ));
-        if (sources) plan.append(sources);
-        const skill = runRecord.result?.skill;
-        if (skill) plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Skill execution","ביצוע מיומנות")),
-          el("p",{dir:"auto"},skill.slug," · ",t("Version","גרסה")," ",String(skill.version)," · ",
-            skill.scope === "global" ? t("Global","כללי") : project),
-          el("p",{},t("Model calls","קריאות למודל")," · ",String(runRecord.result.execution.model_calls)),
-          el("p",{class:"code break",dir:"ltr"},skill.receipt_id),
-          el("details",{},el("summary",{},t("Step results","תוצאות השלבים")),
-            el("pre",{class:"report",dir:"auto"},JSON.stringify(skill.steps,null,2)))));
-        const candidate = runRecord.result?.application;
-        if (candidate) {
-          plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Application candidate","הצעת יישום")),
-            el("p",{class:"code break",dir:"ltr"},candidate.candidate_revision),
-            el("p",{},t("Declared cases passed","בדיקות מוצהרות שעברו")," · ",String(candidate.tests.passed),"/",String(candidate.tests.total)),
-            el("p",{class:"muted"},runRecord.result.simulated
-              ? t("Design source: simulated model","מקור התכנון: מודל מדומה")
-              : t("Design source: local model","מקור התכנון: מודל מקומי"))));
-        }
-        if (runRecord.error?.message)
-          plan.prepend(
-            el(
-              "p",
-              { class: "run-error", dir: "auto" },
-              runRecord.error.message,
-            ),
-          );
-        updateControls();
+        partialText.appendData(pendingText);
+        pendingText = "";
+        interrupted.hidden = active(runRecord) || runRecord.status === "completed";
+        if (follow) scroller.scrollTop = scroller.scrollHeight;
+        else jump.hidden = false;
       }
+      function clearPreview() {
+        cancelAnimationFrame(paintFrame);
+        paintFrame = 0;
+        pendingText = "";
+        preview?.remove();
+        preview = null;
+      }
+      function restoreAnswer(snapshot) {
+        if (finished || !(snapshot.answer_cursor > answerCursor)) return;
+        clearPreview();
+        answerCursor = snapshot.answer_cursor;
+        pendingText = snapshot.partial_answer || "";
+        if (pendingText) paintFrame = requestAnimationFrame(paintAnswer);
+      }
+      restoreAnswer(run);
+      let wasActive = active(run);
+      const latest = () => conversation.runs.at(-1)?.id === runId;
+      progress.classList.toggle("chat-plan-outcome", !wasActive);
+      if (!wasActive) planSummary.insertBefore(progress, reviewHint);
+      function updateActions() {
+        resume.hidden = !latest() || !runRecord.resumable || active(runRecord);
+        resume.disabled = pending;
+        runRow.hidden = progress.parentElement !== runRow && resume.hidden && reviewNotice.hidden;
+      }
+      runDetails.addEventListener("toggle", () => {
+        if (runDetails.open && !controller) watchRun();
+      });
+      return {node: runPanel, get preview() { return preview; }, finishAnswer() {
+        finished = true;
+        cancelAnimationFrame(paintFrame);
+        pendingText = "";
+        const node = preview;
+        preview = null;
+        if (node) delete node.dataset.streamingAnswer;
+        return node;
+      }, get record() { return runRecord; }, watch: watchRun, updateActions};
 
-      async function watch() {
-        let failures = 0;
-        while (attached()) {
-          try {
-            if (initial) {
-              const fetched = knownRun ?? (await read(path, connection.signal));
+      function watchRun(knownRun) {
+        controller?.abort();
+        controller = new AbortController();
+        const signal = AbortSignal.any([controller.signal, request.signal, page.signal]);
+        const attached = () => !signal.aborted;
+        const path = url + "/runs/" + route(runId);
+        plan.replaceChildren();
+        candidatePanel.replaceChildren();
+        let reviewKey = null;
+        let lastWebActivity;
+        streamIssue.replaceChildren();
+        updateControls();
+        const events = [];
+        let cursor = 0;
+        let initial = true;
+        runDetails.addEventListener("toggle", () => {
+          if (runDetails.open && runRecord && attached()) renderRun();
+        }, {signal});
+
+        function renderRun() {
+          const executing = active(runRecord);
+          restoreAnswer(runRecord);
+          if (preview) interrupted.hidden = executing || runRecord.status === "completed";
+          updateWebReview(webReview, runRecord, project, session.role === "admin", request.signal);
+          if (executing !== wasActive) {
+            if (!executing && runDetails.contains(document.activeElement)) planSummary.focus({preventScroll:true});
+            runDetails.open = false;
+            wasActive = executing;
+          }
+          progress.dataset.active = String(executing);
+          if (executing && progress.parentElement !== liveRow) liveRow.prepend(progress);
+          if (!executing && progress.parentElement !== planSummary) planSummary.insertBefore(progress, reviewHint);
+          progress.classList.toggle("chat-plan-outcome", !executing);
+          const review = runRecord.result?.verification;
+          const hint = review && !executing ? verificationSummary(review) : "";
+          if (reviewHint.textContent !== hint) reviewHint.textContent = hint;
+          reviewHint.dataset.status = review?.status ?? "";
+          reviewHint.hidden = !hint;
+          reviewNotice.hidden = runRecord.status !== "completed" ||
+            !(runRecord.result?.repository?.adoption?.candidate_id || runRecord.result?.application);
+          const stage = executing ? currentStage(events) : null;
+          const activity = executing && runRecord.plan?.approval?.status === "executing" ? lastWebActivity : null;
+          const waiting = executing && runRecord.plan?.approval?.status === "pending";
+          const summary = [runRecord.status, waiting, stage, activity?.stage, activity?.host].join("|");
+          if (progress.dataset.summary !== summary) {
+            progress.dataset.summary = summary;
+            progress.replaceChildren(waiting ? t("Waiting for approval", "ממתין לאישור")
+              : activity ? webActivity(activity) : badge(runRecord.status));
+            if (stage && !activity && !waiting) progress.append(el("span", {}, stage));
+          }
+          runError.textContent = chatError(runRecord.error);
+          runError.dir = "auto";
+          runError.hidden = !runRecord.error?.message;
+          if (latest()) updateControls();
+          else updateActions();
+          if (!runDetails.open) return;
+          const openSections = new Set(Array.from(plan.querySelectorAll("details[open][data-plan-section]"),
+            section => section.dataset.planSection));
+          const focused = document.activeElement;
+          const focusedSection = plan.contains(focused) && focused.matches("summary")
+            ? focused.parentElement.dataset.planSection : null;
+          const focusedLink = plan.contains(focused) && focused.matches("a[href]") ? focused.href : null;
+          plan.replaceChildren(researchPlan(runRecord, strengthPolicy?.caps) ?? executionPlan(runRecord, events, agents, strengthPolicy?.caps));
+          if (runRecord.mode === "repository" || runRecord.strategy === "repository") {
+            const details = repositoryProgress(runRecord, events);
+            if (details) plan.append(details);
+            const candidate = runRecord.result?.repository?.adoption;
+            if (candidate?.candidate_id && reviewKey !== candidate.candidate_id && runRecord.status === "completed") {
+              reviewKey = candidate.candidate_id;
+              candidatePanel.replaceChildren(repositoryReview(project, candidate, session.role === "admin", signal));
+            }
+          }
+          const olderContext = runRecord.result?.compacted?.excerpts;
+          if (olderContext > 0) plan.append(empty(
+            `Earlier conversation excerpts carried forward · ${olderContext}`,
+            `קטעים מוקדמים מהשיחה שנכללו בהקשר · ${olderContext}`,
+          ));
+          const sources = memorySources(runRecord.result?.memory);
+          if (sources) plan.append(sources);
+          const skill = runRecord.result?.skill;
+          if (skill) plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Skill execution","ביצוע מיומנות")),
+            el("p",{dir:"auto"},skill.slug," · ",t("Version","גרסה")," ",String(skill.version)," · ",
+              skill.scope === "global" ? t("Global","כללי") : project),
+            el("p",{},t("Model calls","קריאות למודל")," · ",String(runRecord.result.execution.model_calls)),
+            el("p",{class:"code break",dir:"ltr"},skill.receipt_id),
+            el("details",{"data-plan-section":"skill-steps"},el("summary",{},t("Step results","תוצאות השלבים")),
+              el("pre",{class:"report",dir:"auto"},JSON.stringify(skill.steps,null,2)))));
+          const candidate = runRecord.result?.application;
+          if (candidate) {
+            plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Application candidate","הצעת יישום")),
+              el("p",{class:"code break",dir:"ltr"},candidate.candidate_revision),
+              el("p",{},t("Declared cases passed","בדיקות מוצהרות שעברו")," · ",String(candidate.tests.passed),"/",String(candidate.tests.total)),
+              el("p",{class:"muted"},runRecord.result.simulated
+                ? t("Design source: simulated model","מקור התכנון: מודל מדומה")
+                : t("Design source: local model","מקור התכנון: מודל מקומי"))));
+          }
+          for (const section of plan.querySelectorAll("details[data-plan-section]")) {
+            if (openSections.has(section.dataset.planSection)) section.open = true;
+            if (section.dataset.planSection === focusedSection)
+              section.querySelector("summary").focus({ preventScroll: true });
+          }
+          if (focusedLink) Array.from(plan.querySelectorAll("a[href]"))
+            .find(link => link.href === focusedLink)?.focus({ preventScroll: true });
+        }
+
+        async function watch() {
+          let failures = 0;
+          while (attached()) {
+            try {
+              if (initial) {
+                const fetched = knownRun && (!active(knownRun) || active(runRecord))
+                  ? knownRun : await read(path, signal);
+                if (!attached()) return;
+                runRecord = fetched;
+                renderRun();
+                initial = false;
+              }
+              await readEvents(path, cursor, signal, async (event) => {
+                if (!attached() || event.id <= cursor) return;
+                if ((event.kind === "run.planned" && !runRecord.plan) || event.kind === "research.review") {
+                  const planned = await read(path, signal);
+                  if (!attached()) return;
+                  runRecord = planned;
+                }
+                cursor = event.id;
+                if (event.kind === "answer_delta" || event.kind === "answer_reset") {
+                  if (!finished && event.id > answerCursor) {
+                    answerCursor = event.id;
+                    if (event.kind === "answer_reset") clearPreview();
+                    else {
+                      pendingText += event.detail.text;
+                      if (!paintFrame) paintFrame = requestAnimationFrame(paintAnswer);
+                    }
+                  }
+                  return;
+                }
+                events.push(event);
+                if (event.kind === "research.activity") lastWebActivity = event.detail;
+                if (
+                  event.kind === "run.status" &&
+                  active(runRecord) &&
+                  event.detail.status === "running"
+                )
+                  runRecord.status = "running";
+                renderRun();
+              });
+              if (!attached()) return;
+              const fetched = await read(path, signal);
               if (!attached()) return;
               runRecord = fetched;
+              streamIssue.replaceChildren();
               renderRun();
-              initial = false;
-            }
-            await readEvents(path, cursor, connection.signal, async (event) => {
-              if (!attached() || event.id <= cursor) return;
-              if (event.kind === "run.planned" && !runRecord.plan) {
-                const planned = await read(path, connection.signal);
-                if (!attached()) return;
-                runRecord = planned;
+              if (!active(runRecord)) {
+                if (latest()) await refreshConversation(signal);
+                return;
               }
-              cursor = event.id;
-              events.push(event);
-              if (
-                event.kind === "run.status" &&
-                active(runRecord) &&
-                event.detail.status === "running"
-              )
-                runRecord.status = "running";
-              renderRun();
-            });
-            if (!attached()) return;
-            const fetched = await read(path, connection.signal);
-            if (!attached()) return;
-            runRecord = fetched;
-            streamIssue.replaceChildren();
-            renderRun();
-            if (!active(runRecord)) {
-              await refreshConversation(connection.signal);
-              return;
+              failures = 0;
+            } catch (error) {
+              if (!attached()) return;
+              if (lastWebActivity) {
+                lastWebActivity = null;
+                renderRun();
+              }
+              if (++failures >= 3) {
+                streamIssue.replaceChildren(
+                  empty(
+                    "Live updates disconnected.",
+                    "החיבור לעדכונים חיים נותק.",
+                  ),
+                  button(t("Reconnect updates", "חיבור מחדש לעדכונים"), () => {
+                    streamIssue.replaceChildren();
+                    void watch();
+                  }),
+                );
+                notify(error.message);
+                return;
+              }
             }
-            failures = 0;
-          } catch (error) {
-            if (!attached()) return;
-            if (++failures >= 3) {
-              streamIssue.replaceChildren(
-                empty(
-                  "Live updates disconnected.",
-                  "החיבור לעדכונים חיים נותק.",
-                ),
-                button(t("Reconnect updates", "חיבור מחדש לעדכונים"), () => {
-                  streamIssue.replaceChildren();
-                  void watch();
-                }),
-              );
-              notify(error.message);
-              return;
-            }
+            await new Promise((resolve) => setTimeout(resolve, 850));
           }
-          await new Promise((resolve) => setTimeout(resolve, 850));
         }
+        void watch();
       }
-      void watch();
     }
   }
 
@@ -682,6 +1139,5 @@ export function conversationsPage(
   return () => {
     page.abort();
     turn?.abort();
-    stream?.abort();
   };
 }

@@ -1,5 +1,6 @@
 """Transport fixture for Chrome tests. It never performs external I/O."""
 
+import asyncio
 import json
 from urllib.parse import parse_qs, urlsplit
 
@@ -24,6 +25,35 @@ class IntegrationTransport:
             # Simulate an upstream reflecting a credential and containing inert markup.
             body = "Fixture response <b>plain text</b> " + headers["Authorization"]
             media = "text/plain"
+        elif parts.hostname == "html.duckduckgo.com" and parts.path == "/html/":
+            if query.get("q") != ["מהן התוצאות העדכניות של מפקד הציפורים?"]:
+                raise AssertionError("Unexpected search query")
+            await asyncio.sleep(1.5)
+            body = ('<a class="result__a" href="https://atlas.example.org/census">מפקד הציפורים</a>'
+                    '<a class="result__a" href="https://field.example.org/observations">יומן תצפיות</a>')
+            media = "text/html; charset=utf-8"
+        elif parts.hostname == "api.search.brave.com" and parts.path == "/res/v1/web/search":
+            if not headers.get("X-Subscription-Token"):
+                raise AssertionError("Missing synthetic Brave credential")
+            # Give the browser's SSE consumer time to display each in-flight request.
+            await asyncio.sleep(1.5)
+            body = json.dumps({"web": {"results": [
+                {"url": "https://atlas.example.org/census", "title": "מפקד הציפורים", "description": "תוצאות הסקר"},
+                {"url": "https://field.example.org/observations", "title": "תצפיות בשטח", "description": "יומן התצפיות"},
+            ]}})
+            media = "application/json"
+        elif (parts.hostname, parts.path) in {
+            ("atlas.example.org", "/census"), ("field.example.org", "/observations"),
+        }:
+            if headers and headers.get("X-Subscription-Token"):
+                raise AssertionError("Search credential reached a source host")
+            await asyncio.sleep(1.5)
+            if parts.hostname == "atlas.example.org":
+                title, passage = "מפקד הציפורים הארצי", "במפקד הציפורים נרשמו 17 מינים לאורך מסלול הסקר."
+            else:
+                title, passage = "יומן התצפיות בשמורה", "צוותי השטח תיעדו את המינים בשעות הבוקר בשלוש נקודות תצפית."
+            body = f"<html><head><title>{title}</title></head><body><p>{passage}</p></body></html>"
+            media = "text/html; charset=utf-8"
         elif parts.hostname == "en.wikipedia.org" and parts.path == "/w/api.php":
             body = json.dumps({"query": {"search": [{"title": "Relay fixture", "snippet": "A source for the brown bird census."}]}})
             media = "application/json"

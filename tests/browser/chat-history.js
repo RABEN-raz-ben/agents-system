@@ -1,0 +1,112 @@
+async (page) => {
+  const shell = (BROWSER_SHELL)(page);
+  page.setDefaultTimeout(10000);
+  const ensure = (value, detail) => { if (!value) throw Error(detail); };
+  const button = name => page.getByRole("button", {name, exact: true});
+  const filter = page.getByRole("searchbox", {name: "סינון השיחות שנטענו", exact: true});
+  const rail = page.locator(".rail-history");
+  const rows = rail.locator("button[data-conversation]");
+  const first = "history-fixture", sibling = "history-sibling";
+  const create = async (path, data) => {
+    const res = await page.request.post(new URL("/api/" + path, page.url()).href, {
+      headers: {Authorization: "Bearer " + FIXTURE_ROLE_KEY}, data,
+    });
+    ensure(res.status() === 201, "Could not create synthetic history fixture: " + res.status());
+    return res.json();
+  };
+  await create("projects", {id: first, title: "היסטוריית שיחות"});
+  await create("projects", {id: sibling, title: "פרויקט נוסף"});
+  const records = [];
+  for (let i = 0; i < 106; i++) {
+    records.push(await create("projects/" + first + "/conversations", {
+      title: i >= 102 ? "טיוטה לעיון" : "פגישת צוות " + i.toString().padStart(3, "0"),
+    }));
+  }
+  for (let i = 0; i < 6; i++) await create("projects/" + sibling + "/conversations", {title: "סקירה " + i});
+
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.getByLabel("מפתח גישה", {exact: true}).fill(FIXTURE_ROLE_KEY);
+  await button("כניסה לסביבת העבודה").click();
+  await shell.savedProject(first);
+  await filter.waitFor();
+  ensure(await rows.count() === 100, "Chat history did not begin with the first page");
+  const loadedIds = await rows.evaluateAll(buttons => buttons.map(node => node.dataset.conversation));
+  const missing = records.find(record => !loadedIds.includes(record.id) && record.title !== "טיוטה לעיון");
+  ensure(missing, "Fixture did not provide a unique unloaded chat");
+  await filter.fill(missing.title);
+  await page.getByText("לא נמצאו התאמות בשיחות שנטענו.", {exact: true}).waitFor();
+  await button("שיחות נוספות").click();
+  await shell.conversation(missing.title);
+  await page.getByRole("heading", {name: missing.title, exact: true}).waitFor();
+  ensure(await rows.count() === 106, "Loading more chats lost or duplicated history");
+  const composer = page.getByRole("textbox", {name:"הודעה ל־Relay", exact:true});
+  const unsent = "טיוטה לשיחה שבחרתי";
+  await composer.fill(unsent);
+  await page.setViewportSize({width:390, height:844});
+  await shell.navigate("סביבת עבודה");
+  await shell.project(sibling);
+  await page.getByRole("heading", {name:"פרויקט נוסף", exact:true}).waitFor();
+  await button("חזרה לשיחה").click();
+  await page.getByRole("heading", {name:missing.title, exact:true}).waitFor();
+  ensure(await composer.inputValue() === unsent, "Returning from another project's tools lost the original chat or draft");
+  await page.setViewportSize({width:1440, height:900});
+  await filter.fill("טיוטה לעיון");
+  const duplicated = rows.filter({hasText: "טיוטה לעיון"});
+  ensure(await duplicated.count() === 4 && await duplicated.locator("time[datetime]").count() === 4,
+    "Duplicate chat titles lacked timestamps");
+  await shell.savedProject(sibling);
+  await filter.waitFor();
+  ensure(await filter.inputValue() === "" && await rows.count() === 6 && !await duplicated.count(),
+    "Chats or query crossed into the sibling project");
+  await shell.savedProject(first);
+  await filter.waitFor();
+  ensure(await filter.inputValue() === "טיוטה לעיון", "Returning to the project lost its history query");
+  await filter.fill("");
+
+  for (const viewport of [
+    {width: 320, height: 640}, {width: 844, height: 390}, {width: 768, height: 1024},
+    {width: 1024, height: 768}, {width: 1920, height: 1080},
+    {width: 390, height: 340}, {width: 390, height: 844},
+  ]) {
+    await page.setViewportSize(viewport);
+    await shell.openRail();
+    await filter.waitFor();
+    const scrollable = await rail.evaluate(node => {
+      node.scrollTop = node.scrollHeight;
+      const scrolled = node.scrollTop > 0 && node.clientHeight > 32 && node.scrollHeight > node.clientHeight;
+      node.scrollTop = 0;
+      return scrolled && document.documentElement.scrollWidth <= innerWidth;
+    });
+    ensure(scrollable, "Loaded history could not scroll inside " + viewport.width + "px rail");
+    if (viewport.width === 1920) {
+      ensure(await page.evaluate(() => {
+        const shell = document.querySelector(".shell").getBoundingClientRect();
+        const stage = document.querySelector(".stage").getBoundingClientRect();
+        const rail = document.querySelector("#relay-sidebar").getBoundingClientRect();
+        const main = document.querySelector("main.chat-view").getBoundingClientRect();
+        return Math.abs(shell.left) <= 1 && Math.abs(shell.right - innerWidth) <= 1 &&
+          shell.height >= innerHeight && Math.abs(stage.width + rail.width - shell.width) <= 1 &&
+          Math.abs(main.width - stage.width) <= 1 && stage.height >= innerHeight;
+      }), "Ultrawide shell or chat region left part of the viewport unused");
+    }
+  }
+  await button("סגירת סרגל הצד").click();
+  const device = await page.context().newCDPSession(page);
+  await device.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+  ensure(await page.evaluate(() => navigator.maxTouchPoints > 0), "Touch emulation did not start");
+  // A closing drawer finishes its exit transition before a touch can land behind it.
+  await page.locator(".sidebar-shade").waitFor({state: "hidden"});
+  const tap = await button("פתיחת שיחה חדשה").boundingBox();
+  ensure(tap && tap.width >= 40 && tap.height >= 40, "Phone new-chat control lacks a usable touch target");
+  await device.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{x: tap.x + tap.width / 2, y: tap.y + tap.height / 2}],
+  });
+  await device.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
+  await page.getByRole("heading", {name: "במה אפשר לעזור?", exact: true}).waitFor();
+  await device.send("Emulation.setTouchEmulationEnabled", {enabled: false});
+  await device.detach();
+  ensure(await page.getByRole("textbox", {name: "הודעה ל־Relay", exact: true}).inputValue() === "",
+    "Mobile new-chat button reopened a saved thread");
+  await shell.account("יציאה");
+  return "RELAY_CHAT_HISTORY_PASS";
+}

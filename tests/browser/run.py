@@ -40,14 +40,21 @@ def main():
         "--cli", default="playwright-cli", help="Installed playwright-cli executable"
     )
     parser.add_argument("--browser-executable", help="Installed Google Chrome or Chromium executable")
+    parser.add_argument("--mobile-screenshot", type=Path, help="Optional 390px Hebrew code conversation screenshot")
+    parser.add_argument("--code-screenshot", type=Path, help="Optional Hebrew chat with a synthetic Markdown answer")
+    parser.add_argument("--quote-screenshot", type=Path, help="Optional Hebrew chat with a quote attached to a draft")
+    parser.add_argument("--home-screenshot", type=Path, help="Optional Hebrew chat welcome screenshot")
+    parser.add_argument("--plan-screenshot", type=Path, help="Optional expanded Hebrew execution plan screenshot")
+    parser.add_argument("--plan-mobile-screenshot", type=Path, help="Optional Hebrew execution plan screenshot at 390px")
     parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
+    parser.add_argument("--chat-sources-screenshot", type=Path, help="Optional Hebrew chat with expanded cited sources")
     parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
-    parser.add_argument("--flow", choices=("all", "platform", "automations", "workspace", "repository", "development", "application", "skills", "laboratory"), default="all",
-                        help="Select the browser scenarios")
+    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills", "platform", "laboratory"), default="all",
+                        help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
     if not cli_path:
@@ -60,14 +67,16 @@ def main():
     browser = next((path for name in candidates if (path := shutil.which(name))), None)
     if not browser:
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
-    for target in (args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
-                   args.workspace_screenshot, args.application_screenshot):
+    for target in (args.mobile_screenshot, args.code_screenshot, args.quote_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
+                   args.workspace_screenshot, args.application_screenshot, args.plan_screenshot, args.plan_mobile_screenshot, args.chat_sources_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="relay-browser-") as tmp, closing(
+    with TemporaryDirectory(prefix="relay-ui-") as tmp, closing(
         socket.socket()
     ) as sock:
-        root = Path(tmp)
+        # macOS can expose its temporary directory through /var, a symlink.
+        # Use the actual disposable directory so the broker can verify each ancestor.
+        root = Path(tmp).resolve()
         # Keep browser sessions, command history and fixture credentials in this run.
         child_env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL", "TZ") if name in os.environ}
         child_env.update(XDG_CACHE_HOME=str(root / "cache"), XDG_CONFIG_HOME=str(root / "config"),
@@ -108,6 +117,8 @@ def main():
             "from integration_fixture import IntegrationTransport\ndef app():\n    return create_app("
             + repr(settings)
             + f", integration_transport=IntegrationTransport(Path({str(transport_log)!r}), {rotated_secret!r}))\n"
+            + "def streaming():\n    from tests.browser.streaming_fixture import create_streaming_fixture\n"
+            + f"    return create_streaming_fixture({settings!r})\n"
             + "def platform():\n    from tests.browser.platform_fixture import create_platform_fixture\n"
             + f"    return create_platform_fixture({settings!r})\n"
             + "def repository():\n    from tests.browser.repository_fixture import create_repository_fixture\n"
@@ -148,7 +159,7 @@ def main():
                 process.wait(timeout=10)
                 raise
 
-        server = start_server(args.flow if args.flow in {"repository", "development", "application", "platform"} else "app")
+        server = start_server("streaming" if args.flow == "chat-streaming" else args.flow if args.flow in {"repository", "development", "application", "platform"} else "app")
         session = "relay-" + secrets.token_hex(5)
 
         def redact(message):
@@ -190,9 +201,11 @@ def main():
             cli("snapshot")
 
         def verify_flow(filename, marker, **fixtures):
+            print(f"RELAY_BROWSER_SCENARIO {filename}", flush=True)
             flow = root / filename
             # playwright-cli evaluates the callback as an expression inside parentheses.
             source = Path(__file__).with_name(filename).read_text().strip().removesuffix(";")
+            source = source.replace("BROWSER_SHELL", Path(__file__).with_name("shell.js").read_text().strip())
             for placeholder, value in fixtures.items():
                 source = source.replace(placeholder, json.dumps(value))
             flow.write_text(source)
@@ -293,11 +306,47 @@ def main():
                   "Hebrew equipment CRUD, search and filters, editor/reader roles, restart persistence, "
                   "and desktop/mobile reader screenshots.")
 
+        def verify_streaming():
+            verify_flow("chat-streaming.js", "RELAY_CHAT_STREAMING_PASS", FIXTURE_ROLE_KEY=key)
+            print("Chrome E2E passed: gated synthetic provider, visible first chunk, reconnect, Markdown finalization and interruption.")
+
+        def verify_chat_research():
+            verify_flow("chat-research.js", "RELAY_CHAT_RESEARCH_PASS", FIXTURE_ROLE_KEY=key,
+                        FIXTURE_SOURCES_SCREENSHOT=str(args.chat_sources_screenshot.resolve()) if args.chat_sources_screenshot else None)
+            print("Chrome E2E passed: live search and source hosts, mobile citations, keyboard disclosure and restored research history (fixture transport).")
+
         def verify_skills():
             verify_flow("skills.js", "RELAY_SKILL_BROWSER_PASS", FIXTURE_ADMIN_KEY=key,
                         FIXTURE_OPERATOR_KEY=operator, FIXTURE_VIEWER_KEY=viewer)
             print("Browser E2E passed: reviewed skill versions, validation, testing, discovery, execution, "
                   "project boundaries, disable and rollback (real SQLite, deterministic actions).")
+
+        def verify_plan():
+            verify_flow("chat-plan.js", "RELAY_PLAN_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
+                        FIXTURE_PLAN_SCREENSHOT=str(args.plan_screenshot.resolve()) if args.plan_screenshot else None,
+                        FIXTURE_MOBILE_PLAN_SCREENSHOT=str(args.plan_mobile_screenshot.resolve()) if args.plan_mobile_screenshot else None)
+            print("Chrome E2E passed: bilingual execution plan, recorded steps, independent verification, keyboard "
+                  "disclosures, per-turn history and mobile light/dark layouts (synthetic saved-run responses).")
+
+        def verify_markdown():
+            verify_flow("chat-markdown.js", "RELAY_CHAT_MARKDOWN_PASS", FIXTURE_ROLE_KEY=key,
+                        FIXTURE_MOBILE_SCREENSHOT_PATH=str(args.mobile_screenshot.resolve()) if args.mobile_screenshot else None,
+                        FIXTURE_QUOTE_SCREENSHOT_PATH=str(args.quote_screenshot.resolve()) if args.quote_screenshot else None,
+                        FIXTURE_CODE_SCREENSHOT_PATH=str(args.code_screenshot.resolve()) if args.code_screenshot else None)
+            print("Chrome E2E passed: Markdown, keyboard and touch selection, and multiple quoted replies "
+                  "through retry and saved conversation history.")
+
+        def verify_chat():
+            verify_flow("chat-shell.js", "RELAY_CHAT_SHELL_PASS", FIXTURE_ROLE_KEY=key,
+                        FIXTURE_HOME_SCREENSHOT_PATH=str(args.home_screenshot.resolve()) if args.home_screenshot else None)
+            verify_flow("chat-history.js", "RELAY_CHAT_HISTORY_PASS", FIXTURE_ROLE_KEY=key)
+            verify_plan()
+            # Markdown creates its own project and exercises fresh browser permissions.
+            open_chrome(fresh=True)
+            verify_markdown()
+            print("Chrome E2E passed: chat-first entry, accessible motion, keyboard navigation, clipboard, "
+                  "safe code rendering from a fixture answer, themes, multiline draft "
+                  "and first-send recovery (real API, injected 503 and Mock inference).")
 
         def verify_laboratory():
             if str(ROOT) not in sys.path:
@@ -348,6 +397,24 @@ def main():
 
         try:
             open_chrome()
+            if args.flow == "chat-streaming":
+                verify_streaming()
+                return
+            if args.flow == "chat-research":
+                verify_chat_research()
+                return
+            if args.flow == "plan":
+                verify_plan()
+                return
+            if args.flow == "chat":
+                verify_chat()
+                return
+            if args.flow == "chat-markdown":
+                verify_markdown()
+                return
+            if args.flow == "appearance":
+                verify_flow("appearance.js", "RELAY_APPEARANCE_PASS", FIXTURE_ROLE_KEY=key)
+                return
             if args.flow == "platform":
                 verify_platform()
                 return
@@ -372,6 +439,14 @@ def main():
             if args.flow == "workspace":
                 verify_workspace()
                 return
+            if args.flow != "console":
+                verify_flow("appearance.js", "RELAY_APPEARANCE_PASS", FIXTURE_ROLE_KEY=key)
+                print("Chrome E2E passed: bilingual responsive work tools and appearance.")
+                open_chrome(fresh=True)
+                verify_chat()
+                open_chrome(fresh=True, factory_name="streaming")
+                verify_streaming()
+                open_chrome(fresh=True)
             verify_flow(
                 "console.js", "RELAY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
                 FIXTURE_SCREENSHOT_PATH=str(args.screenshot.resolve()) if args.screenshot else None,
@@ -396,7 +471,7 @@ def main():
                     )
                 cli("run-code", approve)
                 cli("dialog-accept")
-                cli("run-code", "async page => page.getByText(/executed ·/).waitFor()")
+                cli("run-code", "async page => page.getByText(/^Deleted ·/).waitFor()")
                 if (
                     client.post(file_path, json={"path": "audit-proof.txt"}).status_code
                     != 404
@@ -407,6 +482,8 @@ def main():
                 "active cancellation, in-flight project switch, recipe run, file approval, English mobile layout, "
                 "persistent conversations, SSE plan progress, checkpoint resume and conversational follow-up (Mock)."
             )
+            if args.flow == "console":
+                return
             open_chrome(fresh=True)
             verify_flow(
                 "integrations.js", "RELAY_INTEGRATIONS_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
@@ -431,6 +508,8 @@ def main():
             print("Chrome E2E passed: project integration lifecycle, credential rotation and redaction, role boundaries, "
                   "approve and deny, cited research saved to the project library, and mobile Hebrew and English (fixture transport).")
             open_chrome(fresh=True)
+            verify_chat_research()
+            open_chrome(fresh=True)
             verify_flow(
                 "knowledge.js", "RELAY_MEMORY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
                 FIXTURE_MEMORY_SCREENSHOT_PATH=str(args.memory_screenshot.resolve()) if args.memory_screenshot else None,
@@ -453,6 +532,8 @@ def main():
             verify_automations()
             open_chrome(fresh=True)
             verify_workspace()
+            if args.flow == "dashboards":
+                return
             open_chrome(fresh=True, factory_name="platform")
             verify_platform()
             open_chrome(fresh=True, factory_name="repository")

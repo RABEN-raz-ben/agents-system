@@ -10,7 +10,7 @@ import time
 from execution.protocol import ExecutionError, source_path
 from models import BudgetExceeded, ModelError
 from models.routing import RouteRequest
-from orchestration.goals import read_object
+from orchestration.goals import EXCERPT_INSTRUCTIONS, read_object
 from orchestration.reports import InvalidReport
 
 
@@ -244,7 +244,7 @@ class RepositoryAgent:
     def __init__(self, broker, gateway, registry):
         self.broker, self.gateway, self.registry = broker, gateway, registry
 
-    async def run(self, *, project, goal, scope, budget, emit, persist, state=None):
+    async def run(self, *, project, goal, scope, budget, emit, persist, state=None, replies=None):
         signature = key([project, goal, scope])
         if state is None:
             state = {
@@ -267,7 +267,7 @@ class RepositoryAgent:
             lost_seconds = max(0, time.time() - state["inflight_at"])
             state["elapsed_ms"] += round(min(lost_seconds, state["limits"]["seconds"]) * 1000)
             state["inflight_at"] = None
-        iteration = _Iteration(self, project, goal, scope, budget, emit, persist, state)
+        iteration = _Iteration(self, project, goal, scope, budget, emit, persist, state, replies)
         try:
             remaining = state["limits"]["seconds"] - state["elapsed_ms"] / 1000
             if remaining <= 0:
@@ -291,7 +291,8 @@ class RepositoryAgent:
 
 
 class _Iteration:
-    def __init__(self, runner, project, goal, scope, budget, emit, persist, state):
+    def __init__(self, runner, project, goal, scope, budget, emit, persist, state, replies=None):
+        self.replies = replies
         self.runner, self.project, self.goal, self.scope = runner, project, goal, scope
         self.budget, self.emit, self.persist, self.s = budget, emit, persist, state
         self.started = time.monotonic()
@@ -453,6 +454,8 @@ class _Iteration:
                 "plan": s["plan"], "verification": s["verification"],
                 "remaining_actions": s["limits"]["actions"] - s["actions"],
                 "remaining_seconds": max(0, int(remaining_seconds)), "remaining_tokens": remaining}
+        if self.replies is not None:
+            data["replies"] = self.replies
         if s.get("development"):
             data["development"] = s["development"]
         if s["stage"] == "review":
@@ -477,6 +480,8 @@ class _Iteration:
 
     async def model(self, role, system):
         s = self.s
+        if self.replies:
+            system += "\n" + EXCERPT_INSTRUCTIONS
         prompt = self.model_input(system)
         self.charge_model()
         self.event("repository.stage", "model", role=role)

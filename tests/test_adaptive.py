@@ -9,7 +9,7 @@ from agents import AgentRegistry
 from memory.store import Store
 from models import Gateway, ProviderUnavailable, RunBudget
 from models.routing import RouteRequest
-from orchestration.adaptive import AdaptiveRun, GoalPlan
+from orchestration.adaptive import AdaptiveRun, GoalPlan, TruncatedAnswer
 from orchestration.exact_checks import arithmetic_result, has_result
 from orchestration.planning import EngineLimits, InvalidTask
 from tools.registry import ToolRegistry
@@ -39,7 +39,7 @@ class AdaptiveTest(unittest.IsolatedAsyncioTestCase):
                                    transport=httpx.MockTransport(handler) if handler else None)
         return AdaptiveRun(self.registry, gateway, self.tools, self.limits)
 
-    async def run_plan(self, adapter, goal, mode, history=(), budget=None):
+    async def run_plan(self, adapter, goal, mode, history=(), budget=None, on_delta=None):
         budget = budget or RunBudget()
         plan = await adapter.prepare(goal, list(history), mode, budget, self.emit)
         done = {}
@@ -47,9 +47,60 @@ class AdaptiveTest(unittest.IsolatedAsyncioTestCase):
             done[step.id] = await adapter.execute_step(
                 step, plan=plan, goal=goal, context=list(history),
                 prior={key: done[key] for key in step.dependencies}, budget=budget,
-                project="phase1", run_id="abcdef", emit=self.emit,
+                project="phase1", run_id="abcdef", emit=self.emit, on_delta=on_delta,
             )
         return plan, done
+
+    async def test_reviewed_answers_never_publish_unchecked_fragments(self):
+        payloads = []
+
+        def handler(request):
+            payloads.append(json.loads(request.content))
+            return response("4")
+
+        async def unexpected(fragment):
+            self.fail("A reviewed candidate reached the public answer stream")
+
+        _, result = await self.run_plan(self.runtime(handler), "Calculate 2 + 2", "direct", on_delta=unexpected)
+        self.assertEqual(result["answer"]["answer"], "4")
+        self.assertTrue(payloads)
+        self.assertTrue(all(payload["stream"] is False for payload in payloads))
+
+    async def test_direct_rewrites_length_limited_answer(self):
+        requests = []
+
+        def handler(req):
+            requests.append(json.loads(req.content))
+            if len(requests) == 1:
+                return httpx.Response(200, json={"choices": [{"finish_reason": "length",
+                                      "message": {"content": "אפשרויות התאמה מוג"}}]})
+            self.assertIn("Cover every requested part", requests[-1]["messages"][0]["content"])
+            return response("מק מתאים לפיתוח ליישומי אפל. מחשבי וינדוס מציעים מבחר רחב למשחקים.")
+
+        _, done = await self.run_plan(self.runtime(handler), "השווה מק למחשב וינדוס", "direct")
+        self.assertIn("משחקים.", done["answer"]["answer"])
+        self.assertEqual(len(requests), 2)
+
+    async def test_direct_rejects_repeated_truncation(self):
+        def handler(req):
+            return httpx.Response(200, json={"choices": [{"finish_reason": "length",
+                                  "message": {"content": "אפשרויות התאמה מוג"}}]})
+
+        with self.assertRaises(TruncatedAnswer):
+            await self.run_plan(self.runtime(handler), "השווה מק למחשב וינדוס", "direct")
+
+    async def test_hebrew_answer_repairs_mixed_word_and_preserves_literals(self):
+        fixed = "השערת קולץ (Collatz), 3n+1, ב־Python, `שםVar`"
+        answers = iter(["משוערת קולץatz", fixed])
+
+        def handler(req):
+            messages = json.loads(req.content)["messages"]
+            if "previous_candidate" in messages[-1]["content"]:
+                self.assertIn('"mixed_script_words":["קולץatz"]', messages[-1]["content"])
+            return response(next(answers))
+
+        _, done = await self.run_plan(self.runtime(handler), "הסבר את ההשערה", "direct")
+        self.assertEqual(done["answer"]["answer"], fixed)
 
     async def test_direct_carries_history_and_repairs_checkable_arithmetic(self):
         requests = []
@@ -153,6 +204,57 @@ class AdaptiveTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan.mode, "direct")
         self.assertIn("capacity", plan.rationale)
         self.assertTrue(done["answer"]["simulated"])
+
+    async def test_auto_matches_short_analysis_requests_to_a_single_analyst(self):
+        for goal in ("Analyze the dataset and identify outliers.", "נתח את הנתונים וזהה ערכים חריגים.",
+                     "אני רוצה שתנתח את הנתונים.", "Could you please analyze the dataset?"):
+            with self.subTest(goal=goal):
+                budget = RunBudget()
+                plan = await self.runtime().prepare(goal, [], "auto", budget, self.emit)
+                self.assertEqual(budget.calls, 0)
+                self.assertEqual(plan.mode, "specialist")
+                self.assertEqual([node.agent for node in plan.nodes], ["data_analyst"])
+                self.assertEqual(plan.nodes[0].capabilities, ())
+
+    async def test_auto_splits_parallel_work_between_independent_specialists(self):
+        for goal in ("In parallel, review the code and analyze the dataset.",
+                     "במקביל, סקור את הקוד ונתח את הנתונים.", "Review the code and analyze the dataset.",
+                     "Tasks:\n- Review the code\n- Analyze the dataset"):
+            with self.subTest(goal=goal):
+                budget = RunBudget()
+                plan = await self.runtime().prepare(goal, [], "auto", budget, self.emit)
+                self.assertEqual(budget.calls, 0)
+                self.assertEqual(plan.mode, "multi_agent")
+                workers = plan.nodes[:-1]
+                self.assertEqual({step.agent for step in workers}, {"software_engineer", "data_analyst"})
+                self.assertTrue(all(step.dependencies == () for step in workers))
+                self.assertEqual(plan.nodes[-1].dependencies, tuple(step.id for step in workers))
+
+    async def test_auto_preserves_steps_that_consume_previous_work(self):
+        for goal in ("Design the software and test it.", "Tasks:\n- Review the code\n- Then test the fix"):
+            with self.subTest(goal=goal):
+                plan = await self.runtime().prepare(goal, [], "auto", RunBudget(), self.emit)
+                first, second, summary = plan.nodes
+                self.assertEqual(plan.mode, "workflow")
+                self.assertEqual((first.agent, second.agent), ("software_engineer", "quality_assurance"))
+                self.assertEqual(second.dependencies, (first.id,))
+                self.assertEqual(summary.dependencies, (first.id, second.id))
+
+    async def test_auto_keeps_questions_and_list_transformations_on_the_direct_path(self):
+        for goal in ("What is a dataset?", "מה זה קוד?", "Sort this list alphabetically:\n- pear\n- apple\n- mango",
+                     "Summarize this quotation: review the code, then test the fix.", "Review the latest chapter."):
+            with self.subTest(goal=goal):
+                budget = RunBudget()
+                plan = await self.runtime().prepare(goal, [], "auto", budget, self.emit)
+                self.assertEqual(plan.mode, "direct")
+                self.assertEqual(budget.calls, 0)
+
+    async def test_previous_request_cannot_authorize_tools_or_delegate_the_next_question(self):
+        history = [{"role": "user", "content": "Read the project notes, then review the code."},
+                   {"role": "assistant", "content": "The project uses a small cache."}]
+        plan = await self.runtime().prepare("תן דוגמה", history, "auto", RunBudget(), self.emit)
+        self.assertEqual(plan.mode, "direct")
+        self.assertEqual(plan.nodes[0].capabilities, ())
 
     def test_arithmetic_check_matches_only_narrow_literal_shape(self):
         self.assertEqual(str(arithmetic_result("חשב 1 ÷ 3?")), "1/3")

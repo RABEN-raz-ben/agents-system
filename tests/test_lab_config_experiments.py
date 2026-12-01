@@ -118,7 +118,8 @@ class ConfigExperiments(unittest.TestCase):
                     plan = await runtime.prepare(goal, [], mode, RunBudget(), lambda *args: None, **kwargs)
                     return plan.mode if family == "workflow" else plan.nodes[0].agent
                 before = await prepare()
+                incumbent = await prepare(planning_config=DEFAULT_CONFIG)
                 after = await prepare(planning_config=candidate)
-                self.assertNotEqual(after, before)
+                self.assertNotEqual(after, incumbent)
                 self.assertEqual(await prepare(), before)
         asyncio.run(exercise())

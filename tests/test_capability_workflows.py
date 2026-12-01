@@ -13,10 +13,53 @@ from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from memory.store import (SCHEMA, CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, INTEGRATION_SCHEMA,
-                          KNOWLEDGE_SCHEMA, AUTOMATION_SCHEMA, Store, check_schema)
+                          KNOWLEDGE_SCHEMA, AUTOMATION_SCHEMA, SCHEMA_VERSION, STRENGTH_COLUMN, Store, check_schema)
 
 
 class CapabilityMigrationTests(unittest.TestCase):
+    def test_v8_run_keeps_legacy_policy_and_new_run_strength_survives_backup(self):
+        with TemporaryDirectory() as root:
+            path = Path(root) / "state.sqlite"
+            with closing(Store(path)) as initial:
+                history = initial.conversations
+                chat = history.create_conversation("default", "Existing", actor="operator")["id"]
+                old = history.create_run("default", chat, "Existing task", "auto", 1600, actor="operator")
+                history.finish(old["id"], "cancelled")
+            with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE conversation_runs DROP COLUMN strength")
+                previous.execute("PRAGMA user_version=8")
+                self.assertEqual(check_schema(previous), 8)
+            snapshot = Path(root) / "snapshot.sqlite"
+            with closing(Store(path)) as current:
+                self.assertIsNone(current.conversations.run("default", chat, old["id"])["strength"])
+                new = current.conversations.create_run("default", chat, "Next task", "auto", 1600,
+                                                       actor="operator", strength="weak")
+                current.backup(snapshot)
+            with closing(Store(snapshot, allow_schema_upgrade=False)) as restored:
+                self.assertEqual(restored.conversations.run("default", chat, new["id"])["strength"], "weak")
+
+    def test_v9_migrates_saved_strength_and_accepts_both_new_levels(self):
+        with TemporaryDirectory() as root:
+            path = Path(root) / "state.sqlite"
+            with closing(Store(path)) as before:
+                chat = before.conversations.create_conversation("default", "History", actor="operator")["id"]
+                old = before.conversations.create_run("default", chat, "Earlier", "auto", 1600, actor="operator")
+                before.conversations.finish(old["id"], "cancelled")
+            with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE conversation_runs DROP COLUMN strength")
+                previous.execute(STRENGTH_COLUMN)
+                previous.execute("UPDATE conversation_runs SET strength='strong' WHERE id=?", (old["id"],))
+                previous.execute("PRAGMA user_version=9")
+                self.assertEqual(check_schema(previous), 9)
+            with closing(Store(path)) as current:
+                history = current.conversations
+                self.assertEqual(history.run("default", chat, old["id"])["strength"], "strong")
+                for strength in ("instant", "deep"):
+                    run = history.create_run("default", chat, "Next", "auto", 1600, actor="operator", strength=strength)
+                    history.finish(run["id"], "cancelled")
+                    self.assertEqual(history.run("default", chat, run["id"])["strength"], strength)
+                self.assertEqual(current._db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_v6_snapshot_upgrades_and_reopens_prior_project_data(self):
         with TemporaryDirectory() as d:
             path = Path(d) / "state.sqlite"
@@ -30,11 +73,11 @@ class CapabilityMigrationTests(unittest.TestCase):
                 Store(path, allow_schema_upgrade=False)
             snapshot = Path(d) / "staged.sqlite"
             with closing(Store(path)) as current:
-                self.assertEqual(check_schema(current._db), 7)
+                self.assertEqual(check_schema(current._db), SCHEMA_VERSION)
                 self.assertEqual(current.conversations.project("legacy")["title"], "Durable project")
                 current.backup(snapshot)
             with closing(Store(snapshot, allow_schema_upgrade=False)) as restored:
-                self.assertEqual(check_schema(restored._db), 7)
+                self.assertEqual(check_schema(restored._db), SCHEMA_VERSION)
                 self.assertEqual(restored.conversations.project("legacy")["title"], "Durable project")
                 for table in ("reviewed_skills", "skill_run_receipts", "integration_action_keys"):
                     self.assertEqual(restored._db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)
@@ -130,6 +173,10 @@ class CapabilityWorkflowTests(unittest.TestCase):
         self.assertEqual(row["usage"]["calls"],0)
         receipt = result["skill"]["receipt_id"]
         self.assertEqual(self.call("GET","/skills/receipts")["items"][0]["receipt_id"],receipt)
+        auto = self.call("POST",chat+"/messages",{"prompt":"סיכום פרויקט","strength":"weak"},role="OPERATOR",status=202)
+        self.assertEqual(self.finished(chat+"/runs/"+auto["id"])["strategy"], "skill")
+        question = self.call("POST",chat+"/messages",{"prompt":"What is a project brief?"},role="OPERATOR",status=202)
+        self.assertNotEqual(self.finished(chat+"/runs/"+question["id"]).get("strategy"), "skill")
         self.call("POST",chat+"/messages",dict(goal,prompt="astronomy"),status=422)
         self.call("POST",skill+"/disable",{"version":1,"expected_generation":state["generation"]})
         self.call("POST","/skills/derive",{"slug":"old-task","receipt_id":receipt,"expected_generation":0},status=409)

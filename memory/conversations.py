@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 
+from .conversation_research import expire_review
 from .store import checked_limit, decoded, identifier, now, packed, text_field
 
 ACTIVE = {"queued", "running"}
@@ -160,6 +162,8 @@ class ConversationStore:
             (conversation,)).fetchone()
 
     def _resumable(self, record, latest):
+        if record.get("strategy") == "research":
+            return False
         eligible = (record["id"] == latest and record["dispatches"] < MAX_DISPATCHES
                     and (record["status"] in {"cancelled", "interrupted"}
                          or record["status"] == "failed" and record["error"]["retryable"]))
@@ -167,37 +171,61 @@ class ConversationStore:
             SELECT 1 FROM conversation_run_steps WHERE run_id=? AND checkpoint IS NULL AND attempts>=?
         """, (record["id"], MAX_NODE_ATTEMPTS)).fetchone() is None
 
+    def _partial_answer(self, info):
+        if info["status"] == "completed":
+            return
+        rows = self._db.execute("""
+            SELECT id,kind,detail FROM conversation_run_events WHERE run_id=?
+            AND kind IN ('answer_delta','answer_reset') AND id>=COALESCE((
+                SELECT max(id) FROM conversation_run_events WHERE run_id=? AND kind='answer_reset'
+            ),0) ORDER BY id
+        """, (info["id"], info["id"]))
+        fragments = []
+        for row in rows:
+            info["answer_cursor"] = row["id"]
+            if row["kind"] == "answer_delta":
+                fragments.append(json.loads(row["detail"])["text"])
+        if fragments:
+            info["partial_answer"] = "".join(fragments)
+
     def _run(self, project, conversation, run_id):
         data = decoded(self._run_row(project, conversation, run_id), "plan", "result", "error", "usage")
         data.pop("sequence")
         data["project"] = project
         if self._db.execute("SELECT 1 FROM engineering_conversation_runs WHERE run_id=?", (run_id,)).fetchone():
             data["strategy"] = "engineering"
-        elif data["plan"] and data["plan"].get("strategy") in {"repository", "application", "skill"}:
+        elif data["plan"] and data["plan"].get("strategy") in {"repository", "application", "skill", "research"}:
             data["strategy"] = data["plan"]["strategy"]
         data["resumable"] = self._resumable(data, self._latest(conversation)["id"])
+        self._partial_answer(data)
         data["steps"] = {row["node_id"]: decoded(row, "checkpoint") for row in self._db.execute(
             "SELECT node_id, attempts, checkpoint FROM conversation_run_steps WHERE run_id=?", (run_id,))}
         return data
 
     def run(self, project, conversation, run_id):
+        expire_review(self, project, conversation)
         with self._store._lock:
             return self._run(project, conversation, run_id)
 
     def status(self, project, conversation, run_id):
+        expire_review(self, project, conversation)
         with self._store._lock:
             return self._run_row(project, conversation, run_id, "r.status")["status"]
 
     def conversation(self, project, conversation, *, before=None, limit=100):
+        expire_review(self, project, conversation)
         limit = checked_limit(limit, 100)
         boundary = 2**63 - 1 if before is None else _cursor(before) - 1
         with self._store._lock:
             data = self._conversation(project, conversation)
-            messages = [dict(row) for row in self._db.execute("""
-                SELECT id, role, content, run_id, created_at FROM conversation_messages
+            messages = [decoded(row, "replies") for row in self._db.execute("""
+                SELECT id, role, content, run_id, created_at, replies FROM conversation_messages
                 WHERE conversation=? AND id<=? ORDER BY id DESC LIMIT ?
             """, (conversation, boundary, limit + 1))]
             messages, overflow = messages[:limit], len(messages) > limit
+            for message in messages:
+                if message["replies"] is None:
+                    del message["replies"]
             data["messages"] = list(reversed(messages))
             data["next_cursor"] = messages[-1]["id"] if overflow else None
             ids = tuple(dict.fromkeys(message["run_id"] for message in messages))
@@ -205,19 +233,28 @@ class ConversationStore:
             latest = self._latest(conversation)
             data["runs"] = []
             for row in self._db.execute(f"""
-                SELECT id,status,mode,error,dispatches,created_at,updated_at,
+                SELECT id,status,mode,strength,error,dispatches,created_at,updated_at,
                     json_extract(plan,'$.strategy') AS plan_strategy,
+                    CASE WHEN status='completed' AND json_extract(plan,'$.strategy')='research'
+                         THEN json_extract(result,'$.sources') END AS web_sources,
                     EXISTS(SELECT 1 FROM engineering_conversation_runs WHERE run_id=r.id) AS engineering
                 FROM conversation_runs AS r WHERE conversation=? AND id IN ({placeholders})
                 ORDER BY sequence
             """, (conversation, *ids)):
-                info = decoded(row, "error")
+                info = decoded(row, "error", "web_sources")
+                web_sources = info.pop("web_sources")
+                if web_sources:
+                    info["web_sources"] = [
+                        {"id": source["id"], "url": source["url"], "title": source["title"],
+                         "excerpt": source["excerpt"][:240]}
+                        for source in web_sources[:4]]
                 plan_strategy = info.pop("plan_strategy")
                 if info.pop("engineering"):
                     info["strategy"] = "engineering"
-                elif plan_strategy in {"repository", "application", "skill"}:
+                elif plan_strategy in {"repository", "application", "skill", "research"}:
                     info["strategy"] = plan_strategy
                 info["resumable"] = self._resumable(info, latest["id"])
+                self._partial_answer(info)
                 data["runs"].append(info)
             return data
 
@@ -225,7 +262,7 @@ class ConversationStore:
         """Return a bounded prefix snapshot ordered before the current user turn."""
         with self._store._lock:
             rows = [dict(row) for row in self._db.execute("""
-                SELECT role,content FROM conversation_messages WHERE conversation=?
+                SELECT role,content,replies FROM conversation_messages WHERE conversation=?
                 AND id < (SELECT id FROM conversation_messages WHERE conversation=? AND run_id=? AND role='user')
                 ORDER BY id DESC LIMIT ?
             """, (conversation, conversation, run_id, max_messages))]
@@ -233,7 +270,11 @@ class ConversationStore:
         for row in rows:
             if max_chars <= 0:
                 break
-            excerpt = row["content"][:min(max_chars, 1600)]
+            text = row["content"]
+            if row["replies"]:
+                comments = [item["comment"] for item in json.loads(row["replies"]) if item["comment"].strip()]
+                text = "\n".join(filter(None, [text, *comments]))
+            excerpt = text[:min(max_chars, 1600)]
             selected.append({"role": row["role"], "content": excerpt})
             max_chars -= len(excerpt)
         return list(reversed(selected))
@@ -248,6 +289,7 @@ class ConversationStore:
             self._event(run_id, kind, detail)
 
     def events(self, project, conversation, run_id, *, after=0, limit=100):
+        expire_review(self, project, conversation)
         with self._store._lock:
             self._run_row(project, conversation, run_id, "r.id")
             rows = self._db.execute("""
@@ -262,8 +304,28 @@ class ConversationStore:
             "UPDATE projects SET updated_at=? WHERE id=(SELECT project FROM conversations WHERE id=?)",
             (timestamp, conversation))
 
-    def create_run(self, project, conversation, prompt, mode, max_tokens, *, actor, engineering=False, plan=None):
-        prompt = text_field(prompt, "prompt", 64_000)
+    def create_run(self, project, conversation, prompt, mode, max_tokens, *, actor, engineering=False, plan=None,
+                   replies=None, strength=None):
+        expire_review(self, project, conversation)
+        if not replies or prompt:
+            text_field(prompt, "prompt", 64_000)
+        encoded_replies = None
+        if replies:
+            if not isinstance(replies, list) or len(replies) > 8:
+                raise ValueError("A message can include up to 8 excerpt replies")
+            total = 0
+            for pair in replies:
+                if not isinstance(pair, dict) or set(pair) != {"quote", "comment"}:
+                    raise ValueError("Each reply needs a quote and a comment field")
+                for name, value in pair.items():
+                    if not isinstance(value, str) or len(value) > 4000 or "\x00" in value:
+                        raise ValueError("Invalid excerpt reply text")
+                    if not value.strip() and (name == "quote" or not prompt.strip()):
+                        raise ValueError("Add a comment to each excerpt or write a message")
+                    total += len(value)
+            if total > 16000:
+                raise ValueError("Excerpt replies exceed 16000 characters")
+            encoded_replies = packed(replies, maximum=98_304)
         if mode not in MODES:
             raise ValueError("Unknown execution mode")
         run_id, timestamp = uuid.uuid4().hex, now()
@@ -275,14 +337,14 @@ class ConversationStore:
                 raise ConversationConflict("Finish or cancel the active conversation run before sending another message")
             self._db.execute("""
                 INSERT INTO conversation_runs(id,conversation,mode,status,usage,max_tokens,dispatches,
-                    created_at,updated_at,plan) VALUES(?,?,?,'queued','{}',?,1,?,?,?)
-            """, (run_id, conversation, mode, max_tokens, timestamp, timestamp, packed(plan) if plan else None))
+                    created_at,updated_at,plan,strength) VALUES(?,?,?,'queued','{}',?,1,?,?,?,?)
+            """, (run_id, conversation, mode, max_tokens, timestamp, timestamp, packed(plan) if plan else None, strength))
             if engineering:
                 self._db.execute("INSERT INTO engineering_conversation_runs VALUES(?)", (run_id,))
             self._db.execute("""
-                INSERT INTO conversation_messages(conversation,run_id,role,content,created_at)
-                VALUES(?,?,'user',?,?)
-            """, (conversation, run_id, prompt, timestamp))
+                INSERT INTO conversation_messages(conversation,run_id,role,content,created_at,replies)
+                VALUES(?,?,'user',?,?,?)
+            """, (conversation, run_id, prompt, timestamp, encoded_replies))
             self._touch(conversation, timestamp)
             self._event(run_id, "run.status", {"status": "queued"})
             action = "engineering.submit" if engineering else "conversation.submit"
@@ -292,11 +354,11 @@ class ConversationStore:
             self._store._audit(actor, action, {"project": project, "conversation": conversation, "id": run_id})
             return self._run(project, conversation, run_id)
 
-    def run_prompt(self, conversation, run_id):
+    def run_message(self, conversation, run_id):
         with self._store._lock:
             return decoded(self._db.execute("""
-                SELECT content FROM conversation_messages WHERE conversation=? AND run_id=? AND role='user'
-            """, (conversation, run_id)).fetchone())["content"]
+                SELECT content,replies FROM conversation_messages WHERE conversation=? AND run_id=? AND role='user'
+            """, (conversation, run_id)).fetchone(), "replies")
 
     def resume(self, project, conversation, run_id, *, actor):
         with self._store._write():
@@ -309,6 +371,8 @@ class ConversationStore:
                     updated_at=? WHERE id=?
             """, (timestamp, run_id))
             self._touch(conversation, timestamp)
+            if data.get("partial_answer"):
+                self._event(run_id, "answer_reset", {})
             self._event(run_id, "run.status", {"status": "queued", "resumed": True})
             self._store._audit(actor, "conversation.resume", {"project": project, "conversation": conversation, "id": run_id})
             return self._run(project, conversation, run_id)

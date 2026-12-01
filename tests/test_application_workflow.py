@@ -84,6 +84,34 @@ class ApplicationWorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(detail["revision"], adopted)
             self.assertNotIn("credentials", detail)
 
+    def test_broker_intent_recognizes_action_without_executing_advice_or_quoted_examples(self):
+        from backend.strategy_routing import broker_strategy, continues_project_work
+        for prompt, expected in (("Create a private inventory tracker", "application"),
+                                 ("Build a static website for the workshop", "engineering"),
+                                 ("Fix the import bug in this repository", "repository"),
+                                 ("תקן את הבדיקה במאגר הקוד הזה", "repository"),
+                                 ("Explain how to create a website", None),
+                                 ("Create a website plan", None),
+                                 ("Please summarize: Build a static website", None),
+                                 ("Fix the bug in this repo, but do not edit any files", None)):
+            self.assertEqual(broker_strategy(prompt), expected, prompt)
+        self.assertTrue(continues_project_work("Add an equipment field"))
+        self.assertFalse(continues_project_work("Add 12 and 24"))
+
+    async def test_automatic_managed_request_uses_discovered_strategy_and_keeps_adoption_pending(self):
+        async with self.system([SPEC, SPEC], managed_only=True) as (client, observed, _):
+            chat = CHAT + "/" + (await client.post(CHAT, json={"title": "Inventory"})).json()["id"]
+            job = (await client.post(chat + "/messages", json={"prompt": "בנה לי מערכת ניהול מלאי", "strength": "weak"})).raise_for_status().json()
+            run = await wait_finished(client, chat + "/runs/" + job["id"], timeout=15)
+            self.assertEqual((run["strategy"], run["status"], run["strength"]), ("application", "completed", "weak"))
+            self.assertEqual(len(observed), 1)
+            inspected = (await client.post(API + "/actions", json={"operation":"application.inspect","arguments":{}})).json()
+            self.assertIsNone(inspected["revision"])
+            self.assertEqual(len(inspected["candidates"]), 1)
+            more = (await client.post(chat + "/messages", json={"prompt": "Add an equipment field"})).raise_for_status().json()
+            followup = await wait_finished(client, chat + "/runs/" + more["id"], timeout=15)
+            self.assertEqual((followup["strategy"], followup["status"]), ("application", "completed"))
+
     async def test_failed_generation_never_stages_or_activates_a_candidate(self):
         async with self.system([{}, {}]) as (client, observed, _):
             chat = CHAT + "/" + (await client.post(CHAT, json={"title": "Incomplete design"})).json()["id"]

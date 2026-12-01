@@ -1,4 +1,5 @@
 async page => {
+  const shell = (BROWSER_SHELL)(page);
   page.setDefaultTimeout(12000);
   const button = (name, target=page)=>target.getByRole("button",{name,exact:true});
   const field = (name,target=page)=>target.getByLabel(name,{exact:true});
@@ -10,8 +11,8 @@ async page => {
     {method,headers:{Authorization:"Bearer "+key},...(data?{data}:{})});
   async function signIn(key) {
     await field("Access key").fill(key); await button("Open workbench").click();
-    await field("Project").fill(project); await field("Project").press("Tab");
-    await button("Skills").click();
+    await shell.project(project);
+    await shell.navigate("Skills");
   }
   await page.evaluate(()=>localStorage.setItem("relay-language","en")); await page.reload();
   for(const id of [project,other]){
@@ -60,17 +61,19 @@ async page => {
   await page.locator("summary").filter({hasText:/^Create a draft from a receipt$/}).click();
   await field("New skill ID").fill("equipment-derived");await button("Create derived draft").click();
   await page.locator("dd").filter({hasText:/^equipment-derived$/}).waitFor();
-  await button("Conversations").click();
+  await shell.navigate("Conversations");
+  await shell.conversation("Equipment handoff");
   await page.getByRole("heading",{name:"Equipment handoff",exact:true}).waitFor();
-  await page.getByRole("combobox",{name:/^Execution mode/}).selectOption("skill");
+  await shell.mode("skill");
   await field("Message Relay").fill("equipment room brief");await button("Send message").click();
   await page.locator(".run-status .badge").filter({hasText:"completed"}).waitFor();
+  await shell.plan();
   const routed = pane("Skill execution");
   await routed.waitFor();ensure((await routed.innerText()).includes(slug),"Conversation failed to identify the selected skill");
-  await button("Sign out").click();await signIn(FIXTURE_OPERATOR_KEY);
+  await shell.account("Sign out");await signIn(FIXTURE_OPERATOR_KEY);
   await button(title+" v2",pane("Skill catalog")).click();await page.getByRole("combobox",{name:/^Inspect version/}).selectOption("1");
   await button("Run skill").waitFor();ensure(!(await button("New skill").count()),"Operator saw administrator controls");
-  await button("עברית").click();await page.setViewportSize({width:390,height:844});
+  await shell.account("עברית");await page.setViewportSize({width:390,height:844});
   await page.getByRole("heading",{name:"קטלוג מיומנויות"}).waitFor();
   ensure(await page.evaluate(()=>document.documentElement.dir==="rtl" && document.documentElement.scrollWidth<=innerWidth),
     "The Hebrew skills catalog overflows on mobile");

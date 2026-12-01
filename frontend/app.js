@@ -1,4 +1,7 @@
+import { strengthPicker } from "./strength.js";
+import { toolOptions } from "./tool-panels.js";
 import { el, field, panel, actions, button, facts } from "./dom.js";
+import { brand, createShell, resetNavigation } from "./shell.js";
 import { executionTree } from "./activity.js";
 import { recipesPage } from "./recipes.js";
 import { knowledgePage, operationsPage } from "./resources.js";
@@ -25,6 +28,7 @@ let token = "",
 const conversationState = new Map();
 const goalDrafts = new Map();
 let sectionTarget;
+let lastChatProject = null;
 const main = document.querySelector("#app");
 export const t = (en, he) => (language === "he" ? he : en);
 const pages = () => ({
@@ -33,13 +37,13 @@ const pages = () => ({
   }),
   ...(session.role !== "viewer" && (session.features?.engineering || session.features?.application) && { tools: t("Project tools", "כלי הפרויקט") }),
   tasks: t("Task desk", "שולחן המשימות"),
-  ...(session.features?.conversations && {
+  ...(session.features?.conversations && session.role !== "viewer" && {
     conversations: t("Conversations", "שיחות"),
   }),
   agents: t("Agents", "סוכנים"),
   ...(session.features?.skills && { skills:t("Skills","מיומנויות") }),
   knowledge: t("Knowledge", "מאגר הידע"),
-  recipes: t("Automations", "אוטומציות"),
+  recipes: t("Work templates", "תבניות עבודה"),
   ...(session.features?.automations && {
     automations: t("Scheduled workflows", "תהליכים מתוזמנים"),
   }),
@@ -50,21 +54,6 @@ const pages = () => ({
   ...(session.role === "admin" && session.features?.lab_dashboard && { laboratory:t("Laboratory","מעבדה") }),
   operations: t("Operations", "תפעול"),
 });
-const navSymbols = {
-  workspace: "⌂",
-  tools: "⌗",
-  tasks: "▦",
-  conversations: "▱",
-  agents: "◇",
-  skills: "⌘",
-  knowledge: "▤",
-  recipes: "↻",
-  automations: "◷",
-  integrations: "⊞",
-  research: "⌕",
-  laboratory: "◈",
-  operations: "≋",
-};
 export function notify(message) {
   document.querySelector("#notice").textContent = message;
   clearTimeout(noticeTimer);
@@ -116,14 +105,6 @@ function langButton() {
     "lang",
   );
 }
-function brand() {
-  return el(
-    "div",
-    { class: "brand", lang: "en" },
-    el("i", { class: "mark", "aria-hidden": "true" }),
-    "Relay",
-  );
-}
 function logout() {
   token = "";
   session = null;
@@ -132,17 +113,25 @@ function logout() {
   conversationState.clear();
   goalDrafts.clear();
   sectionTarget = null;
+  lastChatProject = null;
+  resetNavigation();
   project = "default";
   page = "tasks";
   render();
 }
 function login() {
+  const error = el("p", {class:"login-error", id:"login-error", role:"alert", hidden:true});
   const key = el("input", {
     type: "password",
     required: true,
     autocomplete: "off",
     spellcheck: "false",
     id: "access-key",
+    oninput: () => {
+      error.hidden = true;
+      key.removeAttribute("aria-invalid");
+      key.removeAttribute("aria-describedby");
+    },
   });
   const submit = el(
     "button",
@@ -154,72 +143,54 @@ function login() {
     {
       class: "form",
       onsubmit: safe(async () => {
+        if (submit.disabled) return;
         submit.disabled = true;
+        error.hidden = true;
+        submit.textContent = t("Connecting…", "מתבצעת כניסה…");
         token = key.value.trim();
         try {
           const info = await api("session");
           agents = await api("agents");
           session = info;
-          page = session.features?.workspace ? "workspace" : "tasks";
+          page = pages().conversations ? "conversations" : session.features?.workspace ? "workspace" : "tasks";
           key.value = "";
           render();
         } catch (e) {
           token = "";
-          throw e;
+          const denied = e.status === 401 || e.status === 403;
+          error.textContent = denied
+            ? t("Check your access key and try again.", "יש לבדוק את מפתח הגישה ולנסות שוב.")
+            : t("Could not connect to Relay. Check the server connection and try again.", "החיבור ל־Relay נכשל. יש לבדוק את החיבור לשרת ולנסות שוב.");
+          error.hidden = false;
+          key.setAttribute("aria-describedby", error.id);
+          if (denied) {
+            key.setAttribute("aria-invalid", "true");
+            key.focus();
+            key.select();
+          }
         } finally {
           submit.disabled = false;
+          submit.textContent = t("Open workbench", "כניסה לסביבת העבודה");
         }
       }),
     },
     field(t("Access key", "מפתח גישה"), key),
+    error,
     submit,
   );
-  return el(
-    "main",
-    { class: "login" },
-    el(
-      "section",
-      { class: "splash" },
-      brand(),
-      el(
-        "div",
-        {},
-        el(
-          "h1",
-          {},
-          t("Your private AI workbench", "סביבת העבודה הפרטית שלך ל־AI"),
-        ),
-        el(
-          "div",
-          { class: "flow", "aria-hidden": "true" },
-          "Manager",
-          el("i"),
-          "Agents",
-          el("i"),
-          "Memory",
-        ),
-      ),
-    ),
-    el(
-      "section",
-      { class: "entry" },
-      langButton(),
-      el("h2", {}, t("Connect to Relay", "כניסה ל־Relay")),
-      el(
-        "p",
-        { class: "muted" },
-        t(
-          "Use a role key from the .env file on your server.",
-          "מפתח הגישה נמצא בקובץ ‎.env בשרת שלך. ההרשאות נקבעות לפי המפתח.",
-        ),
-      ),
+  return el("main", {class:"login"},
+    el("div", {class:"login-header"}, brand(), langButton()),
+    el("section", {class:"entry"},
+      el("h1", {}, t("Connect to Relay", "כניסה ל־Relay")),
       form,
-    ),
-  );
+      el("details", {class:"login-help"}, el("summary", {}, t("Where can I find my key?", "איפה מוצאים את המפתח?")),
+        el("p", {}, t("Ask the person who manages your Relay server for an access key. If you run the server, use the key for your role from its .env file.",
+          "אפשר לקבל מפתח גישה ממנהל שרת Relay. בהתקנה עצמית, המפתח המתאים להרשאה שלך נמצא בקובץ ‎.env בשרת.")))));
+
 }
 function choose(next, target, goalSeed) {
   if (next === "tasks" && target) selected = target;
-  if (next === "conversations" && target) {
+  if (next === "conversations" && target !== undefined) {
     const saved = conversationState.get(project) || {};
     if (saved.conversationRecord?.id !== target) delete saved.conversationRecord;
     saved.conversation = target;
@@ -228,17 +199,31 @@ function choose(next, target, goalSeed) {
   }
   page = next;
   sectionTarget = (next === "operations" || next === "tools") ? target : null;
+  if (next === "conversations") resetNavigation();
   render();
-  document.getElementById("workspace-content")?.focus({ preventScroll: true });
+  focusDestination();
+}
+function focusDestination() {
+  const destination = main.querySelector(".content > h1") || main.querySelector(".content");
+  destination?.focus({preventScroll: true});
+}
+function returnToChat() {
+  if (lastChatProject && lastChatProject !== project) {
+    project = lastChatProject;
+    selected = null;
+  }
+  choose("conversations");
 }
 function chooseProject(next) {
   if (next === project) return;
   project = next;
   selected = null;
   render();
-  document.getElementById("workspace-content")?.focus({ preventScroll: true });
+  focusDestination();
 }
+let disposeShell;
 function render() {
+  disposeShell?.();
   disposePage?.();
   disposePage = null;
   clearTimeout(timer);
@@ -250,73 +235,16 @@ function render() {
     return;
   }
   const titles = pages(),
-    view = el("main", { class: "content", id: "workspace-content", tabindex: -1 });
-  const workspace = el("input", {
-    value: project,
-    required: true,
-    pattern: "[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,47}",
-    dir: "ltr",
-    "aria-label": t("Project", "פרויקט"),
+    view = el("main", { class: "content", id: "workspace-content", tabindex:"-1", "aria-label":titles[page] });
+  const {shell, rail, titleSlot, historyRail, closeDrawer, openSidebar, dispose} = createShell({
+    t, titles, page, project, role:session.role, choose, chooseProject, languageButton:langButton, logout, view,
+    recents:conversationState.get(project)?.recents ?? [],
+    returnToChat,
+    loadProjectChoices: titles.conversations ? (signal) => api("projects", "GET", undefined, signal) : null,
   });
-  const changeProject = () => {
-    if (workspace.reportValidity()) chooseProject(workspace.value);
-  };
-  workspace.addEventListener("change", changeProject);
-  const nav = el(
-    "nav",
-    { class: "nav", "aria-label": t("Sections", "אזורים") },
-    Object.entries(titles).map(([k, v]) =>
-      el(
-        "button",
-        {
-          type: "button",
-          "aria-current": k === page ? "page" : null,
-          onclick: () => choose(k),
-        },
-        el(
-          "span",
-          { class: "nav-symbol", "aria-hidden": "true" },
-          navSymbols[k],
-        ),
-        v,
-      ),
-    ),
-  );
-  main.replaceChildren(
-    el("a", { class: "skip-link", href: "#workspace-content" }, t("Skip to content", "דילוג לתוכן")),
-    el(
-      "div",
-      { class: "shell" },
-      el(
-        "aside",
-        {},
-        brand(),
-        nav,
-        el(
-          "div",
-          { class: "rail-foot" },
-          el(
-            "span",
-            { class: "role" },
-            t("Access", "הרשאה") + " · " + session.role,
-          ),
-          button(t("Sign out", "יציאה"), logout),
-        ),
-      ),
-      el(
-        "div",
-        { class: "stage" },
-        el(
-          "header",
-          { class: "top" },
-          el("label", { class: "project" }, t("Project", "פרויקט"), workspace),
-          langButton(),
-        ),
-        view,
-      ),
-    ),
-  );
-  view.append(el("h1", { class: "title" }, titles[page]));
+  disposeShell = dispose;
+  main.replaceChildren(el("a", { class: "skip-link", href: "#workspace-content" }, t("Skip to content", "דילוג לתוכן")), shell);
+  if (page !== "conversations") view.append(el("h1", {class:"title", tabindex:"-1"}, titles[page]));
   const state = { session, agents, project, redraw: render, sectionTarget };
   const openConversations = titles.conversations ? () => choose("conversations") : null;
   if (page === "workspace") {
@@ -326,32 +254,15 @@ function render() {
   if (page === "tools") disposePage = projectTools(view, state);
   if (page === "tasks") taskPage(view);
   if (page === "conversations") {
+    lastChatProject = project;
     if (!conversationState.has(project)) conversationState.set(project, {});
     disposePage = conversationsPage(view, {
       ...state,
-      chooseProject,
+      chooseProject, rail, titleSlot, historyRail, closeDrawer, openSidebar, isSessionCurrent: () => session === state.session,
       saved: conversationState.get(project),
     });
   }
-  if (page === "agents")
-    view.append(
-      el(
-        "div",
-        { class: "cards" },
-        agents.map((a) =>
-          panel(
-            a.label,
-            el("p", { dir: "auto" }, a.role),
-            facts([
-              [t("Model route", "נתיב מודל"), a.model],
-              [t("Tools", "כלים"), a.tools.join(", ") || "—"],
-              [t("Delegates", "האצלה"), a.delegates.join(", ") || "—"],
-              [t("Output limit", "מגבלת פלט"), a.limits.max_output_tokens],
-            ]),
-          ),
-        ),
-      ),
-    );
+  if (page === "agents") agentsPage(view);
   if (page === "laboratory") disposePage = laboratoryPage(view);
   if (page === "skills") disposePage = skillsPage(view,state);
   if (page === "knowledge") disposePage = knowledgePage(view, state);
@@ -363,6 +274,26 @@ function render() {
   if (page === "integrations") disposePage = integrationsPage(view, { ...state, openConversations });
   if (page === "research") disposePage = researchPage(view, { ...state, openConversations });
   if (page === "operations") safe(() => operationsPage(view, state))();
+}
+function agentsPage(view) {
+  const list = el("div", {class:"agent-catalog"});
+  const search = el("input", {type:"search", placeholder:t("Search agents","חיפוש סוכנים"),
+    "aria-label":t("Search agents","חיפוש סוכנים"), oninput:draw});
+  function draw() {
+    const query = search.value.trim().toLocaleLowerCase();
+    const matches = agents.filter(agent => [agent.label, agent.id, agent.role].join(" ").toLocaleLowerCase().includes(query));
+    list.replaceChildren(...matches.map(agent => el("details", {class:"agent-entry"},
+      el("summary", {}, el("strong", {dir:"auto"}, agent.label), el("span", {dir:"auto"}, agent.role)),
+      facts([
+        [t("Model route","נתיב מודל"),agent.model],
+        [t("Tools","כלים"),agent.tools.join(", ") || "—"],
+        [t("Delegates","האצלה"),agent.delegates.join(", ") || "—"],
+        [t("Output limit","מגבלת פלט"),agent.limits.max_output_tokens],
+      ]))));
+    if (!matches.length) list.append(el("p", {class:"muted"}, t("No matching agents.","לא נמצאו סוכנים מתאימים.")));
+  }
+  draw();
+  view.append(el("section", {class:"panel agent-directory"}, search, list));
 }
 export const stateName = (s) =>
   language === "en"
@@ -376,6 +307,16 @@ export const stateName = (s) =>
         failed: "נכשלה",
       }[s] || s;
 export const badge = (s) => el("span", { class: "badge " + s }, stateName(s));
+function taskStrength() {
+  const policy = session.execution_strength;
+  if (!policy) return null;
+  const limit = Math.min(session.limits.max_workers, session.limits.max_nodes - 1);
+  const select = strengthPicker(t, policy, {}, limit);
+  const saved = localStorage.getItem("relay-task-strength");
+  if (Object.hasOwn(policy.caps, saved)) select.value = saved;
+  select.addEventListener("change", () => localStorage.setItem("relay-task-strength", select.value));
+  return select;
+}
 function taskPage(view) {
   const historyBase = "projects/" + encodeURIComponent(project) + "/history";
   const cursors = [null];
@@ -406,19 +347,12 @@ function taskPage(view) {
       { class: "primary", type: "submit" },
       t("Run task", "הפעלת משימה"),
     );
-    const worker = el(
-      "select",
-      { "aria-label": t("Worker assignment", "בחירת סוכן") },
-      el("option", { value: "" }, t("Automatic assignment", "בחירה אוטומטית")),
-      agents
-        .filter((a) => a.id !== "manager")
-        .map((a) => el("option", { value: a.id }, a.label)),
-    );
+    const strength = taskStrength();
     left.append(
       el(
         "section",
         { class: "panel hero" },
-        el("h2", {}, t("Message the manager", "הודעה לסוכן המנהל")),
+        el("h2", {}, t("New task", "משימה חדשה")),
         el(
           "form",
           {
@@ -429,11 +363,12 @@ function taskPage(view) {
                 const job = await api("tasks", "POST", {
                   project,
                   prompt: prompt.value,
-                  ...(worker.value ? { workers: [worker.value] } : {}),
+                  ...(strength ? {strength:strength.value} : {}),
                 });
                 if (currentGeneration !== generation) return;
                 cursors.splice(1);
                 selected = job.id;
+                layout.classList.add("show-task");
                 prompt.value = "";
                 await refresh();
               } finally {
@@ -442,12 +377,21 @@ function taskPage(view) {
             }),
           },
           prompt,
-          el("div", { class: "row" }, worker, submit),
+          strength && toolOptions(t("Task options", "אפשרויות משימה"),
+            field(t("Execution strength", "עוצמת ביצוע"), strength)),
+          actions(submit),
         ),
       ),
     );
   }
-  left.append(detail);
+  const layout = el("div", {class:"cols task-layout"}, right, left);
+  const back = button(t("Back to tasks","חזרה למשימות"), () => {
+    layout.classList.remove("show-task");
+    history.querySelector('[aria-pressed="true"]')?.focus();
+  }, "back-to-tasks");
+  detail.className = "task-detail";
+  left.append(back, detail);
+  if (selected) layout.classList.add("show-task");
   const provider = session.models.provider;
   right.append(
     panel(
@@ -469,7 +413,7 @@ function taskPage(view) {
         : null,
     ),
   );
-  view.append(el("div", { class: "cols" }, left, right));
+  view.append(layout);
   let ticket = 0,
     displayedTerminalId = null;
   async function refresh() {
@@ -495,6 +439,7 @@ function taskPage(view) {
             "aria-pressed": j.id === selected,
             onclick: safe(async () => {
               selected = j.id;
+              layout.classList.add("show-task");
               await refresh();
             }),
           },
@@ -543,7 +488,9 @@ function taskPage(view) {
         el(
           "p",
           { class: "muted" },
-          t("No tasks in this project yet.", "עדיין אין משימות בפרויקט הזה."),
+          session.role === "viewer"
+            ? t("No tasks in this project yet.", "עדיין אין משימות בפרויקט הזה.")
+            : t("Describe your first task in the new task form.", "אפשר להתחיל בתיאור העבודה בשדה המשימה החדשה."),
         ),
       );
     if (selected && selected !== displayedTerminalId) {
@@ -632,6 +579,7 @@ function taskPage(view) {
           maxlength: 1800,
           dir: "auto",
         });
+        const followupStrength = taskStrength();
         const sendFollowup = el(
           "button",
           {},
@@ -648,7 +596,7 @@ function taskPage(view) {
                   const created = await api(
                     "tasks/" + j.id + "/followup",
                     "POST",
-                    { prompt: msg.value },
+                    { prompt: msg.value, ...(followupStrength ? {strength:followupStrength.value} : {}) },
                   );
                   if (currentGeneration !== generation) return;
                   cursors.splice(1);
@@ -660,7 +608,7 @@ function taskPage(view) {
               }),
             },
             field(t("Follow up on this result", "שאלת המשך על התוצאה"), msg),
-            sendFollowup,
+            el("div", { class: "row" }, followupStrength, sendFollowup),
           ),
         );
       }
