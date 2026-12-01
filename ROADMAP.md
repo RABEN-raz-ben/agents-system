@@ -1,5 +1,7 @@
 # Implementation roadmap
 
+The open public-research quality gate pairs an installed local model with public sources reachable by Relay’s pinned HTTPS transport. Qualification requires 16/20 development questions and 5/6 transfer questions under the frozen evidence rubric. [Research checkpoint](docs/RESEARCH_CHECKPOINT.md)
+
 ## Exit gate for autonomous coding
 
 Qualify one bounded repository repair with a pinned local model, an enforcing OCI broker and owner-held tests. Capture the initial failure, model-authored diff, independent pass and exact adoption decision. The evidence collector now requires complete manager summaries and internally consistent accounting. [Six maturity gates and ten ranked investments](docs/audits/2026-12-01-model-evidence/STRATEGY.md)

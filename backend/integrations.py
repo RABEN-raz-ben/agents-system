@@ -50,7 +50,7 @@ class Action(Input):
 
 class Research(Input):
     integration: ID
-    query: Annotated[str, Field(min_length=5, max_length=500)]
+    query: Annotated[str, Field(min_length=5, max_length=1200)]
     sources: list[Annotated[str, Field(max_length=512)]] = Field(default_factory=list, max_length=4)
     limit: Annotated[int, Field(strict=True, ge=1, le=4)] = 3
 

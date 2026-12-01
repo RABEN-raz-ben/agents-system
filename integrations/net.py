@@ -9,7 +9,7 @@ import logging
 import re
 import socket
 import ssl
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import certifi
 import httpcore
@@ -79,6 +79,39 @@ def host_of(url: str) -> str:
             raise NetworkDenied("Only canonical public HTTPS URLs are supported")
     except ValueError:
         raise NetworkDenied("Only canonical public HTTPS URLs are supported") from None
+    return host
+
+
+_PRIVATE_PARAMETER = re.compile(r"auth|token|secret|passw(?:or)?d|signature|credential|session|"
+                               r"(?:^|[-_])(?:key|sig|code|sid|email|phone|mobile)(?:$|[-_])|apikey", re.I)
+_EMAIL_ADDRESS = re.compile(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", re.I)
+_KEY_VALUE = re.compile(r"(?:^|[^\w])(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{12,}|"
+                        r"github_pat_[A-Za-z0-9_]{12,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)")
+_OPAQUE_PARAMETER = re.compile(r"[a-fA-F0-9]{32,}|[A-Za-z0-9_+/=-]{48,}")
+
+
+def public_resource_host(url):
+    """Validate a document URL before forwarding it to a public source or storing a citation."""
+    host = host_of(url)
+    parts = urlsplit(url)
+    path, query = parts.path, parts.query
+    # Inspect escaped parameter names/values as well as literal text. Keep the
+    # approved wire URL intact. Treat deeply nested encoding as ambiguous.
+    for _ in range(3):
+        decoded = unquote(path), unquote(query)
+        if decoded == (path, query):
+            break
+        path, query = decoded
+    if (unquote(path) != path or unquote(query) != query or not (path + query or "/").isprintable()
+            or _EMAIL_ADDRESS.search(path + " " + query) or _KEY_VALUE.search(path + " " + query)):
+        raise NetworkDenied("Source URLs must not carry private data")
+    try:
+        parameters = parse_qsl(query.replace(";", "&"), keep_blank_values=True, max_num_fields=32)
+    except ValueError:
+        raise NetworkDenied("Source URL parameters exceed the reviewed limits") from None
+    if any(_PRIVATE_PARAMETER.search(name) or _OPAQUE_PARAMETER.search(value)
+           for name, value in parameters):
+        raise NetworkDenied("Source URLs must not carry private data")
     return host
 
 
@@ -193,14 +226,27 @@ class PublicHTTP:
     @staticmethod
     async def _collect(response, method, url, max_bytes):
         headers = {}
+        cacheable = True
+        policy_headers = {"age", "cache-control", "date", "expires", "vary", "pragma"}
         for name, value in response.headers:
             name = name.decode("ascii").lower()
+            if name == "set-cookie":
+                cacheable = False
+            if name in policy_headers:
+                # Duplicate or oversized policy headers disable storage; a readable page
+                # can still be used for this request. Never retain a cookie or its value.
+                if name in headers or len(value) > 1024:
+                    cacheable = False
+                else:
+                    headers[name] = value.decode("latin-1")
             if name == "content-encoding" and value.strip().lower() != b"identity":
                 raise NetworkUnavailable("Encoded HTTP responses are outside the reviewed budget")
             if name in _RESPONSE_HEADERS:
                 if name in headers or len(value) > 4096:
                     raise NetworkUnavailable("The HTTP response contained an ambiguous header")
                 headers[name] = value.decode("latin-1")
+        if not cacheable:
+            headers["cache-control"] = "no-store"
         length = headers.get("content-length")
         if method != "HEAD" and length is not None and (not length.isdecimal() or int(length) > max_bytes):
             raise NetworkUnavailable("The HTTP response exceeded the approved byte budget")

@@ -46,7 +46,11 @@ def validate_extraction(value):
         if (type(item) is not dict or set(item) != {"label", "text"}
                 or type(item["label"]) is not str or not 1 <= len(item["label"]) <= MAX_LABEL
                 or _FRAME_SAFE.search(item["label"])
-                or type(item["text"]) is not str or not item["text"].strip() or "\x00" in item["text"]):
+                or type(item["text"]) is not str):
+            raise ExecutionError("invalid_document", "Document extraction returned invalid evidence")
+        if len(item["text"]) > MAX_SECTION_BYTES:
+            raise ExecutionError("limit", "Document extraction exceeds its text limit")
+        if not item["text"].strip() or "\x00" in item["text"]:
             raise ExecutionError("invalid_document", "Document extraction returned invalid evidence")
         try:
             item["label"].encode("utf-8")
@@ -60,7 +64,7 @@ def validate_extraction(value):
 
 
 async def parse_document(filename, payload, broker, project):
-    if not isinstance(filename, str):
+    if not isinstance(filename, str) or len(filename) > 160:
         raise ExecutionError("invalid_document", "Use a supported document filename")
     title = unicodedata.normalize("NFC", filename)
     kind = document_format(title)

@@ -66,7 +66,7 @@ def request_json(value):
         raise IntegrationError("invalid_arguments", "Invalid JSON request body") from None
 
 
-async def http_request(transport, capability, method, url, *, headers=None, body=None):
+async def http_request(transport, capability, method, url, *, headers=None, body=None, status_errors=None):
     client = transport if transport is not None else PublicHTTP()
     try:
         response = await client.request(
@@ -77,6 +77,8 @@ async def http_request(transport, capability, method, url, *, headers=None, body
         raise IntegrationError("destination_denied", "The request was outside public egress policy") from None
     except NetworkUnavailable:
         raise IntegrationError("provider_unavailable", "The approved provider could not complete the request") from None
+    if status_errors and response.status in status_errors:
+        raise IntegrationError(*status_errors[response.status])
     if not 200 <= response.status < 300:
         # Never put a provider body, secret header or URL into the exception.
         if 300 <= response.status < 400:

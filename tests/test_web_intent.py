@@ -5,10 +5,34 @@ from unittest.mock import AsyncMock, Mock
 from backend.chat_research import select_research_query
 from orchestration.capacity import JobCapacity
 
-from orchestration.web_intent import needs_web_research, public_source_urls
+from orchestration.web_intent import needs_web_research, public_search_text, public_source_urls
 
 
 class ChatWebIntentTests(unittest.TestCase):
+    def test_long_question_and_dated_constraints_keep_a_public_route(self):
+        query = ("Which Atlas night trains can a passenger book as of 2031-06-10 in Northport? "
+                 "Include only seats sold individually with a refundable ticket. "
+                 "Compare the date of the published operating timetable with the disruption notice, "
+                 "specify whether the quoted fare includes the reservation, identify the class of travel, "
+                 "and distinguish a scheduled train from a departure that can be booked for July.")
+        self.assertGreater(len(query), 360)
+        self.assertTrue(needs_web_research(query))
+        compact = public_search_text(query)
+        self.assertLessEqual(len(compact), 360)
+        for term in ("Atlas", "2031-06-10", "July"):
+            self.assertIn(term, compact.split())
+        self.assertEqual(public_search_text("Is the Northern Line running today?"), "Is the Northern Line running today?")
+        self.assertTrue(needs_web_research("נכון ל־2031-06-10, מה תעריף הנסיעה במעבורת לנמל ובאיזה תאריך נכנס לתוקף?"))
+        self.assertTrue(needs_web_research("נכון למועד 2031-06-10T12:00:00Z, ברר מה תנאי הסף לגמלת סיעוד."))
+        self.assertFalse(needs_web_research("As of April 2031, write a short story about the next train."))
+        self.assertFalse(needs_web_research("As of 2031-04-06, calculate 7 times 20."))
+        self.assertTrue(needs_web_research("Calculate the bill using the current tariff for the Northport ferry."))
+        self.assertTrue(needs_web_research("What is the published tariff for vehicles on the Northport ferry?"))
+        for suffix in (" Do not browse.", " The account password is hidden.", " See our internal memo.",
+                       "\nPasted code", " " + "a" * 80):
+            with self.subTest(suffix=suffix):
+                self.assertFalse(needs_web_research(query + suffix))
+
     def test_public_questions_and_requests_in_both_languages(self):
         for question in (
             "מהן התוצאות העדכניות של מפקד הציפורים?", "מה הגרסה האחרונה של פייתון?",

@@ -1,5 +1,7 @@
 # Status
 
+The research evaluation now records the submitted chat message, route, observed public reads, answer, supporting excerpts, timing and model usage. The checkpoint distinguishes deterministic behavior from live answer quality. [Research results](docs/RESEARCH_CHECKPOINT.md)
+
 ## Following sources in public research · 2026-12-02
 
 The isolated Linux offline suite passed all 110 unit tests and 578 integration tests. A chat API fixture reached a publication two links beyond the search result, retained its digest and parent URL, and cited the publication in the reopened chat. Chrome verified the Hebrew project permission, mobile citations and retrieval from chat history using fixture egress. Existing standing grants require an explicit change to enable linked reads. [Research setup](docs/INTEGRATIONS.md#web-and-cited-research)

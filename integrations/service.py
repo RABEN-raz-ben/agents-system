@@ -8,13 +8,17 @@ from security.integration_vault import redact, variants
 
 from . import browsing, research, sports, weather
 from .research_destinations import LINKED_SOURCE_SCOPE, fallback_routes, wiki_endpoint
-from .net import NetworkDenied, host_of
+from .net import NetworkDenied, host_of, public_resource_host
 from .providers import ProviderRegistry
+from .public_sources import research_document_reader
+from .research_cache import SourceCache
+from .research_plan import ResearchLimits, refinement, refinement_scope
+from orchestration.web_intent import public_question_private, public_search_text
 from .sdk import Capability, IntegrationError, SDK_VERSION, WriteNotSent, canonical, mutating_action, validate_value
 from .state import IntegrationState
 
 class IntegrationService:
-    def __init__(self, store, vault, gateway, broker, *, transport=None, providers=None):
+    def __init__(self, store, vault, gateway, broker, *, transport=None, providers=None, research_limits=None):
         if transport is None:
             from .net import PublicHTTP
             transport = PublicHTTP()
@@ -23,6 +27,9 @@ class IntegrationService:
         self.broker = broker
         self.transport = transport
         self.providers = ProviderRegistry(providers)
+        self.research_limits = research_limits or ResearchLimits()
+        self.source_cache = SourceCache()
+        self.research_slots = asyncio.Semaphore(self.research_limits.concurrency)
         self.slots = asyncio.Semaphore(2)
         self.chat_searches = set()
 
@@ -35,7 +42,7 @@ class IntegrationService:
             domains = tuple(dict.fromkeys([*sources, *(search.destinations if search else ())]))
             capabilities["research.run"] = Capability(
                 "research.run", "Gather and save a cited research report", research.INPUT, research.OUTPUT,
-                timeout=85, max_bytes=96_000, destinations=domains,
+                timeout=self.research_limits.timeout_seconds, max_bytes=96_000, destinations=domains,
                 description="Send the approved public query to the configured search provider or read supplied URLs, then save a private document.",
             )
             if self.broker is not None:
@@ -90,12 +97,20 @@ class IntegrationService:
                 and profile["revision"] == 1 and not profile["credential_ref"]
                 and profile["config"].get("search_provider") == "duckduckgo")
 
-    @staticmethod
-    def _review_action(provider, capability, arguments, *, builtin=False, expanded=True, follow_links=True):
+    def _review_action(self, provider, capability, arguments, *, builtin=False, expanded=True,
+                       follow_links=True, one_use=True):
         if capability.name == "research.run" and arguments.get("sources"):
             urls = arguments["sources"]
         elif capability.name == "research.run":
-            search_targets = provider.approval_targets("search", {"query": arguments["query"]})
+            question = arguments["query"]
+            if public_question_private(question):
+                raise IntegrationError("private_query", "Use only public research terms intended for the search provider")
+            primary = public_search_text(question)
+            search_targets = provider.approval_targets("search", {"query": primary})
+            if primary != question:
+                search_targets += (f"Primary search: {primary}",)
+            if one_use and self.research_limits.retries and (second := refinement(question)):
+                search_targets += (refinement_scope(second),)
             if provider.discover_sources:
                 place = weather.location(provider, arguments["query"])
                 limit = arguments.get("limit", 3)
@@ -134,7 +149,8 @@ class IntegrationService:
             return capability
         allowed = provider.capabilities["fetch"].destinations
         try:
-            destinations = {host_of(url) for url in urls}
+            validator = public_resource_host if capability.name == "research.run" else host_of
+            destinations = {validator(url) for url in urls}
         except NetworkDenied as error:
             raise IntegrationError("destination_denied", "Use approved public HTTPS destinations") from error
         dynamic = capability.name == "research.run" and provider.discover_sources
@@ -149,7 +165,7 @@ class IntegrationService:
     async def request_chat_research(self, project, integration, arguments, actor, run_id, *, repeated_search=False):
         profile, provider, base, capability = self._configured_action(project, integration, "research.run", arguments)
         automatic = (self.state.automatic_chat_search(project) and self._builtin_chat_web(profile)
-                     and not arguments["sources"] and arguments["limit"] <= 3)
+                     and not arguments["sources"] and arguments["limit"] <= 3 and len(arguments["query"]) <= 360)
         expanded = automatic and self.state.automatic_chat_search(project, expanded=True)
         follow_links = automatic and self.state.automatic_chat_search(project, follow_links=True)
         if automatic and not expanded:
@@ -159,7 +175,7 @@ class IntegrationService:
         if not automatic:
             return self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
         capability = self._review_action(provider, base, arguments, builtin=True, expanded=expanded,
-                                         follow_links=follow_links)
+                                         follow_links=follow_links, one_use=False)
 
         # Reserve capacity before staging. The revision check in request binds this
         # standing permission to the untouched, credential-free built-in profile.
@@ -327,16 +343,21 @@ class IntegrationService:
                 raise IntegrationError("capability_denied", "The capability is no longer registered")
             validate_value(capability.input_schema, item["arguments"])
             private = variants(secret)
-            async with asyncio.timeout(capability.timeout):
+            async with asyncio.timeout(capability.timeout) as deadline:
                 if capability.name == "research.run":
                     def activity(stage, host=None):
                         if host is None or redact(host, private) == host:
                             self.state.research_activity(project, key, stage, host)
 
-                    result, chat_answer = await research.run(
-                        provider, item["arguments"], credential=secret, transport=self.transport,
-                        private=private, gateway=self.gateway, activity=activity, approved_destinations=item["destinations"],
-                    )
+                    provider.document_reader = research_document_reader(self.broker, project)
+                    async with self.research_slots:
+                        result, chat_answer = await research.run(
+                            provider, item["arguments"], credential=secret, transport=self.transport,
+                            private=private, gateway=self.gateway, activity=activity,
+                            approved_destinations=item["destinations"], limits=self.research_limits,
+                            source_cache=self.source_cache, expires_at=deadline.when(),
+                            cache_scope=(project, profile["id"], profile["epoch"], profile["revision"]),
+                        )
                 elif capability.name == "browser.snapshot":
                     result = await browsing.run(provider, item["arguments"], transport=self.transport,
                                                 broker=self.broker, project=project)
@@ -365,6 +386,8 @@ class IntegrationService:
                 detail = redact({"code": error.code, "message": str(error)}, variants(secret))
             else:
                 detail = {"code": "execution_failed", "message": "Approved integration action failed"}
+            if isinstance(error, IntegrationError) and hasattr(error, "research_trace"):
+                detail["trace"] = error.research_trace
             uncertain = issued and not isinstance(error, WriteNotSent)
             if mutation:
                 detail["dispatch"] = "unknown" if uncertain else "not_sent"

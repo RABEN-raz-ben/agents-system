@@ -275,3 +275,51 @@ class ValidationEvidenceTests(unittest.TestCase):
         self.revision.side_effect = [(self.sha, False), (self.sha, True)]
         with patch.object(evidence, "run_gate", return_value=(0, b"Ran 1 test in 0.01s\n\nOK")):
             self.assertEqual(evidence.measure("unit")["reason"], "worktree_changed_during_run")
+
+
+class ResearchEvaluatorTests(unittest.IsolatedAsyncioTestCase):
+    def test_only_id_and_rendered_question_leave_cohort_reader(self):
+        from scripts.accept_research_questions import selected_cases
+
+        with TemporaryDirectory() as tmp:
+            cases = Path(tmp) / "private.json"
+            cases.write_text(json.dumps({"cases": [{"id": "A", "question": "Status at {timestamp}?",
+                                                    "reference": "DO_NOT_SEND"}]}))
+            self.assertEqual(selected_cases(cases, [], "2030-04-18T12:00:00+00:00"),
+                             [("A", "Status at 2030-04-18T12:00:00+00:00?")])
+
+    async def test_replay_is_exact_hash_checked_and_cannot_fetch_or_substitute_on_miss(self):
+        import base64
+        import hashlib
+
+        from integrations.net import NetworkUnavailable
+        from scripts.accept_research_questions import ReadTransport
+
+        url = "https://example.org/article"
+        body = b"Recorded article."
+        exchange = {"method": "GET", "url": url, "utc": "2030-04-18T09:00:00+00:00", "headers": {},
+                    "status": 200, "body_b64": base64.b64encode(body).decode(), "sha256": hashlib.sha256(body).hexdigest()}
+        for digest in (exchange["sha256"], "f" * 64):
+            transport = ReadTransport({"mode": "REPLAY", "exchanges": [dict(exchange, sha256=digest)],
+                                       "record": False, "max_reads": 3})
+            with patch("integrations.net.PublicHTTP.request", side_effect=AssertionError):
+                with self.assertRaises(NetworkUnavailable):
+                    await transport.request("GET", url + "2", allowed_hosts=["example.org"])
+                if digest == exchange["sha256"]:
+                    response = await transport.request("GET", url, allowed_hosts=["example.org"])
+                    self.assertEqual(response.body, body)
+                    self.assertEqual(transport.attempts[-1]["capture_utc"], exchange["utc"])
+                else:
+                    with self.assertRaises(NetworkUnavailable):
+                        await transport.request("GET", url, allowed_hosts=["example.org"])
+                with self.assertRaises(NetworkUnavailable):
+                    await transport.request("GET", url, allowed_hosts=["example.org"])
+
+    def test_discovery_response_alone_cannot_label_a_source_live(self):
+        from scripts.accept_research_questions import source_observations
+
+        source = {"id": "S1", "sha256": "b" * 64, "retrieved_at": "2030-05-01"}
+        search = {"status": 200, "sha256": "a" * 64, "host": "discovery.example", "utc": "2030-05-01"}
+        self.assertEqual(source_observations([source], [search]), [])
+        page = {**search, "sha256": source["sha256"], "capture_utc": "2030-03-01"}
+        self.assertEqual(source_observations([source], [search, page])[0]["source_acquired_utc"], "2030-03-01")

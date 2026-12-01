@@ -161,3 +161,57 @@ A follow-up with Qwen 7B used the SQLite scheduler and identical fixtures. It ra
 | Forced multi-agent | 5/6 | 5 / 5 | 109.82 | 15,475 | 28 |
 
 The English duplicate-movement run hit the model budget guard and caused the command to exit 1. The Hebrew handoff matched one of three anchors despite passing Relay's internal checks at the time. The overall verdict now requires operator review when checks include model judgment or anchor comparison. This change affects the verdict label after generation. The recorded answers, timings and usage above come from the measured run. Raw per-case output is in `output/benchmarks/phase1-durable-qwen7b.json` in the generating checkout.
+
+## Compare public-source questions through chat
+
+Run `.venv/bin/python -m scripts.accept_research_questions --help` from the feature checkout.
+Use the locked environment prepared by `./scripts/setup`. Place the evaluator's JSON outside
+the candidate checkout. Its `cases` array contains an `id`, a natural-language `question`
+and evaluator-owned fields. Each fresh worker receives one rendered question. The model never
+receives the case ID, rubric, reference passages or solution links via the evaluator.
+
+Each invocation creates a new owner-only output directory. These examples assume the evaluator
+files supplied with this evaluation are in `/workspace/research-evaluator`. To run the full
+cohort, omit `--id`. Substitute the transfer cohort path to evaluate the six later questions.
+Use the same timestamp, settings and limits for both candidate revisions and recheck live
+evidence that could have changed between samples.
+
+```sh
+evaluator=/workspace/research-evaluator
+as_of=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+.venv/bin/python -m scripts.accept_research_questions --mode MOCK --id C01 \
+  --cases "$evaluator/core.json" --model-config .env --as-of "$as_of" \
+  --output "$evaluator/smoke-mock"
+.venv/bin/python -m scripts.accept_research_questions --mode LIVE --allow-public-reads --record \
+  --cases "$evaluator/core.json" --model-config .env --as-of "$as_of" \
+  --output "$evaluator/core-live"
+.venv/bin/python -m scripts.accept_research_questions --mode REPLAY \
+  --cases "$evaluator/core.json" --model-config .env --as-of "$as_of" \
+  --cassette "$evaluator/core-live/cassette.json" --output "$evaluator/core-replay"
+```
+
+For a paired run, add `--candidate /absolute/path/to/other/worktree` to the same command
+and choose a fresh output directory. The runner uses the program in that worktree and the
+operator-selected model configuration. It rejects paid inference and permits a loopback local
+endpoint. It uses disposable authentication and an empty SQLite project for each question.
+The project enables approved built-in search, expanded discovery and linked reads for
+public questions. Requests are limited to credential-free GET. Runs are serial with default
+ceilings of eight attempted reads and 45 seconds per case, plus eight seconds of worker
+start/termination allowance. `--max-reads` and `--timeout` adjust these ceilings within
+the evaluator's bounds. Candidate limits may be tighter.
+
+LIVE uses Relay's public HTTPS transport. Inspect `source_evidence_mode` and `http_attempts`
+to distinguish a retrieved source from a denied or failed attempt. REPLAY consumes exact
+method/URL exchanges from an operator-held LIVE recording, checks body hashes and records the
+original capture time per request. A missing exchange fails closed. The candidate's displayed
+retrieval date in a replay is its processing date. Each source observation associates the
+original capture time with its response digest. Leave freshness-dependent inference ungraded. MOCK uses an explicitly synthetic cassette
+or an empty offline transport. Inference has its own identity and simulated flag in
+`model_calls`. Each row counts a logical gateway request. A failed request may have made zero
+or multiple provider attempts; the exact number of those attempts is unknown. A mock model can coexist with a real transport. A local model may incur
+compute time in any mode. Avoid placing recorded bodies, user queries or answers in Git.
+
+The manifest records the candidate revision, runtime tree digest, configuration, cohort
+digest, time and budgets. Each case receipt contains the assistant message, cited sources,
+tool outcomes, model usage and elapsed time. A null scoring field awaits evidence review.
+Grade the case against the frozen rubric and retain the grading sheet with the evaluator.

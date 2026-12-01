@@ -87,6 +87,43 @@ class ChatResearchTests(unittest.TestCase):
         return [event["detail"] for event in self.call("GET", run + "/events")
                 if event["kind"] == "research.activity"]
 
+    def test_long_public_question_requires_fresh_review_and_keeps_late_conditions(self):
+        from orchestration.web_intent import public_search_text
+        self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")
+        question = ("Which public libraries offer Sunday access in Northport as of 2033-09-18? "
+                    "Include requirements for visitors attending without a library card. "
+                    "Check the building and the reading room separately, including whether an adult "
+                    "can request a book on site. Give the dates of the schedule and of the latest "
+                    "service notice. Check whether entry requires a prior reservation for Room 19B.")
+        self.assertGreater(len(question), 360)
+        path = self.send(question)
+        review = self.call("GET", path)["plan"]["approval"]
+        self.assertEqual(review["status"], "pending")
+        self.assertEqual(self.web.calls, [])
+        self.assertEqual(review["arguments"]["query"], question)
+        self.assertIn(public_search_text(question), str(review["destinations"]))
+        self.assertIn("19B", public_search_text(question))
+
+    def test_named_document_returns_two_literal_settings_and_their_locations_without_inference(self):
+        url = "https://docs.example.org/defaults"
+        question = "What are the values of INDEX_WIDTH and PAGE_LIMIT in " + url + "?"
+        doc = b"Defaults\nINDEX_WIDTH = 64\nPAGE_LIMIT = 512\n"
+        read = AsyncMock(return_value=HTTPResponse(200, {"content-type": "text/plain"}, doc, url))
+        path = self.send(question)
+        approval = self.call("GET", path)["plan"]["approval"]
+        with patch.object(self.web, "request", read):
+            self.call("POST", "/integrations/approvals/" + approval["id"] + "/decision",
+                      {"approve": True}, role="ADMIN")
+        answer = self.finished(path)["result"]
+        self.assertEqual(read.await_count, 1)
+        self.assertIn("PAGE\\_LIMIT = 512", answer["answer"])
+        ledger = answer["research"]["assessment"]
+        self.assertEqual(ledger["status"], "supported")
+        for row in ledger["findings"]:
+            self.assertEqual(row["kind"], "explicit")
+            excerpt = answer["sources"][0]["excerpt"]
+            self.assertEqual(excerpt[row["start"]:row["end"]], row["quote"])
+
     def finished(self, run):
         return self.wait_for(lambda: self.call("GET", run),
                              lambda item: item["status"] in {"completed", "failed", "cancelled"})
@@ -122,6 +159,34 @@ class ChatResearchTests(unittest.TestCase):
         self.call("POST", decision, {"approve": True}, role="ADMIN", status=409)
         self.assertEqual(len(self.web.calls), 2)
         self.assertNotIn("Nightjar", repr(self.web.calls))
+
+    def test_discovery_drops_private_links_before_read_receipt_and_chat(self):
+        self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")
+        safe = "https://bulletin.example/tariff?region=west&id=42"
+        private = (
+            "https://bulletin.example/tariff?%74oken=fixture-private",
+            "https://bulletin.example/tariff?name=person%2540example.com",
+            "https://bulletin.example/tariff?claim=" + "v9" * 38,
+        )
+        calls = []
+        async def sources(method, url, **kwargs):
+            calls.append(url)
+            if urlsplit(url).hostname == "html.duckduckgo.com":
+                body = "".join(f'<a class="result__a" href="{href}">Tariff bulletin</a>' for href in (*private, safe))
+                return HTTPResponse(200, {"content-type": "text/html"}, body.encode(), url)
+            self.assertEqual(url, safe)
+            return HTTPResponse(200, {"content-type": "text/csv"}, b"Region,Tariff\nWest,8 EUR\n", url)
+
+        with patch.object(self.web, "request", sources):
+            run = self.send("Check online for the published tariff for west zone ferries.")
+            result = self.finished(run)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(calls[1:], [safe])
+        self.assertEqual([src["url"] for src in result["result"]["sources"]], [safe])
+        chat = self.call("GET", self.chat)
+        self.assertIn("West", chat["messages"][-1]["content"])
+        for target in private:
+            self.assertNotIn(target, repr(self.approvals()) + repr(chat))
 
     def test_new_project_discovers_a_source_for_the_hebrew_weather_question(self):
         self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")

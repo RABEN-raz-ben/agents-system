@@ -36,6 +36,7 @@ from tools.skills import SkillConflict
 from execution.client import BrokerClient
 from execution.protocol import ExecutionError
 from integrations.recipes import router as recipes
+from integrations.research_plan import ResearchLimits
 from integrations.sdk import IntegrationError
 from integrations.service import IntegrationService
 from memory.conversations import ConversationConflict
@@ -82,6 +83,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     )
 
     chat_limits = replace(limits, max_depth=4)
+    research_limits = ResearchLimits.from_env(env)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -105,7 +107,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 app.state.execution_broker = broker
                 app.state.integrations = IntegrationService(store, Vault(data / "integration-credentials"),
                                                             gateway, broker, transport=integration_transport,
-                                                            providers=integration_providers)
+                                                            providers=integration_providers, research_limits=research_limits)
                 app.state.integrations.state.recover()
                 app.state.memory = MemoryService(store, env, broker)
                 app.state.skills = SkillService(store)

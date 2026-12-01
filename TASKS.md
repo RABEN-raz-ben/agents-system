@@ -1,5 +1,7 @@
 # Task ledger
 
+Open research acceptance work includes grading fresh answers against contemporaneous sources and exercising public PDFs on an enforcing OCI broker. [Reproduction and evidence](docs/RESEARCH_CHECKPOINT.md)
+
 ## Model evidence and next engineering gate
 
 - [x] Select a CRM model and endpoint through the public CLI, inspect host and inventory without inference, and exercise wrong-model denial through Relay and the private broker.

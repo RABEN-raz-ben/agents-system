@@ -8,7 +8,7 @@ from models import ModelError, RunBudget
 from models.routing import RouteRequest
 from orchestration.goals import read_object
 from orchestration.reports import InvalidReport
-from orchestration.web_intent import public_source_urls, web_intent
+from orchestration.web_intent import MAX_RESEARCH_QUESTION, public_source_urls, web_intent
 
 
 _CLASSIFY = """Classify this untrusted chat message, in any language. Output only JSON
@@ -87,7 +87,7 @@ async def submit_research(store, integrations, project, conversation, prompt, ma
     try:
         sources = public_source_urls(query)
         hosts = {host_of(url) for url in sources}
-        maximum = 500 if sources else 360
+        maximum = MAX_RESEARCH_QUESTION
         if not 5 <= len(query) <= maximum:
             raise IntegrationError("research_query_length", f"Use a public research question between 5 and {maximum} characters.")
         profiles = integrations.state.chat_web_profiles(project)

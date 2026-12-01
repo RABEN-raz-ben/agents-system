@@ -106,15 +106,26 @@ def _strict_text(data):
         raise InvalidDocument("Use a UTF-8 text file") from None
 
 
-def parse_text(data, kind):
+def _table_rows(reader, header_context):
+    first = None
+    for position, row in enumerate(reader, 1):
+        line = " | ".join(json.dumps(cell, ensure_ascii=False) for cell in row)
+        if position == 1 and header_context and 1 < len(row) <= 16 and len(line) <= 160 and all(row):
+            first = (len(row), line)
+        elif first is not None and len(row) == first[0]:
+            # An undeclared CSV header is simply the first record. Relabeling it
+            # as units or headings would turn a data row into invented metadata.
+            line = f"[{header_context}: {first[1]}]\n{line}"
+        yield position, line
+
+
+def parse_text(data, kind, *, header_context=None):
     text = _strict_text(data)
-    if kind == "csv":
+    if kind in {"csv", "tsv"}:
         # Record fields as inert text. JSON escaping within a cell keeps row boundaries visible.
         try:
-            reader = csv.reader(StringIO(text, newline=""), strict=True)
-            rows = ((position, " | ".join(json.dumps(cell, ensure_ascii=False) for cell in row))
-                    for position, row in enumerate(reader, 1))
-            return _numbered(rows, _range_label("Rows"))
+            reader = csv.reader(StringIO(text, newline=""), strict=True, delimiter="," if kind == "csv" else "\t")
+            return _numbered(_table_rows(reader, header_context), _range_label("Rows"))
         except csv.Error:
             raise InvalidDocument("Invalid CSV records") from None
     if kind not in {"text", "markdown", "source"}:

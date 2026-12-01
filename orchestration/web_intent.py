@@ -5,7 +5,7 @@ import unicodedata
 from typing import Literal
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from integrations.net import NetworkDenied, host_of
+from integrations.net import NetworkDenied, public_resource_host
 
 
 _OPT_OUT = re.compile(
@@ -80,20 +80,63 @@ _FOLLOW_UP = re.compile(
 _URL = re.compile(r"\b[a-z][a-z\d+.-]*://[^\s<>\"'`]+", re.I)
 _SOURCE_REQUEST = re.compile(r"\b(?:read|summari[sz]e|verify|check|review|compare|cite|סכם|תסכם|סכמי|בדוק|תבדוק|קרא|השווה)\b")
 _CREDENTIAL_PARAM = re.compile(r"auth|token|key|secret|password|sign|credential|session|^sig$|^code$", re.I)
+MAX_RESEARCH_QUESTION = 1200
+SEARCH_QUERY_LIMIT = 360
+_OPAQUE = re.compile(r"\S{65,}|\b(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|[A-Fa-f0-9]{32,})\b")
+_AS_OF = re.compile(r"^(?:(?:as (?:of|at)|נכון ל(?:מועד|תאריך)?)[־\s-]*)[^,;?]{0,55}[,;]\s*", re.I)
+_DATED = re.compile(r"\bas (?:of|at)\s+(?:\d|[a-z]+\s+\d)|נכון ל(?:מועד|תאריך)?[־\s-]*\d|"
+                    r"(?<!\w)\d{4}-\d{2}-\d{2}(?!\d)")
+_PUBLIC_TERMS = re.compile(
+    r"\b(?:eligibility (?:rules|criteria)|registration deadline|refund policy|stable release|affected versions|"
+    r"supported versions|opening hours|billing minimum|closing date|release notes|entry into force|"
+    r"תנאי (?:ה)?(?:זכאות|הרשמה|ביטול)|שעות (?:ה)?פתיחה|תאריך (?:ה)?תחולה|מועד (?:ה)?הגשה|"
+    r"גרסה יציבה|גרסאות (?:מושפעות|נתמכות))\b"
+)
+_PUBLISHED_RATE = re.compile(r"\b(?:published|official|current|latest)\s+(?:price|rate|tariff|fee)s?\b|"
+                             r"(?:תעריף|מחירון|מחיר|עמלה)\s+(?:ה)?(?:מפורסם|עדכני|נוכחי|רשמי)", re.I)
+_QUERY_WORD = re.compile(r"[\w]+(?:[.+:/-][\w]+)*[+#]*", re.UNICODE)
+_FILLER = frozenset("""what which who would were could with from also when where does please
+    the and for that this these those האם אילו איזה מה של את אשר תוך אנא אפשר יש גם""".split())
+
+
+def public_search_text(question: str) -> str:
+    """Compact long questions for the provider. Keep the complete question for local checks."""
+    if len(question) <= SEARCH_QUERY_LIMIT:
+        return question
+    words = {}
+    for match in _QUERY_WORD.finditer(question):
+        word = match.group()
+        key = word.casefold()
+        if key not in _FILLER and key not in words:
+            words[key] = (match.start(), word)
+    # Prefer names, quantities and version identifiers. Restore source order for search.
+    def priority(entry):
+        position, word = entry
+        return (not any(ch.isdigit() or ch.isupper() for ch in word), position)
+
+    selected = []
+    length = 0
+    for position, word in sorted(words.values(), key=priority):
+        if length + len(word) + bool(selected) <= SEARCH_QUERY_LIMIT:
+            length += len(word) + bool(selected)
+            selected.append((position, word))
+    return " ".join(word for _, word in sorted(selected))
 
 
 def public_source_urls(message: str) -> list[str]:
     """Return literal public URL candidates. The Web provider enforces the project allowlist."""
     urls = []
     matches = list(_URL.finditer(message))
-    if len(message) > 500 or len(matches) != message.count("://") or len(matches) > 4:
+    if len(message) > MAX_RESEARCH_QUESTION or len(matches) != message.count("://") or len(matches) > 4:
         return []
     for match in matches:
         url = match.group().rstrip(".,;!")
         if url.endswith(")") and url.count(")") > url.count("("):
             url = url[:-1]
+        if len(url) > 512:
+            return []
         try:
-            host_of(url)
+            public_resource_host(url)
         except NetworkDenied:
             return []
         params = parse_qsl(urlsplit(url).query, keep_blank_values=True)
@@ -104,29 +147,46 @@ def public_source_urls(message: str) -> list[str]:
     return urls
 
 
+def public_question_private(question: str) -> bool:
+    """Inspect the entire question before producing any search terms."""
+    text = unicodedata.normalize("NFKC", question).casefold().replace("’", "'")
+    prose = _URL.sub("", text)
+    if "://" in text and not public_source_urls(question):
+        return True
+    return bool(not question.isprintable() or _OPT_OUT.search(text) or _PRIVATE_CONTEXT.search(text)
+                or _PERSONAL_CONTEXT.search(prose) or _OPAQUE.search(prose))
+
+
 def web_intent(message: str) -> Literal["local", "current", "followup", "ambiguous"]:
     """Select a public question for the project’s chat research policy."""
     query = message.strip()
     if query.casefold() in {"מתי?", "מי?", "when?", "who?", "where?"}:
         return "followup"
-    if not 5 <= len(query) <= 500 or not query.isprintable():
+    if not 5 <= len(query) <= MAX_RESEARCH_QUESTION or not query.isprintable():
         return "local"
     text = unicodedata.normalize("NFKC", query).casefold().replace("’", "'")
-    prose = _URL.sub("", text)
-    if _OPT_OUT.search(text) or _PRIVATE_CONTEXT.search(text) or _PERSONAL_CONTEXT.search(prose) or _LOCAL_TASK.search(text):
+    remainder = _AS_OF.sub("", text)
+    cost_lookup = bool(re.match(r"(?:calculate|compute|חשב(?:י)?|תחשב)\b", remainder)
+                       and _PUBLISHED_RATE.search(remainder))
+    if public_question_private(query) or (_LOCAL_TASK.search(remainder) and not cost_lookup):
         return "local"
     if "://" in text:
         sources = public_source_urls(query)
         requests_sources = query in sources or _SOURCE_REQUEST.search(text) or _INFORMATION_REQUEST.search(text)
         return "current" if sources and requests_sources else "local"
-    if len(query) > 360:
+    if len(query) > SEARCH_QUERY_LIMIT and not public_search_text(query):
         return "local"
-    if _EXPLICIT.search(text) or _TOPIC_QUERY.search(text) or _PRODUCT_DISCOVERY.search(text):
+    if cost_lookup or _EXPLICIT.search(text) or _TOPIC_QUERY.search(text) or _PRODUCT_DISCOVERY.search(text):
         return "current"
     if _FOLLOW_UP.search(text):
         return "followup"
-    asks = bool(_INFORMATION_REQUEST.search(text) or text.endswith("?"))
-    if asks and (_TIMELY.search(text) or _LIVE_TOPIC.search(text)):
+    asks = bool(_INFORMATION_REQUEST.search(text) or "?" in text)
+    # A date-qualified instruction often starts with a reference date, then an imperative.
+    dated_request = _DATED.search(text) and (asks or re.search(
+        r"(?:,\s*|^)(?:please\s+)?(?:check|identify|determine|compare|find|give|report|verify|"
+        r"בדוק|בדקי|ברר|השווה|מצא|ציין|קבע|חשב|פרט)\b", text))
+    if dated_request or (asks and (_TIMELY.search(text) or _LIVE_TOPIC.search(text)
+                                  or _PUBLIC_TERMS.search(text) or _PUBLISHED_RATE.search(text))):
         return "current"
     if asks or (2 <= len(text.split()) <= 10 and not text.endswith(("!", "."))):
         return "ambiguous"

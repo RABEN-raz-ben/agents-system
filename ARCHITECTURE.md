@@ -1,5 +1,7 @@
 # Architecture
 
+Public research runs inside the existing conversation and integration workers. The approved search question supplies candidate terms. Read-only adapters return bounded source projections, a verifier links findings to offsets in the stored excerpts, and the integration receipt supplies the private project note and chat response. The source cache is scoped by project, integration revision and projection. [Flow and validation](docs/RESEARCH_CHECKPOINT.md)
+
 The browser error reporter listens for uncaught exceptions, rejected promises and asset load failures. The shared API client also reports handled request failures, and run views report terminal failures observed in the UI. The dialog and its bounded recent-error cache live in the tab.
 
 ## Phase 14 integration boundaries

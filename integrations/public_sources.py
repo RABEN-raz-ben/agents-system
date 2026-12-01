@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import html
+import re
 from html.parser import HTMLParser
 from urllib.parse import quote, urlencode
 
@@ -14,7 +15,8 @@ from .adapter_support import (
     require_config, text_schema,
 )
 from . import search_discovery
-from .net import NetworkDenied, domain, host_of
+from .net import NetworkDenied, domain, host_of, public_resource_host
+from .research_cache import MAX_CACHE_AGE, origin_cache_seconds
 from .research_links import ResearchLinks
 from .sdk import Capability, IntegrationError, validate_value
 
@@ -24,7 +26,27 @@ _SEARCH_ENDPOINTS = {"brave": "https://api.search.brave.com/res/v1/web/search",
 _SKIP = {"script", "style", "template", "noscript", "svg", "iframe", "nav", "footer", "aside", "head"}
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 _BLOCK = {"address", "article", "blockquote", "br", "dd", "div", "dl", "dt", "h1", "h2", "h3", "h4", "h5", "h6",
-          "header", "hr", "li", "main", "p", "pre", "section", "table", "td", "tr"}
+          "header", "hr", "li", "main", "p", "pre", "section", "table", "tr"}
+_CHARSETS = {"utf-8": "utf-8-sig", "utf8": "utf-8-sig", "us-ascii": "ascii", "ascii": "ascii",
+             "windows-1255": "cp1255", "windows-1252": "cp1252", "iso-8859-8": "iso8859-8",
+             "iso-8859-1": "iso8859-1"}
+_TABLES = {"text/csv": "csv", "text/tab-separated-values": "tsv"}
+_HTML = {"text/html", "application/xhtml+xml"}
+_TEXT = {"text/plain", "text/markdown"}
+_SOURCE_ERRORS = {
+    202: ("partial_source", "The source has not returned a complete representation"),
+    206: ("partial_source", "The source returned only part of the requested document"),
+    401: ("blocked_source", "The source requires authorization or denies public access"),
+    403: ("blocked_source", "The source requires authorization or denies public access"),
+    429: ("rate_limited", "The source rate-limited this request"),
+}
+_DATE_FIELDS = {"article:published_time": "published_at", "datepublished": "published_at",
+                "article:modified_time": "updated_at", "datemodified": "updated_at"}
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})?)?\Z", re.I)
+_CHALLENGE_TITLE = re.compile(r"(?:just a moment[. …]*|checking your browser[. …]*|access denied|"
+                              r"verify (?:that )?you are human|security checkpoint|403 forbidden|404 not found|page not found)", re.I)
+_PAYWALL = re.compile(r"(?:subscribe to (?:continue reading|read (?:the |this )?(?:full )?article)|"
+                      r"sign in to (?:continue reading|read the full (?:article|story))|יש להתחבר כדי לקרוא את הכתבה המלאה)[.!]?", re.I)
 _TITLE_LIMIT = 240
 _TEXT_LIMIT = 14_000
 _SOURCE_URL_LIMIT = 2048
@@ -36,7 +58,13 @@ _SOURCE = object_schema(
     {"url": text_schema(_SOURCE_URL_LIMIT, minimum=1), "title": text_schema(_TITLE_LIMIT, minimum=1),
      "text": text_schema(_TEXT_LIMIT, minimum=1), "retrieved_at": text_schema(50, minimum=1),
      "sha256": text_schema(64, minimum=64),
-     "media_type": text_schema(80, minimum=1), "truncated": {"type": "boolean"}},
+     "media_type": text_schema(80, minimum=1), "truncated": {"type": "boolean"},
+     "published_at": text_schema(40), "updated_at": text_schema(40),
+     "locations": list_schema(object_schema({
+         "label": text_schema(120), "start": {"type": "integer", "minimum": 0, "maximum": _TEXT_LIMIT},
+         "end": {"type": "integer", "minimum": 1, "maximum": _TEXT_LIMIT},
+     }, ("label", "start", "end")), 32),
+     "cache_max_age_seconds": {"type": "integer", "minimum": 0, "maximum": MAX_CACHE_AGE}},
     ("url", "title", "text", "retrieved_at", "sha256", "media_type", "truncated"),
 )
 
@@ -49,8 +77,35 @@ class _PageText(HTMLParser):
         self._title_depth = 0
         self.title = []
         self.body = []
+        self.dates = {}
+        self._has_cell = False
+        self._table_depth = 0
+        self._table_headers = ""
+        self._row_start = None
+        self._cell_types = []
+        self.password_field = False
+
+    def _meta_date(self, attrs):
+        props = dict(attrs)
+        tag = (props.get("property") or props.get("itemprop") or "").lower()
+        field = _DATE_FIELDS.get(tag)
+        value = props.get("content") or ""
+        if field and _ISO_DATE.fullmatch(value):
+            try:
+                datetime.fromisoformat(value)
+            except ValueError:
+                return
+            # Multiple incompatible dates are ambiguous.
+            if field not in self.dates:
+                self.dates[field] = value
+            elif self.dates[field] != value:
+                self.dates[field] = None
 
     def handle_starttag(self, tag, attrs):
+        if tag == "meta" and self._excluded == ["head"]:
+            self._meta_date(attrs)
+        if tag == "input" and not self._excluded and (dict(attrs).get("type") or "").lower() == "password":
+            self.password_field = True
         if tag == "title":
             self._title_depth += 1
         if tag in _VOID:
@@ -63,6 +118,31 @@ class _PageText(HTMLParser):
             if len(self._excluded) >= 128:
                 raise ValueError("Excessive hidden HTML nesting")
             self._excluded.append(tag)
+        elif tag == "table":
+            self._table_depth += 1
+            self._table_headers = ""
+            self._row_start = None
+            self.body.append("\n")
+        elif tag == "tr":
+            self.body.append("\n")
+            self._has_cell = False
+            self._cell_types = []
+            self._row_start = len(self.body) if self._table_depth == 1 else None
+        elif tag in {"th", "td"}:
+            if self._has_cell:
+                self.body.append(" | ")
+            self._has_cell = True
+            if self._row_start is not None:
+                if len(self._cell_types) >= 16 or any(name in {"rowspan", "colspan"} and value != "1" for name, value in attrs):
+                    self._row_start = None
+                    self._table_headers = ""
+                else:
+                    self._cell_types.append(tag)
+            # Preserve explicit span information. A cell spanning two columns
+            # must not look like a single value under the first column's heading.
+            for name, value in attrs:
+                if name in {"rowspan", "colspan"} and value != "1" and value and value.isdecimal() and len(value) <= 4:
+                    self.body.append(f"[{name}={value}] ")
         elif tag == "a" and self.links is not None:
             self.links.start(attrs)
         elif tag in _BLOCK:
@@ -82,6 +162,18 @@ class _PageText(HTMLParser):
             return
         if tag == "a" and self.links is not None:
             self.links.end()
+        if tag == "tr" and self._row_start is not None:
+            if self._cell_types and all(cell == "th" for cell in self._cell_types):
+                header = " ".join("".join(self.body[self._row_start:]).split())
+                self._table_headers = (len(self._cell_types), header) if 0 < len(header) <= 160 else ""
+            elif (self._table_headers and len(self._cell_types) == self._table_headers[0]
+                  and all(cell == "td" for cell in self._cell_types)):
+                self.body.insert(self._row_start, f"[Columns: {self._table_headers[1]}]\n")
+            self._row_start = None
+        if tag == "table":
+            self._table_depth = max(0, self._table_depth - 1)
+            self._table_headers = ""
+            self._row_start = None
         if tag in _BLOCK:
             self.body.append("\n")
 
@@ -108,12 +200,69 @@ def _excerpt(text, length):
     return clean_text(_lines(" ".join(parser.body)), length)
 
 
+def _source_text(payload, content_type, research):
+    if not research:
+        return payload.decode("utf-8", errors="replace")
+    charset = re.search(r'(?:^|;)\s*charset\s*=\s*"?([a-z0-9_.-]+)', content_type)
+    encoding = _CHARSETS.get(charset.group(1)) if charset else "utf-8-sig"
+    if not encoding:
+        raise IntegrationError("invalid_encoding", "The source declares an unsupported text encoding")
+    try:
+        return payload.decode(encoding)
+    except UnicodeError:
+        raise IntegrationError("invalid_encoding", "The source could not be decoded using its declared encoding") from None
+
+
+def _document_passages(document, limit):
+    parts, locations = [], []
+    position = 0
+    for section in document["sections"]:
+        label = section["label"]
+        part = f"[{label}]\n" + clean_text(section["text"], limit)
+        locations.append((position, position + len(part), label))
+        parts.append(part)
+        position += len(part) + 1
+    return "\n".join(parts), locations
+
+
+def excerpt_location(source, excerpt):
+    """Return the parser's original page/row groups overlapped by a stored quotation."""
+    if not source.get("locations") or not excerpt:
+        return None
+    offset = source["text"].find(excerpt)
+    if offset < 0:
+        return None
+    labels = [item["label"] for item in source["locations"]
+              if item["end"] > offset and item["start"] < offset + len(excerpt)]
+    if len(labels) > 1:
+        return f"{labels[0]} … {labels[-1]}"
+    return labels[0] if labels else None
+
+
+def research_document_reader(broker, project):
+    """Bind the one supported binary format to the existing project-scoped broker."""
+    if broker is None:
+        return None
+
+    async def read_pdf(payload):
+        from execution.protocol import ExecutionError
+        from memory.ingestion import parse_document
+
+        try:
+            return await parse_document("source.pdf", payload, broker, project)
+        except ExecutionError as error:
+            raise IntegrationError(error.code, "The isolated parser could not read this PDF") from None
+
+    return read_pdf
+
+
 class WebProvider:
     def __init__(self, config):
         config_fields(config, ("search_provider", "allowed_hosts"), ("language", "discover_sources"))
         provider = config["search_provider"]
         language = config.get("language", "en")
         allowed = config["allowed_hosts"]
+        self.document_reader = None
         self.discover_sources = config.get("discover_sources", False)
         require_config(type(self.discover_sources) is bool)
         require_config(provider in ("brave", "wikimedia", "duckduckgo") and language in ("en", "he"))
@@ -168,7 +317,7 @@ class WebProvider:
     def _source_host(self, url, *, research=False):
         try:
             if isinstance(url, str) and len(url) <= _SOURCE_URL_LIMIT:
-                host = host_of(url)
+                host = public_resource_host(url) if research else host_of(url)
                 if (research and self.discover_sources) or host in self.config["allowed_hosts"]:
                     return host
         except NetworkDenied:
@@ -232,40 +381,81 @@ class WebProvider:
     async def _read(self, url, transport, *, research=False, links=None, select_text=None):
         host = self._source_host(url, research=research)
         capability = replace(self.capabilities["fetch"], destinations=(host,))
-        response = await http_request(
-            transport, capability, "GET", url,
-            headers={"Accept": "text/html,application/xhtml+xml,text/plain,text/markdown"},
-        )
+        accept = "text/html,application/xhtml+xml,text/plain,text/markdown"
+        if research:
+            accept += ",text/csv,text/tab-separated-values"
+            if self.document_reader is not None:
+                accept += ",application/pdf"
+        response = await http_request(transport, capability, "GET", url, headers={"Accept": accept},
+                                      status_errors=_SOURCE_ERRORS if research else None)
+        if type(response.body) is not bytes or len(response.body) > capability.max_bytes:
+            raise IntegrationError("limit", "The public source exceeded its input byte limit")
         content_type = response.headers.get("content-type", "").lower()
         media = content_type.partition(";")[0].strip()
-        if media not in {"text/html", "application/xhtml+xml", "text/plain", "text/markdown"}:
-            raise IntegrationError("unsupported_content", "The approved URL did not return a supported webpage")
-        text = response.body.decode("utf-8", errors="replace")
-        try:
-            if media in {"text/html", "application/xhtml+xml"}:
-                parser = _PageText(links)
-                parser.feed(text)
-                parser.close()
-                title = _lines(" ".join(parser.title))
-                visible = _lines("".join(parser.body))
+        truncated = False
+        dates = {}
+        locations = []
+        text = ""
+        if research and (media == "application/pdf" or media in _TABLES):
+            if media == "application/pdf":
+                if self.document_reader is None:
+                    raise IntegrationError("parser_unavailable", "PDF research requires the isolated document parser")
+                if not response.body.startswith(b"%PDF-"):
+                    raise IntegrationError("invalid_document", "The source did not contain a PDF")
+                document = await self.document_reader(response.body)
             else:
-                visible = _lines(text)
-                title = visible.split("\n", 1)[0]
-        except (ValueError, RecursionError):
-            raise IntegrationError("invalid_response", "The document could not be extracted safely") from None
+                from execution.document_parser import InvalidDocument, parse_text
+                try:
+                    header = re.search(r'(?:^|;)\s*header\s*=\s*"?(present|absent)\b', content_type)
+                    context = {"present": "Columns", "absent": None}[header[1]] if header else "First record"
+                    document = parse_text(response.body, _TABLES[media], header_context=context)
+                except InvalidDocument:
+                    raise IntegrationError("invalid_document", "The tabular source could not be extracted safely") from None
+            title = host
+            visible, locations = _document_passages(document, capability.max_bytes)
+            truncated = document["truncated"]
+        elif media in _TEXT | _HTML:
+            text = _source_text(response.body, content_type, research)
+            try:
+                if media in _HTML:
+                    parser = _PageText(links)
+                    parser.feed(text)
+                    parser.close()
+                    title = _lines(" ".join(parser.title))
+                    visible = _lines("".join(parser.body))
+                    if research and (_CHALLENGE_TITLE.fullmatch(title)
+                                     or (parser.password_field and title.casefold() in {"login", "log in", "sign in"})
+                                     or (len(visible) < 2000 and any(_PAYWALL.fullmatch(line) for line in visible.splitlines()))):
+                        raise IntegrationError("blocked_source", "The source returned an access or verification page")
+                    dates = {key: value for key, value in parser.dates.items() if value is not None}
+                else:
+                    visible = _lines(text)
+                    title = visible.split("\n", 1)[0]
+            except (ValueError, AssertionError, RecursionError):
+                raise IntegrationError("invalid_response", "The document could not be extracted safely") from None
+        else:
+            raise IntegrationError("unsupported_content", "The approved URL did not return a supported document")
         visible = clean_text(visible, capability.max_bytes if select_text is not None else _TEXT_LIMIT + 1)
         if not visible:
             raise IntegrationError("empty_source", "The approved page had no extractable text")
-        truncated = len(visible) > _TEXT_LIMIT
-        if truncated and select_text is not None:
+        truncated |= len(visible) > _TEXT_LIMIT
+        offset = 0
+        if len(visible) > _TEXT_LIMIT and select_text is not None:
             passage = select_text(visible)
             if isinstance(passage, str) and passage.strip() and passage in visible:
+                offset = visible.index(passage)
                 visible = passage
         source = {
             "url": url, "title": clean_text(title, _TITLE_LIMIT) or host, "text": visible[:_TEXT_LIMIT],
             "retrieved_at": datetime.now(timezone.utc).isoformat(), "sha256": hashlib.sha256(response.body).hexdigest(),
             "media_type": media, "truncated": truncated,
         }
+        if locations:
+            end = offset + len(source["text"])
+            source["locations"] = [{"start": max(start, offset) - offset, "end": min(stop, end) - offset, "label": label}
+                                   for start, stop, label in locations if stop > offset and start < end]
+        if research:
+            source.update(dates, cache_max_age_seconds=origin_cache_seconds(response.headers))
         return source, text
 
     async def snapshot(self, url, *, transport=None):

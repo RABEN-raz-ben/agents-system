@@ -6,7 +6,7 @@ import hashlib
 from urllib.parse import quote, urlencode
 
 from .adapter_support import clean_text, http_request, json_response
-from .net import host_of
+from .net import host_of, public_resource_host
 from .research_destinations import wiki_endpoint
 from .research_links import linked_url
 from .sdk import IntegrationError
@@ -27,7 +27,7 @@ def _references(article_url, rows):
     for row in rows[:_EXTLINK_LIMIT]:
         if not isinstance(row, dict):
             continue
-        url = linked_url("", row.get("url"), host_of)
+        url = linked_url("", row.get("url"), public_resource_host)
         if url and url not in seen:
             links.append({"url": url, "title": "External reference"})
             seen.add(url)

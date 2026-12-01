@@ -1,5 +1,7 @@
 # Validation backlog for phases 8–14
 
+The public-research gate uses a separate evaluator, an installed identified local model and a working approved source transport. Preserve the initial failed runs and grade both revisions on the same dated questions. [Cohort criteria and run commands](../BENCHMARK_GUIDE.md#compare-public-source-questions-through-chat)
+
 For the refreshed four-case gate run the [schema 3 qualification procedure](audits/2026-12-01-model-evidence/REPORT.md). Full-summary grading and malformed-result controls have offline coverage. Installed-model quality, enforcing OCI and attribution of a complete software repair remain open.
 
 Start each phase with the gate for the capability being changed. Update the status when its stated observation changes. The [checkpoint](NEXT_ITERATION_STATUS.md) identifies the tested revisions and receipts. The [contract](NEXT_ITERATION_CONTRACT.md) defines the capability statuses and evidence handling. Previous results describe the machine, actor and workload that produced them. Several Phase 7 receipts lived in an ignored output directory. The tracked [Phase 7 report](PLATFORM_ACCEPTANCE.md) preserves their conclusions.

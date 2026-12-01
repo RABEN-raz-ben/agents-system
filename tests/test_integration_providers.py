@@ -470,3 +470,178 @@ class KeylessDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 await research.run(provider, {"query": question}, credential=None, transport=transport, private=(), gateway=None)
             self.assertEqual(err.exception.code, expected)
             self.assertEqual(len(transport.calls), 2 if geocode else 1)
+
+
+class ResearchSourceTests(unittest.IsolatedAsyncioTestCase):
+    url = "https://bulletin.example/tariff"
+
+    def provider(self):
+        return build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": ["bulletin.example"]})
+
+    async def read(self, status, media, payload, *, provider=None):
+        return await (provider or self.provider()).read_research_source(
+            self.url, transport=_ProviderTransport((status, media, payload)),
+        )
+
+    async def test_html_table_and_explicit_dates_survive_extraction(self):
+        page = b"""<html><head><title>Tariffs</title>
+        <meta property="article:published_time" content="2025-06-19">
+        <meta itemprop="dateModified" content="2026-06-10T08:20:00+02:00">
+        </head><table><tr><th>Zone</th><th>Adult fare</th></tr>
+        <tr><td>West</td><td>8 EUR</td></tr><tr hidden><td>hidden</td></tr></table></html>"""
+        row = await self.read(200, "text/html", page)
+        self.assertIn("Zone | Adult fare", row["text"])
+        self.assertIn("West | 8 EUR", row["text"])
+        self.assertNotIn("hidden", row["text"])
+        self.assertEqual(row["published_at"], "2025-06-19")
+        self.assertEqual(row["updated_at"], "2026-06-10T08:20:00+02:00")
+        self.assertNotIn("effective_at", row)
+
+    async def test_document_dates_ignore_unparseable_or_conflicting_metadata(self):
+        page = b"""<head><meta property="article:published_time" content="2026-02-31">
+        <meta property="article:modified_time" content="2024-01-01">
+        <meta property="article:modified_time" content="2026-01-01"></head>
+        <p>Effective dates depend on the tariff.</p>"""
+        row = await self.read(200, "text/html", page)
+        self.assertNotIn("published_at", row)
+        self.assertNotIn("updated_at", row)
+
+    async def test_csv_preserves_inert_cells_and_row_location(self):
+        source = await self.read(200, "text/csv", b'Zone,Fare,Note\r\nWest,8,"includes ferry, tram"\r\n')
+        self.assertIn('"West" | "8" | "includes ferry, tram"', source["text"])
+        self.assertIn("Rows 1", source["text"])
+        self.assertEqual(source["media_type"], "text/csv")
+        validate_value(self.provider().capabilities["fetch"].output_schema, source)
+        with self.assertRaises(IntegrationError):
+            await self.read(200, "text/csv", b'"unclosed,8\n')
+
+    async def test_late_tabular_values_retain_explicit_column_context(self):
+        from integrations.research import _source_evidence
+
+        question = "What does the Lomond ticket row say?"
+        header = "Place | Adult fare EUR | Child fare EUR"
+        lines = ["Other,8,2"] * 60 + ["Lomond,10,5"]
+        row = await self.read(200, "text/csv; header=present", ("Place,Adult fare EUR,Child fare EUR\n" + "\n".join(lines)).encode())
+        passage = _source_evidence(row, question)["excerpt"]
+        self.assertIn('"Lomond" | "10" | "5"', passage)
+        self.assertIn('[Columns: "Place" | "Adult fare EUR" | "Child fare EUR"]', passage)
+        body = "<table><tr><th>Place</th><th>Adult fare EUR</th><th>Child fare EUR</th></tr>"
+        body += "".join("<tr><td>" + "</td><td>".join(line.split(",")) + "</td></tr>" for line in lines)
+        source = await self.read(200, "text/html", (body + "</table>").encode())
+        self.assertIn(f"[Columns: {header}]\nLomond | 10 | 5", _source_evidence(source, question)["excerpt"])
+        undeclared = await self.read(200, "text/csv", b"West,3\nEast,5")
+        self.assertIn("First record:", undeclared["text"])
+        self.assertNotIn("Columns:", undeclared["text"])
+
+    async def test_tsv_and_non_utf8_hebrew_text_are_read_without_guessing(self):
+        row = await self.read(200, "text/tab-separated-values", b"Zone\tFare\nWest\t8\n")
+        self.assertIn('"West" | "8"', row["text"])
+        text = "מחיר באזור מערב"
+        row = await self.read(200, "text/plain; charset=windows-1255", text.encode("cp1255"))
+        self.assertEqual(row["text"], text)
+        with self.assertRaises(IntegrationError) as invalid:
+            await self.read(200, "text/plain; charset=utf-8", text.encode("cp1255"))
+        self.assertEqual(invalid.exception.code, "invalid_encoding")
+
+    async def test_pdf_requires_scoped_broker_and_uses_section_labels(self):
+        from integrations.public_sources import excerpt_location, research_document_reader
+
+        payload = b"%PDF-fixture"
+        with self.assertRaises(IntegrationError) as missing:
+            await self.read(200, "application/pdf", payload)
+        self.assertEqual(missing.exception.code, "parser_unavailable")
+        class Broker:
+            def __init__(self):
+                self.calls = []
+
+            async def call(self, project, operation, arguments):
+                self.calls.append((project, operation, arguments))
+                return {"sections": [{"label": "Pages 2", "text": "Approved fare 8 EUR."}], "truncated": True}
+
+        broker = Broker()
+        provider = self.provider()
+        provider.document_reader = research_document_reader(broker, "west")
+        row = await self.read(200, "application/pdf", payload, provider=provider)
+        self.assertIn("Pages 2", row["text"])
+        self.assertIn("Approved fare 8 EUR.", row["text"])
+        self.assertTrue(row["truncated"])
+        self.assertEqual(excerpt_location(row, "Approved fare 8 EUR."), "Pages 2")
+        self.assertIsNone(excerpt_location(row, "An unrelated quotation"))
+        validate_value(provider.capabilities["fetch"].output_schema, row)
+        self.assertEqual(broker.calls, [("west", "knowledge.parse", {
+            "format": "pdf", "input_b64": base64.b64encode(payload).decode("ascii"),
+        })])
+        with self.assertRaises(IntegrationError):
+            await self.read(200, "application/pdf", b"html content", provider=provider)
+        self.assertEqual(len(broker.calls), 1)
+
+    async def test_challenge_partial_empty_and_rate_limit_cannot_be_evidence(self):
+        for status, media, payload, code in (
+            (200, "text/html", b"<head><title>Just a moment...</title></head><p>Checking your browser</p>", "blocked_source"),
+            (200, "text/html", b"<title>Tariffs</title><p>Subscribe to read the full article.</p>", "blocked_source"),
+            (206, "text/plain", b"A range without context", "partial_source"),
+            (200, "text/html", b"<script>payload()</script>", "empty_source"),
+            (429, "text/plain", b"retry", "rate_limited"),
+            (403, "text/plain", b"login", "blocked_source"),
+        ):
+            with self.subTest(status=status, code=code), self.assertRaises(IntegrationError) as caught:
+                await self.read(status, media, payload)
+            self.assertEqual(caught.exception.code, code)
+        row = await self.read(200, "text/html", b"<title>Access control procedures</title><p>A CAPTCHA can deny access.</p>")
+        self.assertIn("CAPTCHA", row["text"])
+
+    async def test_cache_never_refreshes_retrieval_dates_or_overrides_origin_policy(self):
+        from integrations.research_cache import SourceCache
+
+        instant = [100.0]
+        cache = SourceCache(clock=lambda: instant[0], max_entries=2)
+        key = ("project", "epoch", "query", self.url)
+        record = {"url": self.url, "retrieved_at": "2025-01-01", "text": "old receipt", "cache_max_age_seconds": 15}
+        cache.put(key, record, 60)
+        instant[0] += 14
+        cached = cache.get(key, 60)
+        self.assertTrue(cached["cache_hit"])
+        self.assertEqual(cached["retrieved_at"], record["retrieved_at"])
+        cached["text"] = "changed"
+        self.assertEqual(cache.get(key, 60)["text"], record["text"])
+        self.assertIsNone(cache.get(("other", *key[1:]), 60))
+        instant[0] += 1
+        self.assertIsNone(cache.get(key, 60))
+        cache.put(key, record, 60)
+        self.assertIsNone(cache.get(key, 0))
+        cache.put(key, dict(record, cache_max_age_seconds=0), 60)
+        self.assertIsNone(cache.get(key, 60))
+        cache.put(key, dict(record, url=self.url + "?signed=sensitive"), 60)
+        self.assertIsNone(cache.get(key, 60))
+        for index in range(3):
+            cache.put(index, record, 10)
+        self.assertIsNone(cache.get(0, 10))
+        self.assertIsNotNone(cache.get(2, 10))
+
+    async def test_source_admission_ignores_discovered_secrets_and_bounds_untrusted_documents(self):
+        transport = _ProviderTransport()
+        for target in ("?signature=fixture", "?%61pi_key=fixture", "?path=person%2540example.org",
+                       "?id=" + "aa" * 40, "/account/person%40example.org"):
+            with self.subTest(target=target), self.assertRaises(IntegrationError):
+                await self.provider().read_research_source(self.url + target, transport=transport)
+        self.assertEqual(transport.calls, [])
+        provider = self.provider()
+        async def unexpected(payload):
+            self.fail("Oversized input reached the document broker")
+        provider.document_reader = unexpected
+        with self.assertRaises(IntegrationError) as rejected:
+            await self.read(200, "application/pdf", b"%PDF-" + b"A" * 192000, provider=provider)
+        self.assertEqual(rejected.exception.code, "limit")
+
+    async def test_wire_cache_directives_bound_reuse_without_retaining_cookies(self):
+        for header, expected in ((b"Cache-Control: max-age=30\r\nAge: 10", 20),
+                                 (b"Cache-Control: public, max-age=60\r\nSet-Cookie: private", 0),
+                                 (b"Cache-Control: private, max-age=60", 0),
+                                 (b"Cache-Control: no-cache", 0),
+                                 (b"Vary: Cookie", 0)):
+            wire = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nContent-Type: text/plain\r\n" + header + b"\r\n\r\nfare"
+            transport = PublicHTTP(backend=_RecordingBackend(wire), resolver=_addresses)
+            with self.subTest(header=header):
+                source = await self.provider().read_research_source(self.url, transport=transport)
+                self.assertEqual(source["cache_max_age_seconds"], expected)
+                self.assertNotIn("Set-Cookie", str(source))

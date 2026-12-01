@@ -33,11 +33,14 @@ def review_changed(conversations, receipt, *, answer=None):
         report = receipt["result"]
         result = {"answer": answer, "sources": report["sources"], "simulated": False,
                   "research": {"method": report["method"], "note_id": report["note_id"], "approval": run_id}}
+        result["research"].update({key: report[key] for key in ("trace", "assessment") if key in report})
         conversations._finish(run_id, "completed", result, None, None, None)
     else:
         message = (receipt.get("error") or {}).get("message") or _FAILURES.get(status, "The web check failed.")
         error = {"code": "research_" + status, "message": message, "retryable": False}
         provider_error = (receipt.get("error") or {}).get("code")
+        if "trace" in (receipt.get("error") or {}):
+            error["trace"] = receipt["error"]["trace"]
         if status == "failed" and provider_error in {"search_unavailable", "weather_unavailable", "no_sources",
                                                       "provider_unavailable", "provider_http_error", "timeout"}:
             error["code"] = "research_" + provider_error

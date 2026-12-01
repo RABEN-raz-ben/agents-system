@@ -15,7 +15,7 @@ export function researchPage(view, { project, session, openConversations }) {
   const history = el("div", { "aria-live": "polite" });
   const start = toolAction(t("Start research", "התחלת מחקר"), compose);
   const provider = el("select", { required: true });
-  const query = el("textarea", { minlength: 5, maxlength: 500, required: true, dir: "auto" });
+  const query = el("textarea", { minlength: 5, maxlength: 1200, required: true, dir: "auto" });
   const urls = el("textarea", { maxlength: 4000, dir: "ltr", spellcheck: "false" });
   const limit = el("select", {}, [1, 2, 3, 4].map((n) => el("option", { value: n }, n)));
   limit.value = "3";
