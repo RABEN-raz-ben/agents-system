@@ -8,6 +8,28 @@ from fastapi import HTTPException, Request
 from starlette._utils import get_route_path
 from starlette.responses import JSONResponse
 from .credentials import Access
+from . import mac_login
+
+
+async def _bounded_body(receive, reject, limit):
+    chunks = bytearray()
+    deadline = asyncio.get_running_loop().time() + 15
+    while True:
+        try:
+            async with asyncio.timeout_at(deadline):
+                message = await receive()
+        except TimeoutError:
+            await reject(408, "Request body deadline exceeded")
+            return None
+        if message["type"] == "http.disconnect":
+            return None
+        piece = message.get("body", b"")
+        if len(chunks) + len(piece) > limit:
+            await reject(413, "Request is too large")
+            return None
+        chunks.extend(piece)
+        if not message.get("more_body"):
+            return bytes(chunks)
 
 
 class Windows:
@@ -29,10 +51,11 @@ class Windows:
 class Ingress:
     limit = 384 * 1024
 
-    def __init__(self, app, access):
+    def __init__(self, app, access, mac_login_path=None):
         self.app = app
         self.access = access
         self.windows = Windows()
+        self.mac_login_path = mac_login_path
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -59,10 +82,32 @@ class Ingress:
             )
 
         # Use the same root_path handling as the router for ASGI mounts and proxies.
-        if get_route_path(scope).startswith("/api/"):
+        path = get_route_path(scope)
+        if path == "/mac-login/pair":
+            if self.mac_login_path is None or not mac_login.local_request(request, pairing=True):
+                return await reject(404, "Unavailable")
+            if request.method != "POST" or request.headers.getlist("x-relay-pair") != ["1"]:
+                return await reject(403, "Pairing denied")
+            types = request.headers.getlist("content-type")
+            if len(types) != 1 or types[0].partition(";")[0].strip().lower() != "text/plain":
+                return await reject(415, "Plain text required")
+            if not self.windows.allowed(("mac-pair", request.client.host), 12):
+                return await reject(429, "Request limit reached. Retry in one minute.")
+            body = await _bounded_body(receive, reject, 43)
+            if body is None:
+                return
+            secret = mac_login.redeem(self.mac_login_path, body, self.access.keys["operator"])
+            if secret is None:
+                return await reject(403, "Pairing denied")
+            return await JSONResponse({"secret": secret})(scope, receive, headers)
+        if path.startswith("/api/"):
             peer = request.client.host if request.client else "local"
             auth = request.headers.getlist("authorization")
             role = self.access.identify(auth[0]) if len(auth) == 1 else None
+            if (not role and self.mac_login_path is not None and len(auth) == 1
+                    and auth[0].startswith("Bearer mac.") and mac_login.local_request(request)
+                    and mac_login.valid_session(self.mac_login_path, auth[0], self.access.keys["operator"])):
+                role = "operator"
             if not self.windows.allowed((peer, role), 360 if role else 20):
                 return await reject(429, "Request limit reached. Retry in one minute.")
             if not role:
@@ -71,23 +116,9 @@ class Ingress:
             if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
                 if not _same_origin(request):
                     return await reject(403, "Cross-origin request denied")
-                chunks = bytearray()
-                deadline = asyncio.get_running_loop().time() + 15
-                while True:
-                    try:
-                        async with asyncio.timeout_at(deadline):
-                            message = await receive()
-                    except TimeoutError:
-                        return await reject(408, "Request body deadline exceeded")
-                    if message["type"] == "http.disconnect":
-                        return
-                    piece = message.get("body", b"")
-                    if len(chunks) + len(piece) > self.limit:
-                        return await reject(413, "Request is too large")
-                    chunks.extend(piece)
-                    if not message.get("more_body"):
-                        break
-                body = bytes(chunks)
+                body = await _bounded_body(receive, reject, self.limit)
+                if body is None:
+                    return
                 original_receive = receive
 
                 async def replay():

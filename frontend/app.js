@@ -1,4 +1,5 @@
 import loginKeyLimit from "./login-key-limit.js";
+import { pairing, hasMacLogin, macLoginProof, forgetMacLogin } from "./mac-login.js";
 import { clearReports, reportError, reportFailedRun, requestContext } from "./error-report.js";
 import { strengthPicker } from "./strength.js";
 import { toolOptions } from "./tool-panels.js";
@@ -142,8 +143,38 @@ function logout() {
   page = "tasks";
   render();
 }
+let pairingNoticeShown = false;
 function login() {
   const error = el("p", {class:"login-error", id:"login-error", role:"alert", hidden:true});
+  const status = el("p", {id:"mac-login-status", role:"status", hidden:true});
+  const languageSwitch = langButton();
+  const quick = el("button", {id:"mac-quick-login", type:"submit", formnovalidate:true, hidden:true},
+    t("Fill and sign in", "מילוי וכניסה"));
+  const forget = button(t("Forget this browser", "שכח את הדפדפן הזה"), async () => {
+    setBusy(true);
+    try {
+      await forgetMacLogin();
+      showQuick(false);
+      status.textContent = t("Quick sign-in was removed from this browser.", "הכניסה המהירה הוסרה מהדפדפן הזה.");
+      key.focus();
+    } catch {
+      status.textContent = t("Could not remove quick sign-in. Try again.", "הסרת הכניסה המהירה נכשלה. אפשר לנסות שוב.");
+    } finally {
+      status.hidden = false;
+      setBusy(false);
+    }
+  });
+  forget.id = "mac-forget-login";
+  forget.hidden = true;
+  function showQuick(available) {
+    quick.hidden = !available;
+    forget.hidden = !available;
+    quick.classList.toggle("primary", available);
+    submit.classList.toggle("primary", !available);
+  }
+  function setBusy(busy) {
+    submit.disabled = quick.disabled = forget.disabled = languageSwitch.disabled = busy;
+  }
   const key = el("input", {
     type: "password",
     required: true,
@@ -167,13 +198,24 @@ function login() {
     "form",
     {
       class: "form",
-      onsubmit: safe(async () => {
+      onsubmit: safe(async (event) => {
         if (submit.disabled) return;
-        submit.disabled = true;
+        const useMac = event.submitter === quick;
+        let proof;
+        setBusy(true);
         error.hidden = true;
+        status.hidden = true;
         submit.textContent = t("Connecting…", "מתבצעת כניסה…");
-        token = key.value.trim();
         try {
+          if (useMac) {
+            proof = await macLoginProof();
+            if (!proof) {
+              showQuick(false);
+              throw new Error("Pairing unavailable");
+            }
+            key.value = proof.token;
+          }
+          token = key.value.trim();
           const info = await api("session");
           agents = await api("agents");
           session = info;
@@ -183,7 +225,15 @@ function login() {
         } catch (e) {
           token = "";
           const denied = e.status === 401 || e.status === 403;
-          error.textContent = denied
+          if (useMac) key.value = "";
+          if (proof && e.status === 401) {
+            await forgetMacLogin(proof.id).catch(() => {});
+            showQuick(await hasMacLogin());
+          }
+          error.textContent = useMac && (denied || !proof)
+            ? t("Quick sign-in is unavailable. Use your access key or pair this browser again.",
+              "הכניסה המהירה אינה זמינה. אפשר להיכנס עם מפתח הגישה או לצמד שוב את הדפדפן.")
+            : denied
             ? t("Check your access key and try again.", "יש לבדוק את מפתח הגישה ולנסות שוב.")
             : t("Could not connect to Relay. Check the server connection and try again.", "החיבור ל־Relay נכשל. יש לבדוק את החיבור לשרת ולנסות שוב.");
           error.hidden = false;
@@ -194,7 +244,7 @@ function login() {
             key.select();
           }
         } finally {
-          submit.disabled = false;
+          setBusy(false);
           submit.textContent = t("Open workbench", "כניסה לסביבת העבודה");
         }
       }),
@@ -202,15 +252,30 @@ function login() {
     field(t("Access key", "מפתח גישה"), key),
     error,
     submit,
+    quick,
+    status,
   );
+  pairing.then(async result => {
+    const available = await hasMacLogin();
+    if (!form.isConnected) return;
+    showQuick(available);
+    if (result && !pairingNoticeShown) {
+      pairingNoticeShown = true;
+      status.textContent = result === "paired"
+        ? t("Quick sign-in is ready in this browser.", "הכניסה המהירה מוכנה בדפדפן הזה.")
+        : t("Pairing failed. Open a new pairing link on your MacBook.", "הצימוד נכשל. יש לפתוח קישור צימוד חדש במקבוק.");
+      status.hidden = false;
+    }
+  });
   return el("main", {class:"login"},
-    el("div", {class:"login-header"}, brand(), langButton()),
+    el("div", {class:"login-header"}, brand(), languageSwitch),
     el("section", {class:"entry"},
       el("h1", {}, t("Connect to Relay", "כניסה ל־Relay")),
       form,
       el("details", {class:"login-help"}, el("summary", {}, t("Where can I find my key?", "איפה מוצאים את המפתח?")),
         el("p", {}, t("Ask the person who manages your Relay server for an access key. If you run the server, use the key for your role from its .env file.",
-          "אפשר לקבל מפתח גישה ממנהל שרת Relay. בהתקנה עצמית, המפתח המתאים להרשאה שלך נמצא בקובץ ‎.env בשרת.")))));
+          "אפשר לקבל מפתח גישה ממנהל שרת Relay. בהתקנה עצמית, המפתח המתאים להרשאה שלך נמצא בקובץ ‎.env בשרת."))),
+      forget));
 
 }
 function choose(next, target, goalSeed) {

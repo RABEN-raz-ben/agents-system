@@ -160,7 +160,8 @@ export function reportError(error, kind, context = {}) {
   const original = typeof error === "string" ? error : error?.message;
   const sanitized = typeof original === "string" && context.accessKey ? original.replaceAll(context.accessKey, "[redacted]") : original;
   const message = typeof sanitized === "string" && !publicDetails.has(original) && sanitized !== String(context.status)
-    ? sanitized.slice(0, 500).replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]") : null;
+    ? sanitized.replace(/\bmac\.\d+\.[a-f0-9]{64}\b/gi, "[redacted]")
+      .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]").slice(0, 500) : null;
   const quoted = message && t("Original error message", "הודעת השגיאה המקורית") + ": " + JSON.stringify(message);
   entries.set(key, {summary:new Date().toISOString() + "\n" + key, message:quoted});
   // Let the failing action finish rendering its inline feedback and restore its focus first.

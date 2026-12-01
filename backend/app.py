@@ -1,5 +1,6 @@
 import os
 import sqlite3
+import sys
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -53,8 +54,10 @@ from security.integration_vault import Vault
 from tools.registry import ToolRegistry
 
 
-def create_app(env=None, *, integration_transport=None, integration_providers=None):
+def create_app(env=None, *, integration_transport=None, integration_providers=None, mac_login_path=None):
     if env is None:
+        if mac_login_path is None and sys.platform == "darwin":
+            mac_login_path = ROOT / ".env.mac-login.sqlite3"
         load_env()
         env = os.environ
     access = Access(env)
@@ -152,7 +155,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         openapi_url=None,
         lifespan=lifespan,
     )
-    app.add_middleware(Ingress, access=access)
+    app.add_middleware(Ingress, access=access, mac_login_path=mac_login_path)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):
