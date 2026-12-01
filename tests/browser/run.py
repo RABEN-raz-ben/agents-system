@@ -201,6 +201,7 @@ def main():
             cli("snapshot")
 
         def verify_flow(filename, marker, **fixtures):
+            print(f"RELAY_BROWSER_SCENARIO {filename}", flush=True)
             flow = root / filename
             # playwright-cli evaluates the callback as an expression inside parentheses.
             source = Path(__file__).with_name(filename).read_text().strip().removesuffix(";")
