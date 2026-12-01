@@ -33,7 +33,13 @@ async page => {
   const revision=await page.locator("p.code.break").filter({hasText:/^[0-9a-f]{64}$/}).textContent();
   await shell.projectTools();
   await page.locator("summary").filter({hasText:/^Managed application$/}).click();
+  const inspection = page.waitForResponse(r => r.url().endsWith("/engineering/actions") &&
+    r.request().method() === "POST" && r.request().postDataJSON()?.operation === "application.inspect");
   await button("Inspect application").click();
+  const current = await (await inspection).json();
+  const base = FIXTURE_BASE;
+  ensure(current.revision === base && revision !== base && current.candidates.some(candidate =>
+    candidate.base_revision === base && candidate.candidate_revision === revision), "Candidate has an unexpected base");
   const confirm = async name => { await button(name).click(); await button("Confirm · "+name).click(); };
   if(followup) {
     const state = async () => (await request(scope+"/engineering/actions",{operation:"application.status",arguments:{}})).json();
@@ -60,10 +66,17 @@ async page => {
   await button("Hide access details").click();
   ensure(!(await field("Editor password").count()),"Closing access retained the credential field");
   await button("Check service health").click();await text("ready").waitFor();
+  const exported = page.waitForResponse(r => r.url().endsWith("/engineering/actions") &&
+    r.request().method() === "POST" && r.request().postDataJSON()?.operation === "application.export");
   await button("Export application").click();
-  await page.getByRole("link",{name:"Download application ZIP"}).waitFor();
-  ensure(/^[0-9a-f]{64}$/.test(await page.locator("dt").filter({hasText:"ZIP SHA-256"}).locator("+ dd").textContent()),"Missing ZIP digest");
+  const receipt = await (await exported).json();
+  const link = await page.getByRole("link",{name:"Download application ZIP"}).getAttribute("href");
+  const fact = label => page.getByText(label,{exact:true}).locator("+ dd").textContent();
+  const digest = await fact("ZIP SHA-256");
+  const release = await fact("Release ID");
+  ensure(receipt.revision === revision && receipt.delivery?.download_url === link &&
+    receipt.delivery.sha256 === digest && receipt.release_id === release, "Export differs from its receipt");
   await button("View lifecycle log").click();
   await page.getByRole("listitem").filter({hasText:" · started · "+revision}).waitFor();
-  return "RELAY_APP_MANAGEMENT_PASS";
+  return {marker:"RELAY_APP_MANAGEMENT_PASS", link, digest, release, revision, bytes:receipt.delivery.bytes};
 }

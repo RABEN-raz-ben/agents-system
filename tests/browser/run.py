@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 from contextlib import closing
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,39 @@ import time
 import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def check_application_download(outcome, approved, private, admin):
+    from scripts.accept_managed_crm import archive_grade
+
+    # Only the hashes and size may leave the private harness. The href is a capability.
+    _, found, body = outcome.partition("### Result\n")
+    if not found:
+        raise RuntimeError("Missing browser export result")
+    receipt, _ = json.JSONDecoder().raw_decode(body.lstrip())
+    link = receipt["link"]
+    if (receipt["marker"] != "RELAY_APP_MANAGEMENT_PASS" or
+            not re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}/d/[\w-]{43}/project\.zip", link, re.ASCII) or
+            not (approved["revision"] == private["revision"] == receipt["revision"]) or
+            type(receipt["bytes"]) is not int or not 0 < receipt["bytes"] <= 1024 * 1024):
+        raise RuntimeError("Invalid application export receipt")
+    data = bytearray()
+    try:
+        with httpx.Client(trust_env=False, follow_redirects=False, timeout=8) as public:
+            with public.stream("GET", link) as response:
+                if response.status_code != 200 or response.headers.get("content-type") != "application/zip":
+                    raise RuntimeError("Application release download unavailable")
+                for chunk in response.iter_raw(chunk_size=65536):
+                    if len(data) + len(chunk) > receipt["bytes"]:
+                        raise RuntimeError("Application release exceeds its declared size")
+                    data.extend(chunk)
+    except (httpx.HTTPError, httpx.InvalidURL):
+        raise RuntimeError("Application release transport failed") from None
+    if len(data) != receipt["bytes"] or sha256(data).hexdigest() != receipt["digest"]:
+        raise RuntimeError("Downloaded ZIP differs from its receipt")
+    archive_grade(data, approved["spec"], receipt["revision"], receipt["release"],
+                  [admin, *private["credentials"].values(), "מקרן כיתתי", "חצובה מקצועית"])
+    return bytes(data)
 
 
 def report_runtime(browser, cli_path, env):
@@ -53,9 +87,15 @@ def main():
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
+    parser.add_argument("--application-releases", type=Path, help="Fresh directory for the two verified equipment ZIPs")
     parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills", "platform", "laboratory"), default="all",
                         help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
+    if args.application_releases:
+        if args.flow not in {"all", "application"}:
+            parser.error("--application-releases requires --flow application or all")
+        if os.path.lexists(args.application_releases):
+            parser.error("--application-releases requires a fresh directory")
     cli_path = shutil.which(args.cli)
     if not cli_path:
         parser.exit(2, "BLOCKED: install @playwright/cli@0.1.25 and put playwright-cli on PATH.\n")
@@ -165,7 +205,7 @@ def main():
         def redact(message):
             for value in (key, operator, viewer, old_secret, rotated_secret):
                 message = message.replace(value, "[fixture secret]")
-            return message
+            return re.sub(r"/d/[A-Za-z0-9_-]{43}/", "/d/[private]/", message)
 
         def cli(*parts):
             result = subprocess.run(
@@ -210,9 +250,10 @@ def main():
                 source = source.replace(placeholder, json.dumps(value))
             flow.write_text(source)
             result = cli("run-code", "--filename", str(flow))
-            outcome = redact(result.split("### Ran Playwright code")[0])
+            outcome = result.split("### Ran Playwright code")[0]
             if marker not in outcome:
-                raise RuntimeError(f"Chrome scenarios did not complete: {outcome[:1200]}")
+                raise RuntimeError(f"Chrome scenarios did not complete: {redact(outcome)[:1200]}")
+            return outcome
 
         def verify_automations():
             verify_flow(
@@ -274,11 +315,18 @@ def main():
             from scripts.check_application_preview import access, chromium_check
             from tests.browser.application_fixture import INITIAL, FOLLOWUP, PROJECT
             row_id = None
+            prior_revision = None
+            releases = []
             try:
                 for followup, goal in ((False, INITIAL), (True, FOLLOWUP)):
-                    verify_flow("application.js", "RELAY_APP_MANAGEMENT_PASS", FIXTURE_ADMIN_KEY=key,
-                                FIXTURE_FOLLOWUP=followup, FIXTURE_GOAL=goal)
+                    outcome = verify_flow("application.js", "RELAY_APP_MANAGEMENT_PASS", FIXTURE_ADMIN_KEY=key,
+                                          FIXTURE_FOLLOWUP=followup, FIXTURE_GOAL=goal, FIXTURE_BASE=prior_revision)
                     private = access(url, PROJECT, key)
+                    with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
+                        approved = client.post(f"/api/projects/{PROJECT}/engineering/actions",
+                                               json={"operation": "application.inspect", "arguments": {}}).raise_for_status().json()
+                    releases.append(check_application_download(outcome, approved, private, key))
+                    prior_revision = private["revision"]
                     result = chromium_check(ROOT / "tests/browser/application_records.cjs", cli_path, browser,
                                             {"url": private["url"], **private["credentials"],
                                              "followup": followup, "row_id": row_id})
@@ -302,9 +350,25 @@ def main():
                     if status.is_success and status.json().get("status") == "running":
                         token = client.post(route + "/approval", json=body).raise_for_status().json()["approval"]
                         client.post(route + "/actions", json={**body, "approval": token}).raise_for_status()
-            print("Browser E2E passed: two simulated application design turns, approved revisions, real service, "
+            if args.application_releases:
+                args.application_releases.mkdir(mode=0o700, parents=True, exist_ok=False)
+                created = []
+                try:
+                    for version, archive in enumerate(releases, start=1):
+                        path = args.application_releases / f"equipment-v{version}.zip"
+                        with path.open("xb") as file:
+                            created.append(path)
+                            file.write(archive)
+                except BaseException:
+                    for path in created:
+                        path.unlink()
+                    args.application_releases.rmdir()
+                    raise
+            for version, archive in enumerate(releases, start=1):
+                print(f"RELAY_APP_RELEASE {version} {len(archive)} {sha256(archive).hexdigest()}")
+            print("Browser E2E passed: two simulated Hebrew application design turns, approved revisions, real service, "
                   "Hebrew equipment CRUD, search and filters, editor/reader roles, restart persistence, "
-                  "and desktop/mobile reader screenshots.")
+                  "verified portable ZIP downloads, and desktop/mobile reader screenshots.")
 
         def verify_streaming():
             verify_flow("chat-streaming.js", "RELAY_CHAT_STREAMING_PASS", FIXTURE_ROLE_KEY=key)

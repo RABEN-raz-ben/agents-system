@@ -10,6 +10,7 @@ main(async (page, input) => {
     async function add(item,quantity,state){
       await action("create").click();
       await page.locator("[name=name]").fill(item);
+      ensure(await page.locator("[name=location]").count()===0,"storage_field_already_present");
       await page.locator("[name=quantity]").fill(String(quantity));
       await page.locator("[name=state]").selectOption(state);
       await action("save").click(); await row(item).waitFor();
@@ -33,7 +34,9 @@ main(async (page, input) => {
       ensure(await row(name).getAttribute("data-record-id")===input.row_id &&
         await row(name).locator('[data-field=quantity]').textContent()==="3","changed_prior_record");
       await row(name).locator('[data-action=edit]').click();
-      await page.locator("[name=location]").fill("ארון צפוני");await action("save").click();
+      const location = page.locator("[name=location]");
+      ensure(!(await location.evaluate(input=>input.required)),"storage_field_required");
+      await location.fill("ארון צפוני");await action("save").click();
       await row(name).getByText("ארון צפוני").waitFor(); await row(other).waitFor();
     }
     const id = await row(name).getAttribute("data-record-id");

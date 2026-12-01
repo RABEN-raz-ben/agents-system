@@ -15,8 +15,10 @@ import httpx
 
 from execution.app_package import package_files
 from execution.app_schema import revision, validate_spec
+from execution.delivery import DeliveryService
 from models import Gateway, ModelError, RunBudget
 from scripts import accept_managed_crm as gate
+from tests.browser.run import check_application_download
 from tests.test_app_package import inventory as observatory
 
 
@@ -37,6 +39,23 @@ def observations():
 
 
 class ManagedAcceptanceTests(unittest.TestCase):
+    def test_browser_download_rejects_wrong_digest_size_or_origin(self):
+        spec = validate_spec(observatory())
+        files = package_files(spec)
+        schema = revision(spec)
+        delivery = DeliveryService()
+        self.addCleanup(delivery.close)
+        exported = delivery.publish("offline-check", files, entry=None)
+        receipt = {"marker": "RELAY_APP_MANAGEMENT_PASS", "revision": schema, "link": exported["download_url"],
+                   "release": json.loads(files["release.json"])["release_id"], "digest": exported["sha256"],
+                   "bytes": exported["bytes"]}
+        for changed, error in (({"digest": "0" * 64}, "differs from its receipt"),
+                               ({"bytes": exported["bytes"] - 1}, "exceeds its declared size"),
+                               ({"link": "https://example.invalid/project.zip"}, "Invalid application export receipt")):
+            with self.subTest(error=error), self.assertRaisesRegex(RuntimeError, error):
+                check_application_download("### Result\n" + json.dumps({**receipt, **changed}),
+                                           {"spec": spec, "revision": schema}, {"revision": schema}, "unused")
+
     def test_only_confirmed_refusal_distinguished_from_unknown_or_nonlocal_inventory(self):
         cases = [(ConnectionRefusedError, "loopback_connection_refused"),
                  (TimeoutError, "local_inventory_unverified"), (ValueError, "local_inventory_unverified")]

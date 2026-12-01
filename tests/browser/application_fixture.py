@@ -14,8 +14,8 @@ from tests.browser.repository_fixture import with_browser_broker
 
 
 PROJECT = "equipment-room"
-INITIAL = "Design a Hebrew equipment inventory with a name, quantity, status and an overview."
-FOLLOWUP = "Preserve the inventory, existing checks and records. Add an optional storage location."
+INITIAL = "בנה יישום בעברית לניהול מלאי ציוד עם שם פריט, כמות, מצב ולוח סיכום."
+FOLLOWUP = "הוסף שדה אופציונלי למיקום האחסון ושמור על הרשומות והבדיקות הקיימות."
 SPEC = {
     "title": "מחסן הציוד", "locale": "he", "resource": "equipment", "singular": "פריט", "plural": "פריטי ציוד",
     "fields": [
