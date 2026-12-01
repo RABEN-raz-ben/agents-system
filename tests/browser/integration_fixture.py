@@ -39,6 +39,11 @@ class IntegrationTransport:
             body = ('<html><head><title>תוצאות ברצלונה</title></head><body>'
                     '<p>במשחק האחרון מול סביליה ב־30 בנובמבר 2026 ברצלונה ספגה שני שערים.</p></body></html>')
             media = "text/html; charset=utf-8"
+        elif url == "https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/83/schedule":
+            # Keep the fetched match report as the citation when the approved schedule is unavailable.
+            if headers and headers.get("Authorization"):
+                raise AssertionError("Search credential reached the schedule host")
+            return HTTPResponse(503, {}, b"", url)
         elif parts.hostname == "api.search.brave.com" and parts.path == "/res/v1/web/search":
             if not headers.get("X-Subscription-Token"):
                 raise AssertionError("Missing synthetic Brave credential")
