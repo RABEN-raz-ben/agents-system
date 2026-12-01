@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "suite": "standalone-website",
+  "status": "BLOCKED",
+  "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T12:36:57+00:00",
+  "image_id": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "origin": {
+    "route": "Conversations / automatic intent to engineering",
+    "actor": "operator",
+    "source": "local model via Relay",
+    "grader": "independent OCI Chromium"
+  },
+  "model": {
+    "provider": "local",
+    "name": "qwen2.5:7b",
+    "digest": null,
+    "external_fallback": false,
+    "max_tokens": 56000,
+    "run_seconds": 280,
+    "max_cost_usd": 0
+  },
+  "requested_attempts": 2,
+  "attempts": [],
+  "blockers": [
+    "pinned_loopback_model_unavailable",
+    "enforcing_engine_or_pinned_image_unavailable"
+  ],
+  "end_commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+  "dirty_after": false,
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_website",
+    "--attempts",
+    "2",
+    "--image",
+    "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+    "--run-local-model",
+    "--output",
+    "<fresh-receipt>"
+  ]
+}

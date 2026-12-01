@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "suite": "development-runtime",
+  "fixture": "bottle-status-v1",
+  "started_utc": "2026-12-01T12:36:57+00:00",
+  "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+  "dirty_before": false,
+  "image_id": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_development",
+    "runtime",
+    "--image",
+    "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+    "--output",
+    "output/validation/development-runtime.json"
+  ],
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "provider": "none",
+    "calls": 0
+  },
+  "actor": "Codex fixture; Relay HTTP, broker and cache",
+  "executed": false,
+  "blockers": [
+    "explicit_wheel_download_opt_in_required",
+    "required_oci_isolation_or_cgroups_unavailable"
+  ],
+  "rounds": [],
+  "registry_route": "direct",
+  "status": "BLOCKED",
+  "dirty_after": false,
+  "duration_seconds": 0.378
+}

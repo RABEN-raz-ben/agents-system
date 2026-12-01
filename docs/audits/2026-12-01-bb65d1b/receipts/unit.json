@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "suite": "unit",
+  "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T12:36:02+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "offline unit checks",
+  "command": [
+    "python",
+    "-m",
+    "scripts.test_offline",
+    "unit"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "unit",
+    "--output",
+    "output/validation/unit.json"
+  ],
+  "executed": true,
+  "exit_code": 0,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "counts": {
+    "run": 82,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "dirty_after": false,
+  "status": "VERIFIED",
+  "duration_seconds": 0.975
+}

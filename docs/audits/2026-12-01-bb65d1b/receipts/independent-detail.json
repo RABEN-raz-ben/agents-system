@@ -1,0 +1,43 @@
+{
+  "trusted_repository_probe": {
+    "actual_unittest": [
+      {
+        "stage": 0,
+        "exit": 1,
+        "tests": 2,
+        "failures": 2
+      },
+      {
+        "stage": 1,
+        "exit": 1,
+        "tests": 2,
+        "failures": 1
+      },
+      {
+        "stage": 2,
+        "exit": 0,
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "stage": 3,
+        "exit": 0,
+        "tests": 2,
+        "failures": 0
+      }
+    ],
+    "second_based_on_first": true,
+    "exact_source_restored": true,
+    "model": "scripted",
+    "isolated_oci": false,
+    "allowlist": "four exact trusted synthetic snapshots"
+  },
+  "app_rollback_surface": {
+    "installed_two_revisions": true,
+    "current_unchanged": true,
+    "results": {
+      "application.rollback": "capability_denied",
+      "application.propose": "incompatible_migration"
+    }
+  }
+}

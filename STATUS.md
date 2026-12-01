@@ -1,5 +1,9 @@
 # Status
 
+## שלב 15 · ביקורת קבלה · 1 בדצמבר 2026
+
+בגרסת `bb65d1bcbf06a3899ec8a99f1a86d236e667f985` נבדקו 56 קריטריונים. 38 עברו, אחד נכשל ו־17 חסומים. המוכנות המשוקללת היא 65.03 מתוך 100. באותו מקור עברו 558 בדיקות אופליין ו־11 מסעות דפדפן. הביקורת מצאה טענה שסתרה מקור בדוח מחקר וכן קבלת מודל שגויה מקלט פגום. שימוש מתאים כיום הוא ניסוי פרטי בפיקוח. תוצאות העבר נשמרו להלן. [דוח מלא](docs/audits/2026-12-01-bb65d1b/FINAL_AUDIT_REPORT.md) · [כרטיס קבלה](docs/audits/2026-12-01-bb65d1b/CAPABILITY_SCORECARD.md) · [ממצאים והמשך](docs/audits/2026-12-01-bb65d1b/FINDINGS_AND_NEXT_STEPS.md)
+
 ## Phase 14 · Platform integration and deployment readiness
 
 The Cloud audit covers twelve independent scenarios, the bilingual operating workspace and a private deployment rehearsal. The new workspace accepts goals directly, exposes project source and execution results, and retrieves operator-promoted conversation memory. Fresh and restored installations hold recurring execution for authorization. Current checkout acceptance for real inference, constrained code execution and the physical server requires additional qualification. [Detailed matrix](docs/PHASE14_ACCEPTANCE.md) · [Checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Operations](DEPLOYMENT.md)

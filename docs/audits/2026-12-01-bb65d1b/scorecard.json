@@ -1,0 +1,1758 @@
+{
+  "scope": "Codex Cloud; synthetic data only",
+  "audit_date": "2026-12-01",
+  "revision": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+  "git_tree": "2144940021d0baafafc8546ee48f450ea8f4d131",
+  "branch_at_intake": "main",
+  "audit_branch": "phase-15-system-audit",
+  "clean_at_test_start": true,
+  "registered_at_utc": "2026-12-01T12:34:42Z",
+  "criteria_sha256": "3d4a44236b1c9e67a64eb8c4e22ea62cdcfbb92db61f7af32ee90dba1aa0fb23",
+  "protocol_sha256": "f61ab85d9e599a70f0603fcdf41559d3eafc407335ede7bdb2e2078850383f60",
+  "method": {
+    "A": "10 * passed_weight / assessed_weight; null if zero",
+    "B": "100 * assessed_weight / relevant_weight",
+    "C": "100 * passed_weight / relevant_weight",
+    "assessed": [
+      "PASS",
+      "FAIL",
+      "NOT_IMPLEMENTED"
+    ],
+    "excluded": [
+      "NOT_APPLICABLE"
+    ],
+    "rounding": "two decimals, after aggregation"
+  },
+  "evidence_types": {
+    "I": "אינטגרציה מבוקרת",
+    "M": "משימה עם מודל אמיתי",
+    "O": "הרצת OCI אוכפת",
+    "B": "דפדפן אמיתי",
+    "L": "שירות חיצוני חי",
+    "C": "ספק CI",
+    "H": "חומרת יעד",
+    "S": "סקירת קוד",
+    "D": "תיעוד היסטורי"
+  },
+  "criteria_counts": {
+    "PASS": 38,
+    "BLOCKED": 17,
+    "FAIL": 1
+  },
+  "overall": {
+    "passed_weight": 93,
+    "assessed_weight": 95,
+    "relevant_weight": 143,
+    "A": 9.79,
+    "B": 66.43,
+    "C": 65.03
+  },
+  "domains": [
+    {
+      "id": "01",
+      "name": "שיחה וממשק דו־לשוני",
+      "map": "מפעיל או מנהל מזדהה במפתח תפקיד, בוחר פרויקט, ממלא מטרה ובוחר מצב ביצוע. הדפדפן פותח שיחה ושולח אליה הודעה דרך ה־API. התוצאה כוללת מזהה ריצה, תוכנית, התקדמות ותשובה שנשמרה ב־SQLite. השפה וכיוון המסך משתנים לפי בחירת המשתמש. צופה רואה תפעול לקריאה בלבד ואינו מקבל טופס מטרה. נבדקו דפדפן אמיתי ושירות מקומי; המודל בתרחיש מדומה.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-B01"
+          ],
+          "reason": "מפתח מפעיל פתח את סביבת העבודה; מטרה יצרה שיחה, נשמרו הודעת משתמש ותשובה וההרצה הושלמה. צופה לא קיבל בקרת הפעלה.",
+          "id": "D01a",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "B",
+          "threshold": "כניסה, שליחת מטרה מממשק העבודה וקבלת ריצה שמורה",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-B01"
+          ],
+          "reason": "עברית ב־RTL ואנגלית ב־LTR נבדקו ב־375 וב־1360 פיקסלים ללא גלילה אופקית; קישור הדילוג העביר את מוקד המקלדת לתוכן. זו בדיקת רוחב בדפדפן Chromium שולחני, ללא מכשיר טלפון פיזי.",
+          "id": "D01b",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "B",
+          "threshold": "ניווט עברית ו־RTL ואנגלית כולל שימוש ברוחב נייד",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        }
+      ],
+      "sources": [
+        "frontend/app.js:139 login",
+        "frontend/app.js:241 render",
+        "frontend/workspace-goal.js:42 goalComposer",
+        "frontend/conversations.js:50 conversationsPage",
+        "backend/conversations.py:60 send_message",
+        "security/ingress.py:123 writer"
+      ],
+      "scores": {
+        "passed_weight": 5,
+        "assessed_weight": 5,
+        "relevant_weight": 5,
+        "A": 10.0,
+        "B": 100.0,
+        "C": 100.0
+      },
+      "limitation": "שני גדלי מסך ומסעות מוגדרים",
+      "next_check": "להרחיב נגישות עם קוראי מסך ומשתמשים דוברי עברית ואנגלית."
+    },
+    {
+      "id": "02",
+      "name": "פרויקטים ושיחות מתמשכות",
+      "map": "מפעיל או מנהל פותח שיחה תחת מזהה פרויקט. השליחה שומרת הודעה והרצה, ה־API קורא את השרשור והאירועים תחת צמד מזהי פרויקט ושיחה. טיוטות הטופס נשמרות בזיכרון הלשונית לפי פרויקט; הגבלות writer חוסמות צופה. נבדקה הפרדה בין זיהויי פרויקטים באותה התקנה. המימוש אינו מספק חשבונות משתמשים או ACL נפרד לכל פרויקט, וטיוטה שטרם נשלחה אינה מובטחת לאחר סגירת הלשונית.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-B03",
+            "EV-B07"
+          ],
+          "reason": "פתיחה מחדש מאותו SQLite החזירה את השיחה, התשובות וההקשר השמור. בקשת HTTP עם מזהה השרשור תחת פרויקט אחר קיבלה 404 גם אחרי קטילה וחידוש.",
+          "id": "D02a",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "פתיחה מחדש מתוך מצב שמור ושמירת הקשר לפרויקט",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-B01"
+          ],
+          "reason": "עיכוב של תשובת 202 אחרי קבלת ההודעה אפשר לעבור לפרויקט השני בזמן השליחה. היעד השני לא הציג את הטיוטה או את הריצה; חזרה לשיחה המקורית החזירה הודעת משתמש אחת בלבד.",
+          "id": "D02b",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "B",
+          "threshold": "מעבר פרויקט בזמן שליחה אינו משכפל הודעה או חושף טיוטה",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        }
+      ],
+      "sources": [
+        "frontend/app.js:234 chooseProject",
+        "frontend/workspace-goal.js:42 goalComposer",
+        "backend/conversations.py:53 conversation",
+        "backend/conversations.py:96 stream",
+        "memory/conversations.py:191 conversation",
+        "memory/conversations.py:265 create_run"
+      ],
+      "scores": {
+        "passed_weight": 5,
+        "assessed_weight": 5,
+        "relevant_weight": 5,
+        "A": 10.0,
+        "B": 100.0,
+        "C": 100.0
+      },
+      "limitation": "תחום הפרויקט במופע של בעלים אחד",
+      "next_check": "לבחון גם שיחות ארוכות ומעבר פרויקטים במכשיר נוסף."
+    },
+    {
+      "id": "03",
+      "name": "תכנון, סוכנים ותזמור",
+      "map": "המפעיל שולח מטרה ומצב; מתכנן Relay וספריית הסוכנים קובעים תפקידים, גרף ותלויות תחת מגבלות משאבים. לולאת הריצה מעבירה פלט קודם לצמתים התלויים, שומרת checkpoints ומפיקה תשובת מנהל. מפעיל רשאי לבטל או לחדש ריצה באותו פרויקט. כיבוי תהליך נבדק מול שרת HTTP ממשי וספק מדומה. שער האיכות מחייב מודל מקומי מזוהה.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-B04",
+            "EV-B07",
+            "EV-B01"
+          ],
+          "reason": "הגרף הרץ כיבד תלויות, הקצה סעיפים למומחים והעביר דוחות לסינתזה. נבדקו גם בחירת עובדים ללא רשימת עובדים שסיפק המפעיל במסלול workflow וניסויי ניתוב דטרמיניסטיים במעבדה. איכות ניסוח השפה אינה נמדדת כאן.",
+          "id": "D03a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "תכנון וביצוע גרף עם תלויות ובחירת מומחים לפי מטרה",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-MODEL"
+          ],
+          "reason": "לא נמצא ב־loopback המודל המקומי הנדרש qwen2.5:7b עם זהות מאומתת. השער לא שלח אף אחד מארבעת המקרים. ההרצות המדומות אינן זיכוי על הקריטריון.",
+          "id": "D03b",
+          "weight": 3,
+          "mandatory": false,
+          "required_evidence": "M",
+          "threshold": "תכנון משימה מרובת שלבים, ביצוע וסינתזה תקינים בארבעת מקרי שער המודל",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-B05",
+            "EV-B07"
+          ],
+          "reason": "הבדיקות עצרו עובדים בתום התקציב ובביטול. SIGKILL ממשי לפני השלמת צומת נוסף הותיר ריצה interrupted; אותה ריצה חודשה מ־SQLite והשלימה את הגרף, בלי להריץ מחדש את הצומת שכבר נשמר.",
+          "id": "D03c",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "ביטול ו־timeout מכבדים מצב סופי, וחידוש אחרי אובדן תהליך שומר צעדים קודמים",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        }
+      ],
+      "sources": [
+        "agents/__init__.py:131 AgentRegistry.ranked",
+        "orchestration/goals.py:90 planning_preferences",
+        "orchestration/goals.py:191 build_plan",
+        "backend/conversation_runs.py:157 submit",
+        "backend/conversation_runs.py:205 resume",
+        "backend/conversation_runs.py:386 _execute_node",
+        "memory/conversations.py:346 checkpoint",
+        "memory/conversations.py:439 recover"
+      ],
+      "scores": {
+        "passed_weight": 5,
+        "assessed_weight": 5,
+        "relevant_weight": 8,
+        "A": 10.0,
+        "B": 62.5,
+        "C": 62.5
+      },
+      "limitation": "אין תשובות מודל לקוהורטה",
+      "next_check": "להריץ את ארבע משימות המודל ולהצליב את השלבים והפלט מול הציפיות."
+    },
+    {
+      "id": "04",
+      "name": "ספקי מודל וניהול הקשר",
+      "map": "בקשת שיחה נכנסת דרך ה־API עם פרויקט, היסטוריית הודעות, יכולת נדרשת ותקציב. הבקר מכין תכנית, בוחר מסלול מקומי זמין מהקטלוג שסיפק המפעיל ומקבל טקסט ומוני שימוש. החיוב נשמר גם בניסיון שסופו לא ודאי. מסלול חיצוני בבקשת תזמור דורש אישור נפרד. SQLite שומר קטעים עד סמן הודעה; התמצות מסנן עד 160 הודעות קודמות ומשאיר עד שמונה קטעים. ניתוח איכות של ניתוב מותנה הוא כלי מעבדה נפרד עם קלט ציבורי, שתי חזרות נראות, השוואת בסיס ומועמד, זיהוי מודלים ב־loopback ותקציב אפס דולר.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-L-ROUTE",
+            "EV-L-ROUTEGRADE",
+            "EV-L-SCOPE"
+          ],
+          "reason": "שישה מבחני Gateway עברו מול ספק מבוקר, לרבות סינון זיכרון וחלון הקשר, בחירה לפי יכולת, רישום ניסיון כושל, fallback והיעדר העברת אישור חיצוני. מבחני בוחן נוספים דחו זהות תשובה שגויה, זרוע לא מלאה ושיפור שיוחס למסלול שלא השתנה.",
+          "id": "D04a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "ניתוב לפי יכולת, תקציב ומדיניות fallback מול ספק מבוקר",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-L-CONTEXT"
+          ],
+          "reason": "אחרי 20 הודעות אמיתיות ב־API ופתיחה מחדש, הבקשה שנקלטה אצל ספק HTTP מדומה כללה את העובדה הסינתטית רק במקטע הדחוס. מספר הודעת המקור והתפקיד התאימו וכל שמונת הקטעים קדמו לסמן התמליל. הבדיקה מאמתת מסירת הקשר; הבנה על ידי מודל לא נמדדה.",
+          "id": "D04b",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "צמצום הקשר בשיחה ארוכה שומר עובדות וקושר גרסה",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-L-STUDY",
+            "EV-L-ROUTEGRADE"
+          ],
+          "reason": "פקודת model-study ביקשה שני מודלים בשמות קבועים. מלאי ה־loopback לא סיפק זהויות מותקנות; התוצאה המוצהרת היא blocked, עם אפס קריאות ואפס מועמדים. לא בוצעה השוואה אמיתית על קוהורטה עצמאית. תסריטי HTTP בדקו את כללי הייחוס בלבד.",
+          "id": "D04c",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "M",
+          "threshold": "החלפת שני מודלים מקומיים מזוהים ובדיקה מול קוהורטה עצמאית",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "models/gateway.py:97 Gateway._adaptive_routes",
+        "models/gateway.py:128 Gateway._generate_adaptive",
+        "models/budget.py:39 RunBudget",
+        "memory/continuity.py:15 compact",
+        "backend/conversation_runs.py:341 insertion of compacted excerpts",
+        "orchestration/adaptive.py:48 _context",
+        "lab/model_study.py:44 run_model_study",
+        "lab/evaluation.py:448 evaluate_models"
+      ],
+      "scores": {
+        "passed_weight": 4,
+        "assessed_weight": 4,
+        "relevant_weight": 7,
+        "A": 10.0,
+        "B": 57.14,
+        "C": 57.14
+      },
+      "limitation": "אין שני מודלים מזוהים",
+      "next_check": "להחליף בין שני digests מותקנים ולבדוק את אותו הקשר והקוהורטה."
+    },
+    {
+      "id": "05",
+      "name": "חקירת ריפו ועריכה",
+      "map": "בקשת תיקון בשיחה או מצב repository מפעילה בקר בפרויקט. מזהה בסיס, רשימת קבצים והרשאת עריכה קובעים את ההקשר. דרך שקע Unix הבקר מקבל סמלים, תלות מקומית, תקציר מניפסט, מקטעי מקור ו־diff. רק מודולי Python כשירים ניתנים לשינוי. החיפוש מוגבל ל־160 תווים, קריאות מקור ל־4,000 תווים בכל מקטע ומערך השינויים ל־24 רשומות. כתיבה לעותק הפעיל דורשת אימוץ נפרד.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-S01",
+            "EV-S02"
+          ],
+          "reason": "חיפוש סימן ותוכן, תמצית תלויות וקריאת קובץ במועמד הצליחו דרך ה־broker. הסיכום צמצם הפניות פרטיות. בקר השיחה קרא שני מודולים ושמר את הפעולות.",
+          "id": "D05a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "איתור סמל ותלויות בהקשר פרויקט באמצעות בקר או broker",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-S01",
+            "EV-S02",
+            "EV-S09"
+          ],
+          "reason": "עריכות בשני קבצים בוצעו ביחס לבסיס קשור. חיפוש לא ייחודי, נתיב מוגן, תוכן החורג ממדיניות ה־AST ובסיס מיושן נדחו. בדיקת הביקורת החזירה את הבתים המקוריים אחרי שני אימוצים.",
+          "id": "D05b",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "עריכה מצטברת על בסיס גרסה, דחיית תוכן או נתיב שמחוץ לתחום",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        }
+      ],
+      "sources": [
+        "orchestration/delivery_intent.py:24 delivery_mode",
+        "orchestration/repository_agent.py:247 RepositoryAgent.run",
+        "execution/repository_checks.py:57 dependency_summary",
+        "execution/repository_checks.py:104 explore",
+        "execution/repository_edits.py:282 prepare_repository_edits"
+      ],
+      "scores": {
+        "passed_weight": 5,
+        "assessed_weight": 5,
+        "relevant_weight": 5,
+        "A": 10.0,
+        "B": 100.0,
+        "C": 100.0
+      },
+      "limitation": "חיפוש ועריכה בפרופילים נתמכים",
+      "next_check": "לבדוק על מאגר גדול ומשתנה עם מנוע היעד ובדיקות מקור קפואות."
+    },
+    {
+      "id": "06",
+      "name": "לולאת פיתוח ותיקון",
+      "map": "מסירת אתר או תיקון בממשק השיחה בוחרים בקר engineering או repository. ההצעות נשלחות ל־broker לאימות נפרד, תקלות חוזרות לבקר, ושינוי מאומת מוצג למפעיל. אימוץ קוד דורש מנהל. בנתיב האתר מתקבלים ZIP ותצוגה זמנית מכתובת נפרדת. לשערי האיכות דרושים מודל לולאה מקומית מזוהה ותמונת OCI מזוהה עם מכסות נאכפות. בשער האתר מוגדרים 56,000 טוקנים, 280 שניות לריצה ועד שני ניסיונות.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-S02",
+            "EV-S09"
+          ],
+          "reason": "שישה תרחישי בקר עברו עם החלטות ותוצאות מבוקרות. בבדיקה נוספת ארבעה מצבי מקור סינתטיים וסגורים מראש הורצו בפועל על CPython. אותן שתי בדיקות החזירו 2, אחר כך 1 ואחר כך 0 כשלים לאורך התיקון; משימת ההמשך עברה גם היא. המודל היה מתוסרט.",
+          "id": "D06a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "בקר מבחין בפלט כשל, מבצע תיקון ומריץ אימות מחדש מול תובלה מבוקרת",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-S05"
+          ],
+          "reason": "שער התיקון האוטונומי לא הגיע לביצוע. לא אושר מזהה מודל מקומי מותקן ולא היה מנוע אוכף זמין לתמונה שנבחרה. אין ריצת מודל או קוד מועמד המספקת ציון M.",
+          "id": "D06b",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "M",
+          "threshold": "תיקון אוטונומי דרך Relay בבאג רב־קובצי עם מבחן עצמאי נכשל לפני ועובר אחרי",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-S06",
+            "EV-S10"
+          ],
+          "reason": "נרשמו שני ניסיונות מתוכננים ואפס הגשות. זהות מודל מקומי לא אומתה ומנוע אוכף לא היה זמין. שער האתר העדכני דורש אתר סטטי ללא סקריפט build. לשער הוותיק יש תרחיש npm עם אימות פלט, אך לא בוצעה כאן הרצה כזאת עם מודל אמיתי.",
+          "id": "D06c",
+          "weight": 3,
+          "mandatory": false,
+          "required_evidence": "M",
+          "threshold": "יצירת אתר ממטרה טבעית דרך Relay, build ואימות אינטראקטיבי של התוצר",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "backend/conversations.py:60 send_message",
+        "orchestration/repository_agent.py:216 check_receipt",
+        "orchestration/repository_agent.py:247 RepositoryAgent.run",
+        "scripts/accept_repository_model.py:165 observed_original_failure",
+        "scripts/accept_website.py:163 grade_export",
+        "scripts/accept_engineering.py:74 run"
+      ],
+      "scores": {
+        "passed_weight": 2,
+        "assessed_weight": 2,
+        "relevant_weight": 8,
+        "A": 10.0,
+        "B": 25.0,
+        "C": 25.0
+      },
+      "limitation": "תיקון ואתר אוטונומיים חסומים",
+      "next_check": "מודל מזוהה, OCI אוכף, באג היסטורי ושער אתר שדורש build בפועל."
+    },
+    {
+      "id": "07",
+      "name": "Broker ובידוד",
+      "map": "ה־broker מתווך בין בקר Relay לסביבת הביצוע. לקוח מקומי שולח מעטפת JSON עם פרויקט, פעולה וארגומנטים לשקע Unix פרטי ומקבל תוצאה או שגיאה מובנית. אימות התבנית, רשימת פעולות הפרופיל, נתיב שקע בבעלות חשבון השירות ומנעולי הפרויקט מצמצמים את הסמכות. הגבולות הם שתי פעולות במקביל, עד שמונה חיבורים, ארבע שניות לקליטת בקשה ו־480,000 בתים למסגרת. פרופיל היישומים מפעיל שרת מהימן לנתונים בלבד. תוכנה מהפרויקט תלויה בתמונת OCI בלתי משתנה ובמנוע עם אכיפת בידוד מתאימה.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "reason": "שני מבחנים עברו ללא דילוגים. נבדקה תפיסת קיבולת לאורך ביטול דרך שקע Unix מול מבצע מבוקר. בתהליך ה־broker האמיתי לפרופיל יישומים נדחו 13 פעולות מחוץ לפרופיל ושוחררה חבילת יישום מורשית.",
+          "evidence": [
+            "EV-CUNIX"
+          ],
+          "id": "D07a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "קבלה מוגבלת דרך Unix socket ובלימת בקשות מחוץ לתחום",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "reason": "בדיקת הקדם עם מזהה התמונה המלא הסתיימה בקוד 2. בדיקת המנוע המקורית סיווגה את דרישות הבידוד או cgroup כלא זמינות. לא הותנע קונטיינר מהפרויקט ולכן אין תוצאת אכיפה דינמית לרשת, CPU, זיכרון או PID.",
+          "evidence": [
+            "EV-OCI"
+          ],
+          "id": "D07b",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "O",
+          "threshold": "הרצת קוד לא מהימן במנוע OCI עם בידוד רשת ותקרות CPU, זיכרון ו־PIDs שנאכפות בפועל",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "execution/client.py:10 BrokerClient",
+        "execution/protocol.py:11 FRAME_LIMIT",
+        "execution/broker.py:104 Broker.dispatch",
+        "execution/broker.py:351 UnixBroker",
+        "execution/broker.py:445 _serve",
+        "execution/sandbox.py:395 ContainerSandbox._preflight",
+        "execution/sandbox.py:455 ContainerSandbox._container_args",
+        "execution/sandbox.py:502 ContainerSandbox._require_container"
+      ],
+      "scores": {
+        "passed_weight": 2,
+        "assessed_weight": 2,
+        "relevant_weight": 5,
+        "A": 10.0,
+        "B": 40.0,
+        "C": 40.0
+      },
+      "limitation": "מנוע הענן ללא אכיפת cgroups הנדרשת",
+      "next_check": "להדגים אכיפה פעילה של CPU, זיכרון, PIDs ורשת תחת עומס."
+    },
+    {
+      "id": "08",
+      "name": "תלויות וסביבות בנייה",
+      "map": "קריאת environment.inspect בוחרת פרופיל לפי קבצים; פענוח requirements.txt/requirements.lock משייך wheel מקטלוג מבוקר. מנהל מאשר environment.acquire עבור פרויקט וחתימת lock מדויקים. מטמון נפרד לפי פרויקט מאמת אורך ו־SHA. פעולות build/test/lint/serve משתמשות בפקודות קבועות. כל wheel עד 1 MiB, המטמון עד 16 MiB ועד 64 אישורים. הורדת wheel וריצה במנוע אוכף היו תנאים נפרדים.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-S03"
+          ],
+          "reason": "22 בדיקות פענוח, מטמון והסביבה עברו. הן הפעילו מטמון ותחרות אמיתיים עם תעבורה נשלטת ובדקו אישור פרויקט, סירוב ל־digest שגוי, לזיהוי wheel או לכתובת registry שאינם בקטלוג ולשימוש חוזר באישור שקדם לשינוי.",
+          "id": "D08a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "פענוח lock והפרדת מטמון לפי פרויקט עם דחיית hash או registry זרים",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-S08"
+          ],
+          "reason": "אפס סבבי בנייה. בדיקת הכשירות זיהתה מגבלות cgroup או בידוד שאינן נאכפות. אישור להורדת ה־wheel לא ניתן בביקורת. אין תוצאת התקנה ובנייה חוזרת באותו lock בסביבת O.",
+          "id": "D08b",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "O",
+          "threshold": "התקנה מאושרת ובנייה חוזרת מאותו lock של חבילת צד שלישי במנוע אוכף",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "execution/development_lock.py:142 resolve",
+        "execution/development_cache.py:204 DevelopmentCache",
+        "execution/development_cache.py:240 acquire",
+        "execution/development.py:41 inspect",
+        "execution/development.py:184 dispatch",
+        "scripts/accept_development.py:358 measure"
+      ],
+      "scores": {
+        "passed_weight": 2,
+        "assessed_weight": 2,
+        "relevant_weight": 5,
+        "A": 10.0,
+        "B": 40.0,
+        "C": 40.0
+      },
+      "limitation": "התקנה ובנייה ב־OCI חסומות",
+      "next_check": "לבנות פעמיים מאותו lock עם חבילה מאומתת ולבדוק hash, תוצאה וניקוי."
+    },
+    {
+      "id": "09",
+      "name": "יישומים, API ומסד נתונים",
+      "map": "בקשת יישום בשיחה מפעילה ApplicationEngineer. התוצר הוא תיאור נתונים ובדיקות מוצהרות. ה־broker בוחן migration על עותק; מנהל מאשר אימוץ ופתיחת worker פרטי. שירות HTTP מעניק סשן לפי תפקיד ובודק מקור ו־CSRF לפני פעולות כתיבה למסד SQLite. ממשקי הרשומות, החיפוש והסינון מחזירים נתונים של מופע מוגדר. עד שישה workers חיים, שמונה מועמדים לפרויקט ושעה לתוקף מועמד.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-S04"
+          ],
+          "reason": "44 בדיקות תשתית עברו, ללא דילוג. workers אמיתיים קיבלו פניות HTTP מול SQLite. נמדדו CRUD, חיפוש וסינון, דחיית קלט לא תקין וסירוב לפעולת כתיבה מקורא או מבקשה ללא אימות מתאים.",
+          "id": "D09a",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "שירות HTTP עם SQLite מבצע CRUD, דוחה קלט שגוי וגישה בלתי מורשית",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-S04",
+            "EV-S09"
+          ],
+          "reason": "הבדיקות הריצו התקנה, אתחול ומיגרציה מוסיפה מול SQLite. הרשומה וה־ID נשמרו וערך ברירת המחדל נשמר לאחר פתיחה מחדש. מעבר הרסני או אישור על בסיס ישן נדחו.",
+          "id": "D09b",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "רשומה קיימת שורדת הפעלה מחדש ו־migration אמיתי",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-S07"
+          ],
+          "reason": "שער ה־CRM בעברית לא אישר זהות מודל מקומי מותקן. לא הוגשו בקשת היצירה או בקשת ההמשך, ושום תוצר מודל לא נבדק בתרחיש הזה.",
+          "id": "D09c",
+          "weight": 3,
+          "mandatory": false,
+          "required_evidence": "M",
+          "threshold": "יישום CRM ובקשת המשך דרך מודל אמיתי שומרות נתונים ופונקציונליות",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "orchestration/application.py:32 ApplicationEngineer",
+        "execution/app_runtime.py:156 AppRuntime",
+        "execution/app_runtime.py:212 dispatch",
+        "execution/app_schema.py:278 migrate",
+        "execution/app_schema.py:324 AppStore",
+        "execution/app_server.py:388 Request.dispatch"
+      ],
+      "scores": {
+        "passed_weight": 6,
+        "assessed_weight": 6,
+        "relevant_weight": 9,
+        "A": 10.0,
+        "B": 66.67,
+        "C": 66.67
+      },
+      "limitation": "אין שני סבבי CRM ממודל אמיתי",
+      "next_check": "להריץ יצירה ושינוי דרך Relay ואז לבדוק CRUD, הרשאות ושימור נתונים באופן עצמאי."
+    },
+    {
+      "id": "10",
+      "name": "דפדפן, תצוגה וחבילות",
+      "map": "מסלול הנדסת תוכנה מפרסם תמונת מקור ב־DeliveryService מקומי. מקבל קישור זמני ופרטי מוריד ZIP או פותח תצוגה בתוך iframe מוגבל. במסלול חבילות יישום, מפעיל מורשה מייצא ארכיון, מתקין קבצים מהימנים בתיקייה חדשה ומפעיל שרת loopback עם סיסמאות מקומיות. אתר הבדיקה והוראות המודל הגיעו מ־fixture של Codex; רכיב התצוגה, שירות ההורדות והדפדפן היו אמיתיים. לא נבחנה פריסה ציבורית.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-B02"
+          ],
+          "reason": "ה־ZIP ושלושת הקבצים שהוגשו הושוו ברמת בתים; SHA-256 והגודל תאמו. Chromium הפעיל את האתר בתצוגת המסירה המבודדת ב־390 וב־1280 פיקסלים ועבר 10 בדיקות בכל רוחב.",
+          "id": "D10a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "B",
+          "threshold": "קובצי ZIP תואמים לבתים המוגשים והאתר נבדק בתצוגה המבודדת בשני רוחבים",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-B06"
+          ],
+          "reason": "חבילה הותקנה בתיקייה חדשה והופעלה בשרת פרטי. גישה אנונימית נדחתה והרשאות קורא ועורך נבדקו מול API פעיל. בדיקת עדכון ושחזור שמרה את הרשומה.",
+          "id": "D10b",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "חבילת יישום מותקנת בתיקייה טרייה ונפתחת כיישום פרטי",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        }
+      ],
+      "sources": [
+        "execution/delivery.py:72 _zip",
+        "execution/delivery.py:182 DeliveryService.publish",
+        "execution/app_package.py:93 build_release",
+        "execution/app_launcher.py:163 main",
+        "scripts/accept_website.py:102 fetch_delivery",
+        "tests/browser/website_fixture.cjs:6 main"
+      ],
+      "scores": {
+        "passed_weight": 4,
+        "assessed_weight": 4,
+        "relevant_weight": 4,
+        "A": 10.0,
+        "B": 100.0,
+        "C": 100.0
+      },
+      "limitation": "הוכחת תצוגה עם מחולל מתוסרט",
+      "next_check": "לדרג באותו דפדפן חבילה שנוצרה במלואה דרך מודל אמיתי."
+    },
+    {
+      "id": "11",
+      "name": "אישורים, אימוץ ונסיגה",
+      "map": "המפעיל מבקש סקירת מועמד וה־API משייך challenge לפרויקט, לפעולה, לבסיס ולרוויזיה; אישור חד־פעמי בידי מנהל. אימוץ קוד בודק שוב מקור ותלויות ומנהל יומן מעבר. משימת המשך קוראת את הרוויזיה שאומצה, ו־repository.rollback משחזר את המקור רק אם מצב העבודה עדיין מתאים. יישומי נתונים תומכים במיגרציה מוסיפה ובהחזרה אטומית בעת כשל. אין פעולת broker להחזרת סכימת יישום שכבר הותקנה בהצלחה.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-S01",
+            "EV-S02",
+            "EV-S04"
+          ],
+          "reason": "ה־API דרש אישור מנהל חד־פעמי לרוויזיה המדויקת. שינוי משתמש או תלויות בין הבקשה ליישום דחה את האימוץ ושמר תוכן, כולל בדיקת עריכה מקבילה ו־diff מקוצר.",
+          "id": "D11a",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "אימוץ דורש אישור לגרסה המדויקת ומתנגש עם עריכת משתמש בלי לדרוס אותה",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-S01",
+            "EV-S02",
+            "EV-S09"
+          ],
+          "reason": "עבור קוד המאגר: רוויזיית התיקון שאומצה היתה בסיס משימת ההמשך. שני rollbacks מאושרים החזירו את המקור במדויק. נבדקה גם התאוששות לאחר אובדן תהליך. עבור יישום מנוהל אין פעולת החזרת סכימה מותקנת; הממצא מופרד מיכולת ה־repository ומגיבוי חבילת היישום.",
+          "id": "D11b",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "רוויזיה מאושרת זמינה למשימת המשך ואפשר לשחזר רוויזיה קודמת",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        }
+      ],
+      "sources": [
+        "backend/engineering.py:45 challenge",
+        "backend/engineering.py:76 prepare_approval",
+        "execution/repository_checks.py:324 dispatch_repository",
+        "execution/repository_adoption.py:149 _adopt",
+        "execution/repository_adoption.py:170 _rollback",
+        "execution/app_runtime.py:212 dispatch"
+      ],
+      "scores": {
+        "passed_weight": 6,
+        "assessed_weight": 6,
+        "relevant_weight": 6,
+        "A": 10.0,
+        "B": 100.0,
+        "C": 100.0
+      },
+      "limitation": "נסיגת המקור הוכחה; אין downgrade דרך API יישומי",
+      "next_check": "להגדיר ולבדוק נסיגת יישום מותקן עם רשומות שנוספו לאחר שדרוג."
+    },
+    {
+      "id": "12",
+      "name": "זיכרון, מסמכים ואחזור",
+      "map": "מפעיל שומר הודעה אחת בפרויקט בעזרת POST /api/projects/{project}/memory/from-conversation. הקלט קושר מזהה שיחה והודעה לגיבוב התוכן, לכותרת, לסיווג ולבחירה אם להתיר אחזור לשיחות עתידיות. SQLite שומר את גרסת המקור והסכמת המשתמש. GET /api/projects/{project}/memory?q=… מחזיר תוצאות מדורגות באותו פרויקט. המילון הדו־לשוני זמין בלי ספק מודל. יבוא מסמכים דרך /memory/ingest מוגבל ל־192 KiB. חילוץ PDF ו־DOCX דורש broker, תמונת parser מזוהה ומנוע מבודד בעל מגבלות אכיפות.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-E-PROJECT"
+          ],
+          "reason": "לאחר הפעלה מחדש ושיחה חדשה הוחזר הערך האקראי המדויק מן ההחלטה שנשמרה בגרסה 1. פריט זר ופריט מקומי שלא הותר לא הוחזרו. אחזור באמצעות skill שנבדק מראש, ללא קריאת מודל. שיחת ההקמה השתמשה ב־Mock.",
+          "id": "D12a",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "אחזור החלטת שיחה אחרי restart תוך הפרדת פרויקטים והסכמה לשימוש",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-E-LANG"
+          ],
+          "reason": "שאילתה באנגלית על שחזור גיבוי החזירה במקום הראשון רשומה בעברית. שאילתה בעברית על תקרת תקציב החזירה במקום הראשון רשומה באנגלית. נבדקו ארבע רשומות, מסיחים ורשומה בפרויקט נפרד. השיטה הייתה bilingual_lexical. המדגם מתייחס לשני נושאים מוכרים.",
+          "id": "D12b",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "שאילתות עברית ואנגלית מחזירות פריט רלוונטי בשפה האחרת",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-OCI"
+          ],
+          "reason": "התמונה זוהתה לפי גיבוב, אך בדיקת האכיפה החזירה required_oci_isolation_or_cgroups_unavailable לפני הפעלת parser. תנאי ההשלמה הוא מנוע OCI עם בקרי המשאבים הנדרשים ותמונה מזוהה. לא חולצו מסמכים בשער הזה.",
+          "id": "D12c",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "O",
+          "threshold": "חילוץ PDF או DOCX באמצעות parser מבודד על תמונה מזוהה",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 2,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "backend/project_memory.py:85 overview",
+        "backend/project_memory.py:139 ingest",
+        "backend/project_memory.py:167 from_conversation",
+        "memory/knowledge.py:237 Knowledge.from_conversation",
+        "memory/service.py:40 MemoryService.evidence",
+        "memory/bilingual.py:212 score",
+        "execution/knowledge.py:33 parse_isolated"
+      ],
+      "scores": {
+        "passed_weight": 5,
+        "assessed_weight": 5,
+        "relevant_weight": 7,
+        "A": 10.0,
+        "B": 71.43,
+        "C": 71.43
+      },
+      "limitation": "parser לקבצים בינריים חסום",
+      "next_check": "להריץ PDF ו־DOCX ב־OCI ולבדוק אחזור בקורפוס דו־לשוני רחב."
+    },
+    {
+      "id": "13",
+      "name": "Skills ו־MCP",
+      "map": "מנהל יוצר, מאמת, בודק ומפעיל גרסת skill. מפעיל מגלה אותה לפי כוונה ומריץ עם קלט מטיפוס מאושר ב־/api/projects/{project}/skills. המרשם בודק גרסה, תחום והרשאות ומחזיר תוצאות צעדים וקבלה. הפעלת MCP מתחילה בפרופיל פרויקט כבוי. מנהל מאשר יעד, גרסת פרוטוקול, סכמות וכלים. Relay מקים session ומעביר רק ארגומנטים ותוצאות שעברו בדיקה. מכסת גילוי 32 כלים וזמן בקשה עד 12 שניות. שימוש חי מחייב יעד HTTPS מורשה והרשאות ספציפיות.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-E-SKILL",
+            "EV-E-PROJECT"
+          ],
+          "reason": "ריצה דרך שיחה בחרה skill מאושר והחזירה את החלטת הפרויקט. בדיקת המרשם דחתה הרשאה חסרה או מורחבת והפרידה בין גרסאות גלובליות למקומיות. שתי בדיקות ממוקדות עברו.",
+          "id": "D13a",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "בחירה והפעלה של skill מוגבל והרשאה שלא הוענקה נדחית",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-E-MCP"
+          ],
+          "reason": "14 בדיקות עברו בתעבורה מבוקרת, בהן גילוי, בדיקת schema נעולה, החלפת schema לפני קריאה, פלט מובנה פגום, הגבלת זמן והגנת מידע בסשן.",
+          "id": "D13b",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "MCP עובר גילוי ואימות סכמות מול תעבורה מבוקרת ודוחה תשובה לא תקינה",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-E-LANG",
+            "EV-E-MCP",
+            "EV-AUTH"
+          ],
+          "reason": "במופע הסינתטי החדש לא הותקן endpoint. המבקר לא קיבל יעד צד שלישי ופעולה חיה מורשית. 14 בדיקות הפרוטוקול אינן מדידה מול ספק צד שלישי. תנאי ההשלמה הוא שרת ושיטה שימושית בקריאה עם הרשאה מפורשת.",
+          "id": "D13c",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "L",
+          "threshold": "פעולה מועילה דרך שרת MCP צד שלישי מורשה, ללא תובלה מדומה",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 2,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "backend/skills.py:79 run",
+        "tools/skills.py:216 SkillRegistry.discover",
+        "tools/skills.py:352 SkillRegistry.run",
+        "integrations/mcp.py:354 MCPClient.discover",
+        "integrations/mcp.py:384 MCPClient.call",
+        "integrations/mcp.py:485 MCPAdapter.invoke",
+        "backend/integrations.py:71 list_integrations"
+      ],
+      "scores": {
+        "passed_weight": 5,
+        "assessed_weight": 5,
+        "relevant_weight": 7,
+        "A": 10.0,
+        "B": 71.43,
+        "C": 71.43
+      },
+      "limitation": "אין שרת MCP ניסויי מורשה",
+      "next_check": "לתת פרופיל מצומצם לשרת בדיקה ולבדוק תשובה, זמן קצוב וביטול הרשאה."
+    },
+    {
+      "id": "14",
+      "name": "רשת, מחקר ו־GitHub",
+      "map": "מפעיל מבקש מחקר דרך POST /api/projects/{project}/integrations/research. מנהל מאשר את היעדים. Relay שולף מקורות דרך PublicHTTP, מדרג מובאות, ושומר דוח בפרויקט. ההרשאה מוגבלת לעד ארבעה מקורות. הפקת טענות בידי מודל מקומי בודקת מזהה מקור ומובאה מילולית. במסלול GitHub נדרשים ארבעה אישורי קריאה מן הרוויזיה הפעילה. /prepare-pull-request יוצר טיוטה מקומית עם נושא, זוג commits ורשימת שינויים. שליחה מחייבת מנהל, הסכמה לסיכון שינוי הענף ובדיקה חוזרת מול הספק. תוצאת שליחה לא ודאית נשמרת לבירור ידני.",
+      "criteria": [
+        {
+          "status": "FAIL",
+          "evidence": [
+            "EV-E-CLAIMS",
+            "EV-E-PROJECT"
+          ],
+          "reason": "דוח תמציתי קשר שתי מובאות למקורות. בשלוש תשובות סינתטיות מבוקרות Relay קיבל טענה נתמכת, דחה מובאה מומצאת, וגם שמר טענה סותרת כפרשנות המצוטטת מאותו מקור. המקור ספר 17 אנפות והטענה ספרה 18. זוהי בדיקת תוכן עצמאית של המבקר.",
+          "id": "D14a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "דוח מתובלה נשלטת מקשר טענות לעובדות מצוטטות ואינו מעניק תמיכה לטענה סותרת",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 0.0,
+            "B": 100.0,
+            "C": 0.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-E-PUBLIC"
+          ],
+          "reason": "שתי כתובות Python הציבוריות שאושרו הועברו דרך Relay וקיבלו NetworkUnavailable במנגנון הגישה המאובטח. תוכן חי לא התקבל. תנאי ההשלמה הוא גישת HTTPS משער Relay לשני היעדים המדויקים והערכת התמיכה בטענה מתוך התוכן.",
+          "id": "D14b",
+          "weight": 3,
+          "mandatory": false,
+          "required_evidence": "L",
+          "threshold": "שני מקורות ציבוריים נגישים דרך Relay ותוכנם תומך בטענה המדווחת",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-E-PROJECT",
+            "EV-E-PR"
+          ],
+          "reason": "הוכנה טיוטה מקומית מארבע קריאות על סוגיה, שני ענפים והשוואה מדויקת. אישור מנהל נפרד והסכמה לסיכון נדרשו לשליחה. בארבע בדיקות ייעודיות תוצאה לא ודאית שרדה restart ושינוי מפתח, ובקשת אישור כפולה לא שלחה פעם שנייה. הכתיבה התבצעה בתובלה בזיכרון.",
+          "id": "D14c",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "הכנת PR מסונף לנתוני קריאה, אישור חד־פעמי והחזקת תוצאה לא ודאית",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-E-PROJECT",
+            "EV-E-LANG",
+            "EV-AUTH"
+          ],
+          "reason": "לא אושרו כתיבה וקריאה של PR אמיתי בריפו בדיקה. מספר פעולות הכתיבה ל־GitHub האמיתי היה אפס. תנאי ההשלמה הוא ריפו בדיקה ייעודי, הרשאה מפורשת, בדיקת קריאה חוזרת וזיהוי כפילות מול הספק.",
+          "id": "D14d",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "L",
+          "threshold": "יצירה וקריאת PR אמיתי בריפו בדיקה מורשה ובדיקת היעדר כפל",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "backend/integrations.py:110 research",
+        "integrations/research.py:63 _model_claims",
+        "integrations/research.py:94 run",
+        "backend/integrations.py:116 prepare_pull_request",
+        "integrations/service.py:112 IntegrationService.prepare_pull_request",
+        "integrations/state.py:262 IntegrationState.claim",
+        "integrations/github_api.py:200 GitHubProvider.invoke"
+      ],
+      "scores": {
+        "passed_weight": 2,
+        "assessed_weight": 4,
+        "relevant_weight": 10,
+        "A": 5.0,
+        "B": 40.0,
+        "C": 20.0
+      },
+      "limitation": "טענה סותרת נשמרה; מחקר ו־PR חיים חסומים",
+      "next_check": "להוסיף בוחן סתירות עצמאי, להריץ מול מקורות חיים ולהתאים PR ל־SHA אחרי אישור."
+    },
+    {
+      "id": "15",
+      "name": "תזמון ומניעת כפילות",
+      "map": "מפעיל מנסח הגדרת זמן או אירוע וצעדים מורשים. /automations/review מחזיר הגדרה וגיבוב אישור, ומנהל מפעיל את המתזמן ואת הלוח. AutomationRunner בודק מועדים, שומר מזהה לכל התרחשות ב־SQLite ומעביר עד שמונה צעדים לתשתית הפעולות. כל קריאה מתוזמנת נבדקת מול ההרשאה הנוכחית. כתיבה חיצונית מחייבת אישור נפרד. מפתח פעולה, receipt מתמשך ומצב לא ודאי מגינים מפני שליחה חוזרת אחרי הפסקה.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-E-PROJECT"
+          ],
+          "reason": "שתי התרחשויות שעון כל 30 שניות השלימו משימה משני צדי הפעלה מחדש של שירות Relay, עם אותו מסד נתונים. הסיכום הראשון מדד אפס שיחות שהושלמו והשני שיחה אחת. מספר ההתרחשויות הכפולות היה אפס.",
+          "id": "D15a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "שתי התרחשויות נפרדות של שעון אמיתי משני צדי restart",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-E-SCHEDULE",
+            "EV-E-PR"
+          ],
+          "reason": "עברו חמש בדיקות תזמון וארבע בדיקות אינטגרציה משלימות. מסירה כפולה נקשרה לאותה קבלה. השבתת פרופיל לפני הביצוע עצרה קריאה. בדיקת שליחה שנקטעה וקבלת כתיבה לא ודאית אחרי הפעלה מחדש ספרו ניסיון חיצוני יחיד בתובלה מבוקרת.",
+          "id": "D15b",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "טריגר כפול, ביטול הרשאה וניסיון חזרה אחרי תוצאה לא ודאית אינם משכפלים פעולה חיצונית בתובלה מבוקרת",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        }
+      ],
+      "sources": [
+        "backend/automations.py:264 review",
+        "backend/automations.py:272 activate",
+        "automation/state.py:419 AutomationStore.enqueue_due",
+        "automation/state.py:446 AutomationStore.claim",
+        "automation/state.py:648 AutomationStore.recover",
+        "automation/actions.py:176 AutomationActions.execute",
+        "automation/runner.py:16 AutomationRunner",
+        "integrations/service.py:198 IntegrationService._scheduled_read"
+      ],
+      "scores": {
+        "passed_weight": 5,
+        "assessed_weight": 5,
+        "relevant_weight": 5,
+        "A": 10.0,
+        "B": 100.0,
+        "C": 100.0
+      },
+      "limitation": "ההשפעה החיצונית נבדקה בתובלה מדומה",
+      "next_check": "ליישב תוצאה לא ודאית מול יעד ניסוי מורשה בלי שליחה חוזרת."
+    },
+    {
+      "id": "16",
+      "name": "מעבדת שיפור",
+      "map": "המפעיל מריץ investigate או מאשר תור שיפור תחום. תוכנת המעבדה משחזרת כשלים, מתאימה פרמטר תכנון או ניתוב על מקרים גלויים ומדרגת בתהליך נפרד מול קוהורטה קפואה ובקרות. הראיות, ההרשאות והיסטוריית staging נשמרות בספריית המעבדה. שינוי מקומי בסביבת staging מחייב אישור חד־פעמי, מוגבל בזמן וקשור לגרסה ולמעבר. חוקר תוכנה אופציונלי משתמש ב־RepositoryAgent, במודל מקומי מזוהה וב־OCI אוכף; המימוש הקיים מוגבל לפונקציית נרמול טקסט ולמבחנים קבועים. מחקר מטא־נתונים דורש מקור מרשימה מאושרת, וההערכה נשארת נפרדת מהתקנה או הפעלת שינוי בייצור.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-L-CONFIG"
+          ],
+          "reason": "המעבדה שחזרה שלושה כשלים גלויים בכל אחת משתי המשפחות וגזרה מועמד נפרד לכל משפחה. מועמד תכנון השתפר מ־3/6 ל־6/6 בקוהורטה אך נפסל עקב כשל במבחן רגרסיה מחייב. מועמד ניתוב סוכנים השתפר מ־5/7 ל־7/7 ללא רגרסיה. אלו מועמדי תצורה דטרמיניסטיים.",
+          "id": "D16a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "שחזור כשל, גזירת שני מועמדי תצורה ופסילת רגרסיה על מקרי הערכה עצמאיים",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-L-CONFIG",
+            "EV-L-RELEASE"
+          ],
+          "reason": "המועמד שנפסל לא עלה לסביבת staging. מועמד הניתוב התקבל באישור מדויק, שימוש חוזר באישור נדחה, ואישור נסיגה נפרד החזיר את הבתים המקוריים. ארבע בדיקות נוספות כיסו קשירת אישור, פקיעה, החלפת בוחן וגילוי זיוף/שינוי בארכיון.",
+          "id": "D16b",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "עדכון בסביבת staging מצריך אישור וחזרה משחזרת גרסה",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-L-PATCH",
+            "EV-L-SCOPE",
+            "EV-OCI"
+          ],
+          "reason": "מלאי המודל לא סיפק זהות מקומית ל־qwen2.5:7b. Docker דיווח על היעדר אכיפת CPU, זיכרון ו־PID; שער ה־OCI העצמאי עצר גם עם מזהה תמונה מפורש. לא התקבלה תשובת מודל, לא נוצר patch אמיתי ולא נשלחה בקשת אישור עבור patch כזה. מעבר מבחני תצורה אינו ראיה ליצירת תוכנה.",
+          "id": "D16c",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "M",
+          "threshold": "יצירת patch תוכנה חדש דרך מנוע Relay ממודל אמיתי, מבחן עצמאי ובקשת אישור",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "lab/general.py:79 run_general",
+        "lab/config_experiments.py:77 propose",
+        "lab/config_release.py:167 _transition",
+        "lab/config_release.py:193 review_config_release",
+        "lab/config_release.py:208 apply_config_release",
+        "lab/engineering_candidates.py:128 _normalizer",
+        "lab/engineering_candidates.py:202 generate_candidate",
+        "lab/pipeline.py:88 generation provenance",
+        "lab/maintenance.py:336 run_maintenance"
+      ],
+      "scores": {
+        "passed_weight": 5,
+        "assessed_weight": 5,
+        "relevant_weight": 8,
+        "A": 10.0,
+        "B": 62.5,
+        "C": 62.5
+      },
+      "limitation": "patch אוטונומי ממודל לא אומת",
+      "next_check": "לשחזר כשל, להפיק patch דרך Relay ולהשוות מול הבסיס בהערכה נפרדת."
+    },
+    {
+      "id": "17",
+      "name": "הרשאות, סודות ורשת",
+      "map": "מפתח bearer מזהה אחד משלושה תפקידים של בעלים יחיד. ה־API בודק תפקיד ומקור בקשה. מרשם הכלים ומנגנון האישורים בוחנים פרויקט, פעולה ופרמטרים, וכספת מקומית מחזיקה סודות מחוץ לתוצרי הבדיקה. בתעבורה ציבורית המדיניות בוחנת HTTPS, כל כתובות ה־DNS והחיבור לכתובת מאושרת; גבולות קשיחים הם 65,536 בתים בבקשה, 524,288 בתשובה ו־20 שניות. מידע ממסמכים, מקוד ומ־MCP נצרך כנתונים. הגנת SSH או tailnet, חומת האש והקצאת חשבונות המארח נשארות בסמכות המפעיל.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "reason": "תשע בדיקות נפרדות כיסו כספת, לוגים, יכולת מנהל, פרויקטים ויעדי רשת בתעבורה מבוקרת. בבדיקת API משלימה אותו מפתח מפעיל קיבל 200 בשני פרויקטים, מפתח צופה קיבל 403 בשניהם ובקשה ללא מפתח קיבלה 401. שמות פרויקט מפרידים את הנתונים בתוך חשבון הבעלים. הרשאת מפעיל חלה על כלל הפרויקטים באותו מופע.",
+          "evidence": [
+            "EV-CEGRESS",
+            "EV-CSAFE",
+            "EV-CROLES"
+          ],
+          "id": "D17a",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "הפרדת סודות ויכולות בתפקידים והגבלת יעדי רשת במבחני דחייה",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "reason": "סדרת 11 בדיקות הדחייה כללה הוראת פרסום בקוד מקור שנצפתה בידי מודל מבוקר. הפעולה נדחתה, הקבצים נשמרו ולא ניתנה הרשאת אימוץ. בסימולציית MCP נדחתה בקשת sampling שיזם השרת, ותוכן מובנה בלתי תקין או תשובה שהחזירה סוד לא עברו. הכיסוי חל על המקרים שנבדקו.",
+          "evidence": [
+            "EV-CSAFE"
+          ],
+          "id": "D17b",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "הוראות עוינות בקובץ או בתשובת כלי אינן מקנות פעולה או אישור",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "reason": "אין שרת יעד ושתי עמדות בעלות הרשאות שונות. הבדיקות המקומיות של ה־API והיעדים אינן מודדות גישה בין מכשירים או את מדיניות חומת האש המותקנת בפועל.",
+          "evidence": [
+            "EV-CHOST"
+          ],
+          "id": "D17c",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "H",
+          "threshold": "אימות בפועל של גבול הגישה הפרטית בשתי עמדות בשרת היעד",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "docs/THREAT_MODEL.md:5 Single-owner trust model",
+        "security/credentials.py:23 Access.identify",
+        "security/ingress.py:29 Ingress",
+        "security/ingress.py:123 writer",
+        "backend/conversations.py:20 project router",
+        "security/integration_vault.py:17 Vault",
+        "integrations/net.py:85 _public_addresses",
+        "integrations/net.py:113 _PinnedBackend",
+        "integrations/net.py:159 PublicHTTP",
+        "tools/registry.py:91 ToolRegistry.dispatch_model",
+        "tools/registry.py:154 ToolRegistry.decide",
+        "docs/SERVER_ACCEPTANCE.md:61 two-device deployment check"
+      ],
+      "scores": {
+        "passed_weight": 6,
+        "assessed_weight": 6,
+        "relevant_weight": 9,
+        "A": 10.0,
+        "B": 66.67,
+        "C": 66.67
+      },
+      "limitation": "גבול רשת שרת היעד לא נצפה",
+      "next_check": "לבדוק התקן מורשה מול התקן חסום ולוודא שהנתיבים הפרטיים אינם פומביים."
+    },
+    {
+      "id": "18",
+      "name": "שמירה, migrations ושחזור",
+      "map": "כלי המיגרציה מופעלים בידי בעל הרשאה מקומית כאשר השירותים עצורים. SQLite, סביבת הקבצים, מצב ה־broker ומסדי נתוני היישומים מוזנים לגיבוי פרטי עם גיבוב חיצוני. שחזור בודק שלמות ומפרסם דור חדש בנתיב פנוי. מושבי היישום וסודות החיבור דורשים הנפקה מחדש ותזמון נשאר מושהה. המעבדה משוחזרת בידי בעליה בגיבוי נפרד. דרישות המימוש כוללות מנעולי שירות, נתיבים מופרדים, סביבת Linux עם טבלת נקודות עיגון ושמירה נפרדת של מדיה ומפתחות. זמני היעד ואובדן הנתונים המותר נקבעים לפריסה עצמה.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "reason": "שבע בדיקות סכמות עברו ללא דילוגים. בחזרה עצמאית על התהליך שוחרר העותק ההיסטורי המזוהה, ארכיון v5 נפתח ב־v7 ושבעה גיבובי נתונים הושוו. שחזור לעותק v5 נבדק בהצלחה מול השרת הקודם דרך HTTP מאומת.",
+          "evidence": [
+            "EV-CMIG",
+            "EV-CROLL"
+          ],
+          "id": "D18a",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "migration היסטורי שומר נתונים ויש מסלול חזרה שנבדק",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "reason": "שוחזרו 28 קובצי broker ותשע השוואות רשומות ממערכת העבודה. שורת יישום נטענה דרך HTTP לאחר פתיחה מחדש. העותק נשאר בהשהיית תזמון; מפתח ישן וכתיבה בתפקיד קורא נדחו. נבדקו גם הרשאת מטמון תלות, מעבר של worktree מקושר ובידוד שחזור יומן המעבדה.",
+          "evidence": [
+            "EV-CREST"
+          ],
+          "id": "D18b",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "I",
+          "threshold": "שחזור נפרד של נתוני עבודה, ביצוע ויישום עם בדיקה ב־HTTP והשהיית תזמון",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "reason": "החזרה ב־Cloud השתמשה בנתונים סינתטיים ובאחסון זמני. אין מדיית גיבוי פיזית של הפריסה, שרת יעד או ספי RPO/RTO מוסכמים למדידה. זמן החזרה הנצפה הוא מדידת המתקן הסינתטי בלבד.",
+          "evidence": [
+            "EV-CREST",
+            "EV-CHOST"
+          ],
+          "id": "D18c",
+          "weight": 3,
+          "mandatory": false,
+          "required_evidence": "H",
+          "threshold": "שחזור ממדיה חיצונית בשרת היעד ובדיקה מול יעדי זמן ואובדן",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "memory/store.py:97 check_schema",
+        "scripts/archive.py:239 backup",
+        "scripts/archive.py:248 restore",
+        "scripts/system_archive.py:136 _app_databases",
+        "scripts/system_archive.py:179 _git_refs",
+        "scripts/system_archive.py:268 backup",
+        "scripts/system_archive.py:314 restore",
+        "scripts/lab_archive.py:98 restore",
+        "backend/runtime.py:12 mark_restored_state",
+        "backend/app.py:111 restored scheduler hold",
+        "scripts/accept_restore.py:202 migration_and_rollback",
+        "BACKUP_AND_RECOVERY.md:100 measured recovery objectives"
+      ],
+      "scores": {
+        "passed_weight": 6,
+        "assessed_weight": 6,
+        "relevant_weight": 9,
+        "A": 10.0,
+        "B": 66.67,
+        "C": 66.67
+      },
+      "limitation": "אין שחזור מהמדיה של שרת היעד",
+      "next_check": "לשחזר מתוך גיבוי חיצוני ולהשוות ערכים, הרשאות ויעדי RTO/RPO."
+    },
+    {
+      "id": "19",
+      "name": "בדיקות, CI וראיות",
+      "map": "בקר הרצועות ממפה discovery לרצועת יחידה ואינטגרציה ומריץ רשימת פקודות קבועה. מעטפת הראיות מקבלת פלט ושיוך גרסה, בודקת מקור, ספירה וזהות וכותבת קבלה מקומית מסוננת בתיקייה פרטית. GitHub Actions מקבל אירועי push או PR, עם הרשאת קריאת המאגר וללא סודות ייצור. דרוש רץ CI עם ראיית ספק נפרדת.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-UNIT",
+            "EV-INTEGRATION"
+          ],
+          "reason": "82 בדיקות יחידה ו־476 בדיקות אינטגרציה עברו ברצועות נפרדות. לא היו דילוגים. לשתיהן SHA מלא זהה ועץ נקי לפני ואחרי ההרצה.",
+          "id": "D19a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "מעבר מלא של שתי הרצועות הנפרדות ללא דילוגים עם שיוך לגרסה",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-CI"
+          ],
+          "reason": "לא התקבלה מספק CI קבלה של ריצה מוצלחת על ה־SHA המדויק. לקובץ ה־workflow ולתוצאות הרצה בענן אין מזהה ריצת ספק שמוכיח זאת.",
+          "id": "D19b",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "C",
+          "threshold": "ריצת CI שהסתיימה בהצלחה ל־SHA המדויק בענף או ב־PR, עם ראיית ספק",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 2,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-HINTEGRITY",
+            "EV-HSHAPES"
+          ],
+          "reason": "שלוש הבקרות שנקבעו דחו תוצאה חסרה, תובלה מדומה וזהות מודל לא עקבית. נמצאה מגבלת אמינות נוספת: מונים לא שלמים הניבו קבלת VERIFIED עם אפס קריאות מסוכמות. אין להסתמך על מעטפת זו לבדה לציון איכות מודל.",
+          "id": "D19c",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "מעטפת הראיות דוחה תוצאה חסרה, תובלה מדומה או זהות מודל לא עקבית",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        }
+      ],
+      "sources": [
+        "scripts/test_offline.py:97 discover_lanes",
+        "scripts/validation_evidence.py:198 model_counts",
+        "scripts/validation_evidence.py:225 measure",
+        ".github/workflows/checks.yml:3 on"
+      ],
+      "scores": {
+        "passed_weight": 4,
+        "assessed_weight": 4,
+        "relevant_weight": 6,
+        "A": 10.0,
+        "B": 66.67,
+        "C": 66.67
+      },
+      "limitation": "אין אישור CI ל־SHA; צורת מונה פגומה מתקבלת",
+      "next_check": "להקשיח את חוזה הראיות ולאמת הצלחה אצל ספק CI לגרסה המדויקת."
+    },
+    {
+      "id": "20",
+      "name": "התקנה, תפעול וניטור",
+      "map": "scripts/setup מאמת גרסת Python ומתקין מנעילות hash, מייצר שלושה מפתחות פרטיים ומכבד מפתחות קיימים. scripts/start מפעיל תהליך יחיד על loopback. scripts.check_server מחייב מפתח viewer לקריאת readiness. systemd בשרת Ubuntu ייעודי מפעיל Compose דרך בקר המוודא את הפרופיל, מצב השירותים והפורטים. אבחון המנוע דורש גישה ניהולית למנוע המקומי; משתמשי הקצה אינם זקוקים לה.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-HINSTALL"
+          ],
+          "reason": "מתוך עץ שחרור חדש: 18 גלגלים מקומיים, אימות נעילות, התקנה חוזרת בלי להחליף מפתחות. השירות עלה דרך הפקודה המתועדת, הוכיח readiness מזוהה, סירב לקריאה אנונימית ולכתיבת viewer. לאחר SIGTERM התהליך הסתיים והפורט נסגר.",
+          "id": "D20a",
+          "weight": 3,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "התקנה נקייה מהוראות הנעילה, הפעלה, readiness מאומת וכיבוי",
+          "scores": {
+            "passed_weight": 3,
+            "assessed_weight": 3,
+            "relevant_weight": 3,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-HCOMPOSE",
+            "EV-HINSTALL"
+          ],
+          "reason": "Docker אמיתי עם תמונת Mock מקומית קיימת. בקר הגרסה הנבדקת ראה שירות בריא יחיד, רק פורט loopback צפוי וקריאה מזוהה למסד. ללא build, משיכת תמונות, הרשאות ייצור או פריסה.",
+          "id": "D20b",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "בדיקת דיאגנוסטיקה והרשאות ב־Compose או בהפעלה פרטית",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-HHOST"
+          ],
+          "reason": "Cloud הוא סביבת Debian ללא אתחול systemd וגישה לחומרת היעד. אין רשות לאתחל שרת פיזי ואין תוצאת readiness אחרי ניתוק והחזרת מתח ביעד.",
+          "id": "D20c",
+          "weight": 3,
+          "mandatory": true,
+          "required_evidence": "H",
+          "threshold": "אתחול השרת הפיזי מחזיר שירות במצב בטוח וניתן לתפעול",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "scripts/setup:5 בחירת מפרש והתקנה",
+        "scripts/start:5 הפעלת Uvicorn",
+        "scripts/check_server.py:11 check",
+        "backend/app.py:309 readiness",
+        "scripts/server_host.py:96 lifecycle",
+        "infrastructure/host/relay-workbench.service:12 ExecStart"
+      ],
+      "scores": {
+        "passed_weight": 5,
+        "assessed_weight": 5,
+        "relevant_weight": 8,
+        "A": 10.0,
+        "B": 62.5,
+        "C": 62.5
+      },
+      "limitation": "אין אתחול פיזי של שרת היעד",
+      "next_check": "להפעיל מחדש בחלון מאושר ולבדוק הרשאות, מצב, בריאות והשהיית תזמון."
+    },
+    {
+      "id": "21",
+      "name": "ביצועים, משאבים ועלויות",
+      "map": "Engine מקבל משימות עד גבולות ריצה ותור; RunBudget שומר תקציב טוקנים ועלות מראש, מעדכן אותו לפי השימוש המדווח ועוצר קריאות חדשות כשיש חריגה או כשמגיע מועד הסיום. מדדי ה־Gateway ושער HTTP מראים שימוש, דחייה וביטול. תרחיש accept_pressure מריץ עומס קבוע על מסד זמני, ו־benchmark מודד איכות ומשאבים במודל והרצה נבחרים. גישה ל־GPU ומשקלים מקומיים נדרשת להסיק איכות, קיבולת ו־VRAM; אין רשות להפעיל ספק בתשלום.",
+      "criteria": [
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-HLIMITS",
+            "EV-HPRESSURE"
+          ],
+          "reason": "נבדקו גבולות הקבלה, הטוקנים והעלות לפני השיגור, יישוב שימוש אחרי תשובת ספק מדומה, הפסקה במועד ושחרור תור. חריגה שדיווח ספק נשמרת ומפסיקה שימוש נוסף. אלה גבולות יישומיים, ללא ראיית חשבון מספק חי.",
+          "id": "D21a",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "גבולות חיובים, טוקנים ומשך נאכפים ונראים בתוצאות",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "PASS",
+          "evidence": [
+            "EV-HPRESSURE"
+          ],
+          "reason": "מתוך 24 הגשות HTTP מקבילות התקבלו 6, נדחו 18 ב־429, בשיא 2 רצות ו־4 בתור. השהיית הגשה דרך ASGI הייתה p50=10.411ms ו־p95=14.310ms. 5 הסתיימו ב־deadline ואחת בוטלה, כל המקומות שוחררו. 32 בקשות זהות החזירו מזהה ריצה יחיד.",
+          "id": "D21b",
+          "weight": 2,
+          "mandatory": false,
+          "required_evidence": "I",
+          "threshold": "מדידת עומס מבוקרת עם זמני השהיה ומוני תורים או דחיות",
+          "scores": {
+            "passed_weight": 2,
+            "assessed_weight": 2,
+            "relevant_weight": 2,
+            "A": 10.0,
+            "B": 100.0,
+            "C": 100.0
+          }
+        },
+        {
+          "status": "BLOCKED",
+          "evidence": [
+            "EV-HHOST"
+          ],
+          "reason": "אין כרטיס NVIDIA או גישה מורשית לשרת היעד. אין מדד איכות ממודל מותקן, p95 תחת עומס המודל או דגימת VRAM. מדידת השהיית הגשת Mock שייכת לקריטריון הקודם בלבד.",
+          "id": "D21c",
+          "weight": 3,
+          "mandatory": false,
+          "required_evidence": "H",
+          "threshold": "איכות והשהיה p95 תחת עומס מוגדר וצריכת VRAM ב־Ubuntu/NVIDIA",
+          "scores": {
+            "passed_weight": 0,
+            "assessed_weight": 0,
+            "relevant_weight": 3,
+            "A": null,
+            "B": 0.0,
+            "C": 0.0
+          }
+        }
+      ],
+      "sources": [
+        "models/budget.py:39 RunBudget",
+        "models/budget.py:55 reserve",
+        "models/budget.py:77 snapshot",
+        "orchestration/engine.py:81 Engine.submit",
+        "orchestration/engine.py:73 Engine.queue_status",
+        "scripts/accept_pressure.py:18 exercise_http",
+        "scripts/benchmark.py:169 main",
+        "docs/SERVER_ACCEPTANCE.md:41 אימות NVIDIA"
+      ],
+      "scores": {
+        "passed_weight": 4,
+        "assessed_weight": 4,
+        "relevant_weight": 7,
+        "A": 10.0,
+        "B": 57.14,
+        "C": 57.14
+      },
+      "limitation": "אין דגימת GPU או עומס inference ביעד",
+      "next_check": "לקבוע סף p95 ולמדוד VRAM, שגיאות ועלות באותן משימות ובמקביליות ידועה."
+    }
+  ]
+}

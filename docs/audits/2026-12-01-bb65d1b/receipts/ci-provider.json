@@ -1,0 +1,20 @@
+[
+  {
+    "query": "exact",
+    "status": null,
+    "error_type": "URLError",
+    "seconds": 0.014
+  },
+  {
+    "query": "implementation",
+    "status": null,
+    "error_type": "URLError",
+    "seconds": 0.003
+  },
+  {
+    "query": "recent",
+    "status": null,
+    "error_type": "URLError",
+    "seconds": 0.003
+  }
+]

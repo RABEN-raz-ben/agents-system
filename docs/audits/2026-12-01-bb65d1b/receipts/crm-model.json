@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "suite": "managed-crm",
+  "cohort": "hebrew-inquiries-v1",
+  "started_utc": "2026-12-01T12:36:57+00:00",
+  "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+  "dirty_before": false,
+  "environment": {
+    "system": "Linux",
+    "arch": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "provider": "local",
+    "name": "qwen2.5:7b",
+    "digest": null,
+    "inventory": "local_identity_unconfirmed",
+    "fallback": null,
+    "max_tokens_per_turn": 32000
+  },
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_managed_crm",
+    "--attempts",
+    "2",
+    "--run-local-model",
+    "--cli",
+    "/tmp/relay-browser-locked.OZfynqNy/node_modules/.bin/playwright-cli",
+    "--output",
+    "output/phase15-audit-bb65d1b/suites/crm-model.json"
+  ],
+  "attempt_limit": 2,
+  "attempts": [],
+  "status": "BLOCKED",
+  "reason": "local_only_model_identity_unconfirmed",
+  "dirty_after": false,
+  "duration_seconds": 0.018
+}

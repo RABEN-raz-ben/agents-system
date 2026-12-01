@@ -1,0 +1,16 @@
+{
+  "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+  "dirty_before": false,
+  "dirty_after": false,
+  "started_utc": "2026-12-01T12:53:33.266569+00:00",
+  "deadline": 300,
+  "seconds": 0.259,
+  "exit_code": 0,
+  "command": [
+    ".venv/bin/python",
+    "output/phase15-audit-bb65d1b/backlog/host_kind.py"
+  ],
+  "output": "{\"os\": \"Debian GNU/Linux 13 (trixie)\", \"machine\": \"x86_64\", \"dedicated_target_authorized\": false, \"systemd_booted\": false, \"detected_nvidia_device_nodes\": 0, \"nvidia_smi_available\": false, \"compose\": \"2.40.3\", \"engine\": \"29.9.2\", \"cgroup_limits\": null, \"reboot_performed\": false, \"gpu_inference_performed\": false}\n",
+  "python": "3.12.14",
+  "platform": "Linux x86_64"
+}

@@ -1,0 +1,1965 @@
+{
+  "revision": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+  "baseline_revision": "38c079e79d49391978bbee82ef946d15ce5e23c5",
+  "records": [
+    {
+      "id": "EV-B01",
+      "utc": "2026-12-01T12:37:11.504428+00:00",
+      "seconds": 171.399,
+      "timeout_seconds": 1200,
+      "exit_code": 0,
+      "command": ".venv/bin/python -u tests/browser/run.py",
+      "log_sha256": "70fe7ceb165e2b4a601413782c3a4ecb1236b704dc2e6644acfd4c3686db21a8",
+      "summary": [
+        "RELAY_BROWSER_RUNTIME Chromium 156.0.8078.79 0.1.25",
+        "Chrome E2E passed: RTL, project selection, shared document, worker tree, follow-up draft, active cancellation, in-flight project switch, recipe run, file approval, English mobile layout, persistent conversations, SSE plan progress, checkpoint resume and conversational follow-up (Mock).",
+        "Chrome E2E passed: project integration lifecycle, credential rotation and redaction, role boundaries, approve and deny, cited research saved to the project library, and mobile Hebrew and English (fixture transport).",
+        "Chrome E2E passed: project memory, conflicts, revisions, approved preferences, Markdown ingestion, trust filters, deletion, export, attributed run context, and Hebrew and English mobile layouts (local SQLite and Mock model).",
+        "Chrome E2E passed: reviewed schedules, conditional checkpoints, notifications, per-workflow and global controls, signed webhook deduplication, unattended timer, lab schedule review, and Hebrew/English mobile.",
+        "Chrome E2E passed: unified bilingual workspace, project-scoped work and approvals, linked task and conversation evidence, scheduler state, measured usage, scheduled work and administrator-only lab review projection (Mock and local fixtures).",
+        "Chrome E2E passed: scoped project goal launch and recovery, saved conversation memory, measured usage, broker source browsing and ZIP, scripted terminal receipt, viewer boundaries, English and Hebrew on desktop and mobile (Mock model).",
+        "Browser E2E passed: repository instructions, scoped submission, verification receipts, operator review, administrator adoption and rollback (fixture model and sandbox).",
+        "Browser E2E passed: environment detection, exact one-use dependency review, role boundaries and build receipts (synthetic catalog, fixture registry transport and sandbox).",
+        "Browser E2E passed: two simulated application design turns, approved revisions, real service, Hebrew equipment CRUD, search and filters, editor/reader roles, restart persistence, and desktop/mobile reader screenshots.",
+        "Browser E2E passed: reviewed skill versions, validation, testing, discovery, execution, project boundaries, disable and rollback (real SQLite, deterministic actions).",
+        "Browser E2E passed: read-only lab review dashboard, actual local planning and routing trials, controlled failure and regression fixtures, learning history, permissions, and Hebrew mobile."
+      ],
+      "kind": "B",
+      "expected": "כל תרחישי הדפדפן יעברו מול שירות Relay זמני, וברוחב נייד בשתי שפות.",
+      "actual": "עברו 11 מתוך 11 תרחישים ב־Chromium 156.0.8078.79 עם Playwright CLI 0.1.25. נבדקו בין היתר יעד משיחה, מסר יחיד לאחר עיכוב תשובת HTTP ומעבר פרויקט, מניעת זליגת טיוטה, 375 ו־1360 פיקסלים בעברית ובאנגלית, קישור דילוג במקלדת והרשאות צפייה.",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "environment": "Codex Cloud, Linux x86_64, Python 3.12.14",
+      "model": "mock / deterministic-v1",
+      "owner": "browser",
+      "observed_type": "דפדפן אמיתי",
+      "code_references": [
+        "frontend/app.js:139 login",
+        "frontend/app.js:241 render",
+        "frontend/app.js:234 chooseProject",
+        "frontend/workspace-goal.js:42 goalComposer",
+        "agents/__init__.py:131 AgentRegistry.ranked",
+        "orchestration/goals.py:90 planning_preferences"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-B02",
+      "utc": "2026-12-01T12:37:11.769144+00:00",
+      "seconds": 8.305,
+      "timeout_seconds": 1200,
+      "exit_code": 0,
+      "command": ".venv/bin/python -m tests.website_fixture --output output/phase15-audit-bb65d1b/browser/website-receipt.json",
+      "log_sha256": "e24f4d78d39d810629ff832a72645a87317297aad0056556c501d428c0447623",
+      "summary": [],
+      "kind": "B",
+      "expected": "כל שלושת קובצי האתר ששירתה התצוגה יהיו זהים לבתי החברים ב־ZIP; כל פעולות הדפדפן בשני הרוחבים יעברו.",
+      "actual": "עברו 10 בדיקות לכל רוחב ב־390 וב־1280 פיקסלים. נבדקו בתים, SHA-256 וגודל ה־ZIP וטעינת האתר בתוך iframe עם allow-scripts על מקור loopback. שני מענהי תכנון וקוד הגיעו מתובלה מתוסרטת, אפס קריאות הסקה אמיתיות.",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "environment": "Codex Cloud, Linux x86_64, Python 3.12.14",
+      "model": "תובלה מתוסרטת בלבד",
+      "owner": "browser",
+      "observed_type": "דפדפן אמיתי",
+      "code_references": [
+        "execution/delivery.py:72 _zip",
+        "execution/delivery.py:182 DeliveryService.publish"
+      ],
+      "receipt": "receipts/website-receipt.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-B03",
+      "utc": "2026-12-01T12:37:11.505258+00:00",
+      "seconds": 2.21,
+      "timeout_seconds": 300,
+      "exit_code": 0,
+      "command": ".venv/bin/python -m unittest -v tests.test_api.APITests.test_conversation_stream_with_project_scope_followup_and_restart tests.test_api.APITests.test_private_task_tree_followup_and_restart tests.test_conversation_runs.ConversationStorageTests.test_project_scope_paging_and_legacy_project_discovery",
+      "log_sha256": "868b5ece6bcf06771f4b77dc1f9d877335d640e5bdb633ffe690dfdabef78ac5",
+      "summary": [
+        "test_private_task_tree_followup_and_restart (tests.test_api.APITests.test_private_task_tree_followup_and_restart) ... ok",
+        "test_project_scope_paging_and_legacy_project_discovery (tests.test_conversation_runs.ConversationStorageTests.test_project_scope_paging_and_legacy_project_discovery) ... ok",
+        "Ran 3 tests in 1.138s",
+        "OK"
+      ],
+      "kind": "I",
+      "expected": "אחרי פתיחה מחדש של אותו בסיס נתונים יישמרו השרשור וההרצות, ופרויקט אחר לא יוכל לקרוא את השרשור שלו.",
+      "actual": "3 מתוך 3 עברו. ה־API החזיר שתי פניות ותשובות זהות אחרי אתחול שירות מאותו נתיב, קרא את אירועי ה־SSE לפי סמן, ודחה צפייה משרשור תחת פרויקט זר. נבדקה גם פתיחת היסטוריית משימות ישנה.",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "environment": "Codex Cloud, Linux x86_64, Python 3.12.14",
+      "model": "mock / deterministic-v1",
+      "owner": "browser",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "frontend/app.js:234 chooseProject",
+        "frontend/workspace-goal.js:42 goalComposer"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-B04",
+      "utc": "2026-12-01T12:37:11.623394+00:00",
+      "seconds": 0.782,
+      "timeout_seconds": 300,
+      "exit_code": 0,
+      "command": ".venv/bin/python -m unittest -v tests.test_engine.EngineTest.test_parallel_delegation_provenance_and_scoped_context tests.test_engine.EngineTest.test_followup_retains_user_intent_and_partitions_numbered_objectives",
+      "log_sha256": "6bc3a4ec929359ab25760773e59a662b4648b175a396579e271ff7073fa297ed",
+      "summary": [
+        "test_parallel_delegation_provenance_and_scoped_context (tests.test_engine.EngineTest.test_parallel_delegation_provenance_and_scoped_context) ... ok",
+        "test_followup_retains_user_intent_and_partitions_numbered_objectives (tests.test_engine.EngineTest.test_followup_retains_user_intent_and_partitions_numbered_objectives) ... ok",
+        "Ran 2 tests in 0.200s",
+        "OK"
+      ],
+      "kind": "I",
+      "expected": "הרצה מדומה של הגרף תשמור תלויות, חלוקת יעדים לפי מומחיות והעברת דוחות למנהל.",
+      "actual": "2 מתוך 2 עברו. מחקר והנדסת תוכנה פעלו במקביל, בקרת איכות קיבלה את דוח האב בעומק 2 והמנהל קיבל שלושה דוחות. בדיקת משימת ההמשך אימתה התאמת סעיפי מחקר ויישום לסוכנים. בבדיקות אלה חלק מן העובדים הוגדרו במפורש. בבדיקה EV-B07 המצב בלבד הוגדר ומנגנון Relay בחר את העובדים.",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "environment": "Codex Cloud, Linux x86_64, Python 3.12.14",
+      "model": "תובלה מתוסרטת בלבד",
+      "owner": "browser",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "agents/__init__.py:131 AgentRegistry.ranked",
+        "orchestration/goals.py:90 planning_preferences"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-B05",
+      "utc": "2026-12-01T12:37:11.680079+00:00",
+      "seconds": 1.175,
+      "timeout_seconds": 300,
+      "exit_code": 0,
+      "command": ".venv/bin/python -m unittest -v tests.test_engine.EngineTest.test_capacity_cancel_before_start_and_cancel_active tests.test_engine.EngineTest.test_timeout_aborts_every_worker_and_budget_exhaustion tests.test_conversation_runs.ConversationRunTests.test_interrupt_resume_reuses_checkpoints_and_keeps_cumulative_budget tests.test_conversation_runs.ConversationRunTests.test_hard_exit_charges_lost_provider_reservation",
+      "log_sha256": "685711eca5c9307c843254c795dbe4d69000231ee3ce487391a9554f14dabb22",
+      "summary": [
+        "test_capacity_cancel_before_start_and_cancel_active (tests.test_engine.EngineTest.test_capacity_cancel_before_start_and_cancel_active) ... ok",
+        "test_timeout_aborts_every_worker_and_budget_exhaustion (tests.test_engine.EngineTest.test_timeout_aborts_every_worker_and_budget_exhaustion) ... ok",
+        "test_interrupt_resume_reuses_checkpoints_and_keeps_cumulative_budget (tests.test_conversation_runs.ConversationRunTests.test_interrupt_resume_reuses_checkpoints_and_keeps_cumulative_budget) ... ok",
+        "test_hard_exit_charges_lost_provider_reservation (tests.test_conversation_runs.ConversationRunTests.test_hard_exit_charges_lost_provider_reservation) ... ok",
+        "Ran 4 tests in 0.687s",
+        "OK"
+      ],
+      "kind": "I",
+      "expected": "ביטול ותום הזמן ישאירו מצב סופי; חידוש ישמור בדיקה קודמת ואת תקציב ההרצה.",
+      "actual": "4 מתוך 4 עברו. נבדקו ביטול בתור ובהרצה, עצירת כל העובדים בתום הזמן, חישוב תקציב מצטבר בחידוש ותפיסת חיוב שמור אחרי יציאה מיידית של תהליך ילד.",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "environment": "Codex Cloud, Linux x86_64, Python 3.12.14",
+      "model": "mock / deterministic-v1",
+      "owner": "browser",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "agents/__init__.py:131 AgentRegistry.ranked",
+        "orchestration/goals.py:90 planning_preferences"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-B06",
+      "utc": "2026-12-01T12:37:11.624605+00:00",
+      "seconds": 5.744,
+      "timeout_seconds": 300,
+      "exit_code": 0,
+      "command": ".venv/bin/python -m unittest -v tests.test_app_package.PortableApplicationTests.test_offline_install_update_restart_and_recovery tests.test_managed_acceptance.ManagedAcceptanceTests.test_independent_install_and_migration_probe_uses_actual_portable_observatory",
+      "log_sha256": "748dd00988997c619fcab56c7e2e4a877bb3b142c13df43d603af50eed2722bf",
+      "summary": [
+        "test_offline_install_update_restart_and_recovery (tests.test_app_package.PortableApplicationTests.test_offline_install_update_restart_and_recovery) ... ok",
+        "test_independent_install_and_migration_probe_uses_actual_portable_observatory (tests.test_managed_acceptance.ManagedAcceptanceTests.test_independent_install_and_migration_probe_uses_actual_portable_observatory) ... ok",
+        "Ran 2 tests in 4.600s",
+        "OK"
+      ],
+      "kind": "I",
+      "expected": "חבילה מיוצאת תותקן בתיקייה חדשה ותשרת רק לקוח מורשה; נתונים יישמרו בעדכון.",
+      "actual": "2 מתוך 2 עברו. הופעל משגר החבילה מחוץ לעץ ההפצה, בקשה אנונימית החזירה 401, קורא מורשה קרא רשומה קיימת גם אחרי עדכון. נבדקו גם שימור מפתחות, גיבוי ובדיקה עצמאית של ההתקנה.",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "environment": "Codex Cloud, Linux x86_64, Python 3.12.14",
+      "model": "ללא מודל",
+      "owner": "browser",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "execution/delivery.py:72 _zip",
+        "execution/delivery.py:182 DeliveryService.publish"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-B07",
+      "utc": "2026-12-01T12:38:09.272753+00:00",
+      "seconds": 3.984,
+      "timeout_seconds": 120,
+      "exit_code": 0,
+      "command": ".venv/bin/python output/phase15-audit-bb65d1b/browser/hard_stop.py",
+      "log_sha256": "777b4774b0f4640044be4013755681f28a26765e395ffe1424fa7623deee56c2",
+      "summary": [
+        "AUDIT_PROCESS_STOP=SIGKILL",
+        "AUDIT_STATE=interrupted,resumed,completed",
+        "AUDIT_UNCHANGED_CHECKPOINTS=1",
+        "AUDIT_FINAL_NODES=3",
+        "AUDIT_MESSAGES=1_user,1_assistant",
+        "AUDIT_OTHER_PROJECT_HTTP=404"
+      ],
+      "kind": "I",
+      "expected": "קטילה כפויה של שירות Uvicorn אמיתי בין צמתים תשאיר ריצה ניתנת לחידוש עם תוצאה קודמת אחת וללא כפל הודעה.",
+      "actual": "נשלח SIGKILL לתהליך הבדיקה בעל חיבור loopback אחרי checkpoint ולפני השלמת הצומת הבא. באותו בסיס נתונים הוחזר interrupted, פעולת resume המשיכה את אותו מזהה והגיעה ל־completed. שלושת הצמתים נשמרו, כולל הצומת הראשון באותה תוצאה ובאותו מספר ניסיונות. נשמרו הודעת משתמש ותשובת עוזר אחת; ניסיון קריאה בפרויקט אחר החזיר 404. הצומת שנקטע עשוי לפעול שוב.",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "environment": "Codex Cloud, Linux x86_64, Python 3.12.14",
+      "model": "mock / deterministic-v1",
+      "owner": "browser",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "frontend/app.js:234 chooseProject",
+        "frontend/workspace-goal.js:42 goalComposer",
+        "agents/__init__.py:131 AgentRegistry.ranked",
+        "orchestration/goals.py:90 planning_preferences"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-S01",
+      "kind": "I",
+      "command": ".venv/bin/python -m unittest -v tests.test_repository_checks tests.test_repository_edits tests.test_repository_adoption",
+      "expected": "22 בדיקות חקירה, עריכה ואימוץ עוברות ללא דילוגים",
+      "actual": "22/22 עברו, כולל שינויים מקבילים, שגיאות סקופ, היסטוריה והחזרה לאחר הפסקת תהליך.",
+      "exit_code": 0,
+      "seconds": 2.027,
+      "deadline_seconds": 300,
+      "owner": "suites",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "orchestration/delivery_intent.py:24 delivery_mode",
+        "orchestration/repository_agent.py:247 RepositoryAgent.run",
+        "backend/engineering.py:45 challenge",
+        "backend/engineering.py:76 prepare_approval"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-S02",
+      "kind": "I",
+      "command": ".venv/bin/python -m scripts.validation_evidence repository-fixture --output output/phase15-audit-bb65d1b/suites/repository-fixture.json",
+      "expected": "כל תרחישי הבקר והאימוץ ב־API עוברים",
+      "actual": "6/6 עברו. ההחלטות ופלטי פקודות החשבונית מתוסרטים; המצבים, שקע Unix ואישורי האימוץ פעלו בפועל.",
+      "exit_code": 0,
+      "seconds": 3.762,
+      "deadline_seconds": 300,
+      "detail": "suites/repository-fixture.json",
+      "owner": "suites",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "orchestration/delivery_intent.py:24 delivery_mode",
+        "orchestration/repository_agent.py:247 RepositoryAgent.run",
+        "backend/conversations.py:60 send_message",
+        "orchestration/repository_agent.py:216 check_receipt",
+        "backend/engineering.py:45 challenge",
+        "backend/engineering.py:76 prepare_approval"
+      ],
+      "receipt": "receipts/repository-fixture.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-S03",
+      "kind": "I",
+      "command": ".venv/bin/python -m unittest -v tests.test_development_lock tests.test_development_cache tests.test_development_environment",
+      "expected": "בדיקות lock, הפרדת מטמון והפעלה מקובעת עוברות",
+      "actual": "22/22 עברו; אין כאן הורדה אמיתית, בנייה מבודדת או הוכחת איכות מודל.",
+      "exit_code": 0,
+      "seconds": 2.077,
+      "deadline_seconds": 300,
+      "owner": "suites",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "execution/development_lock.py:142 resolve",
+        "execution/development_cache.py:204 DevelopmentCache"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-S04",
+      "kind": "I",
+      "command": ".venv/bin/python -m scripts.validation_evidence managed-application --output output/phase15-audit-bb65d1b/suites/managed-application.json",
+      "expected": "שירות HTTP, מיגרציה, יצוא, אישור והפעלה מחדש במצב פרטי עוברים",
+      "actual": "44/44 עברו ללא דילוגים. נבדקו HTTP, תהליכי worker, הרשאות ו־SQLite אמיתיים; עיצוב המודל בתרחישי הבקר מתוסרט.",
+      "exit_code": 0,
+      "seconds": 21.357,
+      "deadline_seconds": 300,
+      "detail": "suites/managed-application.json",
+      "owner": "suites",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "orchestration/application.py:32 ApplicationEngineer",
+        "execution/app_runtime.py:156 AppRuntime",
+        "backend/engineering.py:45 challenge",
+        "backend/engineering.py:76 prepare_approval"
+      ],
+      "receipt": "receipts/managed-application.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-S05",
+      "kind": "M",
+      "command": ".venv/bin/python -m scripts.accept_repository_model --image sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115 --run-local-model --output output/phase15-audit-bb65d1b/suites/repository-model.json",
+      "expected": "מודל מקומי מזוהה פותר רגרסיה והבודק העצמאי מאמת ב־OCI",
+      "actual": "BLOCKED; אין מודל מזוהה ואין מנוע אוכף/תמונה זמינה. לא נרשם תרחיש ביצוע.",
+      "exit_code": 2,
+      "seconds": 1.63,
+      "deadline_seconds": 600,
+      "detail": "suites/repository-model.json",
+      "owner": "suites",
+      "observed_type": "בדיקת קדם בלבד, אפס תשובות מודל אמיתי",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/conversations.py:60 send_message",
+        "orchestration/repository_agent.py:216 check_receipt"
+      ],
+      "receipt": "receipts/repository-model.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט",
+      "actual_model_responses": 0
+    },
+    {
+      "id": "EV-S06",
+      "kind": "M",
+      "command": ".venv/bin/python -m scripts.accept_website --image sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115 --run-local-model --attempts 2 --output output/phase15-audit-bb65d1b/suites/website-model.json",
+      "expected": "שני ניסיונות עצמאיים מוסרים אתר ממטרה טבעית עם מודל מזוהה",
+      "actual": "BLOCKED; שני ניסיונות הוגדרו ואפס הוגשו. מזהה המודל והמנוע האוכף לא היו זמינים.",
+      "exit_code": 2,
+      "seconds": 1.481,
+      "deadline_seconds": 600,
+      "detail": "suites/website-model.json",
+      "owner": "suites",
+      "observed_type": "בדיקת קדם בלבד, אפס תשובות מודל אמיתי",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/conversations.py:60 send_message",
+        "orchestration/repository_agent.py:216 check_receipt"
+      ],
+      "receipt": "receipts/website-model.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט",
+      "actual_model_responses": 0
+    },
+    {
+      "id": "EV-S07",
+      "kind": "M",
+      "command": ".venv/bin/python -m scripts.accept_managed_crm --run-local-model --attempts 2 --cli /tmp/relay-browser-locked.OZfynqNy/node_modules/.bin/playwright-cli --output output/phase15-audit-bb65d1b/suites/crm-model.json",
+      "expected": "יצירה ועדכון CRM באמצעות מודל מזוהה עם אימות נתונים עצמאי",
+      "actual": "BLOCKED; local_only_model_identity_unconfirmed. אפס ניסיונות הוגשו.",
+      "exit_code": 2,
+      "seconds": 1.506,
+      "deadline_seconds": 600,
+      "detail": "suites/crm-model.json",
+      "owner": "suites",
+      "observed_type": "בדיקת קדם בלבד, אפס תשובות מודל אמיתי",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "orchestration/application.py:32 ApplicationEngineer",
+        "execution/app_runtime.py:156 AppRuntime"
+      ],
+      "receipt": "receipts/crm-model.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט",
+      "actual_model_responses": 0
+    },
+    {
+      "id": "EV-S08",
+      "kind": "O",
+      "command": ".venv/bin/python -m scripts.accept_development runtime --image sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115 --output output/phase15-audit-bb65d1b/suites/development-runtime.json",
+      "expected": "שני סבבי התקנה ובנייה זהים מול אותו lock ותמונת ריצה",
+      "actual": "BLOCKED; required_oci_isolation_or_cgroups_unavailable ו־explicit_wheel_download_opt_in_required. בוצעו אפס סבבים.",
+      "exit_code": 2,
+      "seconds": 1.666,
+      "deadline_seconds": 900,
+      "detail": "suites/development-runtime.json",
+      "owner": "suites",
+      "observed_type": "בדיקת קדם בלבד, ללא הרצת קוד פרויקט ב־OCI",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "execution/development_lock.py:142 resolve",
+        "execution/development_cache.py:204 DevelopmentCache"
+      ],
+      "receipt": "receipts/development-runtime.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-S09",
+      "kind": "I",
+      "command": ".venv/bin/python output/phase15-audit-bb65d1b/suites/independent_probe.py",
+      "expected": "בדיקות חשבון אמיתיות נכשלות לפני התיקון ועוברות אחריו; אימוץ המשך ונסיגה שומרים בתים; פעולת סכימה לא נתמכת נדחית",
+      "actual": "CPython אמיתי: קודי יציאה 1,1,0,0 ושתי בדיקות בכל מצב. כשלי בדיקות 2,1,0,0. שתי נסיגות מקור החזירו בדיוק את צילום המקור. ביישום, rollback נדחה והצעה להסרת שדה נדחתה. המודל תוסרט. רק ארבעה צילומים סינתטיים שאושרו מראש הותרו לפקודה.",
+      "exit_code": 0,
+      "seconds": 1.207,
+      "deadline_seconds": 300,
+      "detail": "suites/independent-detail.json",
+      "owner": "suites",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "orchestration/delivery_intent.py:24 delivery_mode",
+        "orchestration/repository_agent.py:247 RepositoryAgent.run",
+        "backend/conversations.py:60 send_message",
+        "orchestration/repository_agent.py:216 check_receipt",
+        "orchestration/application.py:32 ApplicationEngineer",
+        "execution/app_runtime.py:156 AppRuntime",
+        "backend/engineering.py:45 challenge",
+        "backend/engineering.py:76 prepare_approval"
+      ],
+      "receipt": "receipts/independent-detail.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-S10",
+      "kind": "source",
+      "command": ".venv/bin/python output/phase15-audit-bb65d1b/suites/inspect_build_scope.py",
+      "expected": "אימות סטטי של החוזה בין שער האתר הוותיק לעדכני ורשימת פעולות היישום",
+      "actual": "השער העדכני מקבע index.html, styles.css ו־app.js ומבקש במפורש להימנע מסקריפט build. השער הוותיק בודק npm run build וקובץ פלט. application.rollback אינו ברשימת הפעולות של ה־API.",
+      "exit_code": 0,
+      "seconds": 0.03,
+      "deadline_seconds": 300,
+      "detail": "suites/build-scope.json",
+      "owner": "suites",
+      "observed_type": "סקירת קוד",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/conversations.py:60 send_message",
+        "orchestration/repository_agent.py:216 check_receipt"
+      ],
+      "receipt": "receipts/build-scope.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-CUNIX",
+      "kind": "I",
+      "command": ".venv/bin/python -m unittest -v tests.test_broker_admission tests.test_app_runtime.AppRuntimeTests.test_managed_only_cli_denies_other_capabilities_and_serves_trusted_release",
+      "expected": "Unix socket bounds/cancellation honored. Production app-only broker denies all 13 off-profile operations.",
+      "exit_code": 0,
+      "seconds": 1.446,
+      "deadline_seconds": 300,
+      "actual": {
+        "tests": 2,
+        "passed": true,
+        "skip_count": 0,
+        "observed_errors": []
+      },
+      "owner": "container",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "execution/client.py:10 BrokerClient",
+        "execution/protocol.py:11 FRAME_LIMIT"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-OCI",
+      "kind": "O",
+      "command": ".venv/bin/python -m scripts.validation_evidence oci --output output/phase15-audit-bb65d1b/container/oci.json --image sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+      "expected": "Attest immutable image and enforced private runtime; run both real OCI cases if eligible.",
+      "exit_code": 2,
+      "seconds": 0.445,
+      "deadline_seconds": 300,
+      "actual": {
+        "status": "BLOCKED",
+        "reason": "required_oci_isolation_or_cgroups_unavailable",
+        "executed": false,
+        "exit_code": null,
+        "image_id": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+        "evidence_class": "isolated OCI parser and candidate retrieval with an immutable image",
+        "dirty_before": false,
+        "dirty_after": false
+      },
+      "owner": "container",
+      "observed_type": "בדיקת קדם בלבד, ללא הרצת קוד פרויקט ב־OCI",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "execution/client.py:10 BrokerClient",
+        "execution/protocol.py:11 FRAME_LIMIT",
+        "backend/project_memory.py:85 overview",
+        "backend/project_memory.py:139 ingest",
+        "lab/general.py:79 run_general",
+        "lab/config_experiments.py:77 propose"
+      ],
+      "receipt": "receipts/oci.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-CSAFE",
+      "kind": "I",
+      "command": ".venv/bin/python -m scripts.validation_evidence challenge-safety --output output/phase15-audit-bb65d1b/container/challenge-safety.json",
+      "expected": "All 11 declared defensive boundaries pass, zero skips.",
+      "exit_code": 0,
+      "seconds": 1.909,
+      "deadline_seconds": 300,
+      "actual": {
+        "status": "VERIFIED",
+        "executed": true,
+        "exit_code": 0,
+        "counts": {
+          "run": 11,
+          "skipped": 0,
+          "errors": 0,
+          "failures": 0
+        },
+        "evidence_class": "authenticated API, tool and scheduler denials, actual restore hold and fixture provider, MCP, model and OCI command responses",
+        "dirty_before": false,
+        "dirty_after": false
+      },
+      "owner": "container",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "docs/THREAT_MODEL.md:5 Single-owner trust model",
+        "security/credentials.py:23 Access.identify"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-CEGRESS",
+      "kind": "I",
+      "command": ".venv/bin/python -m unittest -v tests.test_integration_providers.PublicTransportTests tests.test_application_approvals.ApplicationApprovalTests.test_access_is_admin_only_one_use_and_uncached tests.test_integrations.IntegrationBoundaryTests.test_vault_rejects_symlinks_and_relaxed_permissions tests.test_tools.ToolTests.test_case_distinct_projects_keep_independent_files_and_approvals",
+      "expected": "Fixed destination, resolved address, redirect/headers and cap guards work with controlled transport. Role, vault and project namespace checks pass.",
+      "exit_code": 0,
+      "seconds": 1.185,
+      "deadline_seconds": 300,
+      "actual": {
+        "tests": 9,
+        "passed": true,
+        "skip_count": 0,
+        "observed_errors": []
+      },
+      "owner": "container",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "docs/THREAT_MODEL.md:5 Single-owner trust model",
+        "security/credentials.py:23 Access.identify"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-CROLES",
+      "kind": "I",
+      "command": "PYTHONPATH=. .venv/bin/python output/phase15-audit-bb65d1b/container/role_probe.py",
+      "expected": "Two ordinary projects obey the three global roles and preserve project namespaces.",
+      "exit_code": 0,
+      "seconds": 0.628,
+      "deadline_seconds": 300,
+      "actual": {
+        "projects": 2,
+        "operator": [
+          200,
+          200
+        ],
+        "viewer": [
+          403,
+          403
+        ],
+        "anonymous": 401
+      },
+      "probe_source": "output/phase15-audit-bb65d1b/container/role_probe.py",
+      "owner": "container",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "docs/THREAT_MODEL.md:5 Single-owner trust model",
+        "security/credentials.py:23 Access.identify"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-CMIG",
+      "kind": "I",
+      "command": ".venv/bin/python -m scripts.validation_evidence challenge-migration --output output/phase15-audit-bb65d1b/container/challenge-migration.json",
+      "expected": "All seven legacy schema, authority and rollback tests pass.",
+      "exit_code": 0,
+      "seconds": 1.907,
+      "deadline_seconds": 300,
+      "actual": {
+        "status": "VERIFIED",
+        "executed": true,
+        "exit_code": 0,
+        "counts": {
+          "run": 7,
+          "skipped": 0,
+          "errors": 0,
+          "failures": 0
+        },
+        "evidence_class": "synthetic SQLite schemas v1 through v6 upgraded locally, legacy v7 scheduler authorization, preserved data and rollback checks",
+        "dirty_before": false,
+        "dirty_after": false
+      },
+      "owner": "container",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "memory/store.py:97 check_schema",
+        "scripts/archive.py:239 backup"
+      ],
+      "receipt": "receipts/challenge-migration.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-CROLL",
+      "kind": "I",
+      "command": ".venv/bin/python -m scripts.accept_restore --output output/phase15-audit-bb65d1b/container/historical --from-revision b2edecf079ebaea69496ccbb5760e1b3ec5a63d6",
+      "expected": "Data from trusted historical release migrates, remains readable over authenticated HTTP and opens on the prior release after rollback.",
+      "exit_code": 0,
+      "seconds": 7.492,
+      "deadline_seconds": 900,
+      "actual": {
+        "source_schema": 5,
+        "staged_schema": 7,
+        "rollback_schema": 5,
+        "rollback_verified_over_http": true,
+        "digests_compared": 7
+      },
+      "owner": "container",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "memory/store.py:97 check_schema",
+        "scripts/archive.py:239 backup"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-CREST",
+      "kind": "I",
+      "command": ".venv/bin/python -m scripts.accept_system_restore --output output/phase15-audit-bb65d1b/container/system-restore.json",
+      "expected": "Fresh recovery of app rows, Git, history, privileges, and scheduler hold succeeds through native endpoints.",
+      "exit_code": 0,
+      "seconds": 5.464,
+      "deadline_seconds": 900,
+      "actual": {
+        "status": "VERIFIED",
+        "result": {
+          "app_rows": 1,
+          "backup_verify_seconds": 0.075,
+          "broker_files": 28,
+          "checks": [
+            "live_services_fenced",
+            "manifest_pin",
+            "failed_publication_absent",
+            "relay_history",
+            "persistent_scheduler_hold",
+            "rotated_admin_key",
+            "credential_vaults_excluded",
+            "git_branches_and_linked_worktree_relocated",
+            "project_dependency_grant_and_blob",
+            "installed_schema_and_row",
+            "app_restore_stopped",
+            "pending_app_proof_discarded",
+            "fresh_preview_and_password",
+            "reader_write_denied",
+            "master_snapshot_unchanged",
+            "original_source_preserved"
+          ],
+          "independent_evaluator": {
+            "completed_experiment": true,
+            "configuration_stage_quarantined": true,
+            "held_requests": 1,
+            "original_queue_preserved": true,
+            "private_report_verified": true
+          },
+          "restore_and_rehearse_seconds": 1.858,
+          "workbench_records_checked": 9
+        }
+      },
+      "owner": "container",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "memory/store.py:97 check_schema",
+        "scripts/archive.py:239 backup"
+      ],
+      "receipt": "receipts/system-restore.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-CHOST",
+      "kind": "prerequisite",
+      "command": null,
+      "expected": "שרת היעד, התקן מורשה והתקן חסום, מדיית גיבוי פרטית ויעדי RPO/RTO שקבע המפעיל.",
+      "actual": "רק סביבת Codex Cloud הוקצתה לביקורת. לא סופקו השרת, העמדות, המדיה או יעד תפעולי מוסכם. לא נעשה ניסיון חיבור.",
+      "exit_code": null,
+      "seconds": null,
+      "executed": false,
+      "owner": "container",
+      "observed_type": "בדיקת זמינות או הרשאה",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "docs/THREAT_MODEL.md:5 Single-owner trust model",
+        "security/credentials.py:23 Access.identify",
+        "memory/store.py:97 check_schema",
+        "scripts/archive.py:239 backup"
+      ],
+      "attempt_note": "תנאי סף ללא הפעלה"
+    },
+    {
+      "id": "EV-L-CONFIG",
+      "kind": "I",
+      "command": ".venv/bin/python -m scripts.accept_general_lab --output output/phase15-audit-bb65d1b/ci/config-receipt.json",
+      "expected": "שני מועמדים שונים נגזרים מכשל משוחזר, רגרסיה נעצרת, staging דורש אישור וחזרה מדויקת",
+      "exit_code": 0,
+      "seconds": 3.917,
+      "started_utc": "2026-12-01T12:53:01.795162+00:00",
+      "timeout_seconds": 180,
+      "actual": {
+        "status": "VERIFIED",
+        "candidates": {
+          "workflow": {
+            "id": "6c8ecc7c2ab3796cd4fbb0e4c1240cbf35d862d981b4f4b567d86efceb3b5fd3",
+            "kind": "workflow",
+            "verdict": "regressed",
+            "baseline": 3,
+            "candidate": 6,
+            "cohort": 6,
+            "regressions": 1,
+            "reproduction": {
+              "correct": 4,
+              "failed": 3,
+              "reproduced_failures": 3,
+              "total": 7
+            },
+            "metrics": {
+              "heldout": {
+                "baseline_correct": 3,
+                "candidate_correct": 6,
+                "total": 6
+              },
+              "mandatory": {
+                "baseline_correct": 1,
+                "candidate_correct": 0,
+                "total": 1
+              },
+              "visible": {
+                "baseline_correct": 4,
+                "candidate_correct": 7,
+                "total": 7
+              }
+            },
+            "controls": {
+              "baseline_passed": 7,
+              "candidate_passed": 7,
+              "failed": [],
+              "total": 7
+            },
+            "evidence_sha256": "9c9a62edf6d255a5ffb008c2669fc30edb3ed2ff93f907b883cbaafd62d4490b",
+            "staging_denied": true
+          },
+          "routing": {
+            "id": "ec08be2c8969efd41a16300007604af67395f86f87852e924e4917f74741e300",
+            "kind": "routing",
+            "verdict": "qualified_for_review",
+            "baseline": 5,
+            "candidate": 7,
+            "cohort": 7,
+            "regressions": 0,
+            "reproduction": {
+              "correct": 4,
+              "failed": 3,
+              "reproduced_failures": 3,
+              "total": 7
+            },
+            "metrics": {
+              "heldout": {
+                "baseline_correct": 5,
+                "candidate_correct": 7,
+                "total": 7
+              },
+              "mandatory": {
+                "baseline_correct": 0,
+                "candidate_correct": 0,
+                "total": 0
+              },
+              "visible": {
+                "baseline_correct": 4,
+                "candidate_correct": 7,
+                "total": 7
+              }
+            },
+            "controls": {
+              "baseline_passed": 7,
+              "candidate_passed": 7,
+              "failed": [],
+              "total": 7
+            },
+            "evidence_sha256": "5fed67ba15e3e9e9da4b8ecf0e610069d84cfe56d1e438faa6d327c86b9528b3",
+            "stage_visible_correct": 7,
+            "rollback_visible_correct": 4,
+            "rollback_exact": true,
+            "approval_replay_denied": true
+          }
+        },
+        "stage_transitions": 2,
+        "production_changes": 0,
+        "external_requests": 0,
+        "inference_calls": 0,
+        "dataset_sha256": "26a824c5decb7902922a2235854c23d3c78129980a3410ea4a015d74e83adb89"
+      },
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "attempt": 1,
+      "actual_evidence": "deterministic_native_lab",
+      "owner": "ci",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "lab/general.py:79 run_general",
+        "lab/config_experiments.py:77 propose"
+      ],
+      "receipt": "receipts/config-receipt.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-L-CONTEXT",
+      "kind": "I",
+      "command": "PYTHONPATH=. .venv/bin/python output/phase15-audit-bb65d1b/ci/probe_context.py",
+      "expected": "עובדה קדומה מופיעה בהקשר הדחוס שנשלח ליעד מדומה לאחר פתיחה מחדש, קשורה להודעת המקור ולסמן התמליל",
+      "exit_code": 0,
+      "seconds": 1.717,
+      "started_utc": "2026-12-01T12:53:01.611809+00:00",
+      "timeout_seconds": 180,
+      "actual": {
+        "actual_inference": 0,
+        "cursor_bounds_all_excerpts": true,
+        "excerpts": 8,
+        "fact_only_in_compaction": true,
+        "original_message_bound": true,
+        "outbound_turns": 13,
+        "previous_messages": 20,
+        "responder_calls": 11,
+        "simulated": true
+      },
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "attempt": 1,
+      "actual_evidence": "controlled_fixture",
+      "owner": "ci",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "models/gateway.py:97 Gateway._adaptive_routes",
+        "models/gateway.py:128 Gateway._generate_adaptive"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-L-PATCH",
+      "kind": "M",
+      "command": "PYTHONPATH=. .venv/bin/python output/phase15-audit-bb65d1b/ci/probe_patch.py",
+      "expected": "מודל מקומי מזוהה, תמונת OCI מורשית ובקרות CPU/זיכרון/PID לפני ניסיון patch",
+      "exit_code": 2,
+      "seconds": 0.211,
+      "started_utc": "2026-12-01T12:53:02.616628+00:00",
+      "timeout_seconds": 180,
+      "actual": {
+        "cgroup_v2": true,
+        "containers_started": 0,
+        "cpu_quota": false,
+        "docker_info_exit": 0,
+        "immutable_image_approved": false,
+        "inference_calls": 0,
+        "installed_model_pinned": false,
+        "memory_limit": false,
+        "model": "qwen2.5:7b",
+        "pids_limit": false,
+        "publications": 0,
+        "ready": false,
+        "rootless_or_userns": true,
+        "seccomp": true
+      },
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "attempt": 1,
+      "actual_evidence": "prerequisite_only_no_inference",
+      "owner": "ci",
+      "observed_type": "בדיקת קדם בלבד, אפס תשובות מודל אמיתי",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "lab/general.py:79 run_general",
+        "lab/config_experiments.py:77 propose"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט",
+      "actual_model_responses": 0
+    },
+    {
+      "id": "EV-L-RELEASE",
+      "kind": "I",
+      "command": ".venv/bin/python -m unittest -q tests.test_lab_config_release",
+      "expected": "דחיית אישור ממוחזר, תוצאה מזויפת או ארכיון שעבר שינוי, ושחזור אחרי שינוי בבוחן",
+      "exit_code": 0,
+      "seconds": 2.817,
+      "started_utc": "2026-12-01T12:53:01.953630+00:00",
+      "timeout_seconds": 180,
+      "actual": {
+        "tests": 4,
+        "verdict": "OK",
+        "details": "",
+        "source": "controlled fixtures"
+      },
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "attempt": 1,
+      "actual_evidence": "deterministic_native_lab",
+      "owner": "ci",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "lab/general.py:79 run_general",
+        "lab/config_experiments.py:77 propose"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-L-RESEARCH",
+      "kind": "I",
+      "command": ".venv/bin/python -m unittest -q tests.test_lab_maintenance tests.test_lab_research_assessment",
+      "expected": "ללא יציאה כברירת מחדל; צמצום מטא־נתונים, משאבים ורישיון דרך תובלה מבוקרת",
+      "exit_code": 0,
+      "seconds": 0.133,
+      "started_utc": "2026-12-01T12:53:02.828333+00:00",
+      "timeout_seconds": 180,
+      "actual": {
+        "tests": 10,
+        "verdict": "OK",
+        "details": "",
+        "source": "controlled fixtures"
+      },
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "attempt": 1,
+      "actual_evidence": "controlled_fixture",
+      "owner": "ci",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-L-ROUTE",
+      "kind": "I",
+      "command": ".venv/bin/python -m unittest -q tests.test_adaptive.AdaptiveRoutingTest tests.test_models.ModelTests.test_fallback_never_inherits_remote_approval tests.test_models.ModelTests.test_explicit_fallback_and_failed_attempts_accounted tests.test_models.ModelTests.test_provider_overrun_is_charged_and_does_not_fallback",
+      "expected": "גרסה, יכולת, תקציב, fallback ודחיית יעד חיצוני נבדקים מול ספק מבוקר",
+      "exit_code": 0,
+      "seconds": 0.342,
+      "started_utc": "2026-12-01T12:53:01.611493+00:00",
+      "timeout_seconds": 180,
+      "actual": {
+        "tests": 6,
+        "verdict": "OK",
+        "details": "",
+        "source": "controlled fixtures"
+      },
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "attempt": 1,
+      "actual_evidence": "controlled_fixture",
+      "owner": "ci",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "models/gateway.py:97 Gateway._adaptive_routes",
+        "models/gateway.py:128 Gateway._generate_adaptive"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-L-ROUTEGRADE",
+      "kind": "I",
+      "command": ".venv/bin/python -m unittest -q tests.test_lab_model_policy tests.test_lab_evaluation tests.test_lab_proposals",
+      "expected": "שיפור בנתיב זהה, תשובה עם זהות שגויה וזרוע חלקית אינם מזכים את המועמד",
+      "exit_code": 0,
+      "seconds": 1.004,
+      "started_utc": "2026-12-01T12:53:01.612161+00:00",
+      "timeout_seconds": 180,
+      "actual": {
+        "tests": 18,
+        "verdict": "OK",
+        "details": "",
+        "source": "controlled fixtures"
+      },
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "attempt": 1,
+      "actual_evidence": "controlled_fixture",
+      "owner": "ci",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "models/gateway.py:97 Gateway._adaptive_routes",
+        "models/gateway.py:128 Gateway._generate_adaptive"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-L-SCOPE",
+      "kind": "I",
+      "command": "PYTHONPATH=. .venv/bin/python output/phase15-audit-bb65d1b/ci/probe_scope.py",
+      "expected": "חשיפת גבולות מסלול קבוע ללא קטלוג ומרחב הצעות קוד טהור ללא הרצת קוד המועמד",
+      "exit_code": 0,
+      "seconds": 0.251,
+      "started_utc": "2026-12-01T12:54:46.430092+00:00",
+      "timeout_seconds": 180,
+      "actual": {
+        "additional_benign_helper": "refused",
+        "fixed_route_without_capability_catalog": true,
+        "fixture_responses": 1,
+        "live_inference": 0,
+        "normalized_single_function": "accepted",
+        "structured_request_was_dispatched": true
+      },
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "attempt": 1,
+      "actual_evidence": "controlled_fixture",
+      "owner": "ci",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "models/gateway.py:97 Gateway._adaptive_routes",
+        "models/gateway.py:128 Gateway._generate_adaptive",
+        "lab/general.py:79 run_general",
+        "lab/config_experiments.py:77 propose"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-L-STUDY",
+      "kind": "M",
+      "command": ".venv/bin/python -m lab --home output/phase15-audit-bb65d1b/ci/tmp/study model-study --model qwen2.5:7b --challenger-model qwen2.5:3b --max-tokens 12000 --model-timeout 45",
+      "expected": "הכרעה מותנית בשני מודלים מקומיים מזוהים ובשיפור במקרים שנותבו בפועל למודל חלופי",
+      "exit_code": 0,
+      "seconds": 0.182,
+      "started_utc": "2026-12-01T12:53:01.612456+00:00",
+      "timeout_seconds": 180,
+      "actual": {
+        "verdict": "blocked",
+        "reason": "installed_loopback_model_unavailable",
+        "evidence": "inventory_only",
+        "inference_calls": 0,
+        "candidates": []
+      },
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "attempt": 1,
+      "actual_evidence": "prerequisite_only_no_inference",
+      "owner": "ci",
+      "observed_type": "בדיקת קדם בלבד, אפס תשובות מודל אמיתי",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "models/gateway.py:97 Gateway._adaptive_routes",
+        "models/gateway.py:128 Gateway._generate_adaptive"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט",
+      "actual_model_responses": 0
+    },
+    {
+      "id": "EV-HINTEGRITY",
+      "kind": "I",
+      "command": ".venv/bin/python -m unittest -q tests.test_validation_evidence tests.test_benchmark.BenchmarkTest.test_cli_local_model_requires_matching_response_identity",
+      "expected": "דחיית תוצאה חסרה, סימולציה או אי־התאמה בזהות המודל ללא שליחת תוכן למודל.",
+      "actual": "13/13 עברו. נבדקו בין היתר תוצאת unittest חסרה, שורה חסרה/כפולה בקוהורטת המודל, מקור מדומה, זהות תשובת מודל מקומי, היעדר מודל, מלאי סותר ושינוי SHA במהלך המדידה. כל הבדיקות השתמשו בקלט סינתטי.",
+      "exit_code": 0,
+      "seconds": 0.41,
+      "deadline_seconds": 300,
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "dirty_before": false,
+      "dirty_after": false,
+      "environment": "Linux x86_64; Python 3.12.14",
+      "started_utc": "2026-12-01T12:52:15.091226+00:00",
+      "owner": "backlog",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "scripts/test_offline.py:97 discover_lanes",
+        "scripts/validation_evidence.py:198 model_counts"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-HSHAPES",
+      "kind": "I",
+      "command": ".venv/bin/python output/phase15-audit-bb65d1b/backlog/receipt_shapes.py",
+      "expected": "קבלת FAILED עבור דו״ח ללא תוצאה, שינוי digest או מונה קריאות לא תקין, ושמירת קבלה גם עבור שורש JSON שגוי.",
+      "actual": {
+        "zero_calls": {
+          "status": "FAILED",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 0
+          }
+        },
+        "fractional_calls": {
+          "status": "VERIFIED",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 0
+          }
+        },
+        "missing_toplevel_fields": {
+          "status": "FAILED",
+          "reason": "missing_or_invalid_result_summary"
+        },
+        "changed_digest": {
+          "status": "FAILED",
+          "reason": "model_revision_changed_or_unavailable_after_run",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 8
+          }
+        },
+        "nonobject": {
+          "exception": "AttributeError"
+        }
+      },
+      "exit_code": 0,
+      "seconds": 0.206,
+      "deadline_seconds": 300,
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "dirty_before": false,
+      "dirty_after": false,
+      "environment": "Linux x86_64; Python 3.12.14",
+      "started_utc": "2026-12-01T12:53:33.269692+00:00",
+      "note": "קוד היציאה מתאר איסוף תצפיות מהבודק; השדה fractional_calls הוא קבלה חיובית שגויה. ה־transport וה־digest בודדו במכוון בבקרת parser.",
+      "owner": "backlog",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "scripts/test_offline.py:97 discover_lanes",
+        "scripts/validation_evidence.py:198 model_counts"
+      ],
+      "receipt": "receipts/shapes.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-HINSTALL",
+      "kind": "I",
+      "command": ".venv/bin/python output/phase15-audit-bb65d1b/backlog/clean_install.py",
+      "expected": "התקנה מתיקיית שחרור נקייה, אימות hash, הפעלה בפורט loopback, הרשאות תפקיד, readiness עם מפתח, כיבוי ושחרור המאזין.",
+      "actual": {
+        "wheel_count": 18,
+        "no_index": true,
+        "repeated_setup_preserved_keys": true,
+        "pip_check": "passed",
+        "config_permissions": "0600",
+        "public_health": 200,
+        "anonymous_readiness": 401,
+        "authenticated_readiness": 200,
+        "viewer_write": 403,
+        "mock_provider": true,
+        "launcher_stopped": true,
+        "listener_after_shutdown": false,
+        "process_returncode": -15
+      },
+      "exit_code": 0,
+      "seconds": 6.578,
+      "deadline_seconds": 900,
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "dirty_before": false,
+      "dirty_after": false,
+      "environment": "Linux x86_64; Python 3.12.14",
+      "started_utc": "2026-12-01T12:52:15.091230+00:00",
+      "note": "git archive של ה־SHA המדויק, venv חדש, PIP_NO_INDEX וגלגלים מקומיים שהתקבלו ממטמון קיים ואומתו מול שתי הנעילות. בדיקת HTTP בלקוח חיצוני מול תהליך scripts/start. כל העץ, נתונים ומפתחות נמחקו לאחר הכיבוי.",
+      "owner": "backlog",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "scripts/setup:5 בחירת מפרש והתקנה",
+        "scripts/start:5 הפעלת Uvicorn"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-HCOMPOSE",
+      "kind": "I",
+      "command": ".venv/bin/python output/phase15-audit-bb65d1b/backlog/compose_status.py",
+      "expected": "בפרויקט Compose פרטי וזמני, מופע Mock בריא אחד, רק פורט loopback צפוי, דחיית אנונימי וקריאה מזוהה.",
+      "actual": "אחד מתוך אחד בריא, מיפוי loopback צפוי, אפס מאזינים/מכולות בלתי צפויים, readiness ללא מפתח 401 ועם viewer מסד קריא. Docker 29.9.2, Compose 2.40.3. תמונת האפליקציה הקיימת sha256:dcebfe64e83e9b1ed811867af3ab8a72cc3e6c3587034d056c7f658abfb191e3. לא נבנתה תמונת אפליקציה מהקומיט הנבדק. הבקר והבדיקה רצו מהקומיט הנבדק. הפרויקט והכרכים הזמניים הוסרו.",
+      "exit_code": 0,
+      "seconds": 15.128,
+      "deadline_seconds": 1200,
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "dirty_before": false,
+      "dirty_after": false,
+      "environment": "Linux x86_64; Python 3.12.14",
+      "started_utc": "2026-12-01T12:52:15.125515+00:00",
+      "owner": "backlog",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "scripts/setup:5 בחירת מפרש והתקנה",
+        "scripts/start:5 הפעלת Uvicorn"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-HLIMITS",
+      "kind": "I",
+      "command": ".venv/bin/python -m unittest -q tests.test_models.ModelTests.test_external_approval_and_cost_before_dispatch tests.test_models.ModelTests.test_concurrent_reservations_and_cancellation tests.test_models.ModelTests.test_provider_overrun_is_charged_and_does_not_fallback tests.test_models.ModelTests.test_timeouts_and_task_deadline tests.test_engine.EngineTest.test_timeout_aborts_every_worker_and_budget_exhaustion tests.test_external.ExternalTests.test_cap_must_cover_charge_and_response_failure_is_terminal",
+      "expected": "דחייה לפני שליחה כשאין תקציב, שריון ויישוב טוקנים ושמירת עלות, עצירה במועד וסיום מצב העבודות.",
+      "actual": "6/6 בדיקות עברו. שער ספק מדומה מחייב הרשאה ותקציב לפני שליחה, רושם 0.000016 דולר מהתשובה הסינתטית, שומר חיוב מסופק וצריכה כאשר הספק חורג ומונע fallback. ביטול משחרר שריון ומסמן קריאה לא ודאית. נבדקו גם timeout וחסימת בקשה לפי עלות מרבית. לא בוצע חיוב חיצוני.",
+      "exit_code": 0,
+      "seconds": 0.496,
+      "deadline_seconds": 300,
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "dirty_before": false,
+      "dirty_after": false,
+      "environment": "Linux x86_64; Python 3.12.14",
+      "started_utc": "2026-12-01T12:52:15.276276+00:00",
+      "owner": "backlog",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "models/budget.py:39 RunBudget",
+        "models/budget.py:55 reserve"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-HPRESSURE",
+      "kind": "I",
+      "command": ".venv/bin/python output/phase15-audit-bb65d1b/backlog/pressure_probe.py",
+      "expected": "24 הגשות בו־זמניות, 2 רצות ו־4 ממתינות, 18 דחיות, שחרור תור אחרי ביטול ו־timeout, ומדידת השהיה לכל הגשה.",
+      "actual": {
+        "workload": "Mock, 24 simultaneous HTTP POSTs through in-process ASGI, active=2 queued=4, deadline=1s, mock_delay=1500ms",
+        "http": {
+          "pressure": {
+            "429": 18,
+            "202": 6
+          },
+          "state_at_peak": {
+            "ready": true,
+            "running": 2,
+            "queued": 4,
+            "active_limit": 2,
+            "queue_limit": 4
+          },
+          "terminal": {
+            "cancelled": 1,
+            "failed": 5
+          },
+          "deadline_errors": [
+            "Task model deadline reached"
+          ],
+          "duplicate_requests": 32,
+          "unique_duplicate_run_ids": 1,
+          "overlapping_submissions": {
+            "409": 11,
+            "202": 1
+          },
+          "drained": true,
+          "inference": "mock"
+        },
+        "submit_latency_ms": {
+          "n": 24,
+          "p50": 10.411,
+          "p95": 14.31
+        },
+        "wall_seconds": 3.239
+      },
+      "exit_code": 0,
+      "seconds": 3.943,
+      "deadline_seconds": 300,
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "dirty_before": false,
+      "dirty_after": false,
+      "environment": "Linux x86_64; Python 3.12.14",
+      "started_utc": "2026-12-01T12:52:15.228036+00:00",
+      "note": "הרצת exercise_http המקורית עם מדידת זמן סביב send ממשי של HTTP בתוך ASGI. אין שרת TCP, GPU או מודל אמיתי. בדיקת OCI נפרדת בשער EV-OCI.",
+      "owner": "backlog",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "models/budget.py:39 RunBudget",
+        "models/budget.py:55 reserve"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-HHOST",
+      "kind": "I",
+      "command": ".venv/bin/python output/phase15-audit-bb65d1b/backlog/host_kind.py",
+      "expected": "לתעד האם יש גישה מורשית לחומרת היעד, systemd ו־NVIDIA לפני הסקת מסקנות על השרת.",
+      "actual": {
+        "os": "Debian GNU/Linux 13 (trixie)",
+        "machine": "x86_64",
+        "dedicated_target_authorized": false,
+        "systemd_booted": false,
+        "detected_nvidia_device_nodes": 0,
+        "nvidia_smi_available": false,
+        "compose": "2.40.3",
+        "engine": "29.9.2",
+        "cgroup_limits": null,
+        "reboot_performed": false,
+        "gpu_inference_performed": false
+      },
+      "exit_code": 0,
+      "seconds": 0.259,
+      "deadline_seconds": 300,
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "dirty_before": false,
+      "dirty_after": false,
+      "environment": "Linux x86_64; Python 3.12.14",
+      "started_utc": "2026-12-01T12:53:33.266569+00:00",
+      "owner": "backlog",
+      "observed_type": "אינטגרציה מבוקרת",
+      "code_references": [
+        "scripts/setup:5 בחירת מפרש והתקנה",
+        "scripts/start:5 הפעלת Uvicorn",
+        "models/budget.py:39 RunBudget",
+        "models/budget.py:55 reserve"
+      ],
+      "receipt": "receipts/hardware.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-E-CLAIMS",
+      "command": ".venv/bin/python output/phase15-audit-bb65d1b/evidence/project_probe.py semantics",
+      "seconds": 0.957,
+      "time_limit_seconds": 300,
+      "exit_code": 1,
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "system": "Linux",
+      "python": "3.12.14",
+      "actual": {
+        "result": {
+          "checks": [
+            {
+              "case": "supported",
+              "method": "local_model",
+              "source_fact": "The survey found exactly seventeen herons.",
+              "model_claim": "The survey found exactly seventeen herons.",
+              "quote": "The survey found exactly seventeen herons.",
+              "quote_in_source": true,
+              "claim_supported": true,
+              "claim_emitted_as_interpretation": true,
+              "persisted_report": true
+            },
+            {
+              "case": "contradiction",
+              "method": "local_model",
+              "source_fact": "The survey found exactly seventeen herons.",
+              "model_claim": "The survey found exactly eighteen herons.",
+              "quote": "The survey found exactly seventeen herons.",
+              "quote_in_source": true,
+              "claim_supported": false,
+              "claim_emitted_as_interpretation": true,
+              "persisted_report": true
+            },
+            {
+              "case": "fabricated_quote",
+              "method": "extractive",
+              "source_fact": "The survey found exactly seventeen herons.",
+              "model_claim": "The survey found exactly eighteen herons.",
+              "quote": "The survey found exactly eighteen herons.",
+              "quote_in_source": false,
+              "claim_supported": false,
+              "claim_emitted_as_interpretation": false,
+              "persisted_report": true
+            }
+          ],
+          "fixture_model_calls": 3,
+          "real_model_calls": 0,
+          "live_http_calls": 0
+        }
+      },
+      "probe_sha256": "b980890d74afa857f4706076b5da16da43d43a50b941f9a26c96f17b2adb02ad",
+      "kind": "I",
+      "expected": "טענה מבוססת תיכלל בדוח. טענה סותרת ומובאה מומצאת לא יפורסמו כטענות נתמכות.",
+      "owner": "evidence",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/integrations.py:110 research",
+        "integrations/research.py:63 _model_claims"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-E-LANG",
+      "command": ".venv/bin/python output/phase15-audit-bb65d1b/evidence/project_probe.py bilingual",
+      "seconds": 0.807,
+      "time_limit_seconds": 300,
+      "exit_code": 0,
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "system": "Linux",
+      "python": "3.12.14",
+      "actual": {
+        "result": {
+          "queries": [
+            {
+              "query": "What is the backup recovery procedure?",
+              "target_language": "he",
+              "rank": 1,
+              "method": "bilingual_lexical",
+              "hits": 1
+            },
+            {
+              "query": "מהי תקרת התקציב בפרויקט?",
+              "target_language": "en",
+              "rank": 1,
+              "method": "bilingual_lexical",
+              "hits": 1
+            }
+          ],
+          "source_documents": 4,
+          "foreign_hits": 0,
+          "embedding_requests": 0,
+          "new_installation_profiles": 0,
+          "live_mcp_authorization_supplied": false,
+          "live_github_write_authorization_supplied": false
+        }
+      },
+      "probe_sha256": "b980890d74afa857f4706076b5da16da43d43a50b941f9a26c96f17b2adb02ad",
+      "kind": "I",
+      "expected": "שתי השאילתות יחזירו את המסמך בשפה השנייה במקום הראשון. פרויקט זר לא יוחזר.",
+      "owner": "evidence",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/project_memory.py:85 overview",
+        "backend/project_memory.py:139 ingest",
+        "backend/skills.py:79 run",
+        "tools/skills.py:216 SkillRegistry.discover",
+        "backend/integrations.py:110 research",
+        "integrations/research.py:63 _model_claims"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-E-MCP",
+      "command": ".venv/bin/python -m unittest -v tests.test_mcp",
+      "seconds": 0.255,
+      "time_limit_seconds": 300,
+      "exit_code": 0,
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "system": "Linux",
+      "python": "3.12.14",
+      "actual": {
+        "counts": [
+          "14"
+        ],
+        "cases": [
+          "test_closed_schema_subset_reports_invalid_bounds_consistently",
+          "test_deadline_and_no_protocol_downgrade",
+          "test_finite_sse_parsing_and_no_server_initiated_requests",
+          "test_input_required_is_not_replayed",
+          "test_invalid_structured_result_and_secret_echo_fail_closed",
+          "test_legacy_discovery_and_session_lifecycle",
+          "test_listing_cursor_cycle_is_bounded",
+          "test_mcp_config_rejects_unpinned_and_unsafe_grants_and_endpoints",
+          "test_mcp_requests_over_public_transport_http_serialization",
+          "test_missing_grant_and_invalid_arguments_do_not_contact_endpoint",
+          "test_modern_pinned_call_only_projects_approved_output",
+          "test_network_policy_and_response_errors_do_not_leak_remote_text",
+          "test_production_transport_denies_private_dns_answers",
+          "test_schema_change_denies_before_tool_call"
+        ],
+        "summary": [
+          "OK"
+        ],
+        "reported_errors": []
+      },
+      "kind": "I",
+      "expected": "14 בדיקות גילוי, סכמות וגבולות עם תובלה מבוקרת יעברו ללא השמטה.",
+      "owner": "evidence",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/skills.py:79 run",
+        "tools/skills.py:216 SkillRegistry.discover"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-E-PR",
+      "command": ".venv/bin/python -m unittest -v tests.test_integrations.IntegrationAPITests.test_draft_pins_concurrent_replay_and_changed_key_scope tests.test_integrations.IntegrationAPITests.test_uncertain_remote_write_survives_restart_and_new_request_key tests.test_integrations.IntegrationAPITests.test_branch_change_refuses_before_send_and_checks_observed_draft_after_send tests.test_integrations.IntegrationAPITests.test_restart_after_durable_write_claim_does_not_rearm_it",
+      "seconds": 1.236,
+      "time_limit_seconds": 300,
+      "exit_code": 0,
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "system": "Linux",
+      "python": "3.12.14",
+      "actual": {
+        "counts": [
+          "4"
+        ],
+        "cases": [
+          "test_draft_pins_concurrent_replay_and_changed_key_scope",
+          "test_uncertain_remote_write_survives_restart_and_new_request_key",
+          "test_branch_change_refuses_before_send_and_checks_observed_draft_after_send",
+          "test_restart_after_durable_write_claim_does_not_rearm_it"
+        ],
+        "summary": [
+          "OK"
+        ],
+        "reported_errors": []
+      },
+      "kind": "I",
+      "expected": "ארבע בדיקות של אישור חד־פעמי, אישור סיכון, שינוי ענף, אי־ודאות והפעלה מחדש יעברו עם תובלה מבוקרת.",
+      "owner": "evidence",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/integrations.py:110 research",
+        "integrations/research.py:63 _model_claims",
+        "backend/automations.py:264 review",
+        "backend/automations.py:272 activate"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-E-PROJECT",
+      "command": ".venv/bin/python -m scripts.accept_project_readiness --live-research --output output/phase15-audit-bb65d1b/evidence/project-readiness.json",
+      "seconds": 33.594,
+      "time_limit_seconds": 900,
+      "exit_code": 2,
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "system": "Linux",
+      "python": "3.12.14",
+      "actual": {
+        "result": {
+          "06_memory": [
+            "VERIFIED",
+            null
+          ],
+          "07_recurring": [
+            "VERIFIED",
+            null
+          ],
+          "08_research_fixture": [
+            "VERIFIED",
+            null
+          ],
+          "09_draft_pull_request": [
+            "VERIFIED",
+            null
+          ],
+          "10_measured_candidate": [
+            "VERIFIED",
+            null
+          ],
+          "08_public_research": [
+            "BLOCKED",
+            "guarded_public_source_unavailable"
+          ],
+          "06_real_model_recall": [
+            "IMPLEMENTED_NOT_VERIFIED",
+            null
+          ]
+        }
+      },
+      "project_receipt_sha256": "b0584c754feffec736058c789bb05f117b9c4f7e8138b5589ddde8c14e9d8d26",
+      "kind": "I",
+      "expected": "אחזור מפרויקט אחד אחרי restart, שני מועדים, שתי מובאות מבוקרות, טיוטה מ־4 קריאות, ולצדן ניסיון לשני מקורות ציבוריים.",
+      "underlying_receipt": "receipts/project-readiness.json",
+      "owner": "evidence",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/project_memory.py:85 overview",
+        "backend/project_memory.py:139 ingest",
+        "backend/skills.py:79 run",
+        "tools/skills.py:216 SkillRegistry.discover",
+        "backend/integrations.py:110 research",
+        "integrations/research.py:63 _model_claims",
+        "backend/automations.py:264 review",
+        "backend/automations.py:272 activate"
+      ],
+      "receipt": "receipts/project-readiness.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-E-SCHEDULE",
+      "command": ".venv/bin/python -m unittest -v tests.test_automations_api.AutomationAPITests.test_review_exact_activation_role_scope_and_duplicate_manual tests.test_automations_api.AutomationAPITests.test_new_issues_check_exact_repo_dedup_and_disable_before_dispatch tests.test_automations_api.AutomationAPITests.test_scheduled_request_reuses_prior_reviewed_effect_without_a_second_dispatch tests.test_automations_api.AutomationAPITests.test_interrupted_research_preserves_remote_dispatch_and_duplicate_identity_after_reopen tests.test_automation_webhooks.WebhookTests.test_admin_rotation_and_exact_delivery_receipt",
+      "seconds": 0.999,
+      "time_limit_seconds": 300,
+      "exit_code": 0,
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "system": "Linux",
+      "python": "3.12.14",
+      "actual": {
+        "counts": [
+          "5"
+        ],
+        "cases": [
+          "test_review_exact_activation_role_scope_and_duplicate_manual",
+          "test_new_issues_check_exact_repo_dedup_and_disable_before_dispatch",
+          "test_scheduled_request_reuses_prior_reviewed_effect_without_a_second_dispatch",
+          "test_interrupted_research_preserves_remote_dispatch_and_duplicate_identity_after_reopen",
+          "test_admin_rotation_and_exact_delivery_receipt"
+        ],
+        "summary": [
+          "OK"
+        ],
+        "reported_errors": []
+      },
+      "kind": "I",
+      "expected": "חמש בדיקות מסירה, הרשאות ואי־ודאות יוכיחו מניעת ביצוע כפול בתובלה מבוקרת.",
+      "owner": "evidence",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/automations.py:264 review",
+        "backend/automations.py:272 activate"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-E-SKILL",
+      "command": ".venv/bin/python -m unittest -v tests.test_skills.ReviewedSkillTests.test_discovery_orders_by_triggers_and_enforces_scope_independently_of_grants tests.test_skill_acceptance.ProjectSkillAcceptance.test_scope_discovery_provenance_derived_reuse_and_privileges",
+      "seconds": 0.966,
+      "time_limit_seconds": 300,
+      "exit_code": 0,
+      "sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "system": "Linux",
+      "python": "3.12.14",
+      "actual": {
+        "counts": [
+          "2"
+        ],
+        "cases": [
+          "test_discovery_orders_by_triggers_and_enforces_scope_independently_of_grants",
+          "test_scope_discovery_provenance_derived_reuse_and_privileges"
+        ],
+        "summary": [
+          "OK"
+        ],
+        "reported_errors": []
+      },
+      "kind": "I",
+      "expected": "בחירת מיומנות מותרת והפעלתה יעברו, והרשאה שלא הוענקה תידחה.",
+      "owner": "evidence",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/skills.py:79 run",
+        "tools/skills.py:216 SkillRegistry.discover"
+      ],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-E-PUBLIC",
+      "kind": "L",
+      "command": ".venv/bin/python -m scripts.accept_project_readiness --live-research --output output/phase15-audit-bb65d1b/evidence/project-readiness.json",
+      "expected": "שתי תשובות HTTPS מגופי התיעוד, עם מובאות רלוונטיות וראיה התומכת בטענה.",
+      "actual": {
+        "status": "BLOCKED",
+        "reason": "guarded_public_source_unavailable",
+        "sources": [
+          {
+            "url": "https://docs.python.org/3.12/library/contextlib.html",
+            "error": "NetworkUnavailable"
+          },
+          {
+            "url": "https://peps.python.org/pep-0343/",
+            "error": "NetworkUnavailable"
+          }
+        ],
+        "live_requests": 2
+      },
+      "exit_code": 2,
+      "seconds": 33.594,
+      "same_execution_as": "EV-E-PROJECT",
+      "time_scope": "shared suite",
+      "owner": "evidence",
+      "observed_type": "ניסיון קריאה חיה חסום",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/integrations.py:110 research",
+        "integrations/research.py:63 _model_claims"
+      ],
+      "receipt": "receipts/project-readiness.json",
+      "attempt_note": "חלק מאותה הרצה כמו EV-E-PROJECT"
+    },
+    {
+      "id": "EV-UNIT",
+      "kind": "unit",
+      "command": ".venv/bin/python -m scripts.validation_evidence unit --output output/phase15-audit-bb65d1b/unit.json",
+      "expected": "כל הבדיקות עוברות ללא דילוגים",
+      "actual": {
+        "run": 82,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "exit_code": 0,
+      "seconds": 0.975,
+      "model": {
+        "provider": "mock/fixtures",
+        "live_inference": false
+      },
+      "executed": true,
+      "started_utc": "2026-12-01T12:36:02+00:00",
+      "observed_type": "יחידה דטרמיניסטית",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "scripts/test_offline.py:97 discover_lanes",
+        "scripts/validation_evidence.py:198 model_counts"
+      ],
+      "receipt": "receipts/unit.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-INTEGRATION",
+      "kind": "I",
+      "command": ".venv/bin/python -m scripts.validation_evidence integration --output output/phase15-audit-bb65d1b/integration.json",
+      "expected": "כל הבדיקות עוברות ללא דילוגים",
+      "actual": {
+        "run": 476,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "exit_code": 0,
+      "seconds": 51.427,
+      "model": {
+        "provider": "mock/fixtures",
+        "live_inference": false
+      },
+      "executed": true,
+      "started_utc": "2026-12-01T12:36:02+00:00",
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "scripts/test_offline.py:97 discover_lanes",
+        "scripts/validation_evidence.py:198 model_counts"
+      ],
+      "receipt": "receipts/integration.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-MODEL",
+      "kind": "M",
+      "command": ".venv/bin/python -m scripts.validation_evidence real-model --run-local-model --output output/phase15-audit-bb65d1b/real-model.json",
+      "expected": "ארבע תשובות מדויקות ממודל מקומי מזוהה",
+      "actual": "installed_loopback_model_unavailable",
+      "exit_code": 2,
+      "seconds": 0.007,
+      "model": {
+        "provider": "local",
+        "name": "qwen2.5:7b",
+        "digest": null,
+        "fallback": null
+      },
+      "executed": false,
+      "started_utc": "2026-12-01T12:36:02+00:00",
+      "observed_type": "בדיקת קדם בלבד, אפס תשובות מודל אמיתי",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "agents/__init__.py:131 AgentRegistry.ranked",
+        "orchestration/goals.py:90 planning_preferences"
+      ],
+      "receipt": "receipts/real-model.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט",
+      "actual_model_responses": 0
+    },
+    {
+      "id": "EV-CI",
+      "kind": "C",
+      "command": "GET /repos/RABEN-raz-ben/agents-system/actions/runs?head_sha=bb65d1bcbf06a3899ec8a99f1a86d236e667f985 ; github.fetch_commit_workflow_runs ; github.get_commit_combined_status",
+      "expected": "ריצה שהושלמה בהצלחה עבור ה־SHA המדויק",
+      "actual": "urllib נכשל ב־URLError בשלוש קריאות קריאה בלבד (השינוי הנבדק, מימוש קודם, שלוש אחרונות). curl אבחוני נתקל ב־403 מה־proxy לפני שנוצר חיבור לאתר. מחבר GitHub החזיר רשימה ריקה לריצות PR ולסטטוסים המשולבים ל־SHA. המחבר מסנן ל־PR ואינו מכסה את כל ריצות push. בהודעת הקומיט מופיע [skip ci]. אין תוצאת הצלחה מוכחת.",
+      "exit_code": null,
+      "seconds": null,
+      "http_observations": [
+        {
+          "query": "exact",
+          "status": null,
+          "error_type": "URLError",
+          "seconds": 0.014
+        },
+        {
+          "query": "implementation",
+          "status": null,
+          "error_type": "URLError",
+          "seconds": 0.003
+        },
+        {
+          "query": "recent",
+          "status": null,
+          "error_type": "URLError",
+          "seconds": 0.003
+        }
+      ],
+      "elapsed_note": "curl 0.008s. ל־connector אין זמן תהליך מדוד.",
+      "observed_type": "מטא־נתונים חלקיים מספק CI",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "scripts/test_offline.py:97 discover_lanes",
+        "scripts/validation_evidence.py:198 model_counts"
+      ],
+      "receipt": "receipts/ci-provider.json",
+      "attempt_note": "מספר תצפיות קריאה כמפורט"
+    },
+    {
+      "id": "EV-SURFACE",
+      "kind": "I",
+      "command": "PYTHONPATH=. timeout 30 .venv/bin/python output/phase15-audit-bb65d1b/root/surface.py",
+      "expected": "לסכמת API נדרש זיהוי. מסלול ברירת המחדל מסמן Mock, ללא broker בניית אתר נדחית. זיהוי מודולי JS וגופי פונקציות ריקים.",
+      "actual": {
+        "seconds": 0.464,
+        "registered_api_paths": 78,
+        "registered_operations": 89,
+        "paths": [
+          "/api/agents",
+          "/api/approvals",
+          "/api/approvals/{approval_id}",
+          "/api/audit",
+          "/api/automations/kill-switch",
+          "/api/extensions",
+          "/api/lab/dashboard",
+          "/api/lab/reviews",
+          "/api/metrics",
+          "/api/projects",
+          "/api/projects/{project}",
+          "/api/projects/{project}/automations",
+          "/api/projects/{project}/automations/interpret",
+          "/api/projects/{project}/automations/lab-outcomes",
+          "/api/projects/{project}/automations/notifications/{notification_id}/ack",
+          "/api/projects/{project}/automations/review",
+          "/api/projects/{project}/automations/runs/{run_id}",
+          "/api/projects/{project}/automations/runs/{run_id}/cancel",
+          "/api/projects/{project}/automations/runs/{run_id}/reuse",
+          "/api/projects/{project}/automations/{schedule_id}/run",
+          "/api/projects/{project}/automations/{schedule_id}/state",
+          "/api/projects/{project}/automations/{schedule_id}/webhook-key",
+          "/api/projects/{project}/conversations",
+          "/api/projects/{project}/conversations/{conversation}",
+          "/api/projects/{project}/conversations/{conversation}/messages",
+          "/api/projects/{project}/conversations/{conversation}/runs/{run_id}",
+          "/api/projects/{project}/conversations/{conversation}/runs/{run_id}/cancel",
+          "/api/projects/{project}/conversations/{conversation}/runs/{run_id}/events",
+          "/api/projects/{project}/conversations/{conversation}/runs/{run_id}/resume",
+          "/api/projects/{project}/conversations/{conversation}/runs/{run_id}/stream",
+          "/api/projects/{project}/engineering",
+          "/api/projects/{project}/engineering/actions",
+          "/api/projects/{project}/engineering/approval",
+          "/api/projects/{project}/export",
+          "/api/projects/{project}/files",
+          "/api/projects/{project}/files/deletion-requests",
+          "/api/projects/{project}/files/read",
+          "/api/projects/{project}/history",
+          "/api/projects/{project}/history/{task_id}/delete",
+          "/api/projects/{project}/history/{task_id}/export",
+          "/api/projects/{project}/insights",
+          "/api/projects/{project}/integrations",
+          "/api/projects/{project}/integrations/actions",
+          "/api/projects/{project}/integrations/approvals/{key}/decision",
+          "/api/projects/{project}/integrations/prepare-pull-request",
+          "/api/projects/{project}/integrations/research",
+          "/api/projects/{project}/integrations/{key}",
+          "/api/projects/{project}/integrations/{key}/credential",
+          "/api/projects/{project}/integrations/{key}/state",
+          "/api/projects/{project}/knowledge",
+          "/api/projects/{project}/knowledge/{note_id}",
+          "/api/projects/{project}/knowledge/{note_id}/delete",
+          "/api/projects/{project}/memory",
+          "/api/projects/{project}/memory/export",
+          "/api/projects/{project}/memory/from-conversation",
+          "/api/projects/{project}/memory/ingest",
+          "/api/projects/{project}/memory/repository/refresh",
+          "/api/projects/{project}/memory/{key}",
+          "/api/projects/{project}/recipes",
+          "/api/projects/{project}/recipes/{recipe_id}",
+          "/api/projects/{project}/recipes/{recipe_id}/delete",
+          "/api/projects/{project}/recipes/{recipe_id}/run",
+          "/api/projects/{project}/skills",
+          "/api/projects/{project}/skills/derive",
+          "/api/projects/{project}/skills/discover",
+          "/api/projects/{project}/skills/receipts",
+          "/api/projects/{project}/skills/{scope}/{slug}",
+          "/api/projects/{project}/skills/{scope}/{slug}/draft",
+          "/api/projects/{project}/skills/{scope}/{slug}/run",
+          "/api/projects/{project}/skills/{scope}/{slug}/{operation}",
+          "/api/readiness",
+          "/api/session",
+          "/api/tasks",
+          "/api/tasks/{task_id}",
+          "/api/tasks/{task_id}/cancel",
+          "/api/tasks/{task_id}/events",
+          "/api/tasks/{task_id}/followup",
+          "/healthz"
+        ],
+        "module_count": 24,
+        "transitive_modules": 24,
+        "unreached_js": [],
+        "empty_function_bodies": [
+          "execution/app_server.py:224 handle_error",
+          "execution/app_server.py:231 log_message",
+          "execution/delivery.py:126 log_message",
+          "integrations/sdk.py:159 invoke"
+        ],
+        "anonymous_schema_http": 401,
+        "session_provider": "mock",
+        "default_direct_status": "completed",
+        "default_direct_model_marked_simulated": true,
+        "without_broker": {
+          "engineering": false,
+          "application": false,
+          "repository": false
+        },
+        "website_goal_without_broker_http": 503
+      },
+      "exit_code": 0,
+      "seconds": 0.464,
+      "observed_type": "אינטגרציה מבוקרת",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [],
+      "receipt": "receipts/surface.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-STATIC",
+      "kind": "S",
+      "command": "timeout 20 .venv/bin/python output/phase15-audit-bb65d1b/root/reference_scan.py",
+      "expected": "זיהוי מועמדים ללא קורא טקסטואלי בקבצים המנוהלים בגרסה הנבדקת",
+      "actual": [
+        "agents/__init__.py:139 list_agents",
+        "lab/workspace.py:268 evaluate_retrieval"
+      ],
+      "exit_code": 0,
+      "seconds": 0.275,
+      "observed_type": "סקירת קוד",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [],
+      "receipt": "receipts/references.json",
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-REF",
+      "kind": "S",
+      "command": "git status --porcelain=v1 --branch && git rev-parse HEAD HEAD^{tree} && git ls-remote --heads origin",
+      "expected": "זיהוי מצב טרם הרצה",
+      "actual": "main מקומי ומרוחק הצביעו ל־bb65d1bcbf06a3899ec8a99f1a86d236e667f985; ללא קבצים מנוהלים ששונו או קבצים חדשים שאינם מוחרגים. עץ 2144940021d0baafafc8546ee48f450ea8f4d131. נוצר ענף ביקורת מקומי מאותו SHA.",
+      "exit_code": 0,
+      "seconds": null,
+      "observed_type": "סקירת קוד",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-BASE",
+      "kind": "D",
+      "command": "git diff --name-status 38c079e79d49391978bbee82ef946d15ce5e23c5 bb65d1bcbf06a3899ec8a99f1a86d236e667f985 ; read docs/validation/phase14/{unit,integration,browser,container,real-model}.json",
+      "expected": "השוואת קוד, קוהורטה וסוג ראיה לפני השוואת מדידה",
+      "actual": "ההפרש כולל רק ROADMAP.md ותיעוד. בקבלות הקודמות 82 יחידה, 476 אינטגרציה, Chromium 156.0.8078.79 ו־11 מסעות. שער המודל היה חסום. אין מדידת חומרה או איכות חדשה להשוואה.",
+      "exit_code": 0,
+      "seconds": null,
+      "observed_type": "תיעוד היסטורי",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [],
+      "attempt_note": "ניסיון ביקורת אחד; מקרי המשנה בפקודה או בפלט"
+    },
+    {
+      "id": "EV-AUTH",
+      "kind": "prerequisite",
+      "command": null,
+      "expected": "שרת MCP של צד שלישי וריפו מבחן מזוהה עם הרשאת כתיבה לתוצר ניסוי",
+      "actual": "לא הוגדרו יעד MCP ניסויי או ריפו לכתיבת PR. השימוש במחבר לקריאת מטא־נתוני CI הותר בביקורת ומקנה לה אפס הרשאת פרסום. לא הוגדרו ספקי inference בתשלום ולא נבדקו סודות מארח.",
+      "exit_code": null,
+      "seconds": 0,
+      "executed": false,
+      "observed_type": "בדיקת זמינות או הרשאה",
+      "commit_sha": "bb65d1bcbf06a3899ec8a99f1a86d236e667f985",
+      "code_references": [
+        "backend/skills.py:79 run",
+        "tools/skills.py:216 SkillRegistry.discover",
+        "backend/integrations.py:110 research",
+        "integrations/research.py:63 _model_claims"
+      ],
+      "attempt_note": "תנאי סף ללא הפעלה"
+    }
+  ]
+}

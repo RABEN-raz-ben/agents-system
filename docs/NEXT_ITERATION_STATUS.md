@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## שלב 15 · ביקורת קבלה · 1 בדצמבר 2026
+
+בגרסת `bb65d1bcbf06a3899ec8a99f1a86d236e667f985` נבדקו 56 קריטריונים. 38 עברו, אחד נכשל ו־17 חסומים. המוכנות המשוקללת היא 65.03 מתוך 100. באותו מקור עברו 558 בדיקות אופליין ו־11 מסעות דפדפן. הביקורת מצאה טענה שסתרה מקור בדוח מחקר וכן קבלת מודל שגויה מקלט פגום. שימוש מתאים כיום הוא ניסוי פרטי בפיקוח. תוצאות העבר נשמרו להלן. [דוח מלא](audits/2026-12-01-bb65d1b/FINAL_AUDIT_REPORT.md) · [כרטיס קבלה](audits/2026-12-01-bb65d1b/CAPABILITY_SCORECARD.md) · [ממצאים והמשך](audits/2026-12-01-bb65d1b/FINDINGS_AND_NEXT_STEPS.md)
+
 ## Phase 14 · Platform integration and private deployment qualification · 2026-12-01
 
 The clean starting checkout matched upstream main at `7888dfa285162c646dc206b08b29f84e405cf12e`. All 532 baseline tests passed. A pristine replay returned HTTP 404 for project insights, showed global dispatch enabled on a fresh installation and confirmed that the model benchmark did not require the returned model name. [Baseline](validation/phase14/baseline.json)
