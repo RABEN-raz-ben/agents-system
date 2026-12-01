@@ -5,6 +5,7 @@ import { toolAction, toolOptions } from "./tool-panels.js";
 const PAGE_SIZE = 16;
 const UPLOAD_BYTES = 192 * 1024;
 const CATEGORIES = {
+  message: ["Conversation message", "הודעה משיחה"],
   requirement: ["Requirement", "דרישה"],
   decision: ["Decision", "החלטה"],
   constraint: ["Constraint", "אילוץ"],
@@ -112,7 +113,7 @@ function itemFacts(item) {
 
 function editor({ item, admin, save, cancel, source }) {
   const manual = source ? ["pattern", "decision", "solution", "lesson", "workflow"] :
-    Object.keys(CATEGORIES).filter((key) => key !== "document" && key !== "repository" && (key !== "preference" || admin));
+    Object.keys(CATEGORIES).filter((key) => !["message", "document", "repository"].includes(key) && (key !== "preference" || admin));
   const category = select(CATEGORIES, manual);
   if (item) category.value = item.category;
   const title = el("input", { required: true, maxlength: 256, dir: "auto", value: item?.title });

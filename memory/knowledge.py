@@ -7,11 +7,11 @@ import unicodedata
 import uuid
 
 from .retrieval import tokens
-from .bilingual import translated_keywords
+from .bilingual import personal_name_terms, translated_keywords
 from .store import checked_limit, decoded, now, packed, text_field
 
 CATEGORIES = frozenset({"requirement", "decision", "constraint", "issue", "completed_work", "preference",
-                        "workflow", "solution", "lesson", "pattern", "document", "repository"})
+                        "workflow", "solution", "lesson", "pattern", "document", "repository", "message"})
 TRUST = frozenset({"user_recorded", "user_approved", "observed", "model_assumption", "untrusted"})
 STATUSES = frozenset({"active", "stale"})
 MAX_ITEMS = 400
@@ -67,7 +67,18 @@ def clip(text, maximum):
 def _keywords(text):
     normalized = unicodedata.normalize("NFKD", text).casefold()
     plain = "".join(letter for letter in normalized if not unicodedata.combining(letter))
-    return list(dict.fromkeys(tokens(plain)))
+    return list(dict.fromkeys(personal_name_terms(tokens(plain))))
+
+
+def _message_category(content):
+    # Classify explicit labels only. Ordinary statements stay general messages.
+    label, separator, _ = content.partition(":")
+    if separator:
+        return {"decision": "decision", "החלטה": "decision",
+                "requirement": "requirement", "דרישה": "requirement",
+                "constraint": "constraint", "אילוץ": "constraint",
+                "known issue": "issue", "בעיה ידועה": "issue"}.get(label.strip().casefold(), "message")
+    return "message"
 
 
 def _chunks(content, sections):
@@ -166,7 +177,9 @@ class Knowledge:
     def _write_item(self, project, *, category, trust, title, content, evidence_key, status,
                     model_context, source, actor, current=None, sections=None, missing=None):
         title = text_field(title, "memory title", 256).strip()
-        content = text_field(content, "memory content", MAX_CONTENT).strip()
+        content = text_field(content, "memory content", MAX_CONTENT)
+        if source["kind"] != "conversation" or sections is None:
+            content = content.strip()
         evidence_key = evidence_key.strip()
         if len(evidence_key.encode("utf-8")) > 240 or any(ord(char) < 32 for char in evidence_key):
             raise ValueError("Invalid memory conflict key")
@@ -234,17 +247,48 @@ class Knowledge:
                                         "kind": "manual", "locator": "Relay project memory", "sha256": "",
                                     }, sections=sections)
 
+    def _conversation_message(self, project, conversation, message_id):
+        row = self.db.execute("""
+            SELECT m.content,m.role,m.replies FROM conversation_messages m JOIN conversations c ON m.conversation=c.id
+            WHERE c.project=? AND c.id=? AND m.id=?
+        """, (project, conversation, message_id)).fetchone()
+        if row is None:
+            raise KeyError("Project conversation message is unavailable")
+        return row
+
+    def quick_save(self, project, *, conversation, message_id, actor):
+        """Save the immutable transcript selection once, keeping authorship and quoted material distinct."""
+        with self.store._write():
+            row = self._conversation_message(project, conversation, message_id)
+            locator = f"{conversation}/{message_id}"
+            existing = self.db.execute("""
+                SELECT id FROM project_memory WHERE project=? AND source_kind='conversation' AND locator=?
+                ORDER BY updated_at DESC LIMIT 1
+            """, (project, locator)).fetchone()
+            if existing:
+                return self._get(project, existing["id"])
+            sections = []
+            for reply in json.loads(row["replies"] or "[]"):
+                sections.append({"label": "quoted passage", "text": reply["quote"]})
+                if reply["comment"]:
+                    sections.append({"label": "user comment", "text": reply["comment"]})
+            if row["content"]:
+                sections.append({"label": row["role"], "text": row["content"]})
+            content = "\n\n".join(part["text"] for part in sections)
+            title = clip(" ".join((row["content"] or content).split()), 120)
+            return self._write_item(project, category=_message_category(row["content"]),
+                                    trust="user_recorded" if row["role"] == "user" else "model_assumption",
+                                    title=title, content=content, evidence_key="", model_context=True,
+                                    actor=actor, status="active", sections=sections,
+                                    source={"kind": "conversation", "locator": locator,
+                                            "sha256": digest(content), "origin": row["role"]})
+
     def from_conversation(self, project, *, conversation, message_id, expected_sha256, title, category, model_context, actor):
         """Promote only the immutable message reviewed by this project's operator."""
         if category not in {"decision", "requirement", "constraint", "issue"} or type(model_context) is not bool:
             raise ValueError("Choose a supported conversation memory category and context permission")
         with self.store._write():
-            row = self.db.execute("""
-                SELECT m.content,m.role FROM conversation_messages m JOIN conversations c ON m.conversation=c.id
-                WHERE c.project=? AND c.id=? AND m.id=?
-            """, (project, conversation, message_id)).fetchone()
-            if row is None:
-                raise KeyError("Project conversation message is unavailable")
+            row = self._conversation_message(project, conversation, message_id)
             if digest(row["content"]) != expected_sha256:
                 raise MemoryConflict("Reload the message before recording it in project memory")
             locator = f"{conversation}/{message_id}"

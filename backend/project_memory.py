@@ -16,7 +16,7 @@ from security.ingress import administrator, writer
 
 router = APIRouter(prefix="/api/projects/{project}/memory", dependencies=[Depends(writer)])
 Category = Literal["requirement", "decision", "constraint", "issue", "completed_work", "preference",
-                   "workflow", "solution", "lesson", "pattern", "document", "repository"]
+                   "workflow", "solution", "lesson", "pattern", "document", "repository", "message"]
 Status = Literal["active", "stale"]
 Trust = Literal["user_recorded", "user_approved", "observed", "model_assumption", "untrusted"]
 MemoryID = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
@@ -47,9 +47,12 @@ class Edit(Text):
     expected_revision: Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]
 
 
-class ConversationMemory(Input):
+class SelectedMessage(Input):
     conversation: MemoryID
     message_id: Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]
+
+
+class ConversationMemory(SelectedMessage):
     expected_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     title: Annotated[str, Field(min_length=1, max_length=256)]
     category: Literal["decision", "requirement", "constraint", "issue"]
@@ -122,6 +125,8 @@ def export(request: Request, project: Project, limit: int = Query(25, ge=1, le=5
 
 @router.post("", status_code=201)
 def create(request: Request, project: Project, value: Create):
+    if value.category == "message":
+        raise ValueError("Select a conversation message to save")
     if value.category in {"document", "repository"}:
         raise ValueError("Use the document or repository import controls")
     trust = value.trust
@@ -161,6 +166,11 @@ async def ingest(request: Request, project: Project, value: Upload):
         source={"kind": "upload", "locator": value.filename, "sha256": result["sha256"],
                 "format": result["format"], "truncated": result["truncated"], "bytes": len(payload)},
     )
+
+
+@router.post("/quick-save", status_code=201)
+def quick_save(request: Request, project: Project, value: SelectedMessage):
+    return memory(request).knowledge.quick_save(project, **value.model_dump(), actor=request.state.role)
 
 
 @router.post("/from-conversation", status_code=201)

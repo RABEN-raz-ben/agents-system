@@ -25,7 +25,7 @@ _QUESTION = frozenset("can could does did has have how should was were what when
 
 def _words(text):
     plain = _HEBREW_MARKS.sub("", unicodedata.normalize("NFKC", text).casefold())
-    return tuple(match.group() for match in WORDS.finditer(plain)
+    return terminology.personal_name_terms(match.group() for match in WORDS.finditer(plain)
                  if 1 < len(match.group()) <= 80 and match.group() not in STOPWORDS)
 
 

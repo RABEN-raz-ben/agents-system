@@ -223,6 +223,14 @@ class ConversationStore:
                 WHERE conversation=? AND id<=? ORDER BY id DESC LIMIT ?
             """, (conversation, boundary, limit + 1))]
             messages, overflow = messages[:limit], len(messages) > limit
+            locators = {f"{conversation}/{message['id']}": message for message in messages}
+            if locators:
+                slots = ",".join("?" for _ in locators)
+                for row in self._db.execute(f"""
+                    SELECT DISTINCT locator FROM project_memory
+                    WHERE project=? AND source_kind='conversation' AND locator IN ({slots})
+                """, (project, *locators)):
+                    locators[row["locator"]]["memory_saved"] = True
             for message in messages:
                 if message["replies"] is None:
                     del message["replies"]

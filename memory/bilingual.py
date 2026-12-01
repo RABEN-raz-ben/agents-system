@@ -11,6 +11,7 @@ import re
 
 _VOCABULARY = """
 access|גישה,גישות
+name,names|שם,שמי,שמך,קוראים לי
 account,accounts|חשבון,חשבונות
 admin,administrator,administrators|מנהל מערכת,מנהלי מערכת
 alert,alerts,alerting|התראה,התראות,התרעה,התרעות
@@ -256,3 +257,14 @@ def translated_keywords(words, limit=24):
                 if len(keywords) == limit:
                     return list(keywords)
     return list(keywords)
+
+
+def personal_name_terms(words):
+    """Map common Hebrew forms of self-introduction and name recall to a shared retrieval term."""
+    words = tuple(words)
+    pairs = zip(words, words[1:])
+    if any(word in {"שמי", "שמך", "השם"} for word in words) or any(
+        pair in {("קוראים", "לי"), ("השם", "שלי"), ("שם", "שלי")} for pair in pairs
+    ):
+        return (*words, "name")
+    return words
