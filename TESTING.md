@@ -2,7 +2,7 @@
 
 ## Chat interface
 
-The `chat-markdown` browser flow covers mouse selection, keyboard activation and emulated touch. It checks the floating editor's placement, editing and removal, an optional general message, draft recovery and the saved transcript. Run `.venv/bin/python tests/browser/run.py --flow chat-markdown` and optionally add `--quote-screenshot docs/chat-quote-he.png` to refresh the Hebrew example.
+The `chat-markdown` browser flow covers mouse selection, keyboard activation and emulated touch. It checks persistent passage highlights, reopening a reply directly from its text, the floating editor's placement, editing and removal, an optional general message, draft recovery and the saved transcript. Run `.venv/bin/python tests/browser/run.py --flow chat-markdown` and optionally add `--quote-screenshot docs/chat-quote-he.png` to refresh the Hebrew example.
 
 Run `.venv/bin/python tests/browser/run.py --flow chat-research` for the Hebrew automatic search flow, inline administrator approval and cited reply. This scenario uses Chrome, the real chat API, Mock inference and an offline web transport.
 

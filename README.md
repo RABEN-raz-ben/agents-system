@@ -51,7 +51,7 @@ Open http://127.0.0.1:8780 and paste the value of OPERATOR_TOKEN from the genera
 
 Send a message in the default project or choose another project in the sidebar. The first message names the conversation. Enter sends and Shift+Enter starts a new line. New chat opens a draft. Reopen a thread from its project history to continue. Long histories include a filter for loaded conversations and dates for repeated titles. Drafts stay available while you navigate within the signed-in session.
 
-Select a passage in a Relay answer and choose **Reply to selection** (תגובה לקטע). A small editor opens beside the highlighted passage. Type your comment and choose **Done**, or click outside to keep it in your draft. Select another passage to add a separate comment. Each draft reply has **Edit** and **Remove** controls above the general message box. Send the comments together, with an optional message about the whole answer. [Hebrew example](docs/chat-quote-he.png)
+Select a passage in a Relay answer and choose **Reply to selection** (תגובה לקטע). A small editor opens beside the highlighted passage. Type your comment and choose **Done**, or click outside to keep it in your draft. The passage stays marked. Click or tap it to reopen its comment, or select another passage to add a separate reply. Removing a reply clears its mark. Sending clears the submitted marks. Each draft reply has **Edit** and **Remove** controls above the general message box. Send the comments together, with an optional message about the whole answer. [Hebrew example](docs/chat-quote-he.png)
 
 **Execution strength** sets the maximum team size for a message. Weak allows one sub-agent, Medium (the default) allows two, and Strong allows four. The manager is separate. Select **Automatic · Medium** in the composer to change strength. The task desk offers the same three levels.
 
@@ -90,7 +90,7 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | lab | Separate evaluation ledger, benchmark fixtures, improvement proposals, isolated worktrees and review-bound releases |
 | frontend/app.js, frontend/shell.js | Session, bilingual navigation, appearance, task desk and agent directory |
 | frontend/conversations.js, frontend/chat.css | First message, project history, drafts, transcript, run stream and composer |
-| frontend/chat-quotes.js | Selection action, editable replies to individual passages and quote rendering |
+| frontend/chat-quotes.js, frontend/chat-passages.js | Selection action, draft replies, passage anchors and highlights |
 | frontend/message-format.js, scripts/ui-format | Safe Markdown DOM rendering and reproducible offline syntax-highlighting bundle |
 | frontend/workspace.js, frontend | Project overview and individual tool screens |
 | infrastructure/host, scripts/server-install, scripts/server_host.py | Ubuntu installer and systemd lifecycle |

@@ -381,7 +381,7 @@ export function conversationsPage(
       draftState.text = draft.value;
       saveDraft();
     });
-    const replyEditor = replyCards(replies, draft, t, notify, saveDraft, request.signal);
+    const replyEditor = replyCards(replies, draft, t, notify, saveDraft, request.signal, messages);
     const suggestions = [
       [t("Plan a task", "תכנון משימה"),
         t("Help me break this task into steps: ", "עזור לי לחלק את המשימה הבאה לשלבים: "),
@@ -534,7 +534,7 @@ export function conversationsPage(
         let node = messageNodes.get(message.id);
         if (!node) {
           const assistant = message.role === "assistant";
-          node = el("li", {class:"message " + (assistant ? "assistant-message" : "user-message")},
+          node = el("li", {class:"message " + (assistant ? "assistant-message" : "user-message"), "data-message-id":message.id},
             el("strong", {}, assistant ? "Relay" : t("You", "אתם")),
             !assistant && message.replies ? message.replies.map(({quote, comment}) =>
               el("div", {class:"message-reply"}, quotedPassage(quote, t),
@@ -558,6 +558,7 @@ export function conversationsPage(
           messageNodes.delete(messageId);
         }
       }
+      replyEditor.refreshMarks();
       lastMessageId = latest;
       older.hidden = before == null;
       const isFresh = !id && !allMessages.size && !conversation.runs.length;

@@ -340,7 +340,15 @@
 .chat-editor-actions { display:flex; justify-content:space-between; align-items:center; }
 .chat-editor-actions button { padding:.3rem .85rem; }
 .chat-editor-actions .primary { font-size:.85rem; }
-::highlight(relay-edited-passage) { background-color:var(--tint); color:var(--ink); }
+::highlight(relay-draft-passages) {
+  background-color:color-mix(in srgb, var(--sea) 12%, transparent);
+  text-decoration:underline solid color-mix(in srgb, var(--sea) 70%, transparent) 1px;
+}
+::highlight(relay-edited-passage) {
+  background-color:color-mix(in srgb, var(--sea) 23%, transparent);
+  text-decoration:underline solid var(--sea) 1px;
+}
+.over-draft-passage .reply-markdown { cursor:pointer; }
 @media (pointer:coarse) {
   .chat-quote-edit, .chat-quote-remove, .chat-editor-actions button { min-height:44px; }
 }

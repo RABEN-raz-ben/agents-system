@@ -1,4 +1,5 @@
 import { el } from "./dom.js";
+import { hitPassage, locatePassage, rememberPassage } from "./chat-passages.js";
 
 function viewportBounds() {
   const view = window.visualViewport;
@@ -51,7 +52,7 @@ export function selectionReply(scroller, signal, t, attach, notify) {
     const pane = visiblePart(scroller.getBoundingClientRect(), viewportBounds());
     const anchor = pane && visiblePart(range.getBoundingClientRect(), pane);
     if (!anchor) return hide();
-    selected = {text, range:range.cloneRange()};
+    selected = {text, range:range.cloneRange(), answer};
     action.hidden = false;
     placeBeside(action, anchor, pane, matchMedia("(pointer: coarse)").matches);
   }
@@ -62,10 +63,10 @@ export function selectionReply(scroller, signal, t, attach, notify) {
       notify(t("Select up to 4,000 characters to quote.", "אפשר לצטט עד 4,000 תווים. סמנו קטע קצר יותר."));
       return;
     }
-    const {text, range} = selected;
+    const {text, range, answer} = selected;
     hide();
     window.getSelection()?.removeAllRanges();
-    attach(text, range, scroller);
+    attach(text, range, answer);
   });
   document.addEventListener("selectionchange", position, {signal});
   document.addEventListener("keydown", event => {
@@ -91,7 +92,7 @@ export function quotedPassage(text, t) {
     el("span", {class:"chat-quote-text", dir:"auto"}, text));
 }
 
-export function replyCards(replies, draft, t, notify, changed, signal) {
+export function replyCards(replies, draft, t, notify, changed, signal, messages) {
   const list = el("div", {class:"chat-reply-list", role:"group",
     "aria-label":t("Replies to passages", "תגובות לקטעים")});
   const cards = new Map();
@@ -111,13 +112,59 @@ export function replyCards(replies, draft, t, notify, changed, signal) {
       el("button", {type:"button", class:"primary", onclick:() => close(true)}, t("Done", "סיום"))));
   document.body.append(editor);
   let current = null;
+  let clickedGlyph = null;
   let nextId = 0;
+
+  function refreshMarks() {
+    const parts = [];
+    for (const [reply, card] of cards) {
+      if (!reply.anchor) continue;
+      const answer = messages.querySelector(`.assistant-message[data-message-id="${CSS.escape(reply.anchor.messageId)}"] .reply-markdown`);
+      if (card.source?.answer !== answer) card.source = answer && locatePassage(answer, reply.anchor);
+      if (card.source) parts.push(...card.source.parts);
+    }
+    if (parts.length && CSS.highlights && typeof Highlight === "function") {
+      CSS.highlights.set("relay-draft-passages", new Highlight(...parts));
+    } else {
+      CSS.highlights?.delete("relay-draft-passages");
+    }
+  }
+  function passageAt(event) {
+    if (!cards.size || !event.target.closest(".reply-markdown") || event.target.closest(".code-toolbar")) return;
+    const {clientX:x, clientY:y} = event;
+    const caret = document.caretPositionFromPoint?.(x, y);
+    const range = !caret && document.caretRangeFromPoint?.(x, y);
+    const node = caret?.offsetNode ?? range?.startContainer;
+    const offset = caret?.offset ?? range?.startOffset;
+    // At an overlap prefer the more specific passage. Equal spans use the latest reply.
+    let match;
+    for (const [reply, card] of cards) {
+      const glyph = hitPassage(card.source, node, offset, x, y);
+      if (glyph && (!match || reply.anchor.text.length <= match.reply.anchor.text.length)) match = {reply, glyph};
+    }
+    return match;
+  }
+  messages.addEventListener("pointermove", event => {
+    if (event.pointerType === "mouse" && !event.buttons)
+      messages.classList.toggle("over-draft-passage", Boolean(passageAt(event)));
+  }, {signal});
+  messages.addEventListener("pointerleave", () => messages.classList.remove("over-draft-passage"), {signal});
+  messages.addEventListener("click", event => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+        !window.getSelection()?.isCollapsed) return;
+    const match = passageAt(event);
+    if (match) {
+      event.preventDefault();
+      open(match.reply, match.glyph);
+    }
+  }, {signal});
 
   function close(restoreFocus = false) {
     if (!current) return;
     const card = cards.get(current);
     card?.edit.setAttribute("aria-expanded", "false");
     current = null;
+    clickedGlyph = null;
     editor.hidden = true;
     CSS.highlights?.delete("relay-edited-passage");
     if (restoreFocus) (card?.edit ?? draft).focus({preventScroll:true});
@@ -129,23 +176,26 @@ export function replyCards(replies, draft, t, notify, changed, signal) {
     const source = card.source;
     const pane = source && visiblePart(source.scroller.getBoundingClientRect(), bounds);
     const passage = pane && source.range.commonAncestorContainer.isConnected &&
-      visiblePart(source.range.getBoundingClientRect(), pane);
+      visiblePart((clickedGlyph ?? source.range).getBoundingClientRect(), pane);
     const anchor = passage || visiblePart(card.edit.getBoundingClientRect(), bounds);
     if (!anchor) return close();
     editor.style.maxWidth = Math.max(1, (pane?.right ?? bounds.right) - (pane?.left ?? bounds.left) - 12) + "px";
     editor.style.maxHeight = Math.max(1, bounds.bottom - bounds.top - 12) + "px";
     placeBeside(editor, anchor, {...bounds, left:pane?.left ?? bounds.left, right:pane?.right ?? bounds.right}, true);
   }
-  function open(reply) {
+  function open(reply, glyph = null) {
     close();
     current = reply;
+    clickedGlyph = glyph;
     const card = cards.get(reply);
     card.edit.setAttribute("aria-expanded", "true");
     excerpt.textContent = reply.quote;
     comment.value = reply.comment;
     editor.hidden = false;
     if (card.source && CSS.highlights && typeof Highlight === "function") {
-      CSS.highlights.set("relay-edited-passage", new Highlight(card.source.range));
+      const highlight = new Highlight(...card.source.parts);
+      highlight.priority = 1;
+      CSS.highlights.set("relay-edited-passage", highlight);
     }
     positionEditor();
     comment.focus({preventScroll:true});
@@ -181,7 +231,11 @@ export function replyCards(replies, draft, t, notify, changed, signal) {
   window.addEventListener("resize", positionEditor, {signal});
   window.visualViewport?.addEventListener("resize", positionEditor, {signal});
   window.visualViewport?.addEventListener("scroll", positionEditor, {signal});
-  signal.addEventListener("abort", () => { close(); editor.remove(); }, {once:true});
+  signal.addEventListener("abort", () => {
+    close();
+    CSS.highlights?.delete("relay-draft-passages");
+    editor.remove();
+  }, {once:true});
 
   function makeCard(reply) {
     const quote = el("span", {class:"chat-quote-text", dir:"auto", id:"draft-excerpt-" + ++nextId}, reply.quote);
@@ -210,20 +264,25 @@ export function replyCards(replies, draft, t, notify, changed, signal) {
     list.hidden = !replies.length;
     draft.required = !replies.length;
     draft.placeholder = replies.length ? t("General message (optional)", "הודעה כללית (לא חובה)") : generalPlaceholder;
+    refreshMarks();
   }
-  function add(quote, range, scroller) {
+  function add(quote, range, answer) {
+    const anchor = rememberPassage(answer, range);
+    if (!anchor) return;
+    const existing = replies.find(reply => reply.anchor?.messageId === anchor.messageId &&
+      reply.anchor.start === anchor.start && reply.anchor.end === anchor.end);
+    if (existing) return open(existing);
     if (replies.length >= 8) {
       notify(t("You can reply to up to 8 passages in one message.", "אפשר להגיב לעד 8 קטעים בהודעה אחת."));
       return;
     }
-    const reply = {quote, comment:""};
+    const reply = {quote, comment:"", anchor};
     replies.push(reply);
     render();
-    cards.get(reply).source = {range, scroller};
     changed();
     list.scrollTop = list.scrollHeight;
     open(reply);
   }
   render();
-  return {list, render, add};
+  return {list, render, add, refreshMarks};
 }
