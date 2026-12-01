@@ -218,20 +218,30 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                          "repository": "repository" in strategies, "application": "application" in strategies,
                          "development": "repository" in strategies, "integrations": True,
                          "memory": True, "automations": True, "workspace": True,
-                         "lab_reviews": request.state.role == "admin"},
+                         "lab_reviews": request.state.role == "admin", "lab_dashboard": request.state.role == "admin"},
         }
+
+    def review_snapshot():
+        if not review_file:
+            return None
+        try:
+            return read_reviews(review_file)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, RecursionError):
+            raise HTTPException(503, "Lab review summary unavailable") from None
 
     @app.get("/api/lab/reviews", dependencies=[Depends(administrator)])
     def lab_reviews():
-        if not review_file:
-            return {"configured": False, "items": []}
-        try:
-            items = read_reviews(review_file)["items"]
-        except FileNotFoundError:
-            items = []
-        except (OSError, ValueError, RecursionError):
-            raise HTTPException(503, "Lab review summary unavailable") from None
-        return {"configured": True, "items": items}
+        snapshot = review_snapshot()
+        return {"configured": bool(review_file), "items": snapshot["items"] if snapshot else []}
+
+    @app.get("/api/lab/dashboard", dependencies=[Depends(administrator)])
+    def lab_dashboard():
+        snapshot = review_snapshot()
+        data = {"configured": bool(review_file), "available": snapshot is not None,
+                "version": None, "items": [], "experiments": [], "learnings": [], "studies": []}
+        return JSONResponse({**data, **(snapshot or {})}, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/agents")
     def agents():

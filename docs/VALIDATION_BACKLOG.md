@@ -4,6 +4,19 @@ Start each phase with the gate for the capability being changed. Update the stat
 
 ## Capability gates
 
+### Phase 13 controlled improvement
+
+| Capability | Status | Scope and next observation |
+|---|---|---|
+| Fitted workflow configuration | FAILED | Visible and original held-out scores improved, but the mandatory temporal-word case regressed. Preserve the veto. |
+| Fitted specialist routing, release and rollback | VERIFIED | Confirm no case losses, exact stage approval, changed routing behavior and restored incumbent bytes. |
+| Outcome collection, schedule, adaptive search, read-only dashboard and verified lessons | VERIFIED | Deterministic project and lab paths, private SQLite, scoped fixture integrations and actual Chromium. |
+| Model-led prompt and routing quality, autonomous software candidate generation | BLOCKED | Requires approved local model identities and enforcing OCI for software evaluation. |
+| Public metadata protocol | VERIFIED | Scoped transport fixtures exercise license, resource, release and platform reporting. Live sources require their own authorization. |
+| Production-representative quality | IMPLEMENTED_NOT_VERIFIED | Evaluate a fresh protected cohort, real tasks and hardware with comparable measurements before proposing any production adoption. |
+
+[Phase 13 guide](GENERAL_IMPROVEMENT.md) · [Results](NEXT_ITERATION_STATUS.md)
+
 ### Phase 12 skills, integrations and project intelligence
 
 | Capability | Status | Evidence or outstanding measurement |

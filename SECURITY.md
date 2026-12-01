@@ -90,6 +90,10 @@ Signed webhook intake authenticates the project, schedule, timestamp, delivery I
 
 Pause prevents admission. Cancellation and the global switch stop tracked active work. Uncertain dispatches are retained and pause the schedule for review. SQLite history and backups can contain provider-derived reports. Keep archives protected, keep webhook keys separately encrypted and disable automation during restore validation to avoid two schedulers for the same logical workload. [Operator guide](docs/AUTOMATIONS.md) · [State recovery](BACKUP_AND_RECOVERY.md)
 
+## Configuration experiment boundary
+
+The generator receives visible tasks. A separate grader owns the held-out manifest and mandatory regressions. Configuration candidates can express only two bounded planner parameters. They cannot alter tools, resource ceilings, routing destinations, permissions, benchmarks, approval checks or service controls. Software proposals run only through the isolated broker. The private release stage requires single-use approval and independent forward regrading. The lab worker has no production release API. Mount only the handoff and review projection across service boundaries. [Lab trust boundary](docs/GENERAL_IMPROVEMENT.md)
+
 ## Improvement laboratory boundary
 
 The production app exposes a typed outbox action bound to a reviewed project, profile and directory identity. Its payload is limited to delivery identity and selected error counts. The lab runs as a separate host process with its own protected state. Its controller keeps the reference labels, budget and permissions, and stages only the authorized source file and bounded public test inputs in the OCI job. The candidate receives no service credentials or deployment control. Retain host and broker isolation when provisioning a lab worker.

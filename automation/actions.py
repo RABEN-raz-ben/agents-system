@@ -4,7 +4,8 @@ import asyncio
 from hashlib import sha256
 import json
 
-from automation.lab_intents import PROFILES
+from automation.lab_intents import DEFAULT_LIMITS, PROFILES, validate_limits, validate_research_sources
+from memory.task_observations import collect_outcomes
 from automation import project_reports
 from automation.state import AutomationError
 from execution.protocol import ExecutionError
@@ -55,7 +56,10 @@ TEMPLATES.extend([
         {"id": "skill", "action": "skill.run", "arguments": {"scope": "project", "slug": "", "version": 0, "inputs": {}}}]},
 ])
 TEMPLATES.extend({"id": "lab-" + profile, "title": "Lab · " + profile.replace("-", " "), "steps": [
-    {"id": "lab", "action": "lab.enqueue", "arguments": {"profile": profile}},
+    {"id": "lab", "action": "lab.enqueue", "arguments": (
+        {"profile": profile, "limits": dict(DEFAULT_LIMITS), "research_sources": []}
+        if profile == "controlled-improvement" else {"profile": profile}
+    )},
 ]} for profile in sorted(PROFILES))
 
 _FAILURE_SIGNALS = {"budget_exhausted", "checks_failed", "model_unavailable", "deadline", "attempt_limit",
@@ -142,11 +146,21 @@ class AutomationActions:
                     or len(set(sources)) != len(sources)):
                 raise AutomationError("invalid_arguments", "Supply a bounded instruction and exact earlier step IDs")
         elif name == "lab.enqueue":
-            _fields(arguments, ("profile",))
+            controlled = arguments.get("profile") == "controlled-improvement"
+            keys = {"profile", "limits"} if controlled else {"profile"}
+            if controlled and "research_sources" in arguments:
+                keys.add("research_sources")
+            _fields(arguments, keys)
             if type(arguments["profile"]) is not str or arguments["profile"] not in PROFILES:
                 raise AutomationError("invalid_arguments", "Choose a registered lab maintenance profile")
             if self.lab_outbox is None:
                 raise AutomationError("lab_unavailable", "The administrator has not configured a lab outbox")
+            if controlled:
+                try:
+                    scope["limits"] = validate_limits(arguments["limits"])
+                    scope["research_sources"] = validate_research_sources(arguments.get("research_sources", []))
+                except ValueError as exc:
+                    raise AutomationError("invalid_arguments", str(exc)) from exc
             try:
                 scope["outbox"] = self.lab_outbox.binding()
             except (OSError, ValueError):
@@ -248,19 +262,23 @@ class AutomationActions:
     def _enqueue_lab(self, project, schedule, run, step, grant):
         if self.lab_outbox is None:
             raise AutomationError("lab_unavailable", "The reviewed lab outbox is unavailable")
-        with self.database._lock:
-            rows = self.database._db.execute("""
-                SELECT r.error FROM conversation_runs r JOIN conversations c ON c.id=r.conversation
-                WHERE c.project=? AND r.status='failed' ORDER BY r.updated_at DESC LIMIT 100
-            """, (project,)).fetchall()
-        counts = {}
-        for row in rows:
-            code = json.loads(row["error"] or "{}").get("code")
-            if code in _FAILURE_SIGNALS:
-                counts[code] = counts.get(code, 0) + 1
         identity = plan_digest([project, schedule["id"], run["id"], step["id"]])[:32]
         payload = {"version": 1, "id": identity, "profile": step["arguments"]["profile"], "project": project,
-                   "schedule_id": schedule["id"], "issued_at": run["scheduled_for"], "failure_signals": counts}
+                   "schedule_id": schedule["id"], "issued_at": run["scheduled_for"], "failure_signals": {}}
+        with self.database._lock:
+            if payload["profile"] == "controlled-improvement":
+                payload.update(version=2, limits=grant["limits"], research_sources=grant["research_sources"],
+                               observations=collect_outcomes(self.database._db, project=project, limit=8))
+            else:
+                rows = self.database._db.execute("""
+                    SELECT r.error FROM conversation_runs r JOIN conversations c ON c.id=r.conversation
+                    WHERE c.project=? AND r.status='failed' ORDER BY r.updated_at DESC LIMIT 100
+                """, (project,)).fetchall()
+                counts = payload["failure_signals"]
+                for row in rows:
+                    code = json.loads(row["error"] or "{}").get("code")
+                    if code in _FAILURE_SIGNALS:
+                        counts[code] = counts.get(code, 0) + 1
         try:
             self.lab_outbox.publish(payload, binding=grant["outbox"])
         except (OSError, ValueError):

@@ -31,6 +31,8 @@ const TEMPLATES = {
   "new-issues": ["Check for new GitHub issues", "בדיקת סוגיות חדשות ב־GitHub"],
   "weekly-research": ["Research an approved topic", "מחקר בנושא מאושר"],
   "run-skill": ["Run a reviewed skill version", "הרצת גרסה מאושרת של מיומנות"],
+  "lab-controlled-improvement": ["Investigate a project failure", "חקירת כשל בפרויקט"],
+  "lab-tool-discovery": ["Review tool releases", "סקירת עדכונים לכלים"],
   "lab-improvement": ["Controlled improvement experiment", "ניסוי שיפור מבוקר"],
   "lab-model-evaluation": ["Lab model evaluation", "הערכת מודלים במעבדה"],
   "lab-model-discovery": ["Model release monitoring", "מעקב אחר השקות מודלים"],

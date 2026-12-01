@@ -30,6 +30,10 @@ COMMANDS = {
                        "tests.test_capability_workflows", "tests.test_bilingual_memory", "tests.test_memory_patterns",
                        "tests.test_automations_api", "tests.test_automation_state", "tests.test_automation_webhooks",
                        "tests.test_integrations", "tests.test_integration_providers", "tests.test_mcp"],
+    "improvement-lab": ["-m", "unittest", "-v", "tests.test_lab_general", "tests.test_lab_config_experiments",
+                        "tests.test_lab_config_release", "tests.test_lab_engineering", "tests.test_lab_research_assessment", "tests.test_lab_observations",
+                        "tests.test_lab_model_policy", "tests.test_lab_lessons", "tests.test_lab_handoff",
+                        "tests.test_lab_maintenance", "tests.test_lab_reviews", "tests.test_lab_evaluation"],
     "browser": ["tests/browser/run.py"],
     "container": ["-m", "scripts.validate_container"],
     "oci": ["-m", "scripts.test_offline", "container"],
@@ -37,10 +41,11 @@ COMMANDS = {
                    "--url", "http://127.0.0.1:11434/v1", "--mode", "tasks",
                    "--parallel", "1", "--repeat", "1", "--timeout", "90", "--require-exact"],
 }
-TIMEOUTS = {"unit": 300, "integration": 900, "repository-fixture": 300, "managed-application": 300, "project-skills": 300, "browser": 1200,
+TIMEOUTS = {"improvement-lab": 300, "unit": 300, "integration": 900, "repository-fixture": 300, "managed-application": 300, "project-skills": 300, "browser": 1200,
             "container": 1500, "oci": 300, "real-model": 600}
-UNITTEST_TIERS = {"unit", "integration", "oci", "repository-fixture", "managed-application", "project-skills"}
+UNITTEST_TIERS = {"improvement-lab", "unit", "integration", "oci", "repository-fixture", "managed-application", "project-skills"}
 EVIDENCE_CLASS = {
+    "improvement-lab": "actual deterministic planning, specialist routing, SQLite, scoped scheduling and private release staging; scripted model and sandbox transports for software patches and metadata fixtures",
     "oci": "isolated OCI parser and candidate retrieval with an immutable image",
     "unit": "offline unit checks",
     "integration": "offline integration and fixture transport",

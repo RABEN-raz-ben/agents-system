@@ -130,7 +130,7 @@ class LabLedger:
         with self.db:
             self.db.execute("INSERT INTO checkpoints VALUES(?,?,?,?)", (run_id, step, encoded(evidence), stamp()))
 
-    def finish(self, run_id, outcome, *, failed=False):
+    def finish(self, run_id, outcome, *, failed=False, learning=None, champions=()):
         status = "failed" if failed else "completed"
         with self.db:
             row = self.db.execute("SELECT request_id FROM runs WHERE id=? AND status='running'", (run_id,)).fetchone()
@@ -138,6 +138,13 @@ class LabLedger:
                 raise ValueError("The experiment is already terminal")
             self.db.execute("UPDATE runs SET status=?,completed_at=?,result=? WHERE id=?",
                             (status, stamp(), encoded(outcome), run_id))
+            for key, dataset, evidence in champions:
+                self.db.execute("INSERT OR IGNORE INTO champions VALUES(?,?,?,?,?)",
+                                (key, dataset, run_id, encoded(evidence), stamp()))
+            if learning is not None:
+                verdict, note = learning
+                self.db.execute("INSERT INTO learnings VALUES(?,?,?,?,?)",
+                                (uuid4().hex, run_id, verdict, encoded(note), stamp()))
             if row["request_id"]:
                 self.db.execute("UPDATE requests SET status=?,result=? WHERE id=?",
                                 (status, encoded({"run_id": run_id}), row["request_id"]))

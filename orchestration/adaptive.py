@@ -8,7 +8,7 @@ import time
 
 from models import BudgetExceeded, ProviderUnavailable
 from models.routing import RouteRequest
-from orchestration.goals import MODES, GoalPlan, PlanProposal, Step, build_plan, heuristic_mode, memory_requested, read_object
+from orchestration.goals import MODES, GoalPlan, PlanProposal, Step, build_plan, memory_requested, planning_preferences, read_object
 from orchestration.planning import InvalidTask
 from orchestration.reports import InvalidReport, _valid_text
 from orchestration.exact_checks import arithmetic_result, has_result, missing_literals
@@ -69,12 +69,12 @@ class AdaptiveRun:
         self.tools = tools
         self.limits = limits
 
-    async def prepare(self, goal: str, context: list[dict], mode: str, budget, emit) -> GoalPlan:
+    async def prepare(self, goal: str, context: list[dict], mode: str, budget, emit, *,
+                      planning_config=None) -> GoalPlan:
         if not _valid_text(goal, self.limits.max_prompt_chars) or mode not in MODES:
             raise InvalidTask("Invalid goal or execution mode")
         history = _context(context)
-        selected = heuristic_mode(goal, self.registry) if mode == "auto" else mode
-        ranked = self.registry.ranked(goal)
+        selected, ranked = planning_preferences(goal, self.registry, mode, planning_config=planning_config)
         input_bytes = len(_data(task=goal, conversation=history).encode("utf-8"))
         candidates = [agent.id for agent in ranked if self.gateway.local_route_available(
             agent.model, RouteRequest("analysis"), input_bytes + 1_000, min(agent.max_output_tokens, 384), budget,

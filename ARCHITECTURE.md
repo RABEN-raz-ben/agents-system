@@ -149,6 +149,10 @@ The reviewed definition is immutable. The app maps its sequential steps to a hos
 
 The out-of-process broker and model gateway retain their own boundaries. The global kill switch persists in SQLite and cancels active work. It can also be forced off on a restore target. Notifications live in the same database and work independently of an open browser. [Operator guide](docs/AUTOMATIONS.md)
 
+## General improvement cycle
+
+A reviewed scheduler handoff carries a bounded, text-free window of project outcomes. The independent lab records triage, repeats visible failures, searches a typed planning parameter space, then sends candidate configurations to a separate trusted grader. A single CPU and wall allowance bounds both child processes. Frozen same-input comparisons and host-owned controls determine eligibility. Versioned releases and the recovery archive live under a private lab stage. The administrator dashboard receives a read-only projection. [Interfaces and measurements](docs/GENERAL_IMPROVEMENT.md)
+
 ## Controlled improvement laboratory
 
 ```mermaid

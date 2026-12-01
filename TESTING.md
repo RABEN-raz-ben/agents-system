@@ -1,5 +1,46 @@
 # Verification
 
+## Phase 13 controlled improvement
+
+Run the following on a provisioned Cloud checkout. Use a fresh path per receipt. The first gate exercises the production lab CLI and verifies actual planner decisions before staging, after staging and after rollback. The focused test suite includes fixture model/OCI transport for generated software patches and fake public metadata feeds. The browser gate includes the administrator dashboard on real Chromium.
+
+```sh
+results=$(mktemp -d)
+.venv/bin/python -m scripts.accept_general_lab --output "$results/general.json"
+.venv/bin/python -m scripts.validation_evidence improvement-lab --output "$results/lab.json"
+.venv/bin/python -m scripts.validation_evidence browser --output "$results/browser.json"
+```
+
+To reproduce the historical failures without applying the Phase 13 patch, use a detached checkout of the recorded Phase 12 commit. Run this from the Cloud repository root. Both predictions must agree on each case. The frozen public cohort contains no private project data.
+
+```sh
+checkout="$PWD"
+base=$(mktemp -d)
+git worktree add --detach "$base" 3ba114f862ef49b024fdf68e22fa2d1333305420
+(cd "$base" && "$checkout/.venv/bin/python" - "$checkout/lab/fixtures/config-heldout-v1.json" <<'PYTHON'
+from collections import Counter
+from pathlib import Path
+import json, sys
+from agents import AgentRegistry
+from orchestration.goals import heuristic_mode
+counts = Counter()
+for case in json.loads(Path(sys.argv[1]).read_bytes())["cases"]:
+    def predict():
+        registry = AgentRegistry.load()
+        if case["family"] == "workflow":
+            return heuristic_mode(case["goal"], registry)
+        return registry.ranked(case["goal"])[0].id
+    answer = predict()
+    assert answer == predict()
+    counts[(case["family"], answer == case["expected"])] += 1
+print(counts)
+PYTHON
+)
+git worktree remove "$base"
+```
+
+For live prompt and model-routing qualification use two explicitly approved installed model identities and a literal loopback endpoint. Run the software pilot with an enforcing immutable OCI image and an installed model. Keep failed prerequisites and fixture attribution in separate receipts. Public feed qualification needs separately reviewed exact sources. [Model, stage and scheduler commands](docs/GENERAL_IMPROVEMENT.md) · [Software generation command](docs/LAB.md#generate-a-scoped-software-candidate)
+
 ## Phase 12 project skills and recurring workflows
 
 From a provisioned Codex Cloud checkout, create fresh private receipts for the API and browser gates. The API tier uses synthetic role credentials, temporary SQLite databases and injected provider transports. The skills browser flow uses real Chromium, Relay endpoints and reviewed deterministic steps.
@@ -247,7 +288,7 @@ npm ci --prefix "$browser_tools" --cache "$browser_tools/cache" --ignore-scripts
 PATH="$browser_tools/node_modules/.bin:$PATH" .venv/bin/python -m scripts.validation_evidence browser --output output/validation/browser.json
 ```
 
-The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the console, integrations, memory, automations, workspace, repository, development environment, managed application and skills scenarios must all succeed. The repository scenario uses the real API, SQLite and Unix broker transport with a scripted model transport and simulated sandbox test results. Run it alone with `--flow repository`. The development flow checks project inspection, dependency approval, download integrity and build and failure receipts through the real API and private broker. It uses a synthetic test catalog, injected registry transport and scripted sandbox results. Select it with `--flow development`.
+The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the console, integrations, memory, automations, workspace, repository, development environment, managed application, skills and laboratory scenarios must all succeed. The repository scenario uses the real API, SQLite and Unix broker transport with a scripted model transport and simulated sandbox test results. Run it alone with `--flow repository`. The development flow checks project inspection, dependency approval, download integrity and build and failure receipts through the real API and private broker. It uses a synthetic test catalog, injected registry transport and scripted sandbox results. Select it with `--flow development`.
 
 The runner starts a disposable loopback server with Mock inference, creates ephemeral credentials and storage, and cleans up its own browser session and process. An injected legacy session response checks that serving the new assets from an older process keeps the existing task desk available. The remaining flow uses the actual API. It checks Hebrew RTL sign-in, knowledge creation and pagination, the four-node graph, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API. The conversation scenario creates a saved project and thread, checks live progress through SSE, stops and resumes the same run, views verification and evidence, and reopens the thread to send a follow-up. Pass `--screenshot docs/conversations-he.png` to refresh the synthetic README image.
 

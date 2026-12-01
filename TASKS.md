@@ -1,5 +1,11 @@
 # Task ledger
 
+## Phase 13 · Controlled improvement
+
+- Retain the temporal-word regression, current rejection and independently authored cohort for future comparisons.
+- Qualify the local-model prompt, model-routing and software-generation gates on a Cloud host with the approved installed models and enforcing OCI resources.
+- Collect an independently held private corpus and measure production-representative task outcomes before any proposal for production adoption.
+
 ## Phase 12 · Reviewed project intelligence
 
 - [x] Exercise immutable skill versions, activation, scoped execution, rollback, discovery and reuse through the API and browser.

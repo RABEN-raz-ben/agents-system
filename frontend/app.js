@@ -6,6 +6,7 @@ import { conversationsPage } from "./conversations.js";
 import { integrationsPage } from "./integrations.js";
 import { researchPage } from "./research.js";
 import { automationsPage } from "./automations.js";
+import { laboratoryPage } from "./laboratory.js";
 import { skillsPage } from "./skills.js";
 import { workspacePage } from "./workspace.js";
 
@@ -42,6 +43,7 @@ const pages = () => ({
     integrations: t("Integrations", "אינטגרציות"),
     research: t("Research", "מחקר"),
   }),
+  ...(session.role === "admin" && session.features?.lab_dashboard && { laboratory:t("Laboratory","מעבדה") }),
   operations: t("Operations", "תפעול"),
 });
 const navSymbols = {
@@ -55,6 +57,7 @@ const navSymbols = {
   automations: "◷",
   integrations: "⊞",
   research: "⌕",
+  laboratory: "◈",
   operations: "≋",
 };
 export function notify(message) {
@@ -333,6 +336,7 @@ function render() {
         ),
       ),
     );
+  if (page === "laboratory") disposePage = laboratoryPage(view);
   if (page === "skills") disposePage = skillsPage(view,state);
   if (page === "knowledge") disposePage = knowledgePage(view, state);
   if (page === "recipes") safe(() => recipesPage(view, state))();

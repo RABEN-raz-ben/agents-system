@@ -1,5 +1,9 @@
 # Status
 
+## Phase 13 · Controlled improvement laboratory · 2026-12-01
+
+Relay generated two typed challengers after repeated failures in its actual planning paths. The workflow challenger failed a mandatory case and was rejected. The routing challenger improved from 5/7 to 7/7 on independently authored cases and passed private stage and rollback checks. Real model-led quality, software patch generation with live inference, and target-host performance remain open. [Phase checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Operator guide](docs/GENERAL_IMPROVEMENT.md)
+
 ## Phase 12 · Skills, integrations and project intelligence · 2026-12-01
 
 Relay gained reviewed skills with bilingual discovery, reusable execution receipts, scoped recurring workflows, durable external-action retry protection and source-bound project memory. Independent Cloud tests used real SQLite and browser interaction with synthetic credentials and fixture provider responses. Live account and real-model gates remain open. [Phase checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Using skills](docs/PROJECT_SKILLS.md)

@@ -90,3 +90,28 @@ with urlopen(request, timeout=5) as response:
 A reviewed lab profile can send a maintenance intent to a separately configured worker. The lab owns candidate evaluation and release review. [Lab schedules](LAB.md)
 
 Relay stores workflow definitions, run checkpoints and notifications in SQLite. Keep webhook credentials with the installation's protected credential backups, outside standard data archives. Reissue a key after restoring when its original file is unavailable. [Backup and recovery](../BACKUP_AND_RECOVERY.md)
+
+## Schedule a controlled improvement study
+
+In **Scheduled workflows**, enter “Every Sunday at 09:15, analyze recent task failures, test candidate improvements and prepare a review.” The Hebrew phrase “שיפור מבוקר” also selects the controlled experiment. Review the time zone, local calendar time, project, outbox and step arguments. An administrator activates the exact reviewed definition. Existing `improvement` workflows keep their original retrieval experiment and OCI requirements.
+
+The `controlled-improvement` profile starts with these reviewed defaults.
+
+```json
+{
+  "profile": "controlled-improvement",
+  "limits": {"max_candidates": 2, "wall_seconds": 60, "cpu_seconds": 20, "max_cost_usd": 0},
+  "research_sources": []
+}
+```
+
+The scheduler accepts one or two candidates, 1–120 wall seconds, 1–60 CPU seconds and zero external spend. The separate worker applies the lower of its operator-set ceiling and each approved limit. The CPU limit covers the isolated comparison process. The wall limit also covers any reviewed research. An operator can run the following command on an owner-only Cloud lab home and outbox to consume one eligible occurrence.
+
+```sh
+.venv/bin/python -m lab --home "$lab_home" worker --once --outbox "$outbox" \
+  --profile controlled-improvement --max-candidates 1 --cpu-seconds 8 --wall-seconds 45
+```
+
+The project administrator can inspect the input window using authenticated `GET /api/projects/{project}/automations/lab-outcomes`. At dispatch Relay snapshots up to eight recent terminal outcomes. Rows carry opaque references, source, status, recorded provenance, allowlisted diagnostic codes and an optional verification digest. The queue omits task text, model output, credentials, source code and project file paths. Duplicate delivery uses the original run ID. The lab ledger retains a claimed or interrupted request for inspection and refuses automatic redispatch.
+
+Research defaults to an empty source list. Add at most two source IDs to the step and grant each intended source separately to the lab worker with `--allow-source`. The intersection determines which fixed public metadata endpoints the worker can read. The model catalog covers two embedding publishers. The tool catalog includes `github-ruff-project` for Ruff's GitHub project metadata and `github-ruff-release` for its latest stable release metadata. `github-relay-dependencies` provides bounded defensive advisory metadata. Use `python -m lab --home "$lab_home" sources` to inspect every destination offline. Project identity, timestamps, source hashes, reported licenses and selected binary sizes can inform a review. Resource consumption, local compatibility and benchmark improvements still require separate measurements. [Lab operator guide](LAB.md)

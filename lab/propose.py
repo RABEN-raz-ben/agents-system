@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 import json
 import re
 
 from models import Gateway, ModelError, RunBudget
+from .local_inventory import installed_identities
 
 _MAX_ROWS = 320
 _CASE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\Z")
@@ -284,9 +286,16 @@ async def refine_proposal(proposal, *, model, model_url, max_tokens, timeout=20,
     # The adviser receives only the reviewed catalog text, never raw outputs, user data or candidate configuration.
     prompt = json.dumps({"hypothesis": experiment.hypothesis, "change": experiment.change,
                          "checks": experiment.metric, "risks": experiment.risks}, ensure_ascii=False)
+    live = transport is None
     gateway = Gateway.from_env({"MODEL_PROVIDER": "local", "MODEL_LOCAL_NAME": model, "MODEL_LOCAL_URL": model_url,
+                                "MODEL_FALLBACK": "", "MODEL_LOCAL_REQUIRE_RESPONSE_MODEL": "1" if live else "0",
                                 "MODEL_TIMEOUT_SECONDS": str(timeout)}, transport=transport)
-    budget = RunBudget(max_tokens=max_tokens, timeout_seconds=timeout)
+    budget = RunBudget(max_tokens=max_tokens, max_cost_usd=0, timeout_seconds=timeout)
+    pins = await asyncio.to_thread(installed_identities, model_url, [model]) if live else None
+    adviser = {"model": model, "advice": None, "evidence": "unverified_local_model" if live else "transport_fixture"}
+    if pins == {}:
+        return dict(proposal, adviser=dict(adviser, status="blocked", reason="installed_loopback_model_unavailable",
+                                           usage=budget.snapshot()))
     try:
         result = await gateway.generate(
             agent="lab_proposal", budget=budget, max_output_tokens=min(400, max_tokens // 4), allow_external=False,
@@ -294,8 +303,16 @@ async def refine_proposal(proposal, *, model, model_url, max_tokens, timeout=20,
                    '"risks" and "test_focus". You cannot apply changes, use tools or authorize actions.',
             prompt=prompt,
         )
+        if live and (result.simulated or result.model != model or result.provider != "local"):
+            raise ModelError("Unconfirmed local adviser")
         advice = _critic_fields(result.text) if not result.simulated else None
-        status = "advisory" if advice else "ungraded"
+        adviser.update(advice=advice, status="advisory" if advice else "ungraded",
+                       evidence="local_model" if live else "transport_fixture")
     except ModelError:
-        status, advice = "unavailable", None
-    return dict(proposal, adviser={"status": status, "model": model, "usage": budget.snapshot(), "advice": advice})
+        adviser.update(status="blocked" if live else "unavailable", reason="local_response_unconfirmed")
+    if pins:
+        if await asyncio.to_thread(installed_identities, model_url, [model]) != pins:
+            adviser.update(status="blocked", advice=None, reason="model_identity_changed", evidence="unverified_local_model")
+        elif adviser["evidence"] == "local_model":
+            adviser["model_sha256"] = pins[model]
+    return dict(proposal, adviser=dict(adviser, usage=budget.snapshot()))

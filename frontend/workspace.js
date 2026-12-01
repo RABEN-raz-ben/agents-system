@@ -176,7 +176,8 @@ export function workspacePage(view, { session, project, choose }) {
       show(work, recentWork(tasks, conversations, canConverse, choose));
       if (canWrite) show(review, inbox(files, integrations, canIntegrate, choose));
       if (canSchedule) show(automation, schedules(scheduled, choose, selection.known));
-      if (canReview) show(lab, improvementReviews(proposals));
+      if (canReview) show(lab, [...improvementReviews(proposals),session.features?.lab_dashboard
+        ? button(t("Open laboratory dashboard","פתיחת לוח המעבדה"),()=>choose("laboratory")) : null]);
     } finally {
       pending = false;
       refresh.disabled = false;

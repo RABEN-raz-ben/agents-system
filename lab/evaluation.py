@@ -16,6 +16,8 @@ from time import perf_counter
 from types import MappingProxyType
 import unicodedata
 
+from .local_inventory import installed_identities
+
 FIXTURE = Path(__file__).with_name("fixtures") / "evaluation-v1.json"
 CATEGORIES = frozenset({"retrieval", "answer", "research", "software", "tool_use", "security"})
 SPLITS = frozenset({"visible", "heldout"})
@@ -36,7 +38,8 @@ _PROFILES = {
 }
 PROMPT_PROFILES = tuple(_PROMPTS)
 AGENT_PROFILES = tuple(_PROFILES)
-_NON_MEASURED = {"mock", "transport_fixture", "simulated"}
+_SIMULATED = {"mock", "transport_fixture", "simulated"}
+_NON_MEASURED = {*_SIMULATED, "unverified_local_model"}
 
 
 @dataclass(frozen=True)
@@ -302,7 +305,7 @@ def grade_observations(dataset, observations, *, split="heldout", categories=CAT
     rows = [_grade(case, observations.get(case.id), evidence) for case in cases]
     return {
         "dataset_version": dataset.version, "dataset_digest": dataset.digest, "split": split, "evidence": evidence,
-        "simulated": evidence in _NON_MEASURED, "metrics": _metrics(rows),
+        "simulated": evidence in _SIMULATED, "metrics": _metrics(rows),
         "groups": {category: _metrics([row for row in rows if row["category"] == category])
                    for category in sorted({case.category for case in cases})},
         "resources": resources, "cases": rows,
@@ -339,7 +342,7 @@ def compare(champion, challenger):
                 regressions.append(case)
             elif new["correct"] is True and old["correct"] is False:
                 gains.append(case)
-    measured = (valid and not champion["simulated"] and not challenger["simulated"]
+    measured = (valid and champion["evidence"] not in _NON_MEASURED and not champion["simulated"] and not challenger["simulated"]
                 and all(row["status"] == "completed" for row in (*before.values(), *after.values())))
     delta = {}
     if valid:
@@ -444,7 +447,7 @@ def _model_config(raw, allowed_models):
 
 async def evaluate_models(dataset, configs, *, allowed_models, url="http://127.0.0.1:11434/v1",
                           max_tokens=16_000, timeout=45, max_output_tokens=160, split="heldout",
-                          gpu=False, transport=None):
+                          gpu=False, transport=None, policies=None):
     """Evaluate one or two inert configurations with shared per-arm token and wall budgets."""
     from models import BudgetExceeded, Gateway, ModelError, RunBudget
     from monitoring.report import measure_host, resources
@@ -460,38 +463,95 @@ async def evaluate_models(dataset, configs, *, allowed_models, url="http://127.0
     if not match or match.group(1) and int(match.group(1)) > 65535:
         raise ValueError("The laboratory model endpoint requires a literal loopback URL")
     validated = [_model_config(raw, set(allowed_models)) for raw in configs]
+    from .model_policy import CHECKLIST, input_class, validate_policy
+    policy_study = policies is not None
+    if policies is None:
+        policies = [{"checklist": [], "routes": {}} for _ in configs]
+    if not isinstance(policies, (tuple, list)) or len(policies) != len(configs):
+        raise ValueError("Each arm needs its own bounded policy")
+    policies = [validate_policy(policy, allowed_models) for policy in policies]
     cases = _cohort(dataset, split, {"answer", "research"})
-    reports = []
-    for config in validated:
-        gateway = Gateway.from_env({
-            "MODEL_PROVIDER": config["provider"], "MODEL_LOCAL_NAME": config["model"], "MODEL_LOCAL_URL": url,
-            "MODEL_TIMEOUT_SECONDS": str(timeout), "MODEL_FALLBACK": "",
-        }, transport=transport)
-        system = _PROFILES[config["agent_profile"]] + " " + _PROMPTS[config["prompt"]]
+    names = set()
+    for config, policy in zip(validated, policies):
+        if policy_study and config["provider"] != "local":
+            raise ValueError("A policy study requires a local model")
+        for name in policy["routes"].values():
+            _model_config({"model": name}, set(allowed_models))
+        if transport is None and config["provider"] == "local":
+            names.update([config["model"], *policy["routes"].values()])
+    pins = await asyncio.to_thread(installed_identities, url, names) if names else None
+    local_error = "installed_loopback_model_unavailable" if pins == {} else None
+    batches = []
+    for config, policy in zip(validated, policies):
+        live = transport is None and config["provider"] == "local"
+        strict_identity = policy_study or live
+        gateways = {
+            name: Gateway.from_env({
+                "MODEL_PROVIDER": config["provider"], "MODEL_LOCAL_NAME": name, "MODEL_LOCAL_URL": url,
+                "MODEL_TIMEOUT_SECONDS": str(timeout), "MODEL_FALLBACK": "",
+                "MODEL_LOCAL_REQUIRE_RESPONSE_MODEL": "1" if strict_identity else "0",
+            }, transport=transport)
+            for name in {config["model"], *policy["routes"].values()}
+        }
+        system = " ".join([_PROFILES[config["agent_profile"]], _PROMPTS[config["prompt"]],
+                           *(CHECKLIST[name] for name in policy["checklist"])])
         budget = RunBudget(max_tokens=max_tokens, max_cost_usd=0, timeout_seconds=timeout)
         observations = {}
+        confirmed_models = {}
         async with measure_host(gpu) as samples:
             for case in cases:
+                if live and local_error:
+                    observations[case.id] = {"error": local_error}
+                    continue
                 started = perf_counter()
                 before = budget.snapshot()
                 observed = {}
                 try:
-                    reply = await gateway.generate(agent="evaluation", system=system, prompt=case.request["prompt"],
-                                                   budget=budget, max_output_tokens=max_output_tokens, allow_external=False)
+                    selected = policy["routes"].get(input_class(case.request["prompt"]), config["model"])
+                    reply = await gateways[selected].generate(
+                        agent="evaluation", system=system, prompt=case.request["prompt"], budget=budget,
+                        max_output_tokens=max_output_tokens, allow_external=False)
+                    if strict_identity:
+                        if reply.model != selected or reply.provider != "local" or reply.simulated:
+                            raise ModelError("Response came from a different model route")
+                        # The gateway required the response body to identify this exact model.
+                        confirmed_models[case.id] = reply.model
                     observed["text"] = reply.text
                 except BudgetExceeded:
                     observed["error"] = "budget_exhausted"
                 except ModelError:
                     observed["error"] = "model_unavailable"
+                    if live:
+                        local_error = "local_response_unconfirmed"
                 after = budget.snapshot()
                 observed.update(elapsed_ms=(perf_counter() - started) * 1000,
                                 usage={key: after[key] - before[key] for key in
                                        ("input_tokens", "output_tokens", "uncertain_calls", "cost_usd")})
                 observations[case.id] = observed
+        batches.append((config, policy, observations, confirmed_models, resources(samples)))
+    if pins and await asyncio.to_thread(installed_identities, url, names) != pins:
+        local_error = "model_identity_changed"
+    reports = []
+    for config, policy, observations, confirmed_models, host_resources in batches:
+        live = transport is None and config["provider"] == "local"
         evidence = ("mock" if config["provider"] == "mock" else "transport_fixture" if transport is not None
+                    else "unverified_local_model" if local_error
                     else "local_model")
+        if live and local_error:
+            # Keep observed usage, discard reply content and withhold all scores for this comparison.
+            for row in observations.values():
+                row["error"] = local_error
+            confirmed_models = {}
         report = grade_observations(dataset, observations, split=split, categories={"answer", "research"},
-                                    evidence=evidence, resources=resources(samples))
+                                    evidence=evidence, resources=host_resources)
+        if live:
+            report["model_identities"] = pins if not local_error else {}
+            report["blocked_reason"] = local_error
+        if policy_study:
+            report["policy"] = policy
+        if policy_study or live:
+            for row in report["cases"]:
+                row["confirmed_model"] = confirmed_models.get(row["id"])
         reports.append(dict(report, config=config, budget={"max_tokens": max_tokens, "timeout_seconds": timeout,
                                                           "max_output_tokens": max_output_tokens, "max_cost_usd": 0}))
     return {"reports": reports, "comparison": compare(*reports) if len(reports) == 2 else None}

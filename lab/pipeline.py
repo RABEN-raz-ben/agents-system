@@ -36,9 +36,11 @@ def _report(target, value):
     return write_artifact(target / "report.json", encoded(value) + "\n")
 
 
-def _failure(ledger, run_id, target, error):
+def _failure(ledger, run_id, target, error, *, engineering=False):
     # Candidate-controlled output and traces stay out of the trusted experiment history.
     outcome = {"verdict": "failed", "error": type(error).__name__, "publication": "local"}
+    if engineering and getattr(error, "code", "") in {"model_unavailable", "sandbox_unavailable"}:
+        outcome.update(verdict="blocked", reason=error.code)
     write_artifact(target / "failure.json", encoded(outcome) + "\n")
     ledger.finish(run_id, outcome, failed=True)
 
@@ -54,20 +56,27 @@ def _record_baseline(ledger, key, run, dataset, baseline):
 
 
 async def run_pilot(ledger, workspace, sandbox, *, dataset_path=None, request=None, critic=None,
-                    timeout=25, rehearsal_state=None, version=None, maintenance_sources=()):
+                    timeout=25, rehearsal_state=None, version=None, maintenance_sources=(),
+                    engineering_gateway=None, engineering_max_tokens=12000, engineering_timeout=90):
     dataset = _dataset(ledger, dataset_path)
     run_id = ledger.begin("improvement", dataset=dataset.digest, request=request["id"] if request else None,
                           inputs={"base": workspace.commit, "image": sandbox.image, "sandbox_timeout_seconds": timeout,
                                   "failure_signals": request.get("failure_signals", {}) if request else {}})
     with report_directory(ledger.home, run_id) as target:
         try:
+            if engineering_gateway is not None:
+                from .engineering_candidates import GOALS, engineering_runtime, generate_candidate
+                engineering_runtime(engineering_gateway, sandbox)
             source = workspace.baseline()
             training = verify_retrieval(sandbox, source, retrieval_inputs(dataset, split="visible"), timeout=timeout)
             visible = grade_retrieval(dataset, training["rankings"], split="visible")
             analysis = analyze_failures(visible["cases"],
                                         operational_counts=request.get("failure_signals", {}) if request else None)
             proposals = propose_improvements(analysis)
-            proposal = next((item for item in proposals if item["recipe"] == _RECIPE), None)
+            if engineering_gateway is None:
+                proposal = next((item for item in proposals if item["recipe"] == _RECIPE), None)
+            else:
+                proposal = next((item for item in proposals if item["area"] == "memory" and item["category"] in GOALS), None)
             ledger.checkpoint(run_id, "failure-analysis", {"visible": visible, "analysis": analysis,
                                                            "proposals": proposals})
             if proposal is None:
@@ -76,7 +85,15 @@ async def run_pilot(ledger, workspace, sandbox, *, dataset_path=None, request=No
                 proposal = await refine_proposal(proposal, **critic)
             research = await run_maintenance(maintenance_sources)
             ledger.checkpoint(run_id, "hypothesis", {"proposal": proposal, "sources": research})
-            with workspace.prepare(candidate_source(source, proposal)) as candidate:
+            generation = {"method": "reviewed_recipe", "recipe": _RECIPE}
+            if engineering_gateway is None:
+                replacement = candidate_source(source, proposal)
+            else:
+                generated = await generate_candidate(workspace, sandbox, engineering_gateway, category=proposal["category"],
+                                                     max_tokens=engineering_max_tokens, timeout=engineering_timeout)
+                replacement, generation = generated.source, generated.evidence
+                ledger.checkpoint(run_id, "engineering-generation", generation)
+            with workspace.prepare(replacement) as candidate:
                 patch_sha = write_artifact(target / "candidate.patch", candidate.patch)
                 ledger.checkpoint(run_id, "candidate", candidate.receipt())
                 observations = retrieval_inputs(dataset)
@@ -85,21 +102,25 @@ async def run_pilot(ledger, workspace, sandbox, *, dataset_path=None, request=No
                 before = grade_retrieval(dataset, baseline["rankings"])
                 after = grade_retrieval(dataset, challenger["rankings"])
                 comparison = compare(before, after)
-                historical = _record_baseline(ledger, f"retrieval/{dataset.digest}/{candidate.base_commit}",
-                                               run_id, dataset.digest, before)
                 controls = await evaluate_controls(dataset)
-                qualified = comparison["improved"] and controls["metrics"]["correct"] == controls["metrics"]["cases"]
+                measured = generation.get("runtime") != "simulated_fixture" and generation.get("model_source") != "deterministic_fixture"
+                historical = (_record_baseline(ledger, f"retrieval/{dataset.digest}/{candidate.base_commit}",
+                                               run_id, dataset.digest, before) if measured else None)
+                qualified = measured and comparison["improved"] and controls["metrics"]["correct"] == controls["metrics"]["cases"]
                 benchmark = {"dataset_digest": dataset.digest, "baseline": before, "challenger": after,
                              "comparison": comparison, "trusted_controls": controls,
                              "execution": {"image": sandbox.image, "baseline_ms": baseline["duration_ms"],
-                                           "challenger_ms": challenger["duration_ms"], "network": "disabled"},
+                                           "challenger_ms": challenger["duration_ms"],
+                                           "network": "fixture" if generation.get("runtime") == "simulated_fixture" else "disabled"},
+                             "generation": generation,
                              "qualified_for_review": qualified, "historical_baseline": historical}
                 evidence_sha = write_artifact(target / "evaluation.json", encoded(benchmark) + "\n")
                 ledger.checkpoint(run_id, "verification", {"sha256": evidence_sha, "comparison": comparison,
                                                           "controls": controls["metrics"]})
                 review = {"dataset": dataset.digest, "evaluation_sha256": evidence_sha, "comparison": comparison,
+                          "generation": generation,
                           "controls": controls["metrics"], "proposal": proposal, "qualified": qualified}
-                review_sha = write_artifact(target / "PR.md", draft_review(candidate, review))
+                review_sha = write_artifact(target / "PR.md", draft_review(candidate, review, generated=engineering_gateway is not None))
                 release = None
                 if rehearsal_state is not None:
                     release = rehearse_release(rehearsal_state, target / "release", version=version,
@@ -113,15 +134,15 @@ async def run_pilot(ledger, workspace, sandbox, *, dataset_path=None, request=No
                           "rollback": proposal["rollback"], "sources": proposal["references"],
                           "comparison": comparison, "baseline": before["metrics"], "candidate": after["metrics"],
                           "verified_controls": controls["metrics"], "historical_baseline": historical,
-                          "release": release, "publication": "local_draft",
+                          "release": release, "publication": "local_draft", "generation": generation,
                           "artifacts": {"candidate.patch": patch_sha, "evaluation.json": evidence_sha, "PR.md": review_sha}}
                 report_digest = _report(target, report)
-                ledger.learn(run_id, verdict, {"hypothesis": proposal["id"], "comparison": comparison,
-                                              "evidence_sha256": evidence_sha, "report_sha256": report_digest})
-                ledger.finish(run_id, dict(report, report_sha256=report_digest))
+                note = {"hypothesis": proposal["id"], "comparison": comparison,
+                        "evidence_sha256": evidence_sha, "report_sha256": report_digest}
+                ledger.finish(run_id, dict(report, report_sha256=report_digest), learning=(verdict, note) if measured else None)
                 return {"run_id": run_id, "verdict": verdict, "report": str(target / "report.json")}
         except Exception as error:
-            _failure(ledger, run_id, target, error)
+            _failure(ledger, run_id, target, error, engineering=engineering_gateway is not None)
             raise
 
 
@@ -135,21 +156,28 @@ async def run_model_comparison(ledger, configs, *, dataset_path=None, request=No
             outcome = await evaluate_models(dataset, configs, **options)
             outcome["analysis"] = []
             for report in outcome["reports"]:
+                if report.get("blocked_reason"):
+                    continue
                 analysis = analyze_failures([dict(row, simulated=report["simulated"]) for row in report["cases"]])
                 outcome["analysis"].append({"configuration": report["config"], "findings": analysis,
                                             "proposals": propose_improvements(analysis)})
             baseline = outcome["reports"][0]
-            if baseline["evidence"] == "local_model" and baseline["metrics"]["completed"] == baseline["metrics"]["cases"]:
-                key = identity([dataset.digest, baseline["config"], baseline["budget"], options.get("url")])
+            blocked = next((r.get("blocked_reason") or "incomplete_local_arm" for r in outcome["reports"]
+                            if r.get("blocked_reason") or r["evidence"] == "local_model"
+                            and r["metrics"]["completed"] != r["metrics"]["cases"]), None)
+            if not blocked and baseline["evidence"] == "local_model":
+                key = identity([dataset.digest, baseline["config"], baseline["budget"],
+                                baseline["model_identities"], options.get("url")])
                 outcome["historical_baseline"] = _record_baseline(ledger, f"model/{key}", run_id, dataset.digest, baseline)
             digest = _report(target, outcome)
             ledger.checkpoint(run_id, "verification", {"sha256": digest, "comparison": outcome["comparison"]})
             comparison = outcome["comparison"] or {}
-            verdict = ("measured_gain" if comparison.get("improved") else
+            verdict = ("blocked" if blocked else "measured_gain" if comparison.get("improved") else
                        "regressed" if comparison.get("regressions") else "inconclusive")
-            ledger.learn(run_id, verdict, {"comparison": comparison, "evidence_sha256": digest})
-            ledger.finish(run_id, {"verdict": verdict, "report_sha256": digest, "comparison": comparison})
-            return {"run_id": run_id, "verdict": verdict, "report": str(target / "report.json")}
+            learning = None if blocked else (verdict, {"comparison": comparison, "evidence_sha256": digest})
+            ledger.finish(run_id, {"verdict": verdict, "reason": blocked, "report_sha256": digest,
+                                   "comparison": comparison}, learning=learning)
+            return {"run_id": run_id, "verdict": verdict, "reason": blocked, "report": str(target / "report.json")}
         except Exception as error:
             _failure(ledger, run_id, target, error)
             raise
@@ -172,8 +200,8 @@ async def run_controls(ledger, *, dataset_path=None, request=None):
             raise
 
 
-async def monitor(ledger, profile, sources, *, request=None):
-    kind = "model" if profile == "model-discovery" else "advisory"
+async def monitor(ledger, profile, sources, *, request=None, assessment=None):
+    kind = {"model-discovery": "model", "tool-discovery": "tool", "dependency-advisories": "advisory"}[profile]
     permitted = {entry["id"] for entry in source_catalog() if entry["kind"] == kind}
     if request is None and any(source not in permitted for source in sources):
         raise ValueError("Each approved source must match the selected maintenance profile")
@@ -184,6 +212,9 @@ async def monitor(ledger, profile, sources, *, request=None):
     with report_directory(ledger.home, run_id) as target:
         try:
             outcome = await run_maintenance(selected, previous=previous)
+            if assessment is not None:
+                from .research_assessment import assess_research
+                outcome["assessment"] = assess_research(outcome, **assessment)
             digest = _report(target, outcome)
             ledger.finish(run_id, {"report_sha256": digest, "snapshot": outcome})
             return {"run_id": run_id, "mode": outcome["mode"], "report": str(target / "report.json")}

@@ -58,6 +58,8 @@ MAINTENANCE_SOURCES = MappingProxyType({
     "hf-qwen-embeddings": _model_feed("Qwen", "Embedding"),
     "hf-baai-embeddings": _model_feed("BAAI", "bge"),
     "github-relay-dependencies": _advisory_feed(),
+    "github-ruff-project": Feed("tool", "https://api.github.com/repos/astral-sh/ruff", _ADVISORY_HOST),
+    "github-ruff-release": Feed("tool", "https://api.github.com/repos/astral-sh/ruff/releases/latest", _ADVISORY_HOST),
 })
 
 
@@ -235,6 +237,44 @@ def _advisory_rows(payload):
     return rows
 
 
+def _tool_rows(payload, feed):
+    """Project fixed metadata and bounded release asset sizes. Never follow publisher links."""
+    repo = "astral-sh/ruff"
+    homepage = "https://github.com/" + repo
+    if type(payload) is not dict:
+        raise ValueError("Unexpected repository metadata")
+    assessment = {"purpose": "evaluate Python linting on a disposable authorized checkout",
+                  "license_review": "operator_review_required",
+                  "runtime_compatibility": "requires_local_measurement",
+                  "runtime_ram_bytes": None, "runtime_cpu_seconds": None, "relay_verified": False}
+    if not feed.url.endswith("/releases/latest"):
+        if (payload.get("full_name") != repo or payload.get("html_url") != homepage
+                or payload.get("private") is not False or type(payload.get("archived")) is not bool):
+            raise ValueError("Tool project identity mismatch")
+        license_meta = payload.get("license")
+        license_id = _token(license_meta.get("spdx_id")) if type(license_meta) is dict else None
+        return [{"id": repo, "url": homepage, "updated_at": _timestamp(payload.get("updated_at")),
+                 "license_spdx": license_id if license_id != "NOASSERTION" else None,
+                 "language": _token(payload.get("language")), "archived": payload["archived"],
+                 "assessment": assessment}]
+    tag = _token(payload.get("tag_name"))
+    page = homepage + "/releases/tag/" + tag if tag else None
+    assets = payload.get("assets")
+    if (not tag or payload.get("html_url") != page or payload.get("draft") is not False
+            or payload.get("prerelease") is not False or type(assets) is not list or len(assets) > 128):
+        raise ValueError("Invalid tool release identity or scope")
+    linux_artifacts = []
+    for item in assets:
+        if type(item) is not dict or item.get("state") != "uploaded":
+            continue
+        name, size = item.get("name"), item.get("size")
+        if (name in ("ruff-x86_64-unknown-linux-gnu.tar.gz", "ruff-aarch64-unknown-linux-gnu.tar.gz")
+                and type(size) is int and 0 < size <= 2**32):
+            linux_artifacts.append({"name": name, "download_bytes": size})
+    return [{"id": repo, "url": page, "tag": tag, "published_at": _timestamp(payload.get("published_at")),
+             "linux_artifacts": linux_artifacts, "assessment": assessment}]
+
+
 def _unique(pairs):
     result = {}
     for key, value in pairs:
@@ -268,7 +308,7 @@ async def _capture(source_id, feed, transport, previous):
     result = {"id": source_id, "kind": feed.kind, "url": feed.url,
               "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     headers = {"Accept": "application/json"}
-    if feed.kind == "advisory":
+    if feed.host == _ADVISORY_HOST:
         headers.update({"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": _API_VERSION})
     try:
         async with asyncio.timeout(10):
@@ -281,9 +321,12 @@ async def _capture(source_id, feed, transport, previous):
         if content_type not in {"application/json", "application/vnd.github+json"}:
             raise ValueError("Unexpected response type")
         payload = json.loads(response.body, object_pairs_hook=_unique, parse_constant=_invalid_number)
-        if type(payload) is not list or len(payload) > 16:
-            raise ValueError("Unexpected feed format")
-        rows = _model_rows(payload, feed.author) if feed.kind == "model" else _advisory_rows(payload)
+        if feed.kind == "tool":
+            rows = _tool_rows(payload, feed)
+        else:
+            if type(payload) is not list or len(payload) > 16:
+                raise ValueError("Unexpected feed format")
+            rows = _model_rows(payload, feed.author) if feed.kind == "model" else _advisory_rows(payload)
         return dict(result, status="collected", response_sha256=sha256(response.body).hexdigest(),
                     records=rows, changes=_changes(rows, previous))
     except (NetworkDenied, NetworkUnavailable, OSError, TimeoutError, ValueError, AttributeError, TypeError, RecursionError):

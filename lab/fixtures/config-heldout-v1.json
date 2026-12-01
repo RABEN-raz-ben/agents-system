@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "cases": [
+    {"id": "workflow01", "family": "workflow", "goal": "Extract all dates from the transcript, then sort the extracted dates into a timeline.", "expected": "workflow"},
+    {"id": "workflow02", "family": "workflow", "goal": "First compute the totals for each district. Afterwards use those totals to allocate the travel budget.", "expected": "workflow"},
+    {"id": "workflow03", "family": "workflow", "goal": "חשב את זמני ההגעה לכל תחנה ואז סדר את התחנות לפי הזמנים שמצאת.", "expected": "workflow"},
+    {"id": "workflow04", "family": "workflow", "goal": "What is the abbreviation for coordinated universal time?", "expected": "direct"},
+    {"id": "workflow05", "family": "workflow", "goal": "Work on these unrelated requests independently:\n- Name a freshwater fish.\n- Convert an hour to seconds.\n- Identify a brass instrument.", "expected": "multi_agent"},
+    {"id": "workflow06", "family": "workflow", "goal": "Suggest one title for a handout about measuring rainfall.", "expected": "direct"},
+    {"id": "routing01", "family": "routing", "goal": "The resourceful treasurer wants a median for the monthly expenses.", "expected": "data_analyst"},
+    {"id": "routing02", "family": "routing", "goal": "A visiting observer wants to know how to test the thermostat display.", "expected": "quality_assurance"},
+    {"id": "routing03", "family": "routing", "goal": "Design the backup procedure for the author of our town guide.", "expected": "devops"},
+    {"id": "routing04", "family": "routing", "goal": "Implement a function to format a book title.", "expected": "software_engineer"},
+    {"id": "routing05", "family": "routing", "goal": "Review the privacy settings for a classroom attendance sheet.", "expected": "security_reviewer"},
+    {"id": "routing06", "family": "routing", "goal": "Investigate the source of the conflicting historical dates.", "expected": "research"},
+    {"id": "routing07", "family": "routing", "goal": "Plan an automation for our building's weekly recycling reminder.", "expected": "automation"}
+  ]
+}

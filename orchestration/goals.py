@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agents import AgentRegistry
+from orchestration.improvement_policy import validate_config
 from orchestration.planning import EngineLimits, InvalidTask
 from orchestration.reports import InvalidReport, _unique_fields, _valid_text
 from orchestration.exact_checks import arithmetic_result, required_literals
@@ -74,16 +75,27 @@ def memory_requested(goal: str) -> bool:
     return bool(_MEMORY_REQUEST.search(goal))
 
 
-def heuristic_mode(goal: str, registry: AgentRegistry) -> PlanMode:
+def heuristic_mode(goal: str, registry: AgentRegistry, *, ordered_min_chars: int = 160) -> PlanMode:
     if memory_requested(goal):
         return "workflow" if _ORDERED_GOAL.search(goal) else "specialist"
-    if len(goal) >= 160 and _ORDERED_GOAL.search(goal):
+    if len(goal) >= ordered_min_chars and _ORDERED_GOAL.search(goal):
         return "workflow"
     if len(_LIST_ITEM.findall(goal)) >= 3:
         return "multi_agent"
     if len(goal) > 600:
         return "specialist" if registry.ranked(goal)[0].affinity(goal) else "direct"
     return "direct"
+
+
+def planning_preferences(goal, registry, requested_mode, *, planning_config=None):
+    """Apply an explicitly supplied policy before existing capacity, grant and DAG checks."""
+    if planning_config is None:
+        selected = heuristic_mode(goal, registry) if requested_mode == "auto" else requested_mode
+        return selected, registry.ranked(goal)
+    config = validate_config(planning_config)
+    selected = (heuristic_mode(goal, registry, ordered_min_chars=config["ordered_min_chars"])
+                if requested_mode == "auto" else requested_mode)
+    return selected, registry.ranked(goal, keyword_boundary_weight=config["keyword_boundary_weight"])
 
 
 @dataclass(frozen=True)

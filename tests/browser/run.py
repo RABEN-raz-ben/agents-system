@@ -46,7 +46,7 @@ def main():
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
-    parser.add_argument("--flow", choices=("all", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
+    parser.add_argument("--flow", choices=("all", "automations", "workspace", "repository", "development", "application", "skills", "laboratory"), default="all",
                         help="Select the browser scenarios")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
@@ -291,8 +291,58 @@ def main():
             print("Browser E2E passed: reviewed skill versions, validation, testing, discovery, execution, "
                   "project boundaries, disable and rollback (real SQLite, deterministic actions).")
 
+        def verify_laboratory():
+            if str(ROOT) not in sys.path:
+                sys.path.insert(0, str(ROOT))
+            from tests.browser.laboratory_fixture import export_fixture
+
+            route = "/api/lab/dashboard"
+            with httpx.Client(base_url=url, trust_env=False) as public:
+                if public.get(route).status_code != 401:
+                    raise RuntimeError("Dashboard served an unauthenticated request")
+            with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
+                old = client.get(route).raise_for_status().json()
+                if old["version"] != 1 or not old["items"] or old["experiments"]:
+                    raise RuntimeError("Legacy review projection changed")
+                fixture = export_fixture(root / "private-lab", lab_reviews, child_env)
+                verify_flow("laboratory.js", "RELAY_LAB_DASHBOARD_BROWSER_PASS", FIXTURE_LAB_RUNS=fixture,
+                            FIXTURE_ADMIN_KEY=key, FIXTURE_OPERATOR_KEY=operator, FIXTURE_VIEWER_KEY=viewer)
+                if client.post(route, json={}).status_code != 405:
+                    raise RuntimeError("Dashboard accepted a write method")
+                original = lab_reviews.read_bytes()
+                try:
+                    extra_field = json.loads(original)
+                    extra_field["experiments"][0]["private_inputs"] = "private"
+                    wrong_count = json.loads(original)
+                    wrong_count["learnings"][0]["qualified"] += 1
+                    wrong_source = json.loads(original)
+                    wrong_source["studies"][0]["evidence"] = "unreviewed-path"
+                    for invalid in (extra_field, wrong_count, wrong_source):
+                        lab_reviews.write_text(json.dumps(invalid))
+                        if client.get(route).status_code != 503:
+                            raise RuntimeError("Dashboard accepted a malformed experiment or inconsistent learning count")
+                finally:
+                    lab_reviews.write_bytes(original)
+                if client.get(route).raise_for_status().json()["version"] != 3:
+                    raise RuntimeError("Dashboard did not recover after a corrected export")
+                previous = json.loads(original)
+                previous.pop("studies")
+                previous["version"] = 2
+                try:
+                    lab_reviews.write_text(json.dumps(previous))
+                    earlier = client.get(route).raise_for_status().json()
+                    if earlier["version"] != 2 or earlier["studies"] or not earlier["experiments"]:
+                        raise RuntimeError("V2 dashboard compatibility failed")
+                finally:
+                    lab_reviews.write_bytes(original)
+            print("Browser E2E passed: read-only lab review dashboard, actual local planning and routing trials, "
+                  "controlled failure and regression fixtures, learning history, permissions, and Hebrew mobile.")
+
         try:
             open_chrome()
+            if args.flow == "laboratory":
+                verify_laboratory()
+                return
             if args.flow == "skills":
                 verify_skills()
                 return
@@ -396,6 +446,8 @@ def main():
             verify_application()
             open_chrome(fresh=True)
             verify_skills()
+            open_chrome(fresh=True)
+            verify_laboratory()
         finally:
             try:
                 close_chrome()

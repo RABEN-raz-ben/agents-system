@@ -2,6 +2,8 @@
 
 The lab is a host-side CLI with its own storage, process lifecycle and approved configuration. Relay's application only writes typed maintenance intents when the administrator enables a private outbox and reviews a schedule. The candidate receives bounded synthetic inputs in a networkless OCI job. Scoring, expected answers, fixture versions, baseline history, release evidence and credentials stay in their owning control plane.
 
+Use the general investigation command for evidence-fitted configurations, private staging, project observations and protected regression controls. [Phase 13 operator guide](GENERAL_IMPROVEMENT.md)
+
 ## Run the retrieval experiment
 
 Set up the existing Relay Python environment and an already provisioned execution image. Choose a full trusted Git commit and keep the lab directory separate from live Relay data. Use the same reviewed base, image and dataset for a repeatable comparison.
@@ -22,6 +24,20 @@ The initial recipe addresses Hebrew vowel marks splitting words in legacy note r
 The output contains the candidate patch, independent evaluation JSON, source and patch digests, a review report and `PR.md`. The PR text is a local artifact for an operator to use during review. Source under the original checkout stays untouched. The incumbent record stays fixed for its exact cohort and base. A later run records comparisons with the stored incumbent and its own challenger. Reports label missing, simulated and observed results separately.
 
 The tokenizer experiment builds fresh test indexes. Existing pointed notes can have legacy terms stored in SQLite. A production rollout needs a separate, reviewed reindex of those notes, a staged data check and rollback evidence. The candidate targets the legacy lexical path. [Python regular-expression behavior](https://docs.python.org/3.12/library/re.html) · [Unicode Hebrew chart](https://www.unicode.org/charts/PDF/U0590.pdf)
+
+### Generate a scoped software candidate
+
+On a qualified Codex Cloud host, use the same pinned Git base and immutable execution image with an explicitly selected, already installed loopback model. The operator controls these settings. The command uses a zero-cost model budget.
+
+```sh
+.venv/bin/python -m lab --home "$lab_home" pilot \
+  --repository "$PWD" --base "$reviewed_base" --image "$image_id" \
+  --engineering-model "$installed_model" --engineering-tokens 12000
+```
+
+For a reproduced memory-normalization failure, Relay's repository controller receives one synthetic module and a public behavioral contract. It can inspect the module, propose exact edits and request the fixed tests. The lab permits one pure function over text with bounded string transformations and character filters. The local broker freezes the public tests and runs them in its network-disabled OCI sandbox. The engineer has no route to the checkout, protected evaluation inputs, scoring code, credentials or release approval.
+
+The lab verifies the model digest before and after generation. Trusted code binds the result to the verified source revision, grafts the function into the pinned tokenizer and verifies that the surrounding syntax tree matches the reviewed module. Independent checks measure the generated candidate against the baseline. Review the local patch, `PR.md` and the report's `generation` object for provenance, resource limits, calls, public test counts and digests. A deterministic model or simulated sandbox can exercise the integration without qualifying a patch or updating the incumbent or learning history. Missing model identity or sandbox isolation blocks real generation.
 
 ## Run model comparisons and maintenance
 

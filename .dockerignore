@@ -26,6 +26,7 @@ scripts/accept_development.py
 scripts/accept_managed_crm.py
 scripts/check_application_preview.py
 scripts/accept_lab.py
+scripts/accept_general_lab.py
 scripts/accept_pressure.py
 scripts/accept_repository.py
 scripts/accept_repository_model.py

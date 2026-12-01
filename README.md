@@ -20,6 +20,8 @@ The **Integrations** and **Research** pages let the administrator configure publ
 
 **Scheduled workflows** runs administrator-reviewed one-time, recurring and signed-event jobs in the background. Plans have fixed permissions and budgets, recover safe work from SQLite checkpoints, and leave receipts and alerts in the bilingual dashboard. [Schedule setup and controls](docs/AUTOMATIONS.md) · [Hebrew dashboard](docs/scheduled-workflows-he.png)
 
+The **Laboratory** dashboard shows evidence-driven planning and routing experiments, regressions and proposals awaiting review. In the Phase 13 Cloud rehearsal the lab rejected a workflow regression, staged one specialist-routing candidate and restored the incumbent. [Controlled improvement guide](docs/GENERAL_IMPROVEMENT.md)
+
 The separate **engineering laboratory** tracks benchmark cohorts, evaluates local model configurations, and prepares isolated software candidates with patch, evaluation and release evidence. Scheduled workflows can hand off a reviewed intent to an operator-configured worker. [Lab setup and release review](docs/LAB.md)
 
 The Phase 7 audit records browser, local model, OCI, restore and public provider evidence alongside the remaining target gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md) · [Threat model](docs/THREAT_MODEL.md)
