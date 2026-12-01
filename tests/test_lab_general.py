@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from datetime import UTC, datetime
+from lab import config_worker
 from lab.general import DEFAULT_LIMITS, run_general, validate_limits, verified_config_candidate
 from lab.state import LabLedger
 
@@ -21,6 +22,18 @@ def envelope(signals):
 
 
 class GeneralCycleTests(unittest.TestCase):
+    def test_unavailable_address_space_limit_stops_evaluation(self):
+        with patch.object(sys, "argv", ["worker", "generate", "10"]), \
+             patch.object(sys, "platform", "darwin"), patch.object(config_worker.resource, "setrlimit"):
+            code = config_worker.main()
+        self.assertEqual(code, config_worker.LIMIT_UNAVAILABLE)
+        with TemporaryDirectory() as home, LabLedger(Path(home)) as lab:
+            with patch("lab.general.subprocess.run", return_value=subprocess.CompletedProcess([], code)):
+                with self.assertRaisesRegex(RuntimeError, "512 MiB address-space limit"):
+                    run_general(lab)
+            self.assertEqual(lab.history()[0]["status"], "failed")
+            self.assertFalse(lab.champions())
+
     def test_public_cli_compares_two_isolated_candidates_and_keeps_bound_history(self):
         with TemporaryDirectory() as home:
             command = [sys.executable, "-m", "lab", "--home", home]

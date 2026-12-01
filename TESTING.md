@@ -152,6 +152,12 @@ results=$(mktemp -d)
 
 Set `image` to the immutable execution image ID from the OCI build below. The live gate requires original tests, independently graded invoice repair, a subsequent coordinated discount feature and the historical report-fence regression. It requires actual local provider provenance, a stable model digest and zero external spend. Its default invocation only checks prerequisites. [Acceptance criteria and historical source](docs/REPOSITORY_ENGINEERING.md)
 
+## Local Linux validation on macOS
+
+The managed preview tests exercise Linux pidfds, process identity and kernel-enforced worker restrictions. The isolated evaluator also needs an enforceable virtual address-space limit. Run the complete offline suite as a non-root user on Linux. On macOS, use Docker Desktop with a locally prepared Linux validation image containing Python 3.12, the dependencies in `requirements.txt`, Git, Docker CLI with Compose, Poppler and standard shell utilities including tar and sha256sum. Node is used by optional browser-tool probes. The image must permit UID 65532 to create temporary files and run child processes.
+
+From the checkout, run `./scripts/test_offline_linux IMAGE` with the tag or ID of that local image. The launcher copies the current contents of Git-tracked files, including staged new files. Stage a new fixture before running it. The container uses private temporary storage, loopback networking and no host Docker socket. The exit status covers both offline lanes, including unexpected skips. Browser, OCI and real-model checks have their own commands below.
+
 ## Phase 8 Cloud validation
 
 Use a fresh feature checkout in the remote Codex Cloud environment. With Python 3.12 available, `./scripts/setup` installs the hashed dependencies and initializes disposable settings. A provisioned checkout can reuse its matching venv. Run from the repository root. The offline baseline requires Git, Unix sockets, the Compose CLI, `sha256sum` and Poppler's `pdftotext` for the integration cases that exercise those tools.

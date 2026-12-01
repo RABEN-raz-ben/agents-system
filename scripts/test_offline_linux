@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run the tracked working tree in a locally installed Linux test image.
+set -euo pipefail
+if [[ $# != 1 ]]; then
+    echo "Usage: scripts/test_offline_linux LOCAL_TEST_IMAGE" >&2
+    exit 2
+fi
+cd "$(dirname "$0")/.."
+endpoint=${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}
+case "$endpoint" in
+    unix://*) ;;
+    *) echo "Select a local Unix-socket Docker engine for offline tests." >&2; exit 2 ;;
+esac
+git ls-files -z | COPYFILE_DISABLE=1 tar -c --format=ustar --no-recursion --null -T - -f - |
+    docker --host "$endpoint" run --pull never --rm -i --network none \
+        --cpus 4 --memory 4g --pids-limit 512 --user 65532:65532 \
+        --entrypoint /bin/sh "$1" -ec '
+            umask 077
+            work=$(mktemp -d)
+            cd "$work"
+            tar -xf -
+            git init -q
+            git add --all
+            git -c user.name=Validation -c user.email=validation@localhost commit -qm snapshot
+            python -m scripts.test_offline all
+        '

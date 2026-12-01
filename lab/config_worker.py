@@ -8,13 +8,24 @@ import sys
 import time
 
 
+# Report an unavailable kernel boundary separately from a failing experiment.
+LIMIT_UNAVAILABLE = 78
+
+
 def main():
     mode, allowance = sys.argv[1:]
     cpu = float(allowance)
     if mode not in ("generate", "grade") or not 0 < cpu <= 60:
         raise ValueError("Invalid trial limits")
     resource.setrlimit(resource.RLIMIT_CPU, (math.ceil(cpu), math.ceil(cpu)))
-    resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20))
+    # Darwin aliases RLIMIT_AS to the resident-set limit. Even a successful
+    # setrlimit there would not enforce the required virtual address-space cap.
+    if sys.platform == "darwin":
+        return LIMIT_UNAVAILABLE
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20))
+    except (AttributeError, ValueError, OSError):
+        return LIMIT_UNAVAILABLE
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     remaining = cpu - time.process_time()
     if remaining <= 0:
@@ -51,4 +62,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

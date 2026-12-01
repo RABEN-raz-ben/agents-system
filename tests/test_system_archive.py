@@ -25,7 +25,7 @@ class SystemRecoveryTests(unittest.TestCase):
             self.enterContext(patch.object(system_archive, "HOST_PLATFORM", "linux"))
             self.enterContext(patch("scripts.system_archive.open", side_effect=lambda *_:
                                     io.BytesIO(b"11 5 8:1 / / rw - ext4 /dev/device rw\n")))
-        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve(strict=True)
         self.data = self.root / "data"
         self.broker = self.root / "broker"
         self.data.mkdir(0o700)

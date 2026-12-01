@@ -13,6 +13,7 @@ from automation.lab_intents import DEFAULT_LIMITS, effective_limits, validate_li
 from memory.task_observations import SIGNALS
 
 from .config_experiments import evaluation_manifest
+from .config_worker import LIMIT_UNAVAILABLE
 from .observations import analyze_observations
 from .state import encoded, report_directory, write_artifact
 from orchestration.improvement_policy import DEFAULT_CONFIG, config_digest
@@ -61,6 +62,9 @@ def _worker(mode, job, deadline, cpu_deadline):
         raise TimeoutError("Experiment wall allowance expired") from error
     if result.returncode < 0:
         raise RuntimeError("Isolated evaluator exceeded its resource limit")
+    if result.returncode == LIMIT_UNAVAILABLE:
+        raise RuntimeError("Isolated evaluator requires a kernel-enforced 512 MiB address-space limit. "
+                           "Run the laboratory on a Linux worker that supports RLIMIT_AS.")
     if result.returncode or len(result.stdout.encode()) > 1_500_000:
         raise RuntimeError("Isolated evaluator did not complete")
     return json.loads(result.stdout)
