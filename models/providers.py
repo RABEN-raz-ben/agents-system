@@ -66,6 +66,9 @@ def chat_payload(model, system, prompt, max_output, *, external, json_object=Fal
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         ("max_completion_tokens" if external else "max_tokens"): max_output,
     }
+    if not external and model == "qwen3.6:27b":
+        # Keep Relay's bounded output allowance available for the final response.
+        payload["reasoning_effort"] = "none"
     if json_object:
         payload.update(response_format={"type": "json_object"}, temperature=0.1)
     return payload
