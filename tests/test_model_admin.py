@@ -210,15 +210,19 @@ class ModelAdminTests(unittest.TestCase):
         engine = manifest["services"]["vllm"]
         weights, = engine["volumes"]
         self.assertEqual((weights["type"], weights["target"], weights["read_only"]), ("bind", "/weights", True))
-        # Compose v2 serializes an explicitly false bind option as an empty mapping.
+        # Normalization can omit bind options. Also check the declared policy below.
         self.assertIs(weights["bind"].get("create_host_path", False), False)
         # Positive control: the explicit policy must govern this particular mount.
         # Deleting the declaration or changing it to true must break this check.
         source = (config.ROOT / "compose.yaml").read_text()
         control = self.root / "control.yaml"
         control.write_text(source.replace("create_host_path: false", "create_host_path: true"))
+        raw_options = ["--no-interpolate", "--no-normalize", "--format", "json"]
+        declared = json.loads(self.runtime.output("--profile", "*", "config", *raw_options))
+        declared_weights, = declared["services"]["vllm"]["volumes"]
+        self.assertIs(declared_weights["bind"].get("create_host_path", False), False)
         rendered = self.runtime.run(["docker", "compose", "-f", str(control), "--env-file", str(self.env),
-                                     "--profile", "*", "config", "--format", "json"],
+                                     "--profile", "*", "config", *raw_options],
                                     stdout=subprocess.PIPE, text=True)
         control_weights, = json.loads(rendered.stdout)["services"]["vllm"]["volumes"]
         self.assertIs(control_weights["bind"]["create_host_path"], True)

@@ -318,7 +318,7 @@ class DevelopmentApprovalResumeTests(unittest.IsolatedAsyncioTestCase):
             return DevelopmentCache(path, transport=httpx.MockTransport(get_fixture))
 
         with TemporaryDirectory() as directory, patch.object(development_lock, "CATALOG", {wheel_key: fixture_pin}):
-            broker = Broker(Path(directory), SimpleNamespace(image="sha256:" + "2" * 64), None, development_cache=cache)
+            broker = Broker(Path(directory).resolve(), SimpleNamespace(image="sha256:" + "2" * 64), None, development_cache=cache)
             broker.dispatch("p", "files.import", {"files": files})
 
             async def call(project, operation, arguments):
