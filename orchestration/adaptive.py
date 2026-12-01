@@ -78,6 +78,10 @@ def _context(history: list[dict]) -> list[dict]:
     return ([older] if older else []) + kept[::-1]
 
 
+class TruncatedAnswer(InvalidReport):
+    pass
+
+
 class AdaptiveRun:
     def __init__(self, registry, gateway, tools, limits):
         self.registry = registry
@@ -241,6 +245,14 @@ class AdaptiveRun:
         for attempt in range(self.limits.max_retries + 1):
             try:
                 text, mock = await self._text(step, system, prompt, budget, emit, capability, maximum, attempt + 1)
+            except TruncatedAnswer:
+                if attempt >= self.limits.max_retries:
+                    raise
+                system += ("\nYour previous answer reached the output limit. Rewrite the complete answer briefly. "
+                           "Cover every requested part in a few short sentences total.")
+                emit("node.retry", {"node_id": step.id, "agent": step.agent, "attempt": attempt + 2,
+                                    "reason": "Model reached its output limit."})
+                continue
             except (ProviderUnavailable, BudgetExceeded, InvalidReport):
                 if not synthesis:
                     if text:
@@ -309,6 +321,8 @@ class AdaptiveRun:
         if _HEBREW_DEFAULT in system:
             prompt += "\n\n" + _HEBREW_REMINDER
         reply = await self._generate(step.id, step.agent, system, prompt, budget, emit, capability, maximum, attempt)
+        if reply.truncated:
+            raise TruncatedAnswer("המודל הגיע למגבלת האורך לפני שסיים את התשובה")
         if not _valid_text(reply.text, 10_000) or len(reply.text.encode("utf-8")) > 10_000:
             raise InvalidReport("Model answer exceeded the text limit or was empty")
         # Keep the generated text byte-for-byte in its checkpoint and evidence.

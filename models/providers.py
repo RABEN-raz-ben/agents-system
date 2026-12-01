@@ -20,6 +20,7 @@ class Reply:
     input_tokens: int
     output_tokens: int
     estimated: bool = False
+    truncated: bool = False
 
 
 def _trim_utf8(text: str, size: int):
@@ -96,14 +97,16 @@ async def chat_reply(*, url, model, key, system, prompt, max_output, input_estim
         data = json.loads(body)
         if require_response_model and data.get("model") != model:
             raise ModelError("The local provider did not confirm the requested model identity")
-        text = data["choices"][0]["message"]["content"]
+        choice = data["choices"][0]
+        truncated = choice.get("finish_reason") == "length"
+        text = choice["message"]["content"]
         if not isinstance(text, str) or not text.strip() or len(text.encode()) > 128 * max_output:
             raise ValueError("Invalid response text")
         usage = data.get("usage")
         if usage is None:
             # Charge the entire reservation if a compatible server omits usage.
-            return Reply(text, input_estimate, max_output, True)
-        return Reply(text, _token_value(usage["prompt_tokens"]), _token_value(usage["completion_tokens"]))
+            return Reply(text, input_estimate, max_output, True, truncated)
+        return Reply(text, _token_value(usage["prompt_tokens"]), _token_value(usage["completion_tokens"]), truncated=truncated)
     except httpx.HTTPError:
         raise ProviderUnavailable("Model provider connection failed") from None
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, RecursionError):

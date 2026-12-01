@@ -9,7 +9,7 @@ from agents import AgentRegistry
 from memory.store import Store
 from models import Gateway, ProviderUnavailable, RunBudget
 from models.routing import RouteRequest
-from orchestration.adaptive import AdaptiveRun, GoalPlan
+from orchestration.adaptive import AdaptiveRun, GoalPlan, TruncatedAnswer
 from orchestration.exact_checks import arithmetic_result, has_result
 from orchestration.planning import EngineLimits, InvalidTask
 from tools.registry import ToolRegistry
@@ -50,6 +50,29 @@ class AdaptiveTest(unittest.IsolatedAsyncioTestCase):
                 project="phase1", run_id="abcdef", emit=self.emit,
             )
         return plan, done
+
+    async def test_direct_rewrites_length_limited_answer(self):
+        requests = []
+
+        def handler(req):
+            requests.append(json.loads(req.content))
+            if len(requests) == 1:
+                return httpx.Response(200, json={"choices": [{"finish_reason": "length",
+                                      "message": {"content": "אפשרויות התאמה מוג"}}]})
+            self.assertIn("Cover every requested part", requests[-1]["messages"][0]["content"])
+            return response("מק מתאים לפיתוח ליישומי אפל. מחשבי וינדוס מציעים מבחר רחב למשחקים.")
+
+        _, done = await self.run_plan(self.runtime(handler), "השווה מק למחשב וינדוס", "direct")
+        self.assertIn("משחקים.", done["answer"]["answer"])
+        self.assertEqual(len(requests), 2)
+
+    async def test_direct_rejects_repeated_truncation(self):
+        def handler(req):
+            return httpx.Response(200, json={"choices": [{"finish_reason": "length",
+                                  "message": {"content": "אפשרויות התאמה מוג"}}]})
+
+        with self.assertRaises(TruncatedAnswer):
+            await self.run_plan(self.runtime(handler), "השווה מק למחשב וינדוס", "direct")
 
     async def test_hebrew_answer_repairs_mixed_word_and_preserves_literals(self):
         fixed = "השערת קולץ (Collatz), 3n+1, ב־Python, `שםVar`"

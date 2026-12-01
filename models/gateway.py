@@ -23,6 +23,7 @@ class Generation:
     latency_ms: int
     simulated: bool
     estimated: bool
+    truncated: bool = False
 
 
 class Gateway:
@@ -187,7 +188,7 @@ class Gateway:
                 raise BudgetExceeded("Model usage exceeded the reserved allowance")
             return Generation(reply.text, provider, model, reply.input_tokens, reply.output_tokens,
                               float(actual.cost), round((time.monotonic() - started) * 1_000),
-                              provider == "mock", reply.estimated)
+                              provider == "mock", reply.estimated, reply.truncated)
         except TimeoutError:
             if time.monotonic() >= budget.deadline:
                 raise BudgetExceeded("Task model deadline reached") from None
