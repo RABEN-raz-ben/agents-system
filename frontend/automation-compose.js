@@ -10,6 +10,11 @@ const LABELS = {
   "host.health": ["Local service health", "תקינות השירות המקומי"],
   "models.catalog": ["Local model catalog", "קטלוג מודלים מקומי"],
   "project.source_status": ["Managed source status", "מצב קוד המקור המנוהל"],
+  "project.changes": ["Review managed file changes", "סקירת שינויים בקובצי הפרויקט"],
+  "project.test_failures": ["Inspect failed tests and propose fixes", "בדיקת כשלים והצעת תיקונים"],
+  "github.new_issues": ["New issues in an approved repository", "סוגיות חדשות במאגר מאושר"],
+  "research.topic": ["Research an approved topic and source", "מחקר ממוקד בנושא ובמקור מאושרים"],
+  "skill.run": ["Run a pinned read-only skill", "הרצת גרסה מאושרת של מיומנות לקריאה בלבד"],
   "integration.read": ["Read approved integration", "קריאה מאינטגרציה מאושרת"],
   "integration.review": ["Request integration approval", "בקשת אישור לאינטגרציה"],
   "conversation.resume": ["Resume saved conversation run", "המשך ריצה שמורה בשיחה"],
@@ -21,6 +26,11 @@ const TEMPLATES = {
   "project-digest": ["Project digest", "תקציר הפרויקט"],
   "model-catalog": ["Local model catalog", "קטלוג מודלים מקומי"],
   "source-review": ["Managed source status", "מצב קוד המקור המנוהל"],
+  "project-changes": ["Review project changes", "סקירת שינויים בפרויקט"],
+  "test-failures": ["Suggest fixes for failed tests", "הצעת תיקונים לבדיקות שנכשלו"],
+  "new-issues": ["Check for new GitHub issues", "בדיקת סוגיות חדשות ב־GitHub"],
+  "weekly-research": ["Research an approved topic", "מחקר בנושא מאושר"],
+  "run-skill": ["Run a reviewed skill version", "הרצת גרסה מאושרת של מיומנות"],
   "lab-improvement": ["Controlled improvement experiment", "ניסוי שיפור מבוקר"],
   "lab-model-evaluation": ["Lab model evaluation", "הערכת מודלים במעבדה"],
   "lab-model-discovery": ["Model release monitoring", "מעקב אחר השקות מודלים"],
@@ -28,6 +38,9 @@ const TEMPLATES = {
   "lab-code-quality": ["Independent code quality checks", "בדיקות איכות קוד עצמאיות"],
 };
 const ARGUMENT_EXAMPLES = {
+  "github.new_issues": { integration: "github", confirm_no_cost: false },
+  "research.topic": { integration: "public-sources", topic: "SQLite indexing", url: "https://sqlite.org/queryplanner.html", confirm_no_cost: false },
+  "skill.run": { scope: "project", slug: "project-brief", version: 1, inputs: {} },
   "integration.read": { integration: "servers", capability: "health", arguments: {}, confirm_no_cost: false },
   "integration.review": { integration: "github", capability: "repo.info", arguments: {} },
   "conversation.resume": { conversation: "<conversation ID>", run_id: "<run ID>" },
@@ -355,6 +368,29 @@ function buildEditor(draft, zone, catalog, templates, admin, request, active, ac
     showReview),
     review,
   );
+}
+
+export function reuseWorkflow({run, request, catalog, templates, active, refresh}) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const area = el("div", {class:"stack"}), title = input("", {required:true,maxlength:120,dir:"auto"});
+  let revision = 0;
+  const invalidate = () => { revision++; area.replaceChildren(); };
+  const trigger = triggerFields({kind:"calendar",timezone:zone,time:"08:00"},zone,invalidate);
+  const create = submit(t("Prepare reusable workflow","הכנת תהליך לשימוש חוזר"));
+  const form = el("form", {class:"form",oninput:invalidate,onsubmit:automationBusy(create,async()=>{
+    const current = ++revision;
+    const data = await request("/runs/"+encodeURIComponent(run.id)+"/reuse","POST",{title:title.value.trim(),trigger:trigger.read()});
+    if (!active() || current !== revision) return;
+    if (data.status !== "draft" || data.source?.run_id !== run.id || data.source.schedule_id !== run.schedule_id ||
+        !/^[0-9a-f]{64}$/.test(data.source.plan_sha256))
+      throw Error(t("The source run changed.","הרצת המקור השתנתה."));
+    area.replaceChildren(facts([[t("Source run","הרצת מקור"),run.id],[t("Source plan digest","גיבוב תוכנית המקור"),data.source.plan_sha256]]),
+      buildEditor(data.definition,zone,catalog,templates,true,request,active,async()=>{
+        area.replaceChildren(); await refresh();
+      }));
+  })},field(t("New workflow title","שם התהליך החדש"),title),trigger.node,create);
+  return el("details",{class:"schedule-config"},el("summary",{},t("Reuse this completed workflow","שימוש חוזר בתהליך שהושלם")),
+    form,area);
 }
 
 export function automationComposer({ admin, request, catalog, templates, active, refresh }) {

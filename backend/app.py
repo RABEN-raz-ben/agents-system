@@ -27,6 +27,10 @@ from backend.knowledge import router as knowledge
 from backend.project_memory import router as project_memory
 from backend.runtime import InstanceLock
 from backend.schemas import Followup, Job, Project
+from backend.skill_service import SkillService
+from backend.skills import router as skill_api
+from backend.workflow_reuse import router as workflow_reuse
+from tools.skills import SkillConflict
 from execution.client import BrokerClient
 from execution.protocol import ExecutionError
 from integrations.recipes import router as recipes
@@ -93,15 +97,17 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                                                             providers=integration_providers)
                 app.state.integrations.state.recover()
                 app.state.memory = MemoryService(store, env, broker)
+                app.state.skills = SkillService(store)
                 app.state.conversation_runs = ConversationRuns(
                     store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity,
-                    engineering=engineering, repository=repository, application=application, memory=app.state.memory)
+                    engineering=engineering, repository=repository, application=application, memory=app.state.memory,
+                    skills=app.state.skills)
                 app.state.automation_disabled = automation_disabled
                 app.state.automation_store = AutomationStore(store)
                 app.state.automation_webhook_vault = Vault(data / "automation-webhooks")
                 app.state.automation_actions = AutomationActions(
                     store, app.state.integrations, app.state.conversation_runs, gateway, broker, capacity,
-                    LabOutbox(lab_path) if lab_path else None)
+                    LabOutbox(lab_path) if lab_path else None, skills=app.state.skills)
                 app.state.automations = AutomationRunner(app.state.automation_store, app.state.automation_actions.execute)
                 app.state.progress_streams = set()
                 app.state.engine, app.state.store, app.state.tools = (
@@ -155,6 +161,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     app.add_exception_handler(FileNotFoundError, handler(404, "File unavailable"))
     app.add_exception_handler(ConversationConflict, handler(409))
     app.add_exception_handler(MemoryConflict, handler(409))
+    app.add_exception_handler(SkillConflict, handler(409))
     app.add_exception_handler(EngineBusy, handler(429, "Task queue is full"))
     app.add_exception_handler(EngineUnavailable, handler(503, "Scheduler unavailable"))
     app.add_exception_handler(sqlite3.Error, handler(503, "State database unavailable"))
@@ -207,7 +214,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             "role": request.state.role,
             "models": gateway.describe(),
             "limits": asdict(limits),
-            "features": {"conversations": True, "engineering": "engineering" in strategies,
+            "features": {"conversations": True, "skills": True, "engineering": "engineering" in strategies,
                          "repository": "repository" in strategies, "application": "application" in strategies,
                          "development": "repository" in strategies, "integrations": True,
                          "memory": True, "automations": True, "workspace": True,
@@ -292,7 +299,9 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     app.include_router(history)
     app.include_router(knowledge)
     app.include_router(project_memory)
+    app.include_router(skill_api)
     app.include_router(automation_api)
+    app.include_router(workflow_reuse)
     app.include_router(automation_controls)
     app.include_router(automation_webhooks)
     app.include_router(recipes)

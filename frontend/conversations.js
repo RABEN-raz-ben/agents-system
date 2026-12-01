@@ -340,7 +340,8 @@ export function conversationsPage(
       "select",
       {},
       Object.entries(modeLabels())
-        .filter(([value]) => !["engineering", "repository", "application"].includes(value) || session.features?.[value])
+        .filter(([value]) => value === "skill" ? session.features?.skills
+          : !["engineering", "repository", "application"].includes(value) || session.features?.[value])
         .map(([value, label]) => el("option", { value }, label)),
     );
     const paths = el("textarea", { dir: "ltr", rows: 2 });
@@ -580,6 +581,14 @@ export function conversationsPage(
           `קטעים מוקדמים מהשיחה שנכללו בהקשר · ${olderContext}`,
         ));
         if (sources) plan.append(sources);
+        const skill = runRecord.result?.skill;
+        if (skill) plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Skill execution","ביצוע מיומנות")),
+          el("p",{dir:"auto"},skill.slug," · ",t("Version","גרסה")," ",String(skill.version)," · ",
+            skill.scope === "global" ? t("Global","כללי") : project),
+          el("p",{},t("Model calls","קריאות למודל")," · ",String(runRecord.result.execution.model_calls)),
+          el("p",{class:"code break",dir:"ltr"},skill.receipt_id),
+          el("details",{},el("summary",{},t("Step results","תוצאות השלבים")),
+            el("pre",{class:"report",dir:"auto"},JSON.stringify(skill.steps,null,2)))));
         const candidate = runRecord.result?.application;
         if (candidate) {
           plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Application candidate","הצעת יישום")),

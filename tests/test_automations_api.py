@@ -2,6 +2,9 @@
 
 import asyncio
 from contextlib import closing
+from hashlib import sha256
+import json
+from unittest.mock import AsyncMock
 import secrets
 from pathlib import Path
 import sqlite3
@@ -186,6 +189,232 @@ class AutomationAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(after["plan"], saved["plan"])
         self.assertEqual(after["dispatches"], 2)
         self.assertTrue(after["result"]["simulated"])
+
+
+
+    async def test_project_change_schedule_compares_managed_manifest_and_rejects_retarget(self):
+        from execution.broker import Broker
+
+        broker = Broker(Path(self.data.name) / "source", None, None)
+        class LocalBroker:
+            socket = "/fixture/relay.sock"
+            async def call(self, project, operation):
+                self_test.assertEqual(operation, "files.list")
+                return broker.dispatch(project, operation, {})
+        self_test = self
+        target = LocalBroker()
+        self.app.state.automation_actions.broker = target
+        broker.dispatch("one", "files.import", {"files": {"sample.py": "name = 'one'\n"}})
+        broker.dispatch("two", "files.import", {"files": {"private.py": "other project"}})
+        draft = await self.call("POST", self.base + "/interpret", {
+            "instruction": "Every morning, review project changes", "timezone": "Asia/Jerusalem"})
+        self.assertEqual((draft["template"], draft["trigger"]["time"]), ("project-changes", "08:00"))
+        schedule = await self.define({key: draft[key] for key in ("title", "steps", "trigger")})
+        first = await self.terminal(await self.manual(schedule))
+        original = first["steps"][0]["result"]
+        self.assertTrue(original["baseline"])
+        self.assertEqual(list(original["manifest"]), ["sample.py"])
+        broker.dispatch("one", "files.write", {"path": "sample.py", "content": "updated",
+                                                "expected_sha256": original["manifest"]["sample.py"]})
+        broker.dispatch("one", "files.write", {"path": "added.py", "content": "new", "expected_sha256": None})
+        second = await self.terminal(await self.manual(schedule, "next-morning"))
+        report = second["steps"][0]["result"]
+        self.assertFalse(report["baseline"])
+        self.assertEqual(report["changes"], {"added": ["added.py"], "removed": [], "modified": ["sample.py"]})
+        target.socket = "/new/relay.sock"
+        stopped = await self.terminal(await self.manual(schedule, "changed-broker"))
+        self.assertEqual(stopped["error"]["code"], "scope_changed")
+
+    async def install_public_integration(self, name, kind, config):
+        root = "/api/projects/one/integrations"
+        await self.call("POST", root, {"id": name, "kind": kind, "config": config}, role="ADMIN", status=201)
+        await self.call("POST", f"{root}/{name}/state", {"enabled": True}, role="ADMIN")
+        return f"{root}/{name}"
+
+    async def test_new_issues_check_exact_repo_dedup_and_disable_before_dispatch(self):
+        target = await self.install_public_integration("issues", "github", {"repository": "fixture/samples"})
+        observed = [8, 6]
+        calls = []
+        async def get(method, url, *, headers=None, **options):
+            self.assertEqual((method, url), ("GET", "https://api.github.com/repos/fixture/samples/issues?state=open&per_page=10"))
+            self.assertNotIn("Authorization", headers)
+            calls.append(url)
+            body = [{"number": n, "title": "Issue " + str(n), "body": "untrusted issue contents", "state": "open"}
+                    for n in observed]
+            return HTTPResponse(200, {"content-type": "application/json"}, json.dumps(body).encode(), url)
+        self.transport.request = get
+        wrong = await self.call("POST", self.base + "/interpret", {"instruction": "Daily check new issues in other/repository"})
+        self.assertEqual(wrong["steps"][0]["arguments"]["integration"], "")
+        draft = await self.call("POST", self.base + "/interpret", {"instruction": "Daily check new issues from the approved repository"})
+        self.assertEqual(draft["template"], "new-issues")
+        args = draft["steps"][0]["arguments"]
+        self.assertEqual(args, {"integration": "issues", "confirm_no_cost": False})
+        value = {k: draft[k] for k in ("title", "trigger", "steps")}
+        await self.call("POST", self.base + "/review", value, status=403)
+        args["confirm_no_cost"] = True
+        schedule = await self.define(value)
+        first = await self.terminal(await self.manual(schedule))
+        self.assertTrue(first["steps"][0]["result"]["baseline"])
+        self.assertEqual(first["steps"][0]["result"]["new_issues"], [])
+        observed[:] = [10, 8, 5]
+        second = await self.terminal(await self.manual(schedule, "second-scan"))
+        receipt = second["steps"][0]["result"]
+        self.assertEqual(receipt["repository"], "fixture/samples")
+        self.assertEqual([r["number"] for r in receipt["new_issues"]], [10])
+        self.assertNotIn("untrusted issue contents", json.dumps(receipt))
+        self.assertEqual((await self.manual(schedule, "second-scan"))["id"], second["id"])
+        await self.call("POST", target + "/state", {"enabled": False}, role="ADMIN")
+        denied = await self.terminal(await self.manual(schedule, "permission-revoked"))
+        self.assertEqual(denied["error"]["code"], "disabled")
+        self.assertEqual(len(calls), 2)
+
+    async def test_weekly_research_extracts_cited_evidence_from_one_approved_source_only(self):
+        profile = await self.install_public_integration("docs", "web", {"allowed_hosts": ["docs.example.com"],
+                                                                       "search_provider": "wikimedia"})
+        url = "https://docs.example.com/indexing"
+        text = b"Database indexing improves the lookup of database records."
+        async def get(method, requested, *, headers=None, **options):
+            self.assertEqual((method, requested), ("GET", url))
+            self.assertNotIn("Authorization", headers)
+            return HTTPResponse(200, {"content-type": "text/plain"}, text, url)
+        self.transport.request = AsyncMock(side_effect=get)
+        draft = await self.call("POST", self.base + "/interpret", {
+            "instruction": "Weekly research database indexing using " + url})
+        self.assertEqual((draft["template"], draft["trigger"]["weekdays"]), ("weekly-research", [0]))
+        step, = draft["steps"]
+        args = step["arguments"]
+        self.assertEqual(args, {"topic": "database indexing", "url": url, "integration": "docs", "confirm_no_cost": False})
+        args["confirm_no_cost"] = True
+        for forbidden in ("http://docs.example.com/a", "https://another.example.com/b", url + "?token=private"):
+            with self.subTest(url=forbidden):
+                response = await self.client.post(self.base + "/review", json=self.spec("weekly", [
+                    dict(step, arguments=dict(args, url=forbidden))]), headers={"Authorization": "Bearer " + self.keys["ADMIN_TOKEN"]})
+                self.assertEqual(response.status_code, 403, response.text)
+        schedule = await self.define({k: draft[k] for k in ("title", "steps", "trigger")})
+        outcome = await self.terminal(await self.manual(schedule))
+        report = outcome["steps"][0]["result"]
+        self.assertTrue(report["matched"])
+        self.assertIn("indexing", report["excerpt"])
+        self.assertEqual(report["source"]["sha256"], sha256(text).hexdigest())
+        self.assertEqual(report["source"]["url"], url)
+        await self.call("POST", profile + "/state", {"enabled": False}, role="ADMIN")
+        denied = await self.terminal(await self.manual(schedule, "research-revoked"))
+        self.assertEqual(denied["error"]["code"], "disabled")
+        self.transport.request.assert_awaited_once()
+        unsupported = await self.call("POST", self.base + "/interpret", {
+            "instruction": "Every morning, water the tree"}, status=422)
+        self.assertEqual(unsupported["code"], "unsupported_intent")
+        await self.call("POST", self.base + "/interpret", {"instruction": "Weekly delete old GitHub issues"}, status=422)
+
+    async def test_failed_checks_generate_revision_bound_proposals_and_new_passing_check_clears_failure(self):
+        chats = self.app.state.store.conversations
+        src = "a" * 64
+        def saved_failure(project, filename):
+            chat = chats.create_conversation(project, "Review", actor="admin")
+            run = chats.create_run(project, chat["id"], "Repair this module", "workflow", 2000,
+                                  plan={"strategy": "repository", "nodes": ["repository"]}, actor="admin")
+            chats.start(run["id"])
+            checks = {"ok": False, "source_sha256": src, "failure_details": [
+                {"test": "test_price", "exception": "KeyError", "frames": [{"path": filename, "line": 8}]}]}
+            chats.save_engineering_progress(run["id"], "repository", {"verification": checks}, {})
+            receipt = {"tool": "repository.verify", "outcome": "returned", "check_status": "failed", "source_sha256": src,
+                       "diagnostic": "tests_failed", "tests": {"run": 2, "failures": 1, "errors": 0, "skipped": 0}}
+            chats.event(run["id"], "repository.receipt", receipt)
+            return run["id"], receipt
+        run_id, receipt = saved_failure("one", "pricing.py")
+        other, _ = saved_failure("two", "foreign.py")
+        draft = await self.call("POST", self.base + "/interpret", {
+            "instruction": "Every Monday inspect test failures and propose fixes"})
+        self.assertEqual(draft["template"], "test-failures")
+        schedule = await self.define({k: draft[k] for k in ("title", "steps", "trigger")})
+        result = (await self.terminal(await self.manual(schedule)))["steps"][0]["result"]
+        self.assertNotIn(other, json.dumps(result))
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["failure_count"], 1)
+        proposal, = result["proposals"]
+        self.assertEqual(proposal["run_id"], run_id)
+        hint, = proposal["locations"]
+        self.assertEqual((hint["test"], hint["path"], hint["line"], hint["exception"]), ("test_price", "pricing.py", 8, "KeyError"))
+        self.assertIn("lookup", hint["suggestion"])
+        self.assertEqual(proposal["tests"]["failures"], 1)
+        self.assertEqual(proposal["source_sha256"], src)
+        chats.event(run_id, "repository.receipt", dict(receipt, check_status="passed", diagnostic="passed"))
+        second = await self.terminal(await self.manual(schedule, "fixed-checks"))
+        self.assertEqual(second["steps"][0]["result"]["proposals"], [])
+
+
+    async def test_scheduled_request_reuses_prior_reviewed_effect_without_a_second_dispatch(self):
+        address = "https://fixture.example.com/annotation"
+        await self.install_public_integration("fixture", "http", {"origin": "https://fixture.example.com", "auth": "none",
+            "operations": {"annotate": {"method": "POST", "path": "/annotation", "effect": "reversible_write", "format": "text"}}})
+        self.transport.request = AsyncMock(return_value=HTTPResponse(200, {"content-type": "text/plain"}, b"recorded", address))
+        schedule = await self.define(self.spec("Prepare annotation for human approval", [{
+            "id": "ask", "action": "integration.review", "arguments": {"integration": "fixture", "capability": "annotate", "arguments": {}}}]))
+        first = await self.terminal(await self.manual(schedule))
+        pending = first["steps"][0]["result"]
+        self.assertEqual(pending["status"], "approval_required")
+        self.transport.request.assert_not_awaited()
+        path = "/api/projects/one/integrations/approvals/" + pending["approval_id"] + "/decision"
+        decision = await self.call("POST", path, {"approve": True}, role="ADMIN")
+        self.assertEqual(decision["status"], "completed")
+        second = await self.terminal(await self.manual(schedule, "later-occurrence"))
+        receipt = second["steps"][0]["result"]
+        self.assertEqual((receipt["status"], receipt["approval_id"]), ("completed", pending["approval_id"]))
+        self.assertEqual((await self.manual(schedule, "later-occurrence"))["id"], second["id"])
+        self.transport.request.assert_awaited_once()
+        self.assertEqual(self.transport.request.await_args.args, ("POST", address))
+
+    async def test_interrupted_research_preserves_remote_dispatch_and_duplicate_identity_after_reopen(self):
+        from automation.state import AutomationStore, utc_now
+        await self.install_public_integration("docs", "web", {"allowed_hosts": ["docs.example.com"],
+                                                              "search_provider": "wikimedia"})
+        sent = asyncio.Event()
+        async def unfinished(method, url, **kwargs):
+            sent.set()
+            await asyncio.Future()
+        self.transport.request = AsyncMock(side_effect=unfinished)
+        schedule = await self.define(self.spec("Read one approved topic", [
+            {"id": "weekly", "action": "research.topic", "arguments": {"integration": "docs", "topic": "Indexing",
+             "url": "https://docs.example.com/index", "confirm_no_cost": True}}]))
+        started = await self.manual(schedule, "unique-research-event")
+        await asyncio.wait_for(sent.wait(), 3)
+        await self.app.state.automations.close()
+        with closing(Store(Path(self.data.name) / "workbench.sqlite3")) as reopened:
+            saved = AutomationStore(reopened)
+            saved.recover(utc_now())
+            row = saved.run("one", started["id"])
+            self.assertEqual((row["status"], row["steps"][0]["attempts"]), ("uncertain", 1))
+            self.assertEqual(saved.get("one", schedule["id"])["status"], "paused")
+            replay = saved.manual("one", schedule["id"], utc_now(), idempotency_key="unique-research-event")
+            self.assertEqual(replay["id"], started["id"])
+            self.assertIsNone(saved.claim(utc_now(), max_active=2))
+        self.transport.request.assert_awaited_once()
+
+    async def test_scheduled_skill_pins_exact_version_inputs_and_rejects_reenabled_generation(self):
+        url = "/api/projects/one/skills/project/brief"
+        definition = {"schema_version": 1, "title": "Project brief", "description": "Describe this project",
+                      "instructions": "Summarize local project metadata.", "triggers": ["project brief"], "inputs": {},
+                      "steps": [{"action": "project.summary", "arguments": {}}],
+                      "tests": [{"inputs": {}, "expect": [{"step": 0, "field": "project", "equals": "skill-fixture"}]}]}
+        state = await self.call("POST", url + "/draft", {"expected_generation": 0, "definition": definition},
+                                status=201, role="ADMIN")
+        for op in ("validate", "test", "enable"):
+            state = await self.call("POST", url + "/" + op, {"version": 1, "expected_generation": state["generation"]}, role="ADMIN")
+        interpreted = await self.call("POST", self.base + "/interpret", {"instruction": "Daily run project skill brief v1"})
+        self.assertEqual(interpreted["template"], "run-skill")
+        value = {k: interpreted[k] for k in ("title", "trigger", "steps")}
+        schedule = await self.define(value)
+        self.assertEqual(schedule["spec"]["grants"][0]["skill"]["generation"], state["generation"])
+        result = (await self.terminal(await self.manual(schedule)))["steps"][0]["result"]
+        self.assertEqual(result["actions"], ["project.summary"])
+        self.assertEqual(result["slug"], "brief")
+        self.assertNotIn("recent_tasks", json.dumps(result))
+        self.assertIn(result["receipt_id"], [r["receipt_id"] for r in (await self.call("GET", "/api/projects/one/skills/receipts"))["items"]])
+        for op in ("disable", "enable"):
+            state = await self.call("POST", url + "/" + op, {"version": 1, "expected_generation": state["generation"]}, role="ADMIN")
+        denied = await self.terminal(await self.manual(schedule, "after-skill-reenabled"))
+        self.assertEqual(denied["error"]["code"], "scope_changed")
+        self.assertEqual(len((await self.call("GET", "/api/projects/one/skills/receipts"))["items"]), 1)
 
 
 class AutomationBackupTests(unittest.TestCase):

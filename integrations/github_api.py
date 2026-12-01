@@ -11,7 +11,7 @@ from .adapter_support import (
     clean_text, config_fields, http_request, json_response, list_schema, object_schema, request_json,
     require_config, text_schema,
 )
-from .sdk import Capability, IntegrationError, validate_value
+from .sdk import Capability, IntegrationError, WriteNotSent, validate_value
 
 
 _API_HOST = "api.github.com"
@@ -21,11 +21,14 @@ _ROUTES = {
     "contents.read": ("GET", "/contents/{path}"),
     "issues.list": ("GET", "/issues?state=open&per_page=10"),
     "branches.list": ("GET", "/branches?per_page=10"),
+    "branch.inspect": ("GET", "/branches/{name}"),
+    "issue.inspect": ("GET", "/issues/{number}"),
     "pulls.list": ("GET", "/pulls?state=open&per_page=10"),
     "pulls.files": ("GET", "/pulls/{number}/files?per_page=10"),
     "branch.create": ("POST", "/git/refs"),
     "issue.comment": ("POST", "/issues/{number}/comments"),
     "pull.create": ("POST", "/pulls"),
+    "pull.create_pinned": ("POST", "/pulls"),
     "pull.review": ("POST", "/pulls/{number}/reviews"),
 }
 _REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}")
@@ -48,6 +51,7 @@ _PATCH = object_schema({"path": text_schema(240), "status": text_schema(32),
 _BRANCH_ITEM = object_schema({"name": text_schema(256, minimum=1), "sha": text_schema(40, minimum=40)},
                              ("name", "sha"))
 _RECEIPT = object_schema({"id": {"type": "integer", "minimum": 1}, "url": text_schema(320)}, ("id", "url"))
+_COMMIT = text_schema(40, minimum=40)
 
 
 def _safe_ref(value):
@@ -111,6 +115,9 @@ class GitHubProvider:
         add("contents.read", "Read a GitHub source file", object_schema({"path": text_schema(240, minimum=1)}, ("path",)),
             _FILE, f"Read a bounded UTF-8 file from branch {self.base_branch}.")
         add("issues.list", "List GitHub issues", object_schema(), _ITEMS, "Read up to ten open issues in the configured repository.")
+        add("issue.inspect", "Inspect a GitHub issue", _PULL_ID, _ITEM, "Read one issue by exact number.")
+        add("branch.inspect", "Inspect a GitHub branch", object_schema({"name": text_schema(256, minimum=1)}, ("name",)),
+            _BRANCH_ITEM, "Read the head commit of one exact branch.")
         add("branches.list", "List GitHub branches", object_schema(), object_schema(
             {"items": list_schema(_BRANCH_ITEM, 10)}, ("items",),
         ), "Read up to ten branch names and head commits.")
@@ -126,10 +133,14 @@ class GitHubProvider:
             add("issue.comment", "Comment on a GitHub issue", object_schema(
                 {"number": _ID, "body": text_schema(3000, minimum=1)}, ("number", "body"),
             ), _RECEIPT, "Publish one approved comment on the specified issue.", "external_communication")
-            add("pull.create", "Open a GitHub draft pull request", object_schema(
-                {"branch": text_schema(48, minimum=1), "title": text_schema(240, minimum=1),
-                 "body": text_schema(3000)}, ("branch", "title", "body"),
-            ), _RECEIPT, f"Open a draft from an approved relay/ branch into {self.base_branch}.",
+            draft_fields = {"branch": text_schema(48, minimum=1), "title": text_schema(240, minimum=1), "body": text_schema(3000)}
+            add("pull.create", "Open a GitHub draft pull request", object_schema(draft_fields, tuple(draft_fields)),
+                _RECEIPT, f"Open a draft from an approved relay/ branch into {self.base_branch}.",
+                "external_communication")
+            pinned_fields = {**draft_fields, "head_sha": _COMMIT, "base_sha": _COMMIT}
+            proof = {**_RECEIPT["properties"], "head_sha": _COMMIT, "base_sha": _COMMIT}
+            add("pull.create_pinned", "Open a revision-checked GitHub draft", object_schema(pinned_fields, tuple(pinned_fields)),
+                object_schema(proof, tuple(proof)), f"Verify both branch tips before opening a draft into {self.base_branch}.",
                 "external_communication")
             add("pull.review", "Send a review comment", object_schema(
                 {"number": _ID, "sha": text_schema(40, minimum=40), "body": text_schema(3000, minimum=1)},
@@ -149,13 +160,20 @@ class GitHubProvider:
         method, route = _ROUTES[name]
         if name == "contents.read":
             route = route.format(path=_path(args["path"])) + "?" + urlencode({"ref": self.base_branch})
+        if name == "branch.inspect":
+            if not _safe_ref(args["name"]):
+                raise IntegrationError("invalid_arguments", "An exact valid repository branch is required")
+            route = route.format(name=quote(args["name"], safe=""))
         if "number" in args:
             route = route.format(number=args["number"])
         if name == "branch.create":
             return method, route, {"ref": "refs/heads/" + self._branch(args["name"]), "sha": _sha(args["sha"])}
         if name == "issue.comment":
             return method, route, {"body": args["body"]}
-        if name == "pull.create":
+        if name in {"pull.create", "pull.create_pinned"}:
+            if name == "pull.create_pinned":
+                _sha(args["head_sha"])
+                _sha(args["base_sha"])
             return method, route, {"title": args["title"], "body": args["body"], "head": self._branch(args["branch"]),
                                    "base": self.base_branch, "draft": True, "maintainer_can_modify": False}
         if name == "pull.review":
@@ -163,14 +181,26 @@ class GitHubProvider:
         return method, route, None
 
     def approval_targets(self, name, args):
-        method, route, _ = self._request(name, args)
+        method, route, body = self._request(name, args)
+        if name == "pull.create_pinned":
+            return (*self.approval_targets("branch.inspect", {"name": body["head"]}),
+                    *self.approval_targets("branch.inspect", {"name": body["base"]}), f"{method} {self._endpoint}{route}")
         return (f"{method} {self._endpoint}{route}",)
 
     async def invoke(self, name, args, *, credential=None, transport=None):
         method, route, body = self._request(name, args)
         capability = self.capabilities[name]
         if method == "POST" and not credential:
-            raise IntegrationError("credential_required", "GitHub mutations require a scoped repository credential")
+            raise WriteNotSent("credential_required", "GitHub mutations require a scoped repository credential")
+        if name == "pull.create_pinned":
+            # GitHub accepts branch names on PR creation. Recheck its returned commits as well.
+            for side in ("head", "base"):
+                try:
+                    branch = await self.invoke("branch.inspect", {"name": body[side]}, credential=credential, transport=transport)
+                except IntegrationError as error:
+                    raise WriteNotSent(error.code, "Could not verify the approved branch revision") from None
+                if branch["sha"] != args[side + "_sha"]:
+                    raise WriteNotSent("conflict", "Branch revision changed since review")
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": _API_VERSION}
         if credential:
             headers["Authorization"] = f"Bearer {credential}"
@@ -197,6 +227,16 @@ class GitHubProvider:
             ]}
         if not isinstance(data, dict):
             raise IntegrationError("invalid_response", "GitHub returned an invalid record")
+        if name == "branch.inspect":
+            if data.get("name") != args["name"]:
+                raise IntegrationError("invalid_response", "GitHub returned a different branch")
+            return self._branch_record(data)
+        if name == "issue.inspect":
+            source = data.get("repository_url", self._endpoint)
+            if ("pull_request" in data or _number(data, "number") != args["number"]
+                    or not isinstance(source, str) or source.casefold() != self._endpoint.casefold()):
+                raise IntegrationError("invalid_response", "GitHub returned a different issue")
+            return self._item(data, True)
         if name == "repo.info":
             full_name, private, default_branch = data.get("full_name"), data.get("private"), data.get("default_branch")
             if (not isinstance(full_name, str) or full_name.lower() != self.repository.lower() or type(private) is not bool
@@ -215,6 +255,17 @@ class GitHubProvider:
         if name == "pull.create":
             number = _number(data, "number")
             return {"id": number, "url": f"{self._web}/pull/{number}"}
+        if name == "pull.create_pinned":
+            refs = {"head": self._branch(args["branch"]), "base": self.base_branch}
+            for side, expected in refs.items():
+                ref = data.get(side)
+                repo = ref.get("repo") if isinstance(ref, dict) else None
+                full_name = repo.get("full_name") if isinstance(repo, dict) else None
+                if (not isinstance(full_name, str) or full_name.casefold() != self.repository.casefold()
+                        or ref.get("ref") != expected or ref.get("sha") != args[side + "_sha"] or data.get("draft") is not True):
+                    raise IntegrationError("unconfirmed_write", "GitHub did not confirm the reviewed draft and branch revisions")
+            number = _number(data, "number")
+            return {"id": number, "url": f"{self._web}/pull/{number}", "head_sha": args["head_sha"], "base_sha": args["base_sha"]}
         identifier = _number(data, "id")
         if name == "issue.comment":
             url = f"{self._web}/issues/{args['number']}#issuecomment-{identifier}"

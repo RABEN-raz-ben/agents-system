@@ -16,11 +16,16 @@ from security.ingress import administrator, writer
 
 router = APIRouter(prefix="/api/projects/{project}/memory", dependencies=[Depends(writer)])
 Category = Literal["requirement", "decision", "constraint", "issue", "completed_work", "preference",
-                   "workflow", "solution", "lesson", "document", "repository"]
+                   "workflow", "solution", "lesson", "pattern", "document", "repository"]
 Status = Literal["active", "stale"]
 Trust = Literal["user_recorded", "user_approved", "observed", "model_assumption", "untrusted"]
 MemoryID = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 _UPLOAD_BYTES = 192 * 1024
+
+
+class Anchor(Input):
+    id: MemoryID
+    revision: Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]
 
 
 class Text(Input):
@@ -29,6 +34,7 @@ class Text(Input):
     key: Annotated[str, Field(max_length=96)] = ""
     model_context: StrictBool = False
     approve: StrictBool = False
+    anchor: Anchor | None = None
 
 
 class Create(Text):
@@ -85,7 +91,7 @@ async def overview(request: Request, project: Project, q: str = Query("", max_le
                 item = service.knowledge.get(project, hit["id"])
             except KeyError:
                 continue
-            if item["revision"] == hit["revision"]:
+            if item["revision"] == hit["revision"] and (status is None or item["status"] == status):
                 joined[hit["id"]] = dict(item, score=hit["score"], excerpt=hit["excerpt"], label=hit["label"])
     return {"items": list(joined.values())[offset:offset + limit], "total": len(joined), "method": result["method"],
             "capabilities": features}
@@ -116,6 +122,7 @@ def create(request: Request, project: Project, value: Create):
     return memory(request).knowledge.create(
         project, category=value.category, trust=trust, title=value.title, content=value.content,
         evidence_key=value.key, model_context=value.model_context, actor=request.state.role,
+        anchor=value.anchor.model_dump() if value.anchor else None,
     )
 
 
@@ -165,6 +172,7 @@ def edit(request: Request, project: Project, key: MemoryID, value: Edit):
     return knowledge.update(
         project, key, expected_revision=value.expected_revision, title=value.title, content=value.content,
         evidence_key=value.key, status=value.status, model_context=value.model_context, actor=request.state.role,
+        anchor=value.anchor.model_dump() if value.anchor else None,
     )
 
 

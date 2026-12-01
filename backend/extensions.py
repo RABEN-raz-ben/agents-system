@@ -13,6 +13,7 @@ def extension_catalog(tools, *, engineering=False, strategies=None, providers=()
         strategies = ("engineering", "repository") if engineering else ()
     catalog = {
         "version": 1,
+        "skills": {"schema_version": 1, "scope": ["project", "global"], "endpoint": "/api/projects/{project}/skills"},
         "automations": {"version": 1, "scope": "reviewed_project_workflows", "actions": list(ACTIONS)},
         "integration_sdk": {"version": SDK_VERSION, "scope": "approved_project_actions", "providers": list(providers)},
         "agent_profiles": {"version": PROFILE_VERSION, "source": "host_manifest"},

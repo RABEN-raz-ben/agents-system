@@ -6,6 +6,7 @@ import { conversationsPage } from "./conversations.js";
 import { integrationsPage } from "./integrations.js";
 import { researchPage } from "./research.js";
 import { automationsPage } from "./automations.js";
+import { skillsPage } from "./skills.js";
 import { workspacePage } from "./workspace.js";
 
 let language = localStorage.getItem("relay-language") || "he";
@@ -31,6 +32,7 @@ const pages = () => ({
     conversations: t("Conversations", "שיחות"),
   }),
   agents: t("Agents", "סוכנים"),
+  ...(session.features?.skills && { skills:t("Skills","מיומנויות") }),
   knowledge: t("Knowledge", "מאגר הידע"),
   recipes: t("Automations", "אוטומציות"),
   ...(session.features?.automations && {
@@ -47,6 +49,7 @@ const navSymbols = {
   tasks: "▦",
   conversations: "▱",
   agents: "◇",
+  skills: "⌘",
   knowledge: "▤",
   recipes: "↻",
   automations: "◷",
@@ -330,6 +333,7 @@ function render() {
         ),
       ),
     );
+  if (page === "skills") disposePage = skillsPage(view,state);
   if (page === "knowledge") disposePage = knowledgePage(view, state);
   if (page === "recipes") safe(() => recipesPage(view, state))();
   if (page === "automations") disposePage = automationsPage(view, {

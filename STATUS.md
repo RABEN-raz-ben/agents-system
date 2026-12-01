@@ -1,5 +1,9 @@
 # Status
 
+## Phase 12 · Skills, integrations and project intelligence · 2026-12-01
+
+Relay gained reviewed skills with bilingual discovery, reusable execution receipts, scoped recurring workflows, durable external-action retry protection and source-bound project memory. Independent Cloud tests used real SQLite and browser interaction with synthetic credentials and fixture provider responses. Live account and real-model gates remain open. [Phase checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Using skills](docs/PROJECT_SKILLS.md)
+
 ## Phase 11 · Managed full-stack applications · 2026-12-01
 
 The private broker can run approved data applications on unprivileged Linux, preserve their SQLite records across restart and schema updates, and export an offline release. A Hebrew equipment workflow exercised the working service and browser with scripted design replies. The separate CRM request reached the configured local model route in Cloud and received no model reply. Autonomous CRM creation and its follow-up remain BLOCKED. [Checkpoint and receipts](docs/NEXT_ITERATION_STATUS.md) · [Managed application guide](docs/MANAGED_APPLICATIONS.md)

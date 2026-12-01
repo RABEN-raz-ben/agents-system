@@ -83,6 +83,14 @@ async (page) => {
   ensure(await field("Memory text", detail).evaluate((input) => input.readOnly),
     "The browser permitted edits to the original uploaded text");
   await button("Cancel edit", detail).click();
+  await button("Record a memory from this source", detail).click();
+  await choice("Category", detail).selectOption("pattern");
+  await field("Memory title", detail).fill("Marker lookup pattern");
+  await field("Memory text", detail).fill("Read a numbered marker to locate an inventory shelf.");
+  await button("Add memory", detail).click();
+  await detail.getByRole("heading", { name: "Marker lookup pattern" }).waitFor();
+  await detail.getByText("Reviewed project memory", { exact: true }).waitFor();
+  await detail.getByText("Source revision", { exact: true }).waitFor();
 
   const archive = page.waitForEvent("download");
   await button("Export memory JSON").click();

@@ -21,6 +21,15 @@ class IntegrationError(RuntimeError):
         self.code = code
 
 
+class WriteNotSent(IntegrationError):
+    """A reviewed adapter confirmed it failed before issuing its mutation."""
+
+
+def mutating_action(kind, name, effect):
+    # Web searches can disclose a query and require review, but only retrieve data.
+    return effect != "read" and not (kind == "web" and name in {"search", "research.run"})
+
+
 def canonical(value, *, max_bytes=192_000):
     try:
         encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)

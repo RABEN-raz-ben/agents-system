@@ -40,6 +40,7 @@ class Action(Input):
     integration: ID
     capability: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.-]{0,79}$")]
     arguments: dict = Field(default_factory=dict, max_length=64)
+    idempotency_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,96}$")] | None = None
 
 
 class Research(Input):
@@ -92,7 +93,8 @@ def remove(request: Request, project: Project, key: ID, value: Delete, role: str
 
 @router.post("/actions", status_code=202)
 def action(request: Request, project: Project, value: Action):
-    return service(request).request(project, value.integration, value.capability, value.arguments, request.state.role)
+    return service(request).request(project, value.integration, value.capability, value.arguments, request.state.role,
+                                    idempotency_key=value.idempotency_key)
 
 
 @router.post("/research", status_code=202)

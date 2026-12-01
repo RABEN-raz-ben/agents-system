@@ -6,7 +6,7 @@ Select a saved project, then open **Knowledge → Project memory**. The original
 
 ## Record and review what Relay knows
 
-Record requirements, architectural decisions, constraints, known issues, completed work, workflows, solutions and lessons. Use a short, stable topic key such as `database` to identify entries about the same decision. Relay flags active records with the same category and topic key when their text differs. Open each record to review the source and revision history. Update a user-authored record, or mark an outdated entry **Stale**. Approval is required again to revise a standing preference.
+Record requirements, architectural decisions, reusable code patterns, constraints, known issues, completed work, workflows, solutions and lessons. Use a short, stable topic key such as `database` to identify entries about the same decision. Relay flags active records with the same category and topic key when their text differs. Open each record to review the source and revision history. Update a user-authored record, or mark an outdated entry **Stale**. Approval is required again to revise a standing preference.
 
 | Trust shown in Relay | Origin |
 |---|---|
@@ -19,6 +19,10 @@ Record requirements, architectural decisions, constraints, known issues, complet
 Use **Allow use in model context** to make a record eligible for retrieval during conversation and engineering runs. The checkbox starts clear for new manual records and imports. Retrieval excludes stale and conflicting records from model context. A retrieved preference guides text generation within the existing conversation policy. Tool permissions and approvals remain controlled by the application.
 
 Relay records reusable workflows and successful solutions from verified engineering deliveries. Exhausted verification attempts can produce a lesson with the originating run ID. Review these observed records and enable model context individually when you want Relay to reuse them.
+
+For a repository run, a solution records the base, candidate and frozen-test count from a passing broker verification. It describes the candidate awaiting review. A terminal failure with a saved unsuccessful check records the tested source and counts. Raw diffs, diagnostics and model explanations stay in the originating run. Simulated repository decisions are excluded from automatic promotion.
+
+To preserve a reusable pattern or architectural decision, open the indexed file, uploaded document or original memory that supports it. Choose **Record a memory from this source**, describe the pattern, and include its preconditions or limitations. The new record retains the source ID, revision, origin and digest. Attribution remains **Recorded by user**. Enabling its use in model context requires the original source to allow that use. A changed, missing, stale or conflicting source makes the reference stale and removes it from future context. A dirty repository index temporarily suspends its references. To adopt a changed source, edit the reference, review the source shown above the form and save an active revision. The earlier source binding remains in revision history. References can point directly to original records in the same project.
 
 Search in Hebrew or English and filter by category, trust level and status. **Rerank search results** adds phrase and coverage signals to the retrieval score. Open a result to see its exact provenance and previous revisions. For a completed conversation run, **Project memory sources** shows which records were retrieved, their scores, and which references appeared in the answer. Review the source against the answer for consequential decisions.
 
@@ -36,7 +40,9 @@ Use **Import and index** to select a UTF-8 text, Markdown, CSV, PDF, DOCX or sup
 
 ## Enable semantic search
 
-With no embedding settings, Relay uses local lexical search. An administrator can opt into semantic embeddings with an already installed multilingual Ollama model. Use a private host-local Ollama endpoint and retain its local-only settings. Add these settings to the Relay service and restart it.
+With no embedding settings, Relay combines ordinary lexical search with an offline Hebrew–English engineering glossary. It matches technical terms, multiword phrases and common grammatical prefixes across languages. Exact matches and corpus rarity still influence the ranking. The glossary supplies lookup vocabulary and does not translate documents. Coverage depends on the domain and phrasing. The independent Phase 12 public cohort found 14 of 16 cross-language targets in the top three, including all eight English queries and six of eight Hebrew queries. All 16 same-language controls ranked first. No model was involved. The previous four cross-language queries improved from zero to three top-three hits.
+
+An administrator can opt into semantic embeddings with an already installed multilingual Ollama model. Use a private host-local Ollama endpoint and retain its local-only settings. Add these settings to the Relay service and restart it.
 
 ```dotenv
 MEMORY_EMBED_URL=http://127.0.0.1:11434/api/embed
@@ -61,5 +67,7 @@ curl --fail-with-body -H "Authorization: Bearer ${OPERATOR_TOKEN}" --get \
 ```
 
 Fetch `/{id}` to inspect provenance and revisions. Include the current `expected_revision` when updating or deleting. `GET /export` uses `next_offset` to page through a project and accepts `include_revisions=true`. `POST /ingest` accepts `filename`, `content_base64` and `model_context`. `POST /repository/refresh` accepts `model_context` and returns the scanned revision and change counts.
+
+For decisions, patterns, solutions, lessons and workflows, supply `"anchor":{"id":"<original-memory-id>","revision":1}` on creation to bind an exact source. To renew an existing reference, use `PUT /{id}` with its own `expected_revision`, the same anchor ID and the reviewed source's new revision. A stale pin returns HTTP 409 and an off-project source returns HTTP 404.
 
 The Chrome acceptance runner saves a Hebrew dashboard screenshot when given `--memory-screenshot output/playwright/phase4-memory.png`. It exercises the real local API and SQLite. The conversation in that test uses Mock generation. [Verification commands](../TESTING.md)

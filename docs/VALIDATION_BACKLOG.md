@@ -4,6 +4,19 @@ Start each phase with the gate for the capability being changed. Update the stat
 
 ## Capability gates
 
+### Phase 12 skills, integrations and project intelligence
+
+| Capability | Status | Evidence or outstanding measurement |
+|---|---|---|
+| Reviewed skills, scoped execution, proven workflow reuse and lifecycle controls | VERIFIED | Exercise actual HTTP/SQLite and Chromium. Require rejected unknown operations, stale/double activation, restricted roles and foreign receipts. Restore a prior version, keep old tests and execute derived work only following a new review. |
+| Local cross-language retrieval and evidence history | VERIFIED | Score the frozen independent 16-query cohort, all original-language controls and unrelated queries. Recheck dirty source, edited evidence, opt-out and project boundaries. Record rank by direction, recall and latency. Two Hebrew-to-English cases miss the top three. |
+| GitHub, MCP, web, API and monitoring protocols | VERIFIED | Use disposable transport fixtures. Require scoped destinations, redacted secrets, immutable review parameters and persistent handling of duplicate or ambiguous writes. The isolated browser profile has a separate OCI execution gate. |
+| Recurring project changes, new issues, test-failure proposals and ongoing research | VERIFIED | Confirm exact project/integration bindings and budgets, held approvals on writes, restart behavior and redelivery suppression. Browser controls and private HTTP run against disposable state. Provider replies use fixtures. |
+| Live GitHub/MCP/search/service behavior and real-model quality | BLOCKED | Requires operator authorization and a named nonproduction endpoint, scoped credentials where needed and a zero-spend allowance. The loopback model endpoint must have an approved installed model. Never use an operator account or substitute a model automatically. |
+| Language coverage and production scale | IMPLEMENTED_NOT_VERIFIED | Measure a fresh independently held-out corpus and representative project history under concurrent work. Target latency, large histories and extended language coverage remain unqualified. |
+
+[Phase checkpoint and receipts](NEXT_ITERATION_STATUS.md) · [Skill contract](PROJECT_SKILLS.md)
+
 ### Phase 11 managed applications
 
 | Capability | Status | Evidence or next measurement |
@@ -53,7 +66,7 @@ See the [phase checkpoint](NEXT_ITERATION_STATUS.md) and [profile limits](MANAGE
 | Cited research using a real model and approved public sources | BLOCKED | Requires a qualified local model and authorized public requests. Run scenario C with `--require-model`. Check citations for both source IDs, excerpt digests, exactly two independent hosts and persistence only in the requesting project. Search/GitHub are separate opt-ins. |
 | Reviewed HTTP and MCP with a live account | BLOCKED | Requires a reviewed nonproduction service, scoped test credentials and approval of the exact action. Run one approved read, one scope denial and one replay denial. Confirm the authorized result externally and compare the redacted receipt. Any write needs separate operator authorization. [MCP runbook](MCP.md) |
 | External inference handoff and actual billing | BLOCKED | The offline transport tests use synthetic usage. A live acceptance requires a separately approved nonproduction account, request, transfer scope and spend cap. Check the handoff's one-use approval and reconcile recorded usage and cost with the provider's record before closing this gate. [Model and provider tests](../tests/test_external.py) |
-| Cross-language retrieval on the existing four queries | FAILED | Phase 8's lexical and reranked runs each scored 0/4 cross-language recall@3 and 12/12 same-language top-1. Earlier Phase 4 Qwen 7B and 14B embedding runs reported the same scores. Compare a dedicated installed embedder with lexical on the same fixture, requiring actual hybrid retrieval, a gain in cross-language recall and zero losses on those 12 matches. Predeclare an independent representative cohort before changing defaults. [Recorded benchmark](../STATUS.md) |
+| Historical embedding/lexical comparison on the existing four queries | FAILED | Phase 8's lexical and reranked runs each scored 0/4 cross-language recall@3 and 12/12 same-language top-1. Earlier Phase 4 Qwen 7B and 14B embedding runs reported the same scores. Compare a dedicated installed embedder with lexical on the same fixture, requiring actual hybrid retrieval, a gain in cross-language recall and zero losses on those 12 matches. Predeclare an independent representative cohort before changing defaults. [Recorded benchmark](../STATUS.md) |
 | Reviewed lab improvement and stage/rollback | BLOCKED | Requires the immutable execution image and a pinned Git baseline. For the existing recipe, require a higher held-out count, zero case regressions, a reviewed patch, successful disposable stage/rollback and unchanged source. Before adoption, also rehearse reindex of pre-existing Hebrew notes on a copy and verify rollback. [Lab procedure](LAB.md) |
 | Target throughput, GPU, storage, private access and recovery | BLOCKED | Requires an authorized target and an agreed workload. Record CPU/GPU placement, failures, p95, throughput, peak resource use and owner-set thresholds. Verify allowed and denied device access, reboot and independent-media restore with historical digests. Record observed recovery time and backup age. [Commissioning runbook](SERVER_ACCEPTANCE.md) |
 

@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 
 from automation.lab_intents import PROFILES
+from automation import project_reports
 from automation.state import AutomationError
 from execution.protocol import ExecutionError
 from integrations.sdk import IntegrationError, canonical
@@ -18,6 +19,11 @@ _POLICIES = (
     ("host.health", "Read Relay host health", True),
     ("models.catalog", "Read configured local model catalog", True),
     ("project.source_status", "Read the project's managed source manifest", True),
+    ("project.changes", "Review changes in the managed project files", True),
+    ("project.test_failures", "Inspect project test failures and suggest fixes", True),
+    ("github.new_issues", "Check for new issues in one approved GitHub repository", False),
+    ("research.topic", "Research one approved topic at an exact public source", False),
+    ("skill.run", "Run one enabled, reviewed skill version", False),
     ("integration.read", "Invoke one exact approved integration read", False),
     ("integration.review", "Request one-use administrator approval", False),
     ("conversation.resume", "Resume one exact saved conversation run", False),
@@ -32,11 +38,22 @@ _TEMPLATES = (
     ("host-check", "Host health and project activity", ("host.health", "project.summary")),
     ("model-catalog", "Local model catalog", ("models.catalog",)),
     ("source-review", "Managed source status", ("project.source_status",)),
+    ("project-changes", "Review project changes", ("project.changes",)),
+    ("test-failures", "Inspect test failures and propose fixes", ("project.test_failures",)),
 )
 TEMPLATES = [{"id": name, "title": title, "steps": [
     {"id": "step_" + str(index), "action": action, "arguments": {}}
     for index, action in enumerate(steps, 1)
 ]} for name, title, steps in _TEMPLATES]
+TEMPLATES.extend([
+    {"id": "new-issues", "title": "Check new GitHub issues", "steps": [
+        {"id": "issues", "action": "github.new_issues", "arguments": {"integration": "", "confirm_no_cost": False}}]},
+    {"id": "weekly-research", "title": "Research an approved topic", "steps": [
+        {"id": "research", "action": "research.topic",
+         "arguments": {"integration": "", "topic": "", "url": "", "confirm_no_cost": False}}]},
+    {"id": "run-skill", "title": "Run a reviewed skill version", "steps": [
+        {"id": "skill", "action": "skill.run", "arguments": {"scope": "project", "slug": "", "version": 0, "inputs": {}}}]},
+])
 TEMPLATES.extend({"id": "lab-" + profile, "title": "Lab · " + profile.replace("-", " "), "steps": [
     {"id": "lab", "action": "lab.enqueue", "arguments": {"profile": profile}},
 ]} for profile in sorted(PROFILES))
@@ -55,7 +72,7 @@ def _fields(value, fields):
 
 
 class AutomationActions:
-    def __init__(self, store, integrations, conversations, gateway, broker, capacity, lab_outbox=None):
+    def __init__(self, store, integrations, conversations, gateway, broker, capacity, lab_outbox=None, *, skills=None):
         self.database = store
         self.integrations = integrations
         self.conversations = conversations
@@ -63,6 +80,7 @@ class AutomationActions:
         self.broker = broker
         self.capacity = capacity
         self.lab_outbox = lab_outbox
+        self.skills = skills
 
     def review(self, project, name, arguments, visited):
         if name not in ACTIONS:
@@ -81,6 +99,30 @@ class AutomationActions:
                 project, arguments["integration"], arguments["capability"], arguments["arguments"],
                 unattended=name == "integration.read",
             )
+        elif name in {"github.new_issues", "research.topic"}:
+            fields = ("integration", "confirm_no_cost")
+            _fields(arguments, (*fields, "topic", "url") if name == "research.topic" else fields)
+            if arguments["confirm_no_cost"] is not True:
+                raise AutomationError("approval_required", "Confirm this exact integration read is nonbillable")
+            integration = arguments["integration"]
+            if not isinstance(integration, str) or not integration:
+                raise AutomationError("invalid_arguments", "Choose one enabled project integration")
+            if name == "github.new_issues":
+                scope["repository"], scope["target"] = self.integrations.automation_issue_scope(project, integration)
+            else:
+                topic = arguments["topic"]
+                if (not isinstance(topic, str) or not 3 <= len(topic.strip()) <= 240 or "\0" in topic
+                        or not isinstance(arguments["url"], str)):
+                    raise AutomationError("invalid_arguments", "Choose a bounded topic and exact approved source URL")
+                scope["target"] = self.integrations.automation_fetch_scope(project, integration, arguments["url"])
+        elif name == "skill.run":
+            _fields(arguments, ("scope", "slug", "version", "inputs"))
+            if self.skills is None:
+                raise AutomationError("capability_denied", "The skill registry is unavailable")
+            if (arguments["scope"] not in ("global", "project") or not isinstance(arguments["slug"], str)
+                    or type(arguments["version"]) is not int or arguments["version"] < 1 or type(arguments["inputs"]) is not dict):
+                raise AutomationError("invalid_arguments", "Choose an enabled exact skill version and its declared inputs")
+            scope["skill"] = self.skills.review_execution(project, **arguments)
         elif name == "conversation.resume":
             _fields(arguments, ("conversation", "run_id"))
             if any(not _identifier(value) for value in arguments.values()):
@@ -111,15 +153,18 @@ class AutomationActions:
                 raise AutomationError("lab_unavailable", "The reviewed lab outbox is unavailable") from None
         else:
             _fields(arguments, ())
-            if name == "project.source_status" and self.broker is None:
+            if name in {"project.source_status", "project.changes"} and self.broker is None:
                 raise AutomationError("broker_unavailable", "The local execution broker is disabled")
+            if name == "project.changes":
+                scope["workspace"] = plan_digest(str(self.broker.socket))
         return scope
 
     async def execute(self, schedule, run, step, checkpoints):
         try:
             return await self._execute(schedule, run, step, checkpoints)
         except IntegrationError as error:
-            uncertain = step["action"] == "integration.read" and error.code in {"timeout", "provider_unavailable"}
+            uncertain = (step["action"] in {"integration.read", "github.new_issues", "research.topic"}
+                         and error.code in {"timeout", "provider_unavailable"})
             raise AutomationError(error.code, "The pinned integration action could not complete",
                                   uncertain=uncertain) from None
         except ExecutionError as error:
@@ -157,13 +202,37 @@ class AutomationActions:
             files = source["files"]
             return {"source": "managed-workspace", "files": len(files), "bytes": sum(row["size"] for row in files),
                     "fingerprint": plan_digest(sorted((row["path"], row["sha256"]) for row in files))}
+        if name in {"project.changes", "github.new_issues"}:
+            previous = project_reports.previous_observation(self.database, project, schedule["id"], step["id"], run["id"])
+            if name == "project.changes":
+                if self.broker is None or grant.get("workspace") != plan_digest(str(self.broker.socket)):
+                    raise AutomationError("scope_changed", "The reviewed project workspace binding changed")
+                manifest = await self.broker.call(project, "files.list")
+                return project_reports.project_changes(manifest["files"], previous)
+            observed = await self.integrations.automation_read(project, arguments["integration"], "issues.list", {}, grant["target"])
+            return project_reports.new_issues(observed["items"], previous, grant["repository"])
+        if name == "project.test_failures":
+            return project_reports.test_failures(self.database, project)
+        if name == "research.topic":
+            observed = await self.integrations.automation_fetch(project, arguments["integration"], arguments["url"], grant["target"])
+            return project_reports.topic_report(observed, arguments["topic"])
+        if name == "skill.run":
+            if self.skills is None or not grant.get("skill"):
+                raise AutomationError("scope_changed", "The approved skill or its capabilities changed")
+            try:
+                receipt = self.skills.execute(project, **arguments, expected=grant["skill"], actor="automation")
+            except (PermissionError, KeyError, ValueError):
+                raise AutomationError("scope_changed", "The approved skill or its capabilities changed") from None
+            return {key: receipt[key] for key in ("receipt_id", "slug", "scope", "version", "generation", "digest", "status")} | {
+                "actions": [step["action"] for step in receipt["steps"]]}
         if name in {"integration.read", "integration.review"}:
             target = grant["target"]
             if name == "integration.review":
                 reviewed = self.integrations.automation_request(
                     project, arguments["integration"], arguments["capability"], arguments["arguments"], target,
                 )
-                return {"status": "approval_required", "approval_id": reviewed["id"],
+                status = "approval_required" if reviewed["status"] == "pending" else reviewed["status"]
+                return {"status": status, "approval_id": reviewed["id"],
                         "expires_at": reviewed["expires_at"], "effect": reviewed["effect"]}
             result = await self.integrations.automation_read(
                 project, arguments["integration"], arguments["capability"], arguments["arguments"], target,

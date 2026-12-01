@@ -9,7 +9,7 @@ from security.integration_vault import redact, variants
 from . import browsing, research
 from .net import NetworkDenied, host_of
 from .providers import ProviderRegistry
-from .sdk import Capability, IntegrationError, SDK_VERSION, canonical, validate_value
+from .sdk import Capability, IntegrationError, SDK_VERSION, WriteNotSent, canonical, mutating_action, validate_value
 from .state import IntegrationState
 
 class IntegrationService:
@@ -105,9 +105,9 @@ class IntegrationService:
             raise IntegrationError("destination_denied", "Use approved public HTTPS destinations")
         return replace(capability, destinations=tuple(dict.fromkeys(urls)))
 
-    def request(self, project, integration, name, arguments, actor):
+    def request(self, project, integration, name, arguments, actor, *, idempotency_key=None):
         profile, _, _, capability = self._configured_action(project, integration, name, arguments)
-        return self.state.request(profile, capability, arguments, actor)
+        return self.state.request(profile, capability, arguments, actor, idempotency_key=idempotency_key)
 
     def _configured_action(self, project, integration, name, arguments):
         profile = self.state.get(project, integration)
@@ -143,22 +143,47 @@ class IntegrationService:
         self._scoped_credential(profile, arguments)
         return self._automation_scope(profile, reviewed, unattended=unattended)
 
-    def automation_request(self, project, integration, name, arguments, scope):
+    def _fetch_scope(self, profile, reviewed, url):
+        if (profile["kind"] != "web" or reviewed.name != "fetch" or reviewed.effect != "read"
+                or profile["credential_ref"] or "?" in url or reviewed.destinations != (f"GET {url}",)):
+            raise IntegrationError("capability_denied", "Scheduled research requires a credential-free exact public source")
+        return self._automation_scope(profile, reviewed, unattended=False)
+
+    def automation_fetch_scope(self, project, integration, url):
+        profile, _, _, reviewed = self._configured_action(project, integration, "fetch", {"url": url})
+        return self._fetch_scope(profile, reviewed, url)
+
+    def automation_issue_scope(self, project, integration):
+        profile, _, _, reviewed = self._configured_action(project, integration, "issues.list", {})
+        if profile["kind"] != "github":
+            raise IntegrationError("capability_denied", "Choose an approved GitHub repository")
+        self._scoped_credential(profile, {})
+        return profile["config"]["repository"], self._automation_scope(profile, reviewed, unattended=True)
+
+    async def automation_fetch(self, project, integration, url, scope):
+        return await self._scheduled_read(project, integration, "fetch", {"url": url}, scope, source_fetch=True)
+
+    def automation_request(self, project, integration, name, arguments, scope, *, idempotency_key=None):
         profile, _, _, reviewed = self._configured_action(project, integration, name, arguments)
         if self._automation_scope(profile, reviewed, unattended=False) != scope:
             raise IntegrationError("scope_changed", "The approved integration scope has changed")
-        return self.state.request(profile, reviewed, arguments, "automation")
+        return self.state.request(profile, reviewed, arguments, "automation", idempotency_key=idempotency_key)
 
     async def automation_read(self, project, integration, name, arguments, scope):
+        return await self._scheduled_read(project, integration, name, arguments, scope, source_fetch=False)
+
+    async def _scheduled_read(self, project, integration, name, arguments, scope, *, source_fetch):
         try:
             await asyncio.wait_for(self.slots.acquire(), timeout=2)
         except TimeoutError as error:
             raise IntegrationError("busy", "The integration worker pool is busy") from error
         try:
             profile, provider, capability, reviewed = self._configured_action(project, integration, name, arguments)
-            if self._automation_scope(profile, reviewed, unattended=True) != scope:
+            current = (self._fetch_scope(profile, reviewed, arguments["url"]) if source_fetch
+                       else self._automation_scope(profile, reviewed, unattended=True))
+            if current != scope:
                 raise IntegrationError("scope_changed", "The approved integration scope has changed")
-            secret = self._scoped_credential(profile, arguments)
+            secret = None if source_fetch else self._scoped_credential(profile, arguments)
             try:
                 async with asyncio.timeout(capability.timeout):
                     outcome = await provider.invoke(name, arguments, credential=secret, transport=self.transport)
@@ -181,6 +206,8 @@ class IntegrationService:
             item, profile, secret = self.state.claim(project, key, approve, actor)
             if profile is None:
                 return item
+            issued = False
+            mutation = mutating_action(profile["kind"], item["capability"], item["effect"])
             try:
                 provider = self.providers.build(profile["kind"], profile["config"])
                 capability = self._capabilities(profile["kind"], provider).get(item["capability"])
@@ -198,6 +225,7 @@ class IntegrationService:
                         result = await browsing.run(provider, item["arguments"], transport=self.transport,
                                                     broker=self.broker, project=project)
                     else:
+                        issued = mutation
                         result = await provider.invoke(capability.name, item["arguments"], credential=secret,
                                                        transport=self.transport)
                 validate_value(capability.output_schema, result)
@@ -211,7 +239,8 @@ class IntegrationService:
                     })
                 return self.state.finish(item, actor, result=result)
             except asyncio.CancelledError:
-                self.state.finish(item, actor, error={"code": "interrupted", "message": "Approved execution was interrupted"})
+                self.state.finish(item, actor, uncertain=issued,
+                                  error={"code": "interrupted", "message": "Approved execution was interrupted"})
                 raise
             except Exception as error:
                 if isinstance(error, TimeoutError):
@@ -220,6 +249,9 @@ class IntegrationService:
                     detail = redact({"code": error.code, "message": str(error)}, variants(secret))
                 else:
                     detail = {"code": "execution_failed", "message": "Approved integration action failed"}
-                return self.state.finish(item, actor, error=detail)
+                uncertain = issued and not isinstance(error, WriteNotSent)
+                if mutation:
+                    detail["dispatch"] = "unknown" if uncertain else "not_sent"
+                return self.state.finish(item, actor, error=detail, uncertain=uncertain)
         finally:
             self.slots.release()

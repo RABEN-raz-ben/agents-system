@@ -1143,3 +1143,5 @@ textarea {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.skill-controls { border: 0; margin: 0; padding: 0; min-width: 0; }

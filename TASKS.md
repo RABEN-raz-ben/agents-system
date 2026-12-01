@@ -1,5 +1,12 @@
 # Task ledger
 
+## Phase 12 · Reviewed project intelligence
+
+- [x] Exercise immutable skill versions, activation, scoped execution, rollback, discovery and reuse through the API and browser.
+- [x] Grade local Hebrew/English retrieval with frozen independent queries and verify source drift, revocation and project isolation.
+- [x] Verify recurring work on project checks and guarded integration reads. Test redelivery and uncertain external writes using disposable state and transport fixtures.
+- [ ] Qualify live provider identities and permissions in a separately authorized nonproduction environment. Measure broader bilingual quality on a new independent corpus. [Validation backlog](docs/VALIDATION_BACKLOG.md)
+
 ## Phase 11 · Managed applications
 
 - [x] Exercise a Hebrew browser workflow on a real private service with scripted designs. Verify SQLite CRUD, reader and editor permissions, migration and stable record IDs.

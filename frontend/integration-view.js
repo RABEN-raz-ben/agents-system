@@ -76,6 +76,7 @@ export function decisionLabel(status) {
     expired: t("Expired", "תוקף האישור פג"),
     failed: t("Failed", "נכשל"),
     interrupted: t("Interrupted", "נקטע"),
+    uncertain: t("Outcome unconfirmed", "התוצאה אינה ודאית"),
     invalidated: t("Invalidated", "בוטל בעקבות שינוי"),
   })[status] || status;
 }

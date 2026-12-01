@@ -84,6 +84,18 @@ async (page) => {
   ensure((await steps.first().innerText()).includes("local-process-sample"), "The local health step did not have a real receipt");
   await steps.nth(1).getByText("Execution receipt", { exact: true }).click();
   ensure((await steps.nth(1).innerText()).includes(project), "The allowed conditional step lacked the scoped project result");
+  await runDetail.getByText("Reuse this completed workflow",{exact:true}).click();
+  await field("New workflow title",runDetail).fill("Reviewed health follow-up");
+  await button("Prepare reusable workflow",runDetail).click();
+  await field("Workflow title",runDetail).waitFor();
+  ensure(!(await get()).items.some(value=>value.title==="Reviewed health follow-up"),"Draft unexpectedly created a schedule");
+  await button("Review exact workflow",runDetail).click();
+  const reused = runDetail.locator(".schedule-review");
+  await reused.waitFor();
+  ensure((await reused.innerText()).includes("Local service health") && (await reused.innerText()).includes("Project summary"),
+    "The completed run did not preserve the reviewed workflow steps");
+  await button("Activate reviewed workflow",reused).click();
+  await page.locator(".schedule-item").filter({hasText:"Reviewed health follow-up"}).waitFor();
   const notice = pane("Notifications").locator(".schedule-notification").filter({ hasText: "Morning health audit" });
   await button("Mark read", notice).click();
   await notice.locator("xpath=self::*[not(contains(@class,'unread'))]").waitFor();

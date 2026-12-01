@@ -12,13 +12,14 @@ from .knowledge import Knowledge, clip
 
 logger = logging.getLogger(__name__)
 _SHA = re.compile(r"[a-f0-9]{64}")
+_TESTS = ("run", "failures", "errors", "skipped", "expected_failures", "unexpected_successes")
 
 
 class MemoryService:
     def __init__(self, store, env, broker):
         self.knowledge = Knowledge(store)
-        self.hybrid = Hybrid.from_env(env, cache=self.knowledge)
-        self.lexical = Hybrid.from_env({})
+        self.hybrid = Hybrid.from_env(env, cache=self.knowledge, bilingual=True)
+        self.lexical = Hybrid(bilingual=True)
         self.broker = broker
         self._locks = tuple(asyncio.Lock() for _ in range(16))
 
@@ -129,6 +130,9 @@ class MemoryService:
 
     def record_outcome(self, record, *, result=None, error=None):
         """Learn from verified broker evidence, never from self-reported success."""
+        if record.get("strategy") == "repository":
+            self._repository_outcome(record, result, error)
+            return
         if record.get("strategy") != "engineering":
             return
         project, run_id = record["project"], record["id"]
@@ -154,3 +158,42 @@ class MemoryService:
                                   "The candidate exhausted bounded correction attempts after its sandbox checks failed. "
                                   "Inspect the original command and browser receipts before retrying. "
                                   "Record a smaller reproducible case and keep the same expected behavior.")
+
+    def _repository_outcome(self, record, result, error):
+        project, run_id = record["project"], record["id"]
+        if result is not None:
+            checked = result.get("verification") or {}
+            repo = result.get("repository") or {}
+            proof = repo.get("adoption") or {}
+            base, candidate = proof.get("base_revision"), proof.get("candidate_revision")
+            counts = checked.get("tests") or {}
+            if (result.get("simulated") is not False or checked.get("method") != "broker"
+                    or checked.get("status") != "passed" or not isinstance(base, str) or not _SHA.fullmatch(base)
+                    or not isinstance(candidate, str) or not _SHA.fullmatch(candidate) or base != repo.get("base")
+                    or base == candidate or not self._test_counts(counts) or counts["run"] == 0
+                    or any(counts[key] for key in _TESTS[1:])):
+                return
+            self.knowledge.lesson(
+                project, run_id, "solution", "Repository candidate passed the original tests",
+                f"From base {base}, candidate {candidate} passed all {counts['run']} frozen tests. "
+                "Review the recorded diff and its test scope before reusing the change.", candidate)
+        elif error and record.get("conversation"):
+            saved = self.knowledge.store.conversations.run(project, record["conversation"], run_id)
+            cursor = (saved["steps"].get("repository") or {}).get("checkpoint") or {}
+            observed = cursor.get("verification") or {}
+            counts = observed.get("tests") or {}
+            fingerprint = observed.get("source_sha256")
+            provenance = cursor.get("provenance") or []
+            if (saved["status"] != "failed" or not provenance or any(p.get("simulated") is not False for p in provenance)
+                    or observed.get("ok") is not False or not self._test_counts(counts)
+                    or not isinstance(fingerprint, str) or not _SHA.fullmatch(fingerprint)):
+                return
+            self.knowledge.lesson(
+                project, run_id, "lesson", "Repository run ended with an unsuccessful frozen check",
+                f"Latest source {fingerprint}. Tests run {counts['run']}, failures {counts['failures']}, "
+                f"errors {counts['errors']}. Inspect the originating run and rerun the unchanged checks before reuse.",
+                fingerprint)
+
+    @staticmethod
+    def _test_counts(counts):
+        return type(counts) is dict and all(type(counts.get(k)) is int and 0 <= counts[k] < 10**7 for k in _TESTS)

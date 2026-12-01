@@ -105,6 +105,7 @@ export const modeLabels = () => ({
   engineering: t("Software engineering", "הנדסת תוכנה"),
   repository: t("Repository engineering", "הנדסת מאגר קוד"),
   application: t("Managed application", "יישום מנוהל"),
+  skill: t("Reviewed skill", "מיומנות מאושרת"),
 });
 
 const stageLabels = () => ({
@@ -131,7 +132,7 @@ function nodeStates(run, events) {
       states.set(detail.node_id, kind.slice("node.".length));
   }
   for (const [id, step] of Object.entries(run.steps || {})) {
-    if (["repository", "application"].includes(id) && run.strategy === id) {
+    if (["repository", "application", "skill"].includes(id) && run.strategy === id) {
       states.set(id, run.status === "running" ? "started" : run.status);
       continue;
     }

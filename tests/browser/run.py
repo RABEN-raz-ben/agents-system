@@ -46,7 +46,7 @@ def main():
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
-    parser.add_argument("--flow", choices=("all", "automations", "workspace", "repository", "development", "application"), default="all",
+    parser.add_argument("--flow", choices=("all", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
                         help="Select the browser scenarios")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
@@ -285,8 +285,17 @@ def main():
                   "Hebrew equipment CRUD, search and filters, editor/reader roles, restart persistence, "
                   "and desktop/mobile reader screenshots.")
 
+        def verify_skills():
+            verify_flow("skills.js", "RELAY_SKILL_BROWSER_PASS", FIXTURE_ADMIN_KEY=key,
+                        FIXTURE_OPERATOR_KEY=operator, FIXTURE_VIEWER_KEY=viewer)
+            print("Browser E2E passed: reviewed skill versions, validation, testing, discovery, execution, "
+                  "project boundaries, disable and rollback (real SQLite, deterministic actions).")
+
         try:
             open_chrome()
+            if args.flow == "skills":
+                verify_skills()
+                return
             if args.flow == "application":
                 verify_application()
                 return
@@ -363,10 +372,15 @@ def main():
             )
             with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
                 exported = client.get("/api/projects/knowledge-audit/memory/export").raise_for_status().json()["items"]
-                expected = {"decision": ("stale", 2), "preference": ("active", 1), "document": ("active", 1)}
+                expected = {"decision": ("stale", 2), "preference": ("active", 1),
+                            "document": ("active", 1), "pattern": ("active", 1)}
                 actual = {item["category"]: (item["status"], item["revision"]) for item in exported}
-                if actual != expected:
+                if len(exported) != len(expected) or actual != expected:
                     raise RuntimeError("Project memory export did not preserve browser changes")
+                document = next(item for item in exported if item["category"] == "document")
+                source = next(item for item in exported if item["category"] == "pattern")["source"]
+                if (source["kind"], source["locator"], source["revision"]) != ("reference", document["id"], document["revision"]):
+                    raise RuntimeError("Exported code pattern lost its reviewed document revision")
             print("Chrome E2E passed: project memory, conflicts, revisions, approved preferences, Markdown ingestion, "
                   "trust filters, deletion, export, attributed run context, and Hebrew and English mobile layouts "
                   "(local SQLite and Mock model).")
@@ -380,6 +394,8 @@ def main():
             verify_development()
             open_chrome(fresh=True, factory_name="application")
             verify_application()
+            open_chrome(fresh=True)
+            verify_skills()
         finally:
             try:
                 close_chrome()

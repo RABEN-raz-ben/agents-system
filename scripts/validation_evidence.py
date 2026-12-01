@@ -26,6 +26,10 @@ COMMANDS = {
     "managed-application": ["-m", "unittest", "-v", "tests.test_app_schema", "tests.test_app_runtime",
                             "tests.test_app_server", "tests.test_app_package", "tests.test_application_approvals",
                             "tests.test_application_workflow", "tests.test_managed_acceptance"],
+    "project-skills": ["-m", "unittest", "-v", "tests.test_skill_acceptance", "tests.test_skills",
+                       "tests.test_capability_workflows", "tests.test_bilingual_memory", "tests.test_memory_patterns",
+                       "tests.test_automations_api", "tests.test_automation_state", "tests.test_automation_webhooks",
+                       "tests.test_integrations", "tests.test_integration_providers", "tests.test_mcp"],
     "browser": ["tests/browser/run.py"],
     "container": ["-m", "scripts.validate_container"],
     "oci": ["-m", "scripts.test_offline", "container"],
@@ -33,15 +37,17 @@ COMMANDS = {
                    "--url", "http://127.0.0.1:11434/v1", "--mode", "tasks",
                    "--parallel", "1", "--repeat", "1", "--timeout", "90", "--require-exact"],
 }
-TIMEOUTS = {"unit": 300, "integration": 900, "repository-fixture": 300, "managed-application": 300, "browser": 1200,
+TIMEOUTS = {"unit": 300, "integration": 900, "repository-fixture": 300, "managed-application": 300, "project-skills": 300, "browser": 1200,
             "container": 1500, "oci": 300, "real-model": 600}
-UNITTEST_TIERS = {"unit", "integration", "oci", "repository-fixture", "managed-application"}
+UNITTEST_TIERS = {"unit", "integration", "oci", "repository-fixture", "managed-application", "project-skills"}
 EVIDENCE_CLASS = {
     "oci": "isolated OCI parser and candidate retrieval with an immutable image",
     "unit": "offline unit checks",
     "integration": "offline integration and fixture transport",
     "repository-fixture": "repository message API, durable controller and broker with scripted model and command results",
     "managed-application": "actual SQLite migration, local HTTP workers, approval, restart and portable release; scripted application design",
+    "project-skills": ("authenticated Relay APIs, project and global skills, verified workflow reuse, SQLite restart, "
+                       "bilingual retrieval and scheduled delivery; injected GitHub, HTTP and MCP transports"),
     "container": "Compose persistence and restore with Mock generation",
     "browser": ("actual browser, Relay API and private managed app with SQLite, login, CRUD and additive migration; "
                 "Mock or scripted generation, fixture egress, synthetic wheels and simulated repository/development commands"),
@@ -198,6 +204,9 @@ def measure(tier, run_local_model=False, image=None):
     }
     status = None
     env = gate_environment()
+    if tier == "project-skills":
+        receipt["runtime"] = {"sqlite": sqlite3.sqlite_version}
+        receipt["provider_scope"] = {"external_requests": False, "production_credentials": False}
     if tier == "managed-application":
         receipt["model"] = {"provider": "scripted application responses", "live_inference": False}
         receipt["runtime"] = {"sqlite": sqlite3.sqlite_version}

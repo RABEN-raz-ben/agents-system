@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from .embeddings import BATCH_SIZE, EmbeddingSettings, EmbeddingUnavailable, OllamaEmbeddings, decode_vector, encode_vector
 from .retrieval import STOPWORDS, WORDS
+from . import bilingual as terminology
 
 MAX_CANDIDATES = 384
 MAX_COLD_VECTORS = 64
@@ -71,16 +72,15 @@ class Match:
     phrase: bool
 
 
-def _lexical(query, titles, excerpts):
+def _lexical(query_words, documents):
     """Score exact and normalized term matches with corpus rarity and title weights."""
-    terms = tuple(dict.fromkeys(word for word in _words(query) if word not in _QUESTION))[:40]
+    terms = tuple(dict.fromkeys(word for word in query_words if word not in _QUESTION))[:40]
     if not terms:
-        return [Match(0.0, 0.0, 0.0, False)] * len(titles)
+        return [Match(0.0, 0.0, 0.0, False)] * len(documents)
     phrase = " ".join(terms)
     corpus = []
     frequencies = Counter()
-    for title, excerpt in zip(titles, excerpts, strict=True):
-        title_words, body_words = _words(title), _words(excerpt)
+    for title_words, body_words in documents:
         title_counts, body_counts = _counts(title_words, 2.5), _counts(body_words, 1.0)
         title_hits = [_frequency(term, title_counts) for term in terms]
         hits = [heading + _frequency(term, body_counts) for term, heading in zip(terms, title_hits, strict=True)]
@@ -91,7 +91,7 @@ def _lexical(query, titles, excerpts):
             f" {phrase} " in f" {' '.join(title_words)} " or f" {phrase} " in f" {' '.join(body_words)} "
         )
         corpus.append((hits, coverage, title_coverage, exact_phrase))
-    weights = [1 + math.log((1 + len(titles)) / (1 + frequencies[term])) for term in terms]
+    weights = [1 + math.log((1 + len(documents)) / (1 + frequencies[term])) for term in terms]
     results = []
     for hits, coverage, title_coverage, exact_phrase in corpus:
         raw = math.fsum(weight * (hit / (1.25 + hit)) for weight, hit in zip(weights, hits, strict=True))
@@ -99,16 +99,68 @@ def _lexical(query, titles, excerpts):
     return results
 
 
+def _prepare(query, candidates, limit, rerank, bilingual):
+    if (not isinstance(query, str) or not query.strip() or len(query) > 500
+            or len(candidates) > MAX_CANDIDATES or type(limit) is not int or not 1 <= limit <= 32
+            or type(rerank) is not bool):
+        raise ValueError("Invalid retrieval limits")
+    query = _truncate(query.strip(), 1600)
+    titles = [_truncate(row.get("title") or "", 600) for row in candidates]
+    excerpts = [_truncate(row.get("excerpt", row.get("content")) or "", 3200) for row in candidates]
+    words = _words(query)
+    documents = [(_words(title), _words(excerpt)) for title, excerpt in zip(titles, excerpts, strict=True)]
+    lexical = _lexical(words, documents)
+    translations = terminology.score(words[:40], documents) if bilingual else [0.0] * len(candidates)
+    return query, titles, excerpts, lexical, translations
+
+
+def _rank(candidates, limit, rerank, lexical, translations, semantic, reason):
+    method = "bilingual_lexical" if any(translations) else "lexical"
+    if semantic:
+        method = "hybrid"
+    elif reason:
+        method = "lexical_fallback"
+    ranked = []
+    for index, match in enumerate(lexical):
+        cosine = max(-1.0, min(1.0, semantic[index])) if index in semantic else None
+        strength = max(0.0, (cosine - 0.42) / 0.58) if cosine is not None else 0.0
+        local = max(match.score, translations[index])
+        if not local and not strength:
+            continue
+        score = 0.72 * local + 0.28 * strength if semantic else local
+        if rerank and match.score:
+            score += 0.1 * match.coverage + 0.045 * match.title + 0.06 * match.phrase
+        ranked.append((score, index, cosine))
+    ranked.sort(key=lambda entry: (-entry[0], -lexical[entry[1]].score, entry[1]))
+    result = []
+    for score, index, cosine in ranked[:limit]:
+        # Index-only identifiers stay within the storage and retrieval layers.
+        row = {key: value for key, value in candidates[index].items() if key != "embedding_fingerprint"}
+        result.append({**row, "score": round(min(score, 1.0), 6),
+                       "lexical_score": round(lexical[index].score, 6),
+                       "bilingual_score": round(translations[index], 6),
+                       "semantic_score": round(cosine, 6) if cosine is not None else None})
+    return {"method": method, "items": result, "embedded": len(semantic), "candidates": len(candidates),
+            "degraded": reason}
+
+
+def search_local(query, candidates, *, limit=5, bilingual=True, rerank=False):
+    """Rank a bounded collection already filtered by the caller, without I/O or inference."""
+    _, _, _, lexical, translations = _prepare(query, candidates, limit, rerank, bilingual)
+    return _rank(candidates, limit, rerank, lexical, translations, {}, None)
+
+
 class Hybrid:
-    def __init__(self, provider=None, *, cache=None):
+    def __init__(self, provider=None, *, cache=None, bilingual=False):
         self.provider = provider
         self.cache = cache
+        self.bilingual = bilingual
         self._slot = asyncio.Lock()
 
     @classmethod
-    def from_env(cls, env, *, cache=None, transport=None):
+    def from_env(cls, env, *, cache=None, transport=None, bilingual=False):
         settings = EmbeddingSettings.from_env(env)
-        return cls(OllamaEmbeddings(settings, transport=transport) if settings else None, cache=cache)
+        return cls(OllamaEmbeddings(settings, transport=transport) if settings else None, cache=cache, bilingual=bilingual)
 
     @property
     def available(self):
@@ -130,7 +182,7 @@ class Hybrid:
             except sqlite3.Error:
                 pass
 
-    async def _semantic(self, query, texts, candidates, lexical):
+    async def _semantic(self, query, texts, candidates, local_scores):
         if self._slot.locked():
             return {}, "embedding_busy"
         fingerprints = [row.get("embedding_fingerprint") for row in candidates]
@@ -154,7 +206,7 @@ class Hybrid:
                                 similarities[index] = _similarity(query_vector, vector)
                         cold = sorted(
                             (index for index in range(len(texts)) if index not in similarities and texts[index]),
-                            key=lambda index: (-lexical[index].score, index),
+                            key=lambda index: (-local_scores[index], index),
                         )[:MAX_COLD_VECTORS]
                         for offset in range(0, len(cold), BATCH_SIZE):
                             indices = cold[offset:offset + BATCH_SIZE]
@@ -179,37 +231,11 @@ class Hybrid:
 
     async def search(self, query, candidates, *, limit=8, rerank=False):
         """Rank authorized candidates. The store owns access checks and status filtering."""
-        if (not isinstance(query, str) or not query.strip() or len(query) > 500
-                or len(candidates) > MAX_CANDIDATES or type(limit) is not int or not 1 <= limit <= 32
-                or type(rerank) is not bool):
-            raise ValueError("Invalid retrieval limits")
-        query = _truncate(query.strip(), 1600)
-        titles = [_truncate(row.get("title") or "", 600) for row in candidates]
-        excerpts = [_truncate(row.get("excerpt", row.get("content")) or "", 3200) for row in candidates]
-        lexical = _lexical(query, titles, excerpts)
+        query, titles, excerpts, lexical, translations = _prepare(query, candidates, limit, rerank, self.bilingual)
         semantic, reason = {}, None
         if self.provider and candidates:
             texts = [_truncate(title + "\n" + excerpt if title else excerpt, 3600).strip()
                      for title, excerpt in zip(titles, excerpts, strict=True)]
-            semantic, reason = await self._semantic(query, texts, candidates, lexical)
-        method = "hybrid" if semantic else ("lexical_fallback" if reason else "lexical")
-        ranked = []
-        for index, match in enumerate(lexical):
-            cosine = max(-1.0, min(1.0, semantic[index])) if index in semantic else None
-            strength = max(0.0, (cosine - 0.42) / 0.58) if cosine is not None else 0.0
-            if not match.score and not strength:
-                continue
-            score = 0.72 * match.score + 0.28 * strength if semantic else match.score
-            if rerank and match.score:
-                score += 0.1 * match.coverage + 0.045 * match.title + 0.06 * match.phrase
-            ranked.append((score, index, cosine))
-        ranked.sort(key=lambda entry: (-entry[0], -lexical[entry[1]].score, entry[1]))
-        result = []
-        for score, index, cosine in ranked[:limit]:
-            # Index-only identifiers stay within the storage and retrieval layers.
-            row = {key: value for key, value in candidates[index].items() if key != "embedding_fingerprint"}
-            result.append({**row, "score": round(min(score, 1.0), 6),
-                           "lexical_score": round(lexical[index].score, 6),
-                           "semantic_score": round(cosine, 6) if cosine is not None else None})
-        return {"method": method, "items": result, "embedded": len(semantic), "candidates": len(candidates),
-                "degraded": reason}
+            local_scores = [max(match.score, translated) for match, translated in zip(lexical, translations, strict=True)]
+            semantic, reason = await self._semantic(query, texts, candidates, local_scores)
+        return _rank(candidates, limit, rerank, lexical, translations, semantic, reason)

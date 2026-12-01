@@ -7,10 +7,11 @@ import unicodedata
 import uuid
 
 from .retrieval import tokens
+from .bilingual import translated_keywords
 from .store import checked_limit, decoded, now, packed, text_field
 
 CATEGORIES = frozenset({"requirement", "decision", "constraint", "issue", "completed_work", "preference",
-                        "workflow", "solution", "lesson", "document", "repository"})
+                        "workflow", "solution", "lesson", "pattern", "document", "repository"})
 TRUST = frozenset({"user_recorded", "user_approved", "observed", "model_assumption", "untrusted"})
 STATUSES = frozenset({"active", "stale"})
 MAX_ITEMS = 400
@@ -24,12 +25,30 @@ _TOKEN = re.compile(r"[a-zA-Z0-9_.:-]{1,120}")
 _SHA = re.compile(r"[0-9a-f]{64}")
 
 _JOIN = """FROM project_memory m LEFT JOIN project_repository_memory repo ON repo.project=m.project"""
-_STATUS = """CASE WHEN m.source_missing=1 OR (m.source_kind='repository' AND repo.dirty=1)
-             THEN 'stale' ELSE m.status END"""
-_CONFLICT = """CASE WHEN m.normalized_key<>'' AND m.status='active' AND EXISTS (
-    SELECT 1 FROM project_memory other WHERE other.project=m.project AND other.category=m.category
-      AND other.normalized_key=m.normalized_key AND other.status='active' AND other.content_sha256<>m.content_sha256
-) THEN 1 ELSE 0 END"""
+
+
+def _current(alias):
+    """Check a record's own source and its single direct provenance link."""
+    return f"""({alias}.status='active' AND {alias}.source_missing=0
+      AND NOT ({alias}.source_kind='repository' AND coalesce(repo.dirty,0)=1)
+      AND ({alias}.source_kind<>'reference' OR EXISTS (
+        SELECT 1 FROM project_memory origin WHERE origin.id={alias}.locator AND origin.project={alias}.project
+        AND origin.revision=json_extract({alias}.source_detail,'$.revision') AND origin.status='active'
+        AND origin.source_missing=0 AND NOT (origin.source_kind='repository' AND coalesce(repo.dirty,0)=1))))"""
+
+
+def _conflict(alias):
+    return f"""({alias}.normalized_key<>'' AND {_current(alias)} AND EXISTS (
+      SELECT 1 FROM project_memory other WHERE other.project={alias}.project AND other.category={alias}.category
+      AND other.normalized_key={alias}.normalized_key AND {_current("other")}
+      AND other.content_sha256<>{alias}.content_sha256))"""
+
+
+_CONFLICT = _conflict("m")
+# A reference points to an original project record, never another reference.
+_STATUS = f"""CASE WHEN NOT {_current("m")} OR (m.source_kind='reference' AND EXISTS (
+      SELECT 1 FROM project_memory parent WHERE parent.id=m.locator AND parent.project=m.project AND {_conflict("parent")}))
+    THEN 'stale' ELSE m.status END"""
 _ROW = f"m.*, ({_STATUS}) AS effective_status, ({_CONFLICT}) AS conflict"
 
 
@@ -165,7 +184,8 @@ class Knowledge:
         body_digest = digest(content)
         location, source_sha = source["locator"], source["sha256"] or body_digest
         revision = current["revision"] + 1 if current else 1
-        detail = packed({field: source[field] for field in ("format", "truncated", "bytes") if field in source}, 1024)
+        detail = packed({field: source[field] for field in ("format", "truncated", "bytes", "revision", "origin")
+                         if field in source}, 1024)
         fields = (status, title, content, evidence_key, normalized, body_digest, location,
                   source_sha, detail, int(model_context), revision, timestamp)
         if current:
@@ -190,12 +210,24 @@ class Knowledge:
                           {"project": project, "id": identifier, "revision": revision, "category": category})
         return self._get(project, identifier)
 
+    def _anchor(self, project, anchor, model_context):
+        parent = self._get(project, anchor["id"])
+        if (parent["revision"] != anchor["revision"] or parent["status"] != "active" or parent["conflict"]
+                or parent["source"]["kind"] == "reference" or (model_context and not parent["model_context"])):
+            raise MemoryConflict("Review the current, eligible source revision before referencing it")
+        return {"kind": "reference", "locator": parent["id"], "revision": parent["revision"],
+                "sha256": parent["source"]["sha256"], "origin": parent["source"]["kind"]}
+
     def create(self, project, *, category, trust, title, content, evidence_key, model_context, actor,
-               source=None, sections=None):
+               source=None, sections=None, anchor=None):
         if category not in CATEGORIES or trust not in TRUST:
             raise ValueError("Invalid memory type")
         with self.store._write():
             self._project(project)
+            if anchor is not None:
+                if category not in {"decision", "pattern", "lesson", "solution", "workflow"} or source is not None:
+                    raise ValueError("References are supported for decisions, patterns, lessons, solutions and workflows")
+                source = self._anchor(project, anchor, model_context)
             return self._write_item(project, category=category, trust=trust, title=title, content=content,
                                     evidence_key=evidence_key, model_context=model_context, actor=actor,
                                     status="active", source=source or {
@@ -203,7 +235,7 @@ class Knowledge:
                                     }, sections=sections)
 
     def update(self, project, key, *, expected_revision, title, content, evidence_key, status,
-               model_context, actor):
+               model_context, actor, anchor=None):
         if status not in STATUSES:
             raise ValueError("Invalid memory status")
         with self.store._write():
@@ -211,12 +243,18 @@ class Knowledge:
             if expected_revision != current["revision"]:
                 raise MemoryConflict("Reload the latest memory revision")
             source = dict(current["source"])
+            if anchor is not None and (source["kind"] != "reference" or source["locator"] != anchor["id"]):
+                raise MemoryConflict("A reference must retain its original project record")
             if source["kind"] == "manual":
                 source["sha256"] = ""
+            elif source["kind"] == "reference":
+                if anchor is not None or status == "active":
+                    source = self._anchor(project, anchor or {"id": source["locator"], "revision": source["revision"]},
+                                          model_context)
             elif (title, content, evidence_key) != (current["title"], current["content"], current["key"]):
                 raise MemoryConflict("Save an independent authored memory to revise source material")
             sections = None
-            if source["kind"] != "manual":
+            if source["kind"] not in {"manual", "reference"}:
                 # Status and context changes preserve the source labels and exact chunk boundaries.
                 sections = [dict(row) for row in self.db.execute(
                     """SELECT label,excerpt AS text FROM project_memory_chunks
@@ -243,7 +281,8 @@ class Knowledge:
         sql, args = self._filters(project, category, trust, "active" if context else status)
         if context:
             sql.extend(("m.model_context=1", f"NOT ({_CONFLICT})"))
-        terms = [" " + term + " " for term in _keywords(query)[:16]]
+        direct = _keywords(query)[:16]
+        terms = [" " + term + " " for term in dict.fromkeys(direct + translated_keywords(direct))]
         relative = "+".join("CASE WHEN instr(c.terms,?)>0 THEN 1 ELSE 0 END" for _ in terms) or "0"
         where = " AND ".join(sql)
         with self.store._lock:

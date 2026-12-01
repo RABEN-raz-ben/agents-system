@@ -1,0 +1,24 @@
+{
+ "cohort":"project-records-cross-language-v1",
+ "directions":["en_to_he","he_to_en"],
+ "recall_at_3_min":0.75,"direction_min":0.5,
+ "records":[
+  ["infra","en_to_he","בדיקות שחזור","עותקי הגיבוי נשמרים לשבעה ימים. צוות התשתית מתרגל שחזור למסד נתונים ריק.","database backup restoration drill"],
+  ["infra","he_to_en","Host resource ceiling","The container receives a fixed memory limit even when the machine has unused capacity.","מגבלת זיכרון למכולה"],
+  ["infra","en_to_he","תצוגת ניטור","מדדי השרת נשלחים ללוח ניטור פנימי ומוצגים לפי זמן תגובה.","monitoring dashboard server latency"],
+  ["infra","he_to_en","Archived database","The archive is held on encrypted storage. Access requires a separate key.","אחסון מוצפן לארכיון"],
+  ["design","en_to_he","טופס פנייה","הלקוח ממלא שם וכתובת דואר אלקטרוני. שדות חובה נבדקים לפני השמירה.","validation of required form fields"],
+  ["design","he_to_en","Navigation structure","The mobile menu becomes a single column on narrow screens. Its links preserve focus order.","תפריט ניווט למסך נייד"],
+  ["design","en_to_he","כיוון הממשק","העמוד בעברית מציג טקסט מימין לשמאל. כפתורי הפעולה מסודרים בהתאם לשפה.","right to left interface layout"],
+  ["design","he_to_en","Query controls","Users can filter records by the selected status and search by customer name.","חיפוש וסינון רשומות לפי סטטוס"],
+  ["ops","en_to_he","הפעלה חוזרת","אחרי כשל זמני מנסים שנית את אותה המשימה. מפתח קבוע מונע עבודה כפולה.","retry failed job without duplicate execution"],
+  ["ops","he_to_en","Service health alert","An on-call operator gets an alert after three consecutive failed health checks.","התראה לאחר בדיקת תקינות שנכשלה"],
+  ["ops","en_to_he","תור יומי","הפעלת הדוח נקבעת למועד קבוע בכל בוקר לפי אזור הזמן המקומי.","daily report schedule timezone"],
+  ["ops","he_to_en","Incident recovery","An operator can resume the interrupted workflow from its last completed step.","המשך תהליך עבודה מנקודת עצירה"],
+  ["decisions","en_to_he","צמצום הרשאות","הצוות קבע שרק מנהל יאשר פרסום מתוך הפרויקט. לצופה יש גישת קריאה בלבד.","administrator approval and read only viewer permissions"],
+  ["decisions","he_to_en","Change history","An architecture decision records the reason for choosing SQLite and the alternatives considered.","נימוק לבחירת מסד נתונים בהחלטת תכנון"],
+  ["decisions","en_to_he","החלטת פרטיות","פרטי לקוחות יישארו בפרויקט. אין להעביר את הרשומות לשירות חיצוני.","privacy decision keep customer data inside project"],
+  ["decisions","he_to_en","Review policy","The team chose a second review before merging a change into the main branch.","סקירת שינויים לפני מיזוג לענף הראשי"]
+ ],
+ "absent":["paleomagnetic zircon chronometry","נדידת פינגווינים באנטארקטיקה"]
+}

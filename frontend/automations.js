@@ -1,7 +1,7 @@
 import { actions, button, el, facts, panel } from "./dom.js";
 import { api, notify, safe, t } from "./app.js";
 import {
-  automationAction, automationBusy, automationComposer, automationJson, scheduleDate, triggerSummary,
+  automationAction, automationBusy, automationComposer, automationJson, reuseWorkflow, scheduleDate, triggerSummary,
 } from "./automation-compose.js";
 
 const POLL_MS = 3200;
@@ -309,6 +309,11 @@ export function automationsPage(view, { project, session, openIntegrations }) {
       run.error ? automationJson(run.error) : null,
       run.event ? detail(t("Event context", "הקשר האירוע"), automationJson(run.event)) : null,
       el("ol", { class: "schedule-plan" }, (run.steps || []).map((step) => renderStep(step, openIntegrations))),
+      admin && session.features?.skills && run.status === "completed" && run.steps?.length &&
+        run.steps.every(step=>step.status === "completed" && !step.result?.approval_id) ? reuseWorkflow({
+          run, request:call, catalog:current.actions, templates:current.templates,
+          active:()=>active() && selected===run.id, refresh:()=>refresh(true),
+        }) : null,
       actions(close, cancel),
     );
     runDetail.replaceChildren(card);

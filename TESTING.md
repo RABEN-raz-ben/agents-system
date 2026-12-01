@@ -1,5 +1,31 @@
 # Verification
 
+## Phase 12 project skills and recurring workflows
+
+From a provisioned Codex Cloud checkout, create fresh private receipts for the API and browser gates. The API tier uses synthetic role credentials, temporary SQLite databases and injected provider transports. The skills browser flow uses real Chromium, Relay endpoints and reviewed deterministic steps.
+
+```sh
+results=$(mktemp -d)
+.venv/bin/python -m scripts.validation_evidence project-skills --output "$results/project-skills.json"
+.venv/bin/python -m tests.project_retrieval_cohort --output "$results/bilingual.json"
+.venv/bin/python tests/browser/run.py --flow skills
+```
+
+A passing API tier requires zero skips, errors and failures. The independent scenarios compare skill results to separately created project records, inspect the origin and contents of a derived draft, reject foreign receipts and stale capabilities, and verify that duplicate schedule submissions and a Relay restart preserve the same execution receipt. The GitHub protocol checks use a synthetic repository and assert the reviewed destination, dispatch count and returned branch revision.
+
+The bilingual cohort has 16 cross-language queries evenly distributed across infrastructure, application design, operations and project decisions. The threshold is 12/16 correct records in the top three, including at least 4/8 in each direction. All 16 same-language controls must rank first, both absent topics must return no records and every result must belong to the queried project. The evaluator records the corpus digest, per-direction and per-topic counts, median and p95 request times, and commit. The corpus stays under tests and outside the runtime image.
+
+To reproduce the historical comparison, point the same evaluator at a fresh detached checkout of the Phase 11 implementation. Exit code 1 records its historical failure against the Phase 12 cross-language threshold. The evaluator also checks the original-language controls on that checkout.
+
+```sh
+baseline_dir=$(mktemp -d)
+git worktree add --detach "$baseline_dir" 55851f3c9df0b1b94eb185963ab26c68832e5f31
+PYTHONPATH="$baseline_dir" .venv/bin/python tests/project_retrieval_cohort.py --output "$results/bilingual-baseline.json"
+git worktree remove "$baseline_dir"
+```
+
+Live GitHub, HTTP, MCP and optional inference checks remain **BLOCKED** without an authorized disposable external destination and scoped credentials or an approved installed local model. To qualify a live read after authorization, configure the disposable project integration for its single destination, inspect the exact operation and parameters, obtain the administrator's approval, and compare the returned revision or value with an independent read. A live write needs explicit authorization for that write and an independently verified receipt from its destination. Keep credentials and provider payloads outside evidence. [Capability gates](docs/PROJECT_SKILLS.md)
+
 ## Phase 11 managed applications
 
 Run the infrastructure and browser gates in a fresh Codex Cloud checkout. Use an unprivileged Linux worker with process limits, Unix sockets, loopback HTTP and SQLite 3.37 or newer. For browser checks use the locked Playwright CLI and installed Chromium described below. Each receipt needs a fresh filename.
@@ -212,7 +238,7 @@ The discovery suite uses temporary data and injected HTTP transports. It require
 
 ## Repeatable Chrome E2E
 
-In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the eight browser flows.
+In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the nine browser flows.
 
 ```sh
 browser_tools=$(mktemp -d)
@@ -221,7 +247,7 @@ npm ci --prefix "$browser_tools" --cache "$browser_tools/cache" --ignore-scripts
 PATH="$browser_tools/node_modules/.bin:$PATH" .venv/bin/python -m scripts.validation_evidence browser --output output/validation/browser.json
 ```
 
-The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the console, integrations, memory, automations, workspace, repository, development environment and managed application scenarios must all succeed. The repository scenario uses the real API, SQLite and Unix broker transport with a scripted model transport and simulated sandbox test results. Run it alone with `--flow repository`. The development flow checks project inspection, dependency approval, download integrity and build and failure receipts through the real API and private broker. It uses a synthetic test catalog, injected registry transport and scripted sandbox results. Select it with `--flow development`.
+The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the console, integrations, memory, automations, workspace, repository, development environment, managed application and skills scenarios must all succeed. The repository scenario uses the real API, SQLite and Unix broker transport with a scripted model transport and simulated sandbox test results. Run it alone with `--flow repository`. The development flow checks project inspection, dependency approval, download integrity and build and failure receipts through the real API and private broker. It uses a synthetic test catalog, injected registry transport and scripted sandbox results. Select it with `--flow development`.
 
 The runner starts a disposable loopback server with Mock inference, creates ephemeral credentials and storage, and cleans up its own browser session and process. An injected legacy session response checks that serving the new assets from an older process keeps the existing task desk available. The remaining flow uses the actual API. It checks Hebrew RTL sign-in, knowledge creation and pagination, the four-node graph, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API. The conversation scenario creates a saved project and thread, checks live progress through SSE, stops and resumes the same run, views verification and evidence, and reopens the thread to send a follow-up. Pass `--screenshot docs/conversations-he.png` to refresh the synthetic README image.
 

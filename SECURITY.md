@@ -14,6 +14,12 @@ PR validation runs on ephemeral hosted runners with read-only repository permiss
 
 The operator and admin act for the same owner. Projects organize that owner's work and retrieval context. Use separate installations and OS accounts for different people or data owners. A viewer can read shared knowledge that appears in a task result. Private and agent-scoped notes stay out of the shared team synthesis.
 
+## Skill and workflow permissions
+
+Only administrators can save, validate, test, enable, disable, derive or roll back skill definitions. An operator can run an enabled revision in the selected project. Definitions can reference earlier typed results, declared inputs and four reviewed local operations. Instructions, source text and retrieved content remain data. A skill has no shell, package installer, browser credentials or network authority. Global skills execute with the invoking project's data scope. The application rechecks authorization when a scheduled run claims a pinned version. Audit and receipt metadata identify the action and revision. Treat conversation output as private project data.
+
+An integration idempotency key binds a logical request to its target and arguments. An interrupted claim or ambiguous write remains unresolved across restart. A new intentional repeat after confirmed success needs a new explicit key and fresh administrator approval. Provider-level acceptance needs a separately authorized nonproduction target. [Skill gates](docs/PROJECT_SKILLS.md) · [External action handling](docs/INTEGRATIONS.md)
+
 ## Ingress and credentials
 
 The development cache uses private, project-specific content and approval records. Artifact downloads use a fixed HTTPS registry and verify the catalog SHA-256 and size. The broker can explicitly select a credential-free registry proxy. Network-disabled execution containers receive sanitized environments and offline wheel bytes. Browser servers and evidence collection run as separate UIDs. Keep generated and imported project inputs free of secrets. Filename exclusions cannot recognize secrets embedded in ordinary source or configuration. [Dependency and runtime trust boundary](docs/DEVELOPMENT_ENVIRONMENTS.md)

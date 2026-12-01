@@ -28,6 +28,12 @@ Single-tenant roles share one personal workspace. Projects separate context with
 
 The bilingual Workspace composes existing project, history, readiness, metric, approval and schedule APIs. Destination screens retain their action policies and scoped approval challenges. Recent legacy task usage comes from the shown records. Runtime memory is a process high-water mark. An optional bounded file projection exposes completed lab experiment scores to the administrator. The operator exports it from the separate lab and grants the application read-only access. Release review and mutation remain in the lab operator path. [Acceptance matrix](docs/PLATFORM_ACCEPTANCE.md)
 
+## Reviewed skills and recurring intelligence
+
+The Skills API and conversation strategy call the same service. Each execution pins project, scope, version, generation, validated inputs and the definition digest. The registry validates the declarative graph and intersects its derived requirements with the host's read capabilities. It executes bounded steps on local data. The scheduler can call an exact skill using the same preconditions. SQLite v7 stores immutable definitions, revision history, bounded run receipts and durable integration request keys. The workflow reuse endpoint builds an inactive draft from completed, project-scoped receipts and rechecks the original grants.
+
+Project memory combines local bilingual engineering concepts with the existing ranking and opt-in filters. Source references bind reviewed records to versions and detect drift. The integration SDK retains code-owned provider registration. External reads, communication and writes use the separate project integration policy and decision ledger. [Skill and storage contracts](docs/PROJECT_SKILLS.md) · [Memory retrieval](docs/KNOWLEDGE.md)
+
 ## Conversational execution
 
 1. An operator creates or chooses a saved project and conversation. Sending a message commits the user turn, queued run, first event and audit record in one transaction. One run per conversation may be active. The same project ID scopes project tools, legacy jobs and recipes.

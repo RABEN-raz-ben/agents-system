@@ -14,6 +14,9 @@
 !memory/integrations.sql
 !memory/knowledge.sql
 !memory/automations.sql
+!memory/skills.sql
+!memory/skill_runs.sql
+!memory/integration_keys.sql
 !execution/*.py
 !models/*.py
 !monitoring/*.py

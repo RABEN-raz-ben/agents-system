@@ -1,13 +1,14 @@
 """Project-bound integration state and one-use external action approvals."""
 
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 import re
 import uuid
 
 from memory.store import decoded, now
 from security.integration_vault import redact, variants
 
-from .sdk import IntegrationError, canonical
+from .sdk import IntegrationError, canonical, mutating_action
 
 _ID = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 _TTL = 300
@@ -27,7 +28,10 @@ class IntegrationState:
 
     def recover(self):
         with self.store._write():
-            self.db.execute("UPDATE integration_approvals SET status='interrupted' WHERE status='executing'")
+            error = canonical({"code": "interrupted", "message": "Service stopped before the action receipt was recorded",
+                               "dispatch": "unknown"})
+            self.db.execute("""UPDATE integration_approvals SET status='interrupted',
+                               error=CASE WHEN effect!='read' THEN ? ELSE error END WHERE status='executing'""", (error,))
             self.db.execute("UPDATE integration_approvals SET status='invalidated' WHERE status='pending'")
 
     def _project(self, project):
@@ -148,7 +152,32 @@ class IntegrationState:
                    ORDER BY (status='pending' AND expires_at>?) DESC,created_at DESC LIMIT 40""", (project, now()),
             )]
 
-    def request(self, profile, capability, arguments, actor):
+    def _same_effect(self, project, integration, capability, arguments, destinations, timestamp, *, allow_repeat):
+        # Older installations already have typed, canonical approval receipts. Consult
+        # them as well as new ones, including the last claim before an unclean shutdown.
+        return self.db.execute(
+            """SELECT id FROM integration_approvals WHERE project=? AND integration=? AND capability=?
+               AND effect=? AND arguments=? AND destinations=? AND (
+                   (status='pending' AND expires_at>?) OR status IN ('executing','interrupted','uncertain')
+                   OR (status='completed' AND ?=0)
+                   OR (status='failed' AND COALESCE(json_extract(error,'$.dispatch'),'') != 'not_sent'))
+               ORDER BY created_at DESC LIMIT 1""",
+            (project, integration, capability.name, capability.effect, arguments, destinations, timestamp, allow_repeat),
+        ).fetchone()
+
+    def _unresolved_draft(self, project, branch, target, timestamp):
+        # Both supported draft operations publish the same branch to the same repository.
+        # An ambiguous POST cannot be re-armed by editing its title, pins or profile alias.
+        return self.db.execute(
+            """SELECT 1 FROM integration_approvals WHERE project=? AND capability IN ('pull.create','pull.create_pinned')
+               AND json_extract(arguments,'$.branch')=?
+               AND lower(json_extract(destinations,'$[#-1]'))=lower(?)
+               AND ((status='pending' AND expires_at>?) OR status IN ('executing','uncertain','interrupted')
+                    OR (status='failed' AND COALESCE(json_extract(error,'$.dispatch'),'') != 'not_sent'))
+               LIMIT 1""", (project, branch, target, timestamp),
+        ).fetchone() is not None
+
+    def request(self, profile, capability, arguments, actor, *, idempotency_key=None):
         project, key = profile["project"], profile["id"]
         identifier = uuid.uuid4().hex
         with self.store._write():
@@ -165,6 +194,38 @@ class IntegrationState:
             if redact(arguments, private) != arguments:
                 raise IntegrationError("sensitive_input", "Use the credential store for credentials")
             timestamp = now()
+            args = canonical(arguments, max_bytes=32_000)
+            destinations = canonical(list(capability.destinations), max_bytes=24_000)
+            key_hash = None
+            if idempotency_key is not None:
+                if (not isinstance(idempotency_key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", idempotency_key)
+                        or redact(idempotency_key, private) != idempotency_key):
+                    raise IntegrationError("invalid_arguments", "Use a bounded, non-secret operation key")
+                key_hash = sha256(idempotency_key.encode()).hexdigest()
+                scope = canonical([current["epoch"], current["revision"], capability.name, capability.effect, args, destinations])
+                scope_hash = sha256(scope.encode()).hexdigest()
+                bound = self.db.execute(
+                    "SELECT scope_hash,approval FROM integration_action_keys WHERE project=? AND integration=? AND key_hash=?",
+                    (project, key, key_hash),
+                ).fetchone()
+                if bound:
+                    if bound["scope_hash"] != scope_hash:
+                        raise IntegrationError("conflict", "Operation key is already bound to another reviewed action")
+                    return self.approval(project, bound["approval"])
+            prior = None
+            if mutating_action(current["kind"], capability.name, capability.effect):
+                prior = self._same_effect(project, key, capability, args, destinations, timestamp, allow_repeat=key_hash is not None)
+            if prior:
+                if key_hash is not None:
+                    count = self.db.execute("SELECT count(*) FROM integration_action_keys WHERE approval=?", (prior["id"],)).fetchone()[0]
+                    if count >= 16:
+                        raise IntegrationError("limit", "Equivalent operation already has the maximum number of request keys")
+                    self.db.execute("INSERT INTO integration_action_keys VALUES(?,?,?,?,?)",
+                                    (project, key, key_hash, scope_hash, prior["id"]))
+                return self.approval(project, prior["id"])
+            if (current["kind"] == "github" and capability.name in {"pull.create", "pull.create_pinned"}
+                    and self._unresolved_draft(project, arguments["branch"], capability.destinations[-1], timestamp)):
+                raise IntegrationError("conflict", "Review the unresolved draft request for this branch and repository")
             if self.db.execute(
                 """SELECT count(*) FROM integration_approvals WHERE project=?
                    AND status='pending' AND expires_at>?""", (project, timestamp),
@@ -174,9 +235,11 @@ class IntegrationState:
             self.db.execute(
                 """INSERT INTO integration_approvals VALUES(?,?,?,?,?,?,?,?,?,?,'pending',?,?,NULL,NULL)""",
                 (identifier, project, key, current["epoch"], current["revision"], capability.name, capability.effect,
-                 canonical(arguments, max_bytes=32_000), canonical(list(capability.destinations), max_bytes=24_000),
+                 args, destinations,
                  capability.description or capability.title, timestamp, expiry),
             )
+            if key_hash is not None:
+                self.db.execute("INSERT INTO integration_action_keys VALUES(?,?,?,?,?)", (project, key, key_hash, scope_hash, identifier))
             self._audit(actor, "request", project, key, approval=identifier, capability=capability.name)
             return self.approval(project, identifier)
 
@@ -214,9 +277,9 @@ class IntegrationState:
             item["status"] = state
             return item, destination, secret
 
-    def finish(self, item, actor, *, result=None, error=None, note=None):
+    def finish(self, item, actor, *, result=None, error=None, note=None, uncertain=False):
         project, key = item["project"], item["id"]
-        state = "failed" if error else "completed"
+        state = "uncertain" if uncertain else "failed" if error else "completed"
         with self.store._write():
             if note:
                 note_id = self.store._insert_note(project, "private", "user", note["title"], note["report"], "document")

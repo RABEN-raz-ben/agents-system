@@ -12,6 +12,7 @@ const CATEGORIES = {
   preference: ["Preference", "העדפה"],
   workflow: ["Workflow", "תהליך עבודה"],
   solution: ["Solution", "פתרון"],
+  pattern: ["Code pattern", "דפוס קוד"],
   lesson: ["Lesson", "לקח"],
   document: ["Document", "מסמך"],
   repository: ["Repository file", "קובץ מאגר"],
@@ -32,9 +33,11 @@ const SOURCE = {
   upload: ["Uploaded file", "קובץ שהועלה"],
   repository: ["Managed repository", "מאגר מנוהל"],
   run: ["Run evidence", "ראיות מהרצה"],
+  reference: ["Reviewed project memory", "רשומת זיכרון שנבדקה"],
 };
 const METHOD = {
   lexical: ["Lexical search", "חיפוש מילולי"],
+  bilingual_lexical: ["Bilingual vocabulary search", "חיפוש במונחים דו־לשוניים"],
   hybrid: ["Hybrid search", "חיפוש משולב"],
   lexical_fallback: ["Lexical fallback", "חיפוש מילולי במקום חיפוש משולב"],
 };
@@ -94,6 +97,7 @@ function itemFacts(item) {
     [t("Topic key", "מפתח נושא"), item.key],
     [t("Source", "מקור"), label(SOURCE, origin.kind)],
     [t("Source reference", "הפניה למקור"), origin.locator],
+    ...(origin.revision ? [[t("Source revision", "גרסת המקור"), origin.revision]] : []),
     ...(origin.format ? [[t("Source format", "פורמט המקור"), origin.format]] : []),
     ...(origin.truncated ? [[t("Stored coverage", "היקף השמירה"), t("Bounded excerpt", "קטע מוגבל")]] : []),
     ...(origin.sha256 ? [["SHA-256", origin.sha256]] : []),
@@ -104,9 +108,9 @@ function itemFacts(item) {
   return details;
 }
 
-function editor({ item, admin, save, cancel }) {
-  const manual = Object.keys(CATEGORIES).filter((key) =>
-    key !== "document" && key !== "repository" && (key !== "preference" || admin));
+function editor({ item, admin, save, cancel, source }) {
+  const manual = source ? ["pattern", "decision", "solution", "lesson", "workflow"] :
+    Object.keys(CATEGORIES).filter((key) => key !== "document" && key !== "repository" && (key !== "preference" || admin));
   const category = select(CATEGORIES, manual);
   if (item) category.value = item.category;
   const title = el("input", { required: true, maxlength: 256, dir: "auto", value: item?.title });
@@ -134,7 +138,7 @@ function editor({ item, admin, save, cancel }) {
   categoryFields();
 
   const saveButton = item ? submit("Save revision", "שמירת גרסה") : submit("Add memory", "הוספה לזיכרון");
-  const editText = !item || item.source?.kind === "manual";
+  const editText = !item || ["manual", "reference"].includes(item.source?.kind);
   title.readOnly = content.readOnly = key.readOnly = !editText;
   return el("form", {
     class: "form",
@@ -151,6 +155,7 @@ function editor({ item, admin, save, cancel }) {
         if (assumption.checked && category.value !== "preference") body.trust = "model_assumption";
       }
       if (approve.checked && !approvalField.hidden) body.approve = true;
+      if (source) body.anchor = { id: source.id, revision: source.revision };
       await save(body);
     }),
   },
@@ -252,9 +257,16 @@ export function mountProjectMemory(view, { project, session }) {
       "Another active memory uses the same topic key with different content.",
       "רשומת זיכרון פעילה אחרת משתמשת באותו מפתח נושא עם תוכן שונה.",
     ));
-    if (canEdit) controls.prepend(button(t("Edit memory", "עריכת זיכרון"), () => {
+    if (canEdit) controls.prepend(button(t("Edit memory", "עריכת זיכרון"), safe(async () => {
+      let source;
+      if (item.source.kind === "reference") {
+        try { source = await call("/" + encodeURIComponent(item.source.locator), "GET", undefined, signal); }
+        catch (error) { if (error.status !== 404) throw error; }
+        if (!live() || signal.aborted) return;
+        if (source?.status !== "active" || source.conflict) source = undefined;
+      }
       editPanel.replaceChildren(editor({
-        item, admin,
+        item, admin, source,
         cancel: () => editPanel.replaceChildren(),
         save: async (body) => {
           try {
@@ -272,8 +284,21 @@ export function mountProjectMemory(view, { project, session }) {
           if (live()) notify(t("Revision saved", "הגרסה נשמרה"));
         },
       }));
+      if (source) editPanel.prepend(panel(source.title, readOnlyText(source.content), itemFacts(source)));
       editPanel.querySelector("input:not([readonly])")?.focus();
-    }));
+    })));
+    if (canEdit && !item.conflict && item.status === "active" && item.source.kind !== "reference") {
+      controls.append(button(t("Record a memory from this source", "תיעוד רשומה על סמך מקור זה"), () => {
+        editPanel.replaceChildren(editor({ admin, source: item, cancel: () => editPanel.replaceChildren(),
+          save: async (body) => {
+            const added = await call("", "POST", body, signal);
+            if (!live() || signal.aborted) return;
+            await load();
+            await openItem(added.id);
+          },
+        }));
+      }));
+    }
     if (admin) {
       const confirmation = el("div", { hidden: true, class: "memory-confirmation" });
       const remove = button(t("Delete memory", "מחיקת זיכרון"), () => {

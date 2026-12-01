@@ -173,7 +173,7 @@ class ConversationStore:
         data["project"] = project
         if self._db.execute("SELECT 1 FROM engineering_conversation_runs WHERE run_id=?", (run_id,)).fetchone():
             data["strategy"] = "engineering"
-        elif data["plan"] and data["plan"].get("strategy") in {"repository", "application"}:
+        elif data["plan"] and data["plan"].get("strategy") in {"repository", "application", "skill"}:
             data["strategy"] = data["plan"]["strategy"]
         data["resumable"] = self._resumable(data, self._latest(conversation)["id"])
         data["steps"] = {row["node_id"]: decoded(row, "checkpoint") for row in self._db.execute(
@@ -215,7 +215,7 @@ class ConversationStore:
                 plan_strategy = info.pop("plan_strategy")
                 if info.pop("engineering"):
                     info["strategy"] = "engineering"
-                elif plan_strategy in {"repository", "application"}:
+                elif plan_strategy in {"repository", "application", "skill"}:
                     info["strategy"] = plan_strategy
                 info["resumable"] = self._resumable(info, latest["id"])
                 data["runs"].append(info)
@@ -351,6 +351,37 @@ class ConversationStore:
             if not update.rowcount:
                 raise RuntimeError("Run checkpoint could not be published")
             self._event(run_id, "node.completed", {"node_id": node_id, "agent": agent})
+
+    def skill_checkpoint(self, project, conversation, run_id, pin):
+        """Recover completed work even if the underlying project or active skill has since changed."""
+        with self._store._lock:
+            row = self._run_row(project, conversation, run_id, "r.status,r.plan")
+            plan = decoded(row, "plan")["plan"]
+            if (row["status"] != "running" or not plan or plan.get("strategy") != "skill"
+                    or plan.get("skill") != pin or pin.get("project") != project):
+                raise ConversationConflict("The conversation does not match the pinned skill execution")
+            saved = self._db.execute("""SELECT checkpoint FROM conversation_run_steps
+                WHERE run_id=? AND node_id='skill'""", (run_id,)).fetchone()
+            if saved is None:
+                return None
+            checkpoint = decoded(saved, "checkpoint")["checkpoint"]
+            if (not isinstance(checkpoint, dict) or checkpoint.get("pin") != pin
+                    or checkpoint.get("conversation") != conversation or checkpoint.get("run_id") != run_id):
+                raise ConversationConflict("Saved skill result does not match its original execution")
+            result = checkpoint["result"]
+            if (result.get("status") != "completed" or any(result.get(key) != pin[key]
+                    for key in ("project", "scope", "slug", "version", "generation", "digest"))):
+                raise ConversationConflict("Saved skill result does not match the reviewed version")
+            return result
+
+    def save_skill_checkpoint(self, project, conversation, run_id, pin, result):
+        """Called inside the skill receipt writer transaction."""
+        if not self._db.in_transaction or self.skill_checkpoint(project, conversation, run_id, pin) is not None:
+            raise ConversationConflict("The skill result has already been saved or its run is inactive")
+        checkpoint = {"conversation": conversation, "run_id": run_id, "pin": pin, "result": result}
+        self._db.execute("""INSERT INTO conversation_run_steps(run_id,node_id,attempts,checkpoint)
+            VALUES(?,'skill',1,?)""", (run_id, packed(checkpoint, maximum=131_072)))
+        self._event(run_id, "skill.completed", {key: result[key] for key in ("scope", "slug", "version", "receipt_id")})
 
     def save_engineering_progress(self, run_id, strategy, state, usage):
         """Commit the resumable cursor and corresponding resource usage together."""

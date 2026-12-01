@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import sqlite3
 from dataclasses import dataclass
@@ -97,13 +98,14 @@ def _failure(error):
 
 
 class ConversationRuns:
-    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, repository=None, application=None, memory=None):
+    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, repository=None, application=None, memory=None, skills=None):
         self.database = store
         self.store = store.conversations
         self.orchestrator = orchestrator
         self.engineering = engineering
         self.repository = repository
         self.application = application
+        self.skills = skills
         self.memory = memory
         self.limits = limits
         self.capacity = capacity or JobCapacity(limits)
@@ -175,6 +177,15 @@ class ConversationRuns:
                            "objective": prompt, "dependencies": [], "capabilities": []}],
                 "acceptance_criteria": [{"id": "original-checks", "description": "Pass the protected project tests."}],
             }
+        if mode == "skill":
+            if self.skills is None:
+                raise InvalidTask("Reviewed skills are unavailable")
+            pin, inputs = self.skills.match(project, prompt)
+            plan = {"strategy": "skill", "version": 1, "mode": "workflow", "skill": pin, "inputs": inputs,
+                    "rationale": "Execute the enabled local workflow selected for this request.",
+                    "nodes": [{"id": "skill", "kind": "skill", "agent": "workflow", "dependencies": [],
+                               "objective": prompt, "capabilities": pin["capabilities"]}],
+                    "acceptance_criteria": [{"id": "reviewed-steps", "description": "Complete the pinned workflow."}]}
         if mode == "application":
             if self.application is None:
                 raise ExecutionError("broker_unavailable", "Application engineering requires the private broker")
@@ -280,6 +291,17 @@ class ConversationRuns:
     async def _execute(self, record, budget, *, retrieve_memory=True):
         run_id, conversation = record["id"], record["conversation"]
         goal = self.store.run_prompt(conversation, run_id)
+        if record.get("strategy") == "skill":
+            plan = record["plan"]
+            if self.skills is None or plan.get("version") != 1:
+                raise InvalidTask("Unsupported saved skill plan")
+            pin = plan["skill"]
+            result = self.skills.execute(record["project"], pin["scope"], pin["slug"], pin["version"],
+                                         plan["inputs"], expected=pin, actor="workflow",
+                                         conversation_run=(conversation, run_id))
+            return {"answer": json.dumps(result["output"], ensure_ascii=False, indent=2),
+                    "skill": result, "execution": {"engine": "reviewed_skill", "model_calls": 0},
+                    "sources": [], "simulated": False}
         if record.get("strategy") == "application":
             if record["plan"].get("version") != 1:
                 raise InvalidTask("Unsupported saved application plan")
