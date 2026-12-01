@@ -310,6 +310,8 @@ The discovery suite uses temporary data and injected HTTP transports. It require
 
 ## Repeatable Chrome E2E
 
+Run `.venv/bin/python -m tests.browser.mac_login --cli /path/to/playwright-cli` for Mac quick sign-in. The fixture uses a disposable Relay, two isolated Chrome profiles and synthetic credentials. It checks pairing, persistence after quitting Chrome, one-click operator access, manual viewer access, forgetting the browser and rejection of a used invitation.
+
 Use `--flow console` to exercise the task desk, including its delegation ceiling, cancellation and follow-up. The chat and plan scenarios check strength selection, retry persistence and the team shown on each turn.
 
 In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the eleven browser flows.
