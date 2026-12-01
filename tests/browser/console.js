@@ -179,6 +179,7 @@ async (page) => {
     (await page.locator(".user-message").count()) === 1,
     "Resume duplicated the original message",
   );
+  await shell.plan();
   await page.getByText("אימות מדומה (Mock)", { exact: true }).waitFor();
   const evidence = page.locator(".plan-evidence");
   await evidence.locator("summary").click();
@@ -205,7 +206,7 @@ async (page) => {
   await button("שליחת הודעה").click();
   await page.locator(".assistant-message").nth(1).waitFor();
   await shell.plan();
-  await shell.details(/^אימות התוצאה/);
+  await shell.details(/^אימות התוצאה/, page.locator(".chat-run").last());
   await page
     .locator(".plan-criteria")
     .getByText("שמור על הטקסט המדויק: RELAY-QA-31", { exact: true })
@@ -256,7 +257,7 @@ async (page) => {
   await shell.savedProject("conversation-lab");
   await shell.conversation("סקור את משימות הפיתוח");
   await shell.plan();
-  await page.getByRole("combobox", { name: "Run", exact: true }).waitFor();
+  ensure(await page.locator(".chat-run").count() === 2, "A saved turn lost its execution plan");
   await page
     .getByText("Answer the current request.", { exact: true })
     .waitFor();

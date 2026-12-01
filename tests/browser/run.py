@@ -304,7 +304,7 @@ def main():
                         FIXTURE_PLAN_SCREENSHOT=str(args.plan_screenshot.resolve()) if args.plan_screenshot else None,
                         FIXTURE_MOBILE_PLAN_SCREENSHOT=str(args.plan_mobile_screenshot.resolve()) if args.plan_mobile_screenshot else None)
             print("Chrome E2E passed: bilingual execution plan, recorded steps, independent verification, keyboard "
-                  "disclosures, run selection and mobile light/dark layouts (synthetic saved-run responses).")
+                  "disclosures, per-turn history and mobile light/dark layouts (synthetic saved-run responses).")
 
         def verify_chat():
             verify_flow("chat-shell.js", "RELAY_CHAT_SHELL_PASS", FIXTURE_ROLE_KEY=key,

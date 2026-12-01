@@ -26,8 +26,8 @@ async (page) => {
     {...criteria[3], status: "failed", detail: reason}, criteria[0],
   ]}}};
   const messages = [
-    {id: 1, role: "user", content: title},
-    {id: 2, role: "assistant", content: "עדיין נדרש אימות של מקור הנתונים ומועד העדכון."},
+    {id: 1, role: "user", run_id: completed.id, content: title},
+    {id: 2, role: "assistant", run_id: completed.id, content: "עדיין נדרש אימות של מקור הנתונים ומועד העדכון."},
   ];
   const runs = [completed];
   // Seed a saved conversation, then replay deterministic run responses through its normal UI.
@@ -59,11 +59,11 @@ async (page) => {
   await shell.savedProject("default");
   await shell.conversation(title);
 
-  const plan = page.locator(".chat-run-details");
+  const panelFor = run => page.locator('.chat-run[data-run-id="' + run.id + '"]');
+  const plan = panelFor(completed).locator(".chat-run-details");
   const summary = plan.locator(":scope > summary");
   const checks = plan.locator("details.plan-criteria");
   const checksSummary = checks.locator(":scope > summary");
-  const picker = plan.getByRole("combobox", {name: /^(Run|הרצה)$/});
   const checkRows = checks.locator(".plan-check-list > li");
   const isOpen = locator => locator.evaluate(node => node.open);
   async function keyboardOpen(locator, control) {
@@ -71,8 +71,8 @@ async (page) => {
     await control.press("Enter");
     ensure(await isOpen(locator), "Keyboard did not expand the disclosure");
   }
-  async function fits() {
-    const issue = await plan.evaluate(node => {
+  async function fits(target = plan) {
+    const issue = await target.evaluate(node => {
       if (document.documentElement.scrollWidth > innerWidth || node.scrollWidth > node.clientWidth + 1) return "plan width";
       for (const item of node.querySelectorAll("summary, li, p, select, small")) {
         const rect = item.getBoundingClientRect();
@@ -83,6 +83,8 @@ async (page) => {
     ensure(!issue, "Execution plan extends beyond the viewport: " + issue);
   }
   await summary.waitFor();
+  ensure(await panelFor(completed).evaluate(node => node.previousElementSibling?.classList.contains("user-message") &&
+    node.nextElementSibling?.classList.contains("assistant-message")), "Saved plan did not appear within its turn");
   ensure(!await isOpen(plan), "Plan should be collapsed on opening a conversation");
   await summary.getByText("4 תנאים לבדיקה", {exact: true}).waitFor();
   await summary.locator(".run-status .badge.completed").waitFor();
@@ -91,7 +93,7 @@ async (page) => {
     "Completed status should only appear in the plan summary");
   await keyboardOpen(plan, summary);
   await plan.locator('.plan-steps > li[data-state="completed"]').getByText("הושלם", {exact: true}).waitFor();
-  ensure(!await picker.isVisible() && !await plan.getByRole("progressbar").count(), "Redundant single-run controls");
+  ensure(!await plan.getByRole("progressbar").count(), "Single-step plan had a redundant progress bar");
   await checksSummary.getByText("4 תנאים ממתינים לבדיקה", {exact: true}).waitFor();
   ensure(!await isOpen(checks), "Verification should initially show its summary");
   await keyboardOpen(checks, checksSummary);
@@ -109,7 +111,7 @@ async (page) => {
       "English plan text inherited Hebrew direction: " + line);
   }
   await fits();
-  await summary.evaluate(node => node.scrollIntoView({block: "start"}));
+  await page.locator(".user-message").scrollIntoViewIfNeeded();
   const screenshot = FIXTURE_PLAN_SCREENSHOT;
   if (screenshot) {
     await plan.locator(".plan-mode").click();
@@ -123,32 +125,51 @@ async (page) => {
   }
   await checksSummary.press("Space");
   ensure(!await isOpen(checks), "Space did not collapse verification");
-  await plan.scrollIntoViewIfNeeded();
   const mobileScreenshot = FIXTURE_MOBILE_PLAN_SCREENSHOT;
   if (mobileScreenshot) {
-    await plan.locator(".plan-mode").click();
+    await summary.click();
+    await page.locator(".assistant-message").scrollIntoViewIfNeeded();
     await page.screenshot({path: mobileScreenshot});
   }
   runs.push(reviewed, failed);
+  messages.push(
+    {id: 3, role: "user", run_id: reviewed.id, content: "Can you check its observation time?"},
+    {id: 4, role: "assistant", run_id: reviewed.id, content: reason},
+    {id: 5, role: "user", run_id: failed.id, content: "Try retrieving a newer observation."},
+  );
   await shell.account("English");
   await shell.conversation(title);
+  await panelFor(failed).waitFor();
+  for (const [index, run] of runs.entries()) {
+    const turn = await panelFor(run).evaluate(node => [
+      node.previousElementSibling?.textContent, node.nextElementSibling?.textContent,
+    ]);
+    ensure(turn[0]?.includes(messages[index * 2].content) &&
+      (index === 2 ? turn[1] == null : turn[1]?.includes(messages[index * 2 + 1].content)),
+      "A saved plan was attached to another turn");
+  }
   await shell.plan();
-  await plan.locator('.plan-steps > li[data-state="failed"]').getByText("Failed", {exact: true}).waitFor();
-  const count = plan.getByRole("progressbar", {name: "Plan completion"});
+  const failedPlan = panelFor(failed).locator(".chat-run-details");
+  await failedPlan.locator('.plan-steps > li[data-state="failed"]').getByText("Failed", {exact: true}).waitFor();
+  const count = failedPlan.getByRole("progressbar", {name: "Plan completion"});
   ensure(await count.getAttribute("aria-valuenow") === "1" && await count.getAttribute("aria-valuemax") === "2",
     "Failed second step incorrectly counted as completed");
-  await plan.getByText(/Depends on steps.*1/).waitFor();
-  ensure(await plan.getByText(failed.plan.nodes[1].objective, {exact: true}).evaluate(node =>
+  await failedPlan.getByText(/Depends on steps.*1/).waitFor();
+  ensure(await failedPlan.getByText(failed.plan.nodes[1].objective, {exact: true}).evaluate(node =>
     getComputedStyle(node).direction === "rtl"), "Hebrew objective inherited English layout direction");
-  await fits();
-  await picker.selectOption(reviewed.id);
-  await checksSummary.getByText("1 failed check · 1 criterion awaiting review", {exact: true}).waitFor();
-  await keyboardOpen(checks, checksSummary);
-  const failedCheck = checkRows.filter({hasText: criteria[3].description});
+  await fits(failedPlan);
+  const reviewedPlan = panelFor(reviewed).locator(".chat-run-details");
+  await keyboardOpen(reviewedPlan, reviewedPlan.locator(":scope > summary"));
+  const reviewedChecks = reviewedPlan.locator("details.plan-criteria");
+  const reviewedSummary = reviewedChecks.locator(":scope > summary");
+  await reviewedSummary.getByText("1 failed check · 1 criterion awaiting review", {exact: true}).waitFor();
+  await keyboardOpen(reviewedChecks, reviewedSummary);
+  const reviewRows = reviewedChecks.locator(".plan-check-list > li");
+  const failedCheck = reviewRows.filter({hasText: criteria[3].description});
   await failedCheck.getByText("Failed", {exact: true}).waitFor();
   await failedCheck.getByText(reason, {exact: true}).waitFor();
-  await checkRows.filter({hasText: criteria[0].description}).getByText("Unverified", {exact: true}).waitFor();
-  await picker.selectOption(completed.id);
+  await reviewRows.filter({hasText: criteria[0].description}).getByText("Unverified", {exact: true}).waitFor();
+  await keyboardOpen(plan, summary);
   await checksSummary.getByText("4 criteria awaiting review", {exact: true}).waitFor();
   ensure(await plan.locator(".plan-steps > li").count() === 1, "Run switch retained the failed workflow");
   await keyboardOpen(checks, checksSummary);

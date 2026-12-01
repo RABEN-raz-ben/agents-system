@@ -232,7 +232,7 @@
 }
 
 .chat-run {
-  margin-block: 1rem;
+  min-width: 0;
   font-size: .89rem;
 }
 
@@ -330,21 +330,6 @@ details.plan-criteria .plan-check-title::after,
 .chat-run-details > .run-plan {
   border-block-start: 1px solid var(--line);
   padding-block-start: 1rem;
-}
-
-.chat-run-picker {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: .55rem;
-  margin-block: .1rem .75rem;
-  color: var(--muted);
-  font-size: .79rem;
-}
-.chat-run-picker select {
-  padding: .3rem .55rem;
-  border-radius: .5rem;
-  font-size: .83rem;
 }
 
 .plan-content {
@@ -504,8 +489,7 @@ details.plan-criteria > summary { padding-block: .4rem; }
 
 @media (pointer: coarse) {
   .chat-run-details > summary,
-  .chat-run-details details > summary,
-  .chat-run-picker select { min-height: 2.75rem; }
+  .chat-run-details details > summary { min-height: 2.75rem; }
 }
 
 .chat-welcome {

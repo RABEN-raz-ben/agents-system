@@ -52,12 +52,12 @@
     await reveal(target);
     await target.click();
   }
-  async function details(label) {
-    const summary = page.locator("summary").filter({ hasText: label });
+  async function details(label, scope = page) {
+    const summary = scope.locator("summary").filter({ hasText: label });
     await summary.waitFor();
     if (!await summary.evaluate(node => node.parentElement.open)) await summary.click();
   }
-  const plan = () => details(/^(Execution plan|תוכנית ביצוע)/);
+  const plan = () => details(/^(Execution plan|תוכנית ביצוע)/, page.locator(".chat-run").last());
   async function projectTools() {
     await projects();
     await details(/^(Project tools|כלי הפרויקט)$/);

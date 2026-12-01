@@ -140,12 +140,19 @@ async (page) => {
   await message.press("Enter");
   const activity = page.locator('.run-status[data-active="true"]');
   await activity.waitFor();
+  const activePlan = page.locator(".chat-run-details").nth(1);
+  ensure(await activePlan.evaluate(node => node.open), "Execution plan did not open for the active turn");
   ensure(await activity.evaluate(node => getComputedStyle(node, "::before").animationName !== "none"),
     "An active run did not show its working indicator");
   await page.emulateMedia({reducedMotion: "reduce"});
   ensure(await activity.evaluate(node => getComputedStyle(node, "::before").animationName === "none"),
     "Reduced motion left the active status pulsing");
   await page.locator(".assistant-message").nth(1).waitFor();
+  ensure(!await activePlan.evaluate(node => node.open), "Execution plan stayed open after the reply arrived");
+  const panels = page.locator(".transcript > .chat-run");
+  ensure(await panels.count() === 2 && await panels.evaluateAll(nodes => nodes.every(node =>
+    node.previousElementSibling?.matches(".user-message") && node.nextElementSibling?.matches(".assistant-message"))),
+  "Each completed turn should contain its own plan between the prompt and reply");
   await page.emulateMedia({reducedMotion: "no-preference"});
   ensure(await transcript.evaluate(node => node.scrollHeight > node.clientHeight &&
     node.scrollHeight - node.clientHeight - node.scrollTop <= 80), "Transcript did not follow the latest reply");

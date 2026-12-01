@@ -26,8 +26,8 @@ async page => {
   const submission = await submitted;
   ensure(submission.status()===202,"Application mode was not accepted");
   const id = (await submission.json()).id;
-  await page.waitForFunction(id=>Array.from(document.querySelectorAll("select")).some(s=>s.value===id),id);
-  await page.locator(".run-status .badge").filter({hasText:/completed/i}).waitFor();
+  const run=page.locator('.chat-run[data-run-id="'+id+'"]');
+  await run.locator(".run-status .badge").filter({hasText:/completed/i}).waitFor();
   await shell.plan();
   await text("Design source: simulated model").waitFor();
   const revision=await page.locator("p.code.break").filter({hasText:/^[0-9a-f]{64}$/}).textContent();

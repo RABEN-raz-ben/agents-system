@@ -45,6 +45,7 @@ async (page) => {
   await field("Permitted paths (optional, one per line)").fill("invoice.py\npricing.py");
   await field("Message Relay").fill(FIXTURE_REPAIR);
   await button("Send message").click();
+  await button("Review candidate").waitFor();
   await shell.plan();
   await heading("Repository progress").waitFor();
   await button("Review candidate diff").waitFor();
@@ -82,10 +83,11 @@ async (page) => {
   await field("Permitted paths (optional, one per line)").fill("pricing.py");
   await field("Message Relay").fill(FIXTURE_REPAIR + " Only edit the selected module.");
   await button("Send message").click();
-  await shell.plan();
   await page.locator(".run-error").filter({ hasText: /scope/i }).waitFor();
+  await shell.plan();
   await heading("Remaining tasks").waitFor();
-  ensure(!(await button("Review candidate diff").count()), "Failed task exposed candidate adoption");
+  ensure(!(await page.locator(".chat-run").last().getByRole("button", {name: "Review candidate diff"}).count()),
+    "Failed task exposed candidate adoption");
   ensure((await source("invoice.py")).sha256 === original.sha256, "Failed scope-limited run changed primary source");
   ensure(errors.length === 0, "Script error in repository controls: " + errors.join(" | "));
   return "RELAY_REPOSITORY_BROWSER_PASS";

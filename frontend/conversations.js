@@ -1,5 +1,5 @@
 import { actions, button, el, field } from "./dom.js";
-import { api, apiResponse, badge, notify, safe, stateName, t } from "./app.js";
+import { api, apiResponse, badge, notify, safe, t } from "./app.js";
 import { currentStage, executionPlan, modeLabels, verificationSummary } from "./plan.js";
 import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
@@ -97,7 +97,7 @@ export function conversationsPage(
     ? developmentEnvironment(project, session.role === "admin", page.signal) : null;
   const projectTools = el("details", { class: "chat-project-tools", hidden: true },
     el("summary", {}, t("Project tools", "כלי הפרויקט")), el("div", {}, environment, application));
-  let turn, stream;
+  let turn;
   const base = "projects/" + route(project) + "/conversations";
   const read = (path, signal = page.signal) =>
     api(path, "GET", undefined, signal);
@@ -304,7 +304,6 @@ export function conversationsPage(
 
   async function showConversation(id, focus = false) {
     turn?.abort();
-    stream?.abort();
     titleSlot?.replaceChildren();
     const request = new AbortController();
     turn = request;
@@ -325,8 +324,7 @@ export function conversationsPage(
     if (!visible()) return;
     if (id) saved.conversationRecord = { id, title: conversation.title, created_at:conversation.created_at };
     renderConversationList(id);
-    let selectedRun = null;
-    let runRecord = null;
+    const runPanels = new Map();
     let pending = false;
     let conversationRequest = 0;
     let before = conversation.next_cursor;
@@ -462,37 +460,13 @@ export function conversationsPage(
     const send = el("button", { type: "submit", class: "chat-send", "aria-label": sendLabel, title: sendLabel },
       lineIcon("M12 19V5m-6 6 6-6 6 6"));
     const sendingStatus = el("span", { class: "chat-sending", role: "status" });
-    const runPicker = el("select", {
-      onchange: safe(() => openRun(runPicker.value)),
-    });
-    const pickerField = field(t("Run", "הרצה"), runPicker);
-    pickerField.className = "chat-run-picker";
-    const progress = el("span", { class: "run-status row", role: "status" });
     const stop = button(
       t("Stop run", "עצירת הרצה"),
       safe(() => action("cancel")),
       "danger",
     );
-    const resume = button(
-      t("Resume run", "המשך הרצה"),
-      safe(() => action("resume")),
-    );
-    const plan = el("div", { class: "run-plan" });
-    const candidatePanel = el("div", {});
-    const reviewHint = el("span", { class: "chat-plan-review-hint", hidden: true });
-    const planSummary = el("summary", {}, el("span", {}, t("Execution plan", "תוכנית ביצוע")), reviewHint);
-    const runDetails = el("details", { class: "chat-run-details" }, planSummary, pickerField, plan, candidatePanel);
-    const streamIssue = el("div", { role: "status" });
-    const runError = el("p", { class: "run-error", role: "status", hidden: true });
-    const reviewNotice = button(t("Review candidate", "סקירת ההצעה"), () => {
-      runDetails.open = true;
-      runDetails.querySelector("summary").focus();
-    }, "chat-review-notice");
-    reviewNotice.hidden = true;
-    const runRow = el("div", {class:"chat-run-row"}, progress, resume, reviewNotice);
-    const runPanel = el("section", { class: "chat-run" }, runRow, runDetails);
     const scroller = el("div", { class: "chat-scroll" },
-      el("div", { class: "chat-column" }, titleSlot ? null : title, older, messages, runPanel));
+      el("div", { class: "chat-column" }, titleSlot ? null : title, older, messages));
     const jumpLabel = t("Jump to latest message", "מעבר להודעה האחרונה");
     const jump = el("button", {type:"button", class:"jump-latest", hidden:true, "aria-label":jumpLabel,
       title:jumpLabel, onclick:() => {
@@ -522,6 +496,21 @@ export function conversationsPage(
         [...olderRuns, ...conversation.runs].map((run) => [run.id, run]),
       );
       let position = 0;
+      function place(node) {
+        if (messages.children[position] !== node)
+          messages.insertBefore(node, messages.children[position] ?? null);
+        position++;
+      }
+      const placedRuns = new Set();
+      function placePlan(runId) {
+        const run = allRuns.get(runId);
+        if (!run || placedRuns.has(runId)) return;
+        if (!runPanels.has(runId)) runPanels.set(runId, createRunPanel(run));
+        const panel = runPanels.get(runId);
+        panel.updateActions();
+        place(panel.node);
+        placedRuns.add(runId);
+      }
       const animate = lastMessageId !== null && follow && !matchMedia("(prefers-reduced-motion: reduce)").matches;
       for (const message of allMessages.values()) {
         let node = messageNodes.get(message.id);
@@ -536,8 +525,10 @@ export function conversationsPage(
           }
           messageNodes.set(message.id, node);
         }
-        if (messages.children[position] !== node) messages.insertBefore(node, messages.children[position] ?? null);
-        position++;
+        // A history page can begin with the answer to a prompt on the previous page.
+        if (message.role === "assistant") placePlan(message.run_id);
+        place(node);
+        if (message.role === "user") placePlan(message.run_id);
       }
       for (const [messageId, node] of messageNodes) {
         if (!allMessages.has(messageId)) {
@@ -555,27 +546,14 @@ export function conversationsPage(
       title.textContent = conversation.title ?? "";
       title.hidden = !id;
       if (titleSlot && id && title.parentNode !== titleSlot) titleSlot.replaceChildren(title);
-      runPicker.replaceChildren(
-        ...[...allRuns.values()].reverse().map((run, n) =>
-          el(
-            "option",
-            {
-              value: run.id,
-            },
-            `${allRuns.size - n} · ${stateName(run.id === runRecord?.id ? runRecord.status : run.status)}`,
-          ),
-        ),
-      );
-      if (selectedRun) runPicker.value = selectedRun;
-      pickerField.hidden = allRuns.size < 2;
-      runPanel.hidden = !conversation.runs.length;
       if (follow && nearEnd) scroller.scrollTop = scroller.scrollHeight;
       if (follow && arrived && !nearEnd) jump.hidden = false;
     }
 
     function updateControls() {
       const latest = conversation.runs.at(-1);
-      const busy = active(runRecord?.id === latest?.id ? runRecord : latest);
+      const panel = runPanels.get(latest?.id);
+      const busy = active(panel?.record ?? latest);
       send.disabled = pending || busy || !draft.value.trim();
       send.hidden = busy;
       mode.disabled = pending || busy;
@@ -583,12 +561,9 @@ export function conversationsPage(
       if (pending || busy) setOptions(false);
       starters.classList.toggle("has-input", Boolean(draft.value));
       starters.inert = Boolean(draft.value) || pending;
-      runPicker.disabled = busy || pending;
-      stop.hidden = !active(runRecord);
-      resume.hidden = !runRecord?.resumable || busy;
+      stop.hidden = !busy;
       stop.disabled = pending;
-      resume.disabled = pending;
-      runRow.hidden = progress.parentElement !== runRow && resume.hidden && reviewNotice.hidden;
+      if (panel) panel.updateActions();
     }
 
     async function refreshConversation(signal = request.signal) {
@@ -615,7 +590,7 @@ export function conversationsPage(
     }
 
     async function action(name) {
-      const runId = selectedRun;
+      const runId = conversation.runs.at(-1)?.id;
       if (pending || !runId) return;
       pending = true;
       updateControls();
@@ -623,7 +598,7 @@ export function conversationsPage(
         const result = await api(`${url}/runs/${route(runId)}/${name}`, "POST");
         if (!visible()) return;
         await refreshConversation();
-        if (visible() && selectedRun === runId) await openRun(runId, result);
+        if (visible() && conversation.runs.at(-1)?.id === runId) runPanels.get(runId)?.watch(result);
       } finally {
         pending = false;
         if (visible()) updateControls();
@@ -680,7 +655,7 @@ export function conversationsPage(
             if (!visible() || !result) return;
             draft.value = draftState.text;
             await refreshConversation();
-            if (visible()) await openRun(result.id, result);
+            if (visible()) runPanels.get(result.id)?.watch(result);
           } catch (error) {
             if (!visible()) return;
             sendError.textContent = error.message;
@@ -696,7 +671,7 @@ export function conversationsPage(
               if (accepted) {
                 if (draft.value === prompt) draft.value = draftState.text = "";
                 sendError.hidden = true;
-                await openRun(accepted.run_id);
+                runPanels.get(accepted.run_id)?.watch();
               }
             }
           } finally {
@@ -719,178 +694,214 @@ export function conversationsPage(
       if (!send.disabled) composer.requestSubmit();
     });
     const liveRow = el("div", {class:"chat-live-row"});
-    const dock = el("div", { class: "chat-dock" }, jump, liveRow, runError, streamIssue, sendError, composer, starters);
+    const dock = el("div", { class: "chat-dock" }, jump, liveRow, sendError, composer, starters);
     thread.replaceChildren(scroller, welcome, dock);
     renderConversation();
     updateControls();
     if (focus || (!id && document.activeElement === document.body)) draft.focus({ preventScroll: true });
-    if (conversation.runs.length) await openRun(conversation.runs.at(-1).id);
+    runPanels.get(conversation.runs.at(-1)?.id)?.watch();
 
-    async function openRun(runId, knownRun) {
-      stream?.abort();
-      const connection = new AbortController();
-      stream = connection;
-      const attached = () => visible() && !connection.signal.aborted;
-      const path = url + "/runs/" + route(runId);
-      selectedRun = runId;
-      runPicker.value = runId;
-      runRecord = knownRun ?? null;
-      runError.hidden = true;
-      progress.dataset.active = "false";
+    function createRunPanel(run) {
+      const runId = run.id;
+      const progress = el("span", { class: "run-status row", role: "status" }, badge(run.status));
+      const resume = button(
+        t("Resume run", "המשך הרצה"),
+        safe(() => action("resume")),
+      );
+      const plan = el("div", { class: "run-plan" });
+      const candidatePanel = el("div", {});
+      const reviewHint = el("span", { class: "chat-plan-review-hint", hidden: true });
+      const planSummary = el("summary", {}, el("span", {}, t("Execution plan", "תוכנית ביצוע")), reviewHint);
+      const runDetails = el("details", { class: "chat-run-details" }, planSummary, plan, candidatePanel);
+      const streamIssue = el("div", { role: "status" });
+      const runError = el("p", { class: "run-error", role: "status", hidden: true });
+      const reviewNotice = button(t("Review candidate", "סקירת ההצעה"), () => {
+        runDetails.open = true;
+        runDetails.querySelector("summary").focus();
+      }, "chat-review-notice");
       reviewNotice.hidden = true;
-      reviewHint.hidden = true;
-      progress.classList.remove("chat-plan-outcome");
-      runRow.prepend(progress);
-      progress.replaceChildren(t("Loading run…", "ההרצה נטענת…"));
-      plan.replaceChildren();
-      candidatePanel.replaceChildren();
-      let reviewKey = null;
-      streamIssue.replaceChildren();
-      updateControls();
-      const events = [];
-      let cursor = 0;
-      let initial = true;
-      runDetails.addEventListener("toggle", () => {
-        if (runDetails.open && runRecord && attached()) renderRun();
-      }, { signal: connection.signal });
-
-      function renderRun() {
-        const executing = active(runRecord);
-        progress.dataset.active = String(executing);
-        if (executing && progress.parentElement !== liveRow) liveRow.prepend(progress);
-        if (!executing && progress.parentElement !== planSummary) planSummary.insertBefore(progress, reviewHint);
-        progress.classList.toggle("chat-plan-outcome", !executing);
-        const review = runRecord.result?.verification;
-        const hint = review && !executing ? verificationSummary(review) : "";
-        if (reviewHint.textContent !== hint) reviewHint.textContent = hint;
-        reviewHint.dataset.status = review?.status ?? "";
-        reviewHint.hidden = !hint;
-        reviewNotice.hidden = runRecord.status !== "completed" ||
-          !(runRecord.result?.repository?.adoption?.candidate_id || runRecord.result?.application);
-        const stage = executing ? currentStage(events) : null;
-        const summary = [runRecord.status, stage].join("|");
-        if (
-          progress.dataset.summary !== summary ||
-          !progress.querySelector(".badge")
-        ) {
-          progress.dataset.summary = summary;
-          progress.replaceChildren(badge(runRecord.status));
-          if (stage) progress.append(el("span", {}, stage));
-        }
-        runError.textContent = runRecord.error?.message ?? "";
-        runError.dir = "auto";
-        runError.hidden = !runRecord.error?.message;
-        updateControls();
-        if (!runDetails.open) return;
-        const openSections = new Set(Array.from(plan.querySelectorAll("details[open][data-plan-section]"),
-          section => section.dataset.planSection));
-        const focused = document.activeElement;
-        const focusedSection = plan.contains(focused) && focused.matches("summary")
-          ? focused.parentElement.dataset.planSection : null;
-        const focusedLink = plan.contains(focused) && focused.matches("a[href]") ? focused.href : null;
-        plan.replaceChildren(executionPlan(runRecord, events, agents));
-        if (runRecord.mode === "repository" || runRecord.strategy === "repository") {
-          const details = repositoryProgress(runRecord, events);
-          if (details) plan.append(details);
-          const candidate = runRecord.result?.repository?.adoption;
-          if (candidate?.candidate_id && reviewKey !== candidate.candidate_id && runRecord.status === "completed") {
-            reviewKey = candidate.candidate_id;
-            candidatePanel.replaceChildren(repositoryReview(project, candidate, session.role === "admin", connection.signal));
-          }
-        }
-        const olderContext = runRecord.result?.compacted?.excerpts;
-        if (olderContext > 0) plan.append(empty(
-          `Earlier conversation excerpts carried forward · ${olderContext}`,
-          `קטעים מוקדמים מהשיחה שנכללו בהקשר · ${olderContext}`,
-        ));
-        const sources = memorySources(runRecord.result?.memory);
-        if (sources) plan.append(sources);
-        const skill = runRecord.result?.skill;
-        if (skill) plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Skill execution","ביצוע מיומנות")),
-          el("p",{dir:"auto"},skill.slug," · ",t("Version","גרסה")," ",String(skill.version)," · ",
-            skill.scope === "global" ? t("Global","כללי") : project),
-          el("p",{},t("Model calls","קריאות למודל")," · ",String(runRecord.result.execution.model_calls)),
-          el("p",{class:"code break",dir:"ltr"},skill.receipt_id),
-          el("details",{"data-plan-section":"skill-steps"},el("summary",{},t("Step results","תוצאות השלבים")),
-            el("pre",{class:"report",dir:"auto"},JSON.stringify(skill.steps,null,2)))));
-        const candidate = runRecord.result?.application;
-        if (candidate) {
-          plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Application candidate","הצעת יישום")),
-            el("p",{class:"code break",dir:"ltr"},candidate.candidate_revision),
-            el("p",{},t("Declared cases passed","בדיקות מוצהרות שעברו")," · ",String(candidate.tests.passed),"/",String(candidate.tests.total)),
-            el("p",{class:"muted"},runRecord.result.simulated
-              ? t("Design source: simulated model","מקור התכנון: מודל מדומה")
-              : t("Design source: local model","מקור התכנון: מודל מקומי"))));
-        }
-        for (const section of plan.querySelectorAll("details[data-plan-section]")) {
-          if (openSections.has(section.dataset.planSection)) section.open = true;
-          if (section.dataset.planSection === focusedSection)
-            section.querySelector("summary").focus({ preventScroll: true });
-        }
-        if (focusedLink) Array.from(plan.querySelectorAll("a[href]"))
-          .find(link => link.href === focusedLink)?.focus({ preventScroll: true });
+      const runRow = el("div", {class:"chat-run-row"}, progress, resume, reviewNotice);
+      const runPanel = el("li", { class: "chat-run", "data-run-id": run.id }, runRow, runDetails, runError, streamIssue);
+      let runRecord = run;
+      let controller;
+      let wasActive = active(run);
+      const latest = () => conversation.runs.at(-1)?.id === runId;
+      runDetails.open = wasActive;
+      progress.classList.toggle("chat-plan-outcome", !wasActive);
+      if (!wasActive) planSummary.insertBefore(progress, reviewHint);
+      function updateActions() {
+        resume.hidden = !latest() || !runRecord.resumable || active(runRecord);
+        resume.disabled = pending;
+        runRow.hidden = progress.parentElement !== runRow && resume.hidden && reviewNotice.hidden;
       }
+      runDetails.addEventListener("toggle", () => {
+        if (runDetails.open && !controller) watchRun();
+      });
+      return {node: runPanel, get record() { return runRecord; }, watch: watchRun, updateActions};
 
-      async function watch() {
-        let failures = 0;
-        while (attached()) {
-          try {
-            if (initial) {
-              const fetched = knownRun ?? (await read(path, connection.signal));
+      function watchRun(knownRun) {
+        controller?.abort();
+        controller = new AbortController();
+        const signal = AbortSignal.any([controller.signal, request.signal, page.signal]);
+        const attached = () => !signal.aborted;
+        const path = url + "/runs/" + route(runId);
+        plan.replaceChildren();
+        candidatePanel.replaceChildren();
+        let reviewKey = null;
+        streamIssue.replaceChildren();
+        updateControls();
+        const events = [];
+        let cursor = 0;
+        let initial = true;
+        runDetails.addEventListener("toggle", () => {
+          if (runDetails.open && runRecord && attached()) renderRun();
+        }, {signal});
+
+        function renderRun() {
+          const executing = active(runRecord);
+          if (executing !== wasActive) {
+            if (!executing && runDetails.contains(document.activeElement)) planSummary.focus({preventScroll:true});
+            runDetails.open = executing;
+            wasActive = executing;
+          }
+          progress.dataset.active = String(executing);
+          if (executing && progress.parentElement !== liveRow) liveRow.prepend(progress);
+          if (!executing && progress.parentElement !== planSummary) planSummary.insertBefore(progress, reviewHint);
+          progress.classList.toggle("chat-plan-outcome", !executing);
+          const review = runRecord.result?.verification;
+          const hint = review && !executing ? verificationSummary(review) : "";
+          if (reviewHint.textContent !== hint) reviewHint.textContent = hint;
+          reviewHint.dataset.status = review?.status ?? "";
+          reviewHint.hidden = !hint;
+          reviewNotice.hidden = runRecord.status !== "completed" ||
+            !(runRecord.result?.repository?.adoption?.candidate_id || runRecord.result?.application);
+          const stage = executing ? currentStage(events) : null;
+          const summary = [runRecord.status, stage].join("|");
+          if (
+            progress.dataset.summary !== summary ||
+            !progress.querySelector(".badge")
+          ) {
+            progress.dataset.summary = summary;
+            progress.replaceChildren(badge(runRecord.status));
+            if (stage) progress.append(el("span", {}, stage));
+          }
+          runError.textContent = runRecord.error?.message ?? "";
+          runError.dir = "auto";
+          runError.hidden = !runRecord.error?.message;
+          if (latest()) updateControls();
+          else updateActions();
+          if (!runDetails.open) return;
+          const openSections = new Set(Array.from(plan.querySelectorAll("details[open][data-plan-section]"),
+            section => section.dataset.planSection));
+          const focused = document.activeElement;
+          const focusedSection = plan.contains(focused) && focused.matches("summary")
+            ? focused.parentElement.dataset.planSection : null;
+          const focusedLink = plan.contains(focused) && focused.matches("a[href]") ? focused.href : null;
+          plan.replaceChildren(executionPlan(runRecord, events, agents));
+          if (runRecord.mode === "repository" || runRecord.strategy === "repository") {
+            const details = repositoryProgress(runRecord, events);
+            if (details) plan.append(details);
+            const candidate = runRecord.result?.repository?.adoption;
+            if (candidate?.candidate_id && reviewKey !== candidate.candidate_id && runRecord.status === "completed") {
+              reviewKey = candidate.candidate_id;
+              candidatePanel.replaceChildren(repositoryReview(project, candidate, session.role === "admin", signal));
+            }
+          }
+          const olderContext = runRecord.result?.compacted?.excerpts;
+          if (olderContext > 0) plan.append(empty(
+            `Earlier conversation excerpts carried forward · ${olderContext}`,
+            `קטעים מוקדמים מהשיחה שנכללו בהקשר · ${olderContext}`,
+          ));
+          const sources = memorySources(runRecord.result?.memory);
+          if (sources) plan.append(sources);
+          const skill = runRecord.result?.skill;
+          if (skill) plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Skill execution","ביצוע מיומנות")),
+            el("p",{dir:"auto"},skill.slug," · ",t("Version","גרסה")," ",String(skill.version)," · ",
+              skill.scope === "global" ? t("Global","כללי") : project),
+            el("p",{},t("Model calls","קריאות למודל")," · ",String(runRecord.result.execution.model_calls)),
+            el("p",{class:"code break",dir:"ltr"},skill.receipt_id),
+            el("details",{"data-plan-section":"skill-steps"},el("summary",{},t("Step results","תוצאות השלבים")),
+              el("pre",{class:"report",dir:"auto"},JSON.stringify(skill.steps,null,2)))));
+          const candidate = runRecord.result?.application;
+          if (candidate) {
+            plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Application candidate","הצעת יישום")),
+              el("p",{class:"code break",dir:"ltr"},candidate.candidate_revision),
+              el("p",{},t("Declared cases passed","בדיקות מוצהרות שעברו")," · ",String(candidate.tests.passed),"/",String(candidate.tests.total)),
+              el("p",{class:"muted"},runRecord.result.simulated
+                ? t("Design source: simulated model","מקור התכנון: מודל מדומה")
+                : t("Design source: local model","מקור התכנון: מודל מקומי"))));
+          }
+          for (const section of plan.querySelectorAll("details[data-plan-section]")) {
+            if (openSections.has(section.dataset.planSection)) section.open = true;
+            if (section.dataset.planSection === focusedSection)
+              section.querySelector("summary").focus({ preventScroll: true });
+          }
+          if (focusedLink) Array.from(plan.querySelectorAll("a[href]"))
+            .find(link => link.href === focusedLink)?.focus({ preventScroll: true });
+        }
+
+        async function watch() {
+          let failures = 0;
+          while (attached()) {
+            try {
+              if (initial) {
+                const fetched = knownRun && (!active(knownRun) || active(runRecord))
+                  ? knownRun : await read(path, signal);
+                if (!attached()) return;
+                runRecord = fetched;
+                renderRun();
+                initial = false;
+              }
+              await readEvents(path, cursor, signal, async (event) => {
+                if (!attached() || event.id <= cursor) return;
+                if (event.kind === "run.planned" && !runRecord.plan) {
+                  const planned = await read(path, signal);
+                  if (!attached()) return;
+                  runRecord = planned;
+                }
+                cursor = event.id;
+                events.push(event);
+                if (
+                  event.kind === "run.status" &&
+                  active(runRecord) &&
+                  event.detail.status === "running"
+                )
+                  runRecord.status = "running";
+                renderRun();
+              });
+              if (!attached()) return;
+              const fetched = await read(path, signal);
               if (!attached()) return;
               runRecord = fetched;
+              streamIssue.replaceChildren();
               renderRun();
-              initial = false;
-            }
-            await readEvents(path, cursor, connection.signal, async (event) => {
-              if (!attached() || event.id <= cursor) return;
-              if (event.kind === "run.planned" && !runRecord.plan) {
-                const planned = await read(path, connection.signal);
-                if (!attached()) return;
-                runRecord = planned;
+              if (!active(runRecord)) {
+                if (latest()) await refreshConversation(signal);
+                return;
               }
-              cursor = event.id;
-              events.push(event);
-              if (
-                event.kind === "run.status" &&
-                active(runRecord) &&
-                event.detail.status === "running"
-              )
-                runRecord.status = "running";
-              renderRun();
-            });
-            if (!attached()) return;
-            const fetched = await read(path, connection.signal);
-            if (!attached()) return;
-            runRecord = fetched;
-            streamIssue.replaceChildren();
-            renderRun();
-            if (!active(runRecord)) {
-              await refreshConversation(connection.signal);
-              return;
+              failures = 0;
+            } catch (error) {
+              if (!attached()) return;
+              if (++failures >= 3) {
+                streamIssue.replaceChildren(
+                  empty(
+                    "Live updates disconnected.",
+                    "החיבור לעדכונים חיים נותק.",
+                  ),
+                  button(t("Reconnect updates", "חיבור מחדש לעדכונים"), () => {
+                    streamIssue.replaceChildren();
+                    void watch();
+                  }),
+                );
+                notify(error.message);
+                return;
+              }
             }
-            failures = 0;
-          } catch (error) {
-            if (!attached()) return;
-            if (++failures >= 3) {
-              streamIssue.replaceChildren(
-                empty(
-                  "Live updates disconnected.",
-                  "החיבור לעדכונים חיים נותק.",
-                ),
-                button(t("Reconnect updates", "חיבור מחדש לעדכונים"), () => {
-                  streamIssue.replaceChildren();
-                  void watch();
-                }),
-              );
-              notify(error.message);
-              return;
-            }
+            await new Promise((resolve) => setTimeout(resolve, 850));
           }
-          await new Promise((resolve) => setTimeout(resolve, 850));
         }
+        void watch();
       }
-      void watch();
     }
   }
 
@@ -899,6 +910,5 @@ export function conversationsPage(
   return () => {
     page.abort();
     turn?.abort();
-    stream?.abort();
   };
 }

@@ -105,6 +105,7 @@ async (page) => {
   await field("Message Relay").fill("According to project memory, which database architecture is the source of truth for the bilingual inventory?");
   await shell.mode("direct");
   await button("Send message").click();
+  await page.locator(".assistant-message").last().waitFor();
   await shell.plan();
   const sources = page.locator(".memory-sources");
   await sources.locator("summary").click();
