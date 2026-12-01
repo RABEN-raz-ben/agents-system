@@ -5,8 +5,8 @@ import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
 import { developmentEnvironment } from "./development.js";
 import { managedApplication } from "./application.js";
-import { renderAnswer } from "./message-format.js";
-import { chatError, researchPlan, updateWebReview } from "./chat-research.js";
+import { renderChatAnswer } from "./chat-sources.js";
+import { chatError, researchPlan, updateWebReview, webActivity } from "./chat-research.js";
 import { historyEntries } from "./chat-history.js";
 
 const active = (run) => ["queued", "running"].includes(run?.status);
@@ -519,7 +519,7 @@ export function conversationsPage(
           const assistant = message.role === "assistant";
           node = el("li", {class:"message " + (assistant ? "assistant-message" : "user-message")},
             el("strong", {}, assistant ? "Relay" : t("You", "אתם")),
-            assistant ? renderAnswer(message.content, t) : el("div", {class:"message-text", dir:"auto"}, message.content));
+            assistant ? renderChatAnswer(message.content, allRuns.get(message.run_id)?.web_sources, t) : el("div", {class:"message-text", dir:"auto"}, message.content));
           if (animate && message.id > lastMessageId) {
             node.classList.add("new-message");
             node.addEventListener("animationend", () => node.classList.remove("new-message"), {once:true});
@@ -704,7 +704,7 @@ export function conversationsPage(
 
     function createRunPanel(run) {
       const runId = run.id;
-      const progress = el("span", { class: "run-status row", role: "status" }, badge(run.status));
+      const progress = el("span", { class: "run-status row", role: "status", "aria-atomic": "true" }, badge(run.status));
       const resume = button(
         t("Resume run", "המשך הרצה"),
         safe(() => action("resume")),
@@ -728,7 +728,7 @@ export function conversationsPage(
       let controller;
       let wasActive = active(run);
       const latest = () => conversation.runs.at(-1)?.id === runId;
-      runDetails.open = wasActive;
+      runDetails.open = wasActive && run.strategy !== "research";
       progress.classList.toggle("chat-plan-outcome", !wasActive);
       if (!wasActive) planSummary.insertBefore(progress, reviewHint);
       function updateActions() {
@@ -750,6 +750,7 @@ export function conversationsPage(
         plan.replaceChildren();
         candidatePanel.replaceChildren();
         let reviewKey = null;
+        let lastWebActivity;
         streamIssue.replaceChildren();
         updateControls();
         const events = [];
@@ -764,7 +765,7 @@ export function conversationsPage(
           updateWebReview(webReview, runRecord, project, session.role === "admin", request.signal);
           if (executing !== wasActive) {
             if (!executing && runDetails.contains(document.activeElement)) planSummary.focus({preventScroll:true});
-            runDetails.open = executing;
+            runDetails.open = executing && runRecord.strategy !== "research";
             wasActive = executing;
           }
           progress.dataset.active = String(executing);
@@ -779,14 +780,12 @@ export function conversationsPage(
           reviewNotice.hidden = runRecord.status !== "completed" ||
             !(runRecord.result?.repository?.adoption?.candidate_id || runRecord.result?.application);
           const stage = executing ? currentStage(events) : null;
-          const summary = [runRecord.status, stage].join("|");
-          if (
-            progress.dataset.summary !== summary ||
-            !progress.querySelector(".badge")
-          ) {
+          const activity = executing && runRecord.plan?.approval?.status === "executing" ? lastWebActivity : null;
+          const summary = [runRecord.status, stage, activity?.stage, activity?.host].join("|");
+          if (progress.dataset.summary !== summary) {
             progress.dataset.summary = summary;
-            progress.replaceChildren(badge(runRecord.status));
-            if (stage) progress.append(el("span", {}, stage));
+            progress.replaceChildren(activity ? webActivity(activity) : badge(runRecord.status));
+            if (stage && !activity) progress.append(el("span", {}, stage));
           }
           runError.textContent = chatError(runRecord.error);
           runError.dir = "auto";
@@ -864,6 +863,7 @@ export function conversationsPage(
                 }
                 cursor = event.id;
                 events.push(event);
+                if (event.kind === "research.activity") lastWebActivity = event.detail;
                 if (
                   event.kind === "run.status" &&
                   active(runRecord) &&
@@ -885,6 +885,10 @@ export function conversationsPage(
               failures = 0;
             } catch (error) {
               if (!attached()) return;
+              if (lastWebActivity) {
+                lastWebActivity = null;
+                renderRun();
+              }
               if (++failures >= 3) {
                 streamIssue.replaceChildren(
                   empty(

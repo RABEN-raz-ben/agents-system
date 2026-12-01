@@ -213,11 +213,19 @@ class ConversationStore:
             for row in self._db.execute(f"""
                 SELECT id,status,mode,error,dispatches,created_at,updated_at,
                     json_extract(plan,'$.strategy') AS plan_strategy,
+                    CASE WHEN status='completed' AND json_extract(plan,'$.strategy')='research'
+                         THEN json_extract(result,'$.sources') END AS web_sources,
                     EXISTS(SELECT 1 FROM engineering_conversation_runs WHERE run_id=r.id) AS engineering
                 FROM conversation_runs AS r WHERE conversation=? AND id IN ({placeholders})
                 ORDER BY sequence
             """, (conversation, *ids)):
-                info = decoded(row, "error")
+                info = decoded(row, "error", "web_sources")
+                web_sources = info.pop("web_sources")
+                if web_sources:
+                    info["web_sources"] = [
+                        {"id": source["id"], "url": source["url"], "title": source["title"],
+                         "excerpt": source["excerpt"][:240]}
+                        for source in web_sources[:4]]
                 plan_strategy = info.pop("plan_strategy")
                 if info.pop("engineering"):
                     info["strategy"] = "engineering"

@@ -46,6 +46,7 @@ def main():
     parser.add_argument("--plan-screenshot", type=Path, help="Optional expanded Hebrew execution plan screenshot")
     parser.add_argument("--plan-mobile-screenshot", type=Path, help="Optional Hebrew execution plan screenshot at 390px")
     parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
+    parser.add_argument("--chat-sources-screenshot", type=Path, help="Optional Hebrew chat with expanded cited sources")
     parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
@@ -66,7 +67,7 @@ def main():
     if not browser:
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
     for target in (args.mobile_screenshot, args.code_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
-                   args.workspace_screenshot, args.application_screenshot, args.plan_screenshot, args.plan_mobile_screenshot):
+                   args.workspace_screenshot, args.application_screenshot, args.plan_screenshot, args.plan_mobile_screenshot, args.chat_sources_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="relay-ui-") as tmp, closing(
@@ -294,8 +295,9 @@ def main():
                   "and desktop/mobile reader screenshots.")
 
         def verify_chat_research():
-            verify_flow("chat-research.js", "RELAY_CHAT_RESEARCH_PASS", FIXTURE_ROLE_KEY=key)
-            print("Chrome E2E passed: ordinary Hebrew chat, exact search approval and linked evidence (fixture transport).")
+            verify_flow("chat-research.js", "RELAY_CHAT_RESEARCH_PASS", FIXTURE_ROLE_KEY=key,
+                        FIXTURE_SOURCES_SCREENSHOT=str(args.chat_sources_screenshot.resolve()) if args.chat_sources_screenshot else None)
+            print("Chrome E2E passed: live search and source hosts, mobile citations, keyboard disclosure and restored research history (fixture transport).")
 
         def verify_skills():
             verify_flow("skills.js", "RELAY_SKILL_BROWSER_PASS", FIXTURE_ADMIN_KEY=key,

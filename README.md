@@ -20,7 +20,7 @@ In the chat composer, open **Chat options** and choose **Managed application** a
 
 The **Integrations** and **Research** pages let the administrator configure public web search, GitHub, HTTP services and reviewed MCP tools per project. An exact-action approval gates each invocation. Research checks source citations and saves the report to the project library. [Integration setup](docs/INTEGRATIONS.md)
 
-In **Automatic** chat, a question such as “What is the latest Python release?” or “מה מזג האוויר בחיפה?” can request a source check in the same conversation. An administrator reviews the query and destinations, then Relay returns the findings with source links. Enable a Web integration for the selected project to use this feature.
+In **Automatic** chat, a question such as “What is the latest Python release?” or “מה מזג האוויר בחיפה?” can request a source check in the same conversation. After administrator approval, one line above the composer shows the search provider or site Relay is reading. The reply has numbered citations. Open **Sources** below it to see page titles, domains and excerpts. Enable a Web integration for the selected project to use this feature. [Hebrew chat with sources expanded](docs/chat-research-sources-he.png)
 
 **Project memory** records decisions, requirements, approved preferences and verified engineering lessons with provenance and revisions. Relay can retrieve opted-in records, compact older conversation turns and continue from existing checkpoints. The dashboard imports bounded documents and indexes managed source. [Project memory guide](docs/KNOWLEDGE.md) · [Hebrew dashboard](docs/project-memory-he.png)
 

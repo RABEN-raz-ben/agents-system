@@ -13,6 +13,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
+from integrations.net import HTTPResponse
 from tests.test_integrations import Fixture, WEB
 
 
@@ -73,6 +74,10 @@ class ChatResearchTests(unittest.TestCase):
         self.assertEqual(self.web.calls, [])
         return "/integrations/approvals/" + item["id"] + "/decision"
 
+    def activity(self, run):
+        return [event["detail"] for event in self.call("GET", run + "/events")
+                if event["kind"] == "research.activity"]
+
     def finished(self, run):
         return self.wait_for(lambda: self.call("GET", run),
                              lambda item: item["status"] in {"completed", "failed", "cancelled"})
@@ -91,7 +96,14 @@ class ChatResearchTests(unittest.TestCase):
         self.assertEqual(approval["status"], "completed")
         self.assertIn("SHA-256", approval["result"]["report"])
         self.assertEqual(self.finished(run)["status"], "completed")
-        history = self.call("GET", self.chat)["messages"]
+        chat = self.call("GET", self.chat)
+        history = chat["messages"]
+        self.assertNotIn("web_sources", chat["runs"][0])
+        cards = chat["runs"][-1]["web_sources"]
+        self.assertEqual(cards, [{k: src[k] for k in ("id", "title", "url", "excerpt")}
+                                 for src in approval["result"]["sources"]])
+        self.assertEqual(self.activity(run), [{"stage": "search", "host": "en.wikipedia.org"},
+                                              {"stage": "fetch", "host": "en.wikipedia.org"}, {"stage": "synthesize"}])
         self.assertEqual(history[-1]["run_id"], run.rsplit("/", 1)[1])
         self.assertEqual(history[-1]["role"], "assistant")
         self.assertIn("Source excerpts", history[-1]["content"])
@@ -110,6 +122,7 @@ class ChatResearchTests(unittest.TestCase):
         self.assertEqual(denied["status"], "denied")
         result = self.finished(run)
         self.assertEqual(result["error"]["code"], "research_denied")
+        self.assertEqual(self.activity(run), [])
         self.assertEqual(self.web.calls, [])
         self.assertNotIn("exactly 17 birds", str(self.call("GET", self.chat)["messages"]))
 
@@ -117,6 +130,7 @@ class ChatResearchTests(unittest.TestCase):
         self.profile()
         run = self.send(self.question)
         decision = self.pending()
+        self.assertEqual(self.activity(run), [])
         stopped = self.call("POST", run + "/cancel")
         self.assertEqual(stopped["status"], "cancelled")
         self.call("POST", decision, {"approve": True}, role="ADMIN", status=409)
@@ -139,6 +153,7 @@ class ChatResearchTests(unittest.TestCase):
             result = pool.submit(self.call, "POST", decision, {"approve": True}, role="ADMIN")
             try:
                 self.assertTrue(started.wait(5))
+                self.assertEqual(self.activity(run), [{"stage": "search", "host": "en.wikipedia.org"}])
                 self.assertEqual(self.call("POST", run + "/cancel")["status"], "cancelled")
             finally:
                 release.set()
@@ -146,6 +161,7 @@ class ChatResearchTests(unittest.TestCase):
         self.assertEqual(receipt["status"], "completed")
         self.assertTrue(receipt["result"]["note_id"])
         self.assertEqual(self.finished(run)["status"], "cancelled")
+        self.assertEqual(self.activity(run), [{"stage": "search", "host": "en.wikipedia.org"}])
         self.assertEqual([msg["role"] for msg in self.call("GET", self.chat)["messages"]], ["user"])
 
     def test_checking_named_source_fetches_only_the_approved_url(self):
@@ -166,6 +182,27 @@ class ChatResearchTests(unittest.TestCase):
         self.assertIn("**מקורות**", result["result"]["answer"])
         self.assertIn("exactly 17 birds", result["result"]["answer"])
         self.assertEqual([call[1] for call in self.web.calls], [url])
+        self.assertEqual(self.activity(run), [{"stage": "fetch", "host": "en.wikipedia.org"},
+                                              {"stage": "synthesize"}])
+
+    def test_attempted_hosts_and_successful_sources_are_distinct(self):
+        self.profile()
+        first = "https://example.com/missing?page=3"
+        second = "https://en.wikipedia.org/wiki/Bird_census"
+        run = self.send(f"Compare {first} and {second}")
+        review = self.approvals()[0]
+        original = self.web.request
+
+        async def unavailable(method, url, **kwargs):
+            if url == first:
+                return HTTPResponse(503, {}, b"", url)
+            return await original(method, url, **kwargs)
+
+        with patch.object(self.web, "request", unavailable):
+            self.call("POST", "/integrations/approvals/" + review["id"] + "/decision", {"approve": True}, role="ADMIN")
+        self.assertEqual(self.activity(run), [{"stage": "fetch", "host": "example.com"},
+                                              {"stage": "fetch", "host": "en.wikipedia.org"}, {"stage": "synthesize"}])
+        self.assertEqual([item["url"] for item in self.finished(run)["result"]["sources"]], [second])
 
     def test_restart_invalidates_pending_search_without_resending_it(self):
         self.profile()

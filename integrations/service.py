@@ -217,9 +217,13 @@ class IntegrationService:
                 private = variants(secret)
                 async with asyncio.timeout(capability.timeout):
                     if capability.name == "research.run":
+                        def activity(stage, host=None):
+                            if host is None or redact(host, private) == host:
+                                self.state.research_activity(project, key, stage, host)
+
                         result, chat_answer = await research.run(
                             provider, item["arguments"], credential=secret, transport=self.transport,
-                            private=private, gateway=self.gateway,
+                            private=private, gateway=self.gateway, activity=activity,
                         )
                     elif capability.name == "browser.snapshot":
                         result = await browsing.run(provider, item["arguments"], transport=self.transport,

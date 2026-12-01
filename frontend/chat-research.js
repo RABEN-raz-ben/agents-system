@@ -1,7 +1,7 @@
 import { api, t } from "./app.js";
 import { el } from "./dom.js";
 import { approvalCard } from "./integration-approvals.js";
-import { citedLink, decisionLabel } from "./integration-view.js";
+import { decisionLabel } from "./integration-view.js";
 
 export function updateWebReview(panel, run, project, isAdmin, signal) {
   const approval = run.plan?.approval;
@@ -21,15 +21,23 @@ export function updateWebReview(panel, run, project, isAdmin, signal) {
     approvalCard(approval, isAdmin, decide, undefined, true));
 }
 
+export function webActivity(detail) {
+  const labels = {
+    search: t("Searching", "מחפש ב־"),
+    fetch: t("Reading", "קורא מתוך"),
+    synthesize: t("Preparing the answer", "מכין תשובה מהמקורות"),
+  };
+  return el("span", {class: "chat-web-activity", "data-stage": detail.stage},
+    el("span", {}, labels[detail.stage]),
+    detail.host ? el("bdi", {class: "chat-web-host", dir: "ltr", title: detail.host}, detail.host) : null);
+}
+
 export function researchPlan(run) {
   if (run.strategy !== "research") return null;
   const approval = run.plan?.approval;
-  const sources = run.result?.sources || [];
   return el("div", {class: "plan-content"},
     el("p", {class: "plan-mode"}, t("Web research", "מחקר באינטרנט")),
-    approval ? el("p", {class: "muted"}, el("bdi", {}, approval.integration), " · ", decisionLabel(approval.status)) : null,
-    sources.length ? el("ul", {class: "integration-sources"}, sources.map(source =>
-      el("li", {class: "break"}, citedLink(source.url, source.title || source.url)))) : null);
+    approval ? el("p", {class: "muted"}, el("bdi", {}, approval.integration), " · ", decisionLabel(approval.status)) : null);
 }
 
 export function chatError(error) {

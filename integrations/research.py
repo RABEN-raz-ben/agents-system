@@ -12,6 +12,7 @@ from orchestration.goals import read_object
 from orchestration.reports import InvalidReport
 from security.integration_vault import redact
 
+from .net import NetworkDenied, PublicHTTP, host_of
 from .sdk import IntegrationError, validate_value
 
 INPUT = {"type": "object", "properties": {
@@ -54,9 +55,32 @@ def extract_excerpt(source, query):
     return best.strip(), rank(best)[0]
 
 
-async def _call(provider, action, args, credential, transport, private):
+class _ObservedRead:
+    """Report the actual GET destination selected by this capability's adapter."""
+
+    def __init__(self, transport, capability, activity):
+        self.transport = transport if transport is not None else PublicHTTP()
+        self.capability = capability
+        self.activity = activity
+
+    async def request(self, method, url, **options):
+        try:
+            host = host_of(url)
+        except NetworkDenied:
+            host = None
+        if method == "GET" and host in self.capability.destinations and self.activity:
+            self.activity(self.capability.name, host)
+            # The built-in adapter makes one GET per invocation. Bound event volume
+            # even if a transport or adapter later gains retries.
+            self.activity = None
+        return await self.transport.request(method, url, **options)
+
+
+async def _call(provider, action, args, credential, transport, private, activity):
     capability = provider.capabilities[action]
     validate_value(capability.input_schema, args)
+    if activity:
+        transport = _ObservedRead(transport, capability, activity)
     result = await provider.invoke(action, args, credential=credential, transport=transport)
     validate_value(capability.output_schema, result)
     return redact(result, private)
@@ -114,7 +138,7 @@ def _chat_answer(question, sources, claims):
     return "\n\n".join([*lines, "\n".join(links)])
 
 
-async def run(provider, arguments, *, credential, transport, private, gateway):
+async def run(provider, arguments, *, credential, transport, private, gateway, activity=None):
     query = arguments["query"].strip()
     if len(query) < 5:
         raise IntegrationError("invalid_query", "Provide a research question")
@@ -123,7 +147,7 @@ async def run(provider, arguments, *, credential, transport, private, gateway):
     if not urls:
         if "search" not in provider.capabilities:
             raise IntegrationError("capability_denied", "Provide approved sources or configure search")
-        hits = await _call(provider, "search", {"query": query, "limit": limit}, credential, transport, private)
+        hits = await _call(provider, "search", {"query": query, "limit": limit}, credential, transport, private, activity)
         urls = [entry["url"] for entry in hits["items"]]
     urls = list(dict.fromkeys(urls))[:limit]
     evidence = []
@@ -131,7 +155,7 @@ async def run(provider, arguments, *, credential, transport, private, gateway):
     for url in urls:
         try:
             # The provider never passes its search credential to page origins.
-            source = await _call(provider, "fetch", {"url": url}, None, transport, private)
+            source = await _call(provider, "fetch", {"url": url}, None, transport, private, activity)
             excerpt, relevance = extract_excerpt(source, query)
             if not excerpt:
                 raise IntegrationError("empty_source", "No extractable text")
@@ -150,6 +174,8 @@ async def run(provider, arguments, *, credential, transport, private, gateway):
         row["id"] = f"S{index}"
     hosts = {urlsplit(item["url"]).hostname for item in evidence}
     # Provider output has already been scrubbed. Do not send integration tokens or URLs to the model.
+    if activity:
+        activity("synthesize")
     claims = await _model_claims(gateway, query, evidence)
     method = "local_model" if claims else "extractive"
     title = "Research · " + query[:62]

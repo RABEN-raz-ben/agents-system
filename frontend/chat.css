@@ -744,4 +744,23 @@ details.plan-criteria > summary { padding-block: .4rem; }
   text-align:start;
 }
 .chat-live-row .run-status { justify-content:flex-start; margin:0 0 .5rem; font-size:.86rem; }
+.chat-web-activity {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .4rem;
+  min-width: 0;
+  max-width: calc(100% - 1.5rem);
+  color: var(--muted);
+}
+.chat-web-host {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: .4rem;
+  padding-inline: .4rem;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: .82rem;
+}
 .chat-review-notice { padding:.28rem .6rem; font-size:.83rem; }
