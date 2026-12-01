@@ -58,6 +58,20 @@ class IntegrationState:
                 "SELECT * FROM project_integrations WHERE project=? ORDER BY id", (project,),
             )]
 
+    def automatic_chat_search(self, project):
+        with self.store._lock:
+            return self.db.execute("SELECT 1 FROM chat_search_policy WHERE project=?", (project,)).fetchone() is not None
+
+    def set_automatic_chat_search(self, project, enabled, actor):
+        with self.store._write():
+            self._project(project)
+            if enabled:
+                self.db.execute("INSERT OR IGNORE INTO chat_search_policy VALUES(?)", (project,))
+            else:
+                self.db.execute("DELETE FROM chat_search_policy WHERE project=?", (project,))
+            self._audit(actor, "chat_search_policy", project, _CHAT_WEB, enabled=enabled)
+        return {"enabled": enabled}
+
     def chat_web_profiles(self, project):
         """Stage the default only in projects without an operator-defined web policy."""
         with self.store._write():
@@ -309,6 +323,8 @@ class IntegrationState:
             if raw["status"] != "pending":
                 raise IntegrationError("conflict", "Approval has already been resolved")
             destination, secret = None, None
+            if actor == "chat-search-policy" and not self.automatic_chat_search(project):
+                return item, None, None
             if item["status"] == "expired":
                 state = "expired"
             elif not approve:

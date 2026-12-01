@@ -1,20 +1,26 @@
 """Exercise automatic chat research through the production API and an offline web fixture."""
 
 import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from datetime import datetime, timezone
 import secrets
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from threading import Event
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
+from integrations import sports
 from integrations.net import HTTPResponse
+from integrations.research import _model_claims
 from tests.test_integrations import Fixture, WEB
+from tests.test_sports_research import schedule
 
 
 class ChatResearchTests(unittest.TestCase):
@@ -116,6 +122,7 @@ class ChatResearchTests(unittest.TestCase):
         self.assertNotIn("Nightjar", repr(self.web.calls))
 
     def test_new_project_discovers_a_source_for_the_hebrew_weather_question(self):
+        self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")
         question = "מה המזג אוויר באשדוד היום?"
         url = "https://forecast.example.com/ashdod"
         calls = []
@@ -157,6 +164,25 @@ class ChatResearchTests(unittest.TestCase):
         self.call("POST", "/integrations/chat-web/state", {"enabled": True}, role="ADMIN")
         run = self.send(self.question)
         self.assertEqual(self.call("GET", run)["plan"]["approval"]["status"], "pending")
+        self.assertEqual(self.web.calls, [])
+
+    def test_public_search_requires_project_consent_and_can_be_revoked(self):
+        policy = "/integrations/chat-search/policy"
+        self.call("POST", policy, {"enabled": True}, status=403)
+        self.assertFalse(self.call("GET", "/integrations")["features"]["automatic_chat_search"])
+        run = self.send(self.question)
+        self.assertEqual(self.approvals()[0]["status"], "pending")
+        self.call("POST", run + "/cancel")
+        self.call("POST", policy, {"enabled": True}, role="ADMIN")
+        self.server.close()
+        self.start_server()
+        self.assertTrue(self.call("GET", "/integrations")["features"]["automatic_chat_search"])
+        self.call("POST", "/projects", {"id": "other", "title": "Other"}, project="/api", status=201)
+        other = self.call("GET", "/integrations", project="/api/projects/other")
+        self.assertFalse(other["features"]["automatic_chat_search"])
+        self.call("POST", policy, {"enabled": False}, role="ADMIN")
+        latest = self.send(self.question)
+        self.assertEqual(self.call("GET", latest)["plan"]["approval"]["status"], "pending")
         self.assertEqual(self.web.calls, [])
 
     def test_concurrent_fresh_chats_share_a_profile_and_get_distinct_approvals(self):
@@ -325,3 +351,82 @@ class ChatResearchTests(unittest.TestCase):
         self.assertEqual(self.approvals(), [])
         self.assertEqual(self.call("GET", "/integrations", project=foreign_project)["approvals"], [])
         self.assertEqual(self.web.calls, [])
+
+    def test_last_match_and_followup_reuse_only_the_immediately_preceding_public_search(self):
+        self.profile()
+        self.finished(self.send("שמי אלון."))
+        question = "כמה גולים ברצלונה קיבלה במשחק האחרון?"
+        run = self.send(question)
+        decision = "/integrations/approvals/" + run.rsplit("/", 1)[1] + "/decision"
+        receipt = self.call("POST", decision, {"approve": True}, role="ADMIN")
+        self.assertEqual(receipt["arguments"]["query"], question)
+        answer = self.finished(run)["result"]["answer"]
+        self.assertIn("לא הצלחתי לאמת", answer)
+        self.assertIn("המקורות נבדקו", answer)
+        followup = "ומול מי?"
+        run = self.send(followup)
+        receipt = self.call("GET", run)["plan"]["approval"]
+        self.assertEqual(receipt["arguments"], {"query": f"{question} {followup}", "limit": 3, "sources": []})
+        self.assertEqual(self.call("GET", self.chat)["messages"][-1]["content"], followup)
+        self.call("POST", "/integrations/approvals/" + receipt["id"] + "/decision", {"approve": False}, role="ADMIN")
+        # The declined request breaks public context continuity.
+        self.assertNotEqual(self.finished(self.send(followup)).get("strategy"), "research")
+        self.assertNotIn("אלון", repr(self.web.calls))
+
+
+    def test_approved_schedule_fallback_is_cited_after_challenge_and_empty_search(self):
+        question = "כמה גולים ברצלונה קיבלה במשחק האחרון?"
+        self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")
+        url = sports.selection(question).url
+        for search_status in (202, 200):
+            calls = []
+
+            async def request(method, target, *, headers, allowed_hosts, **opts):
+                self.assertEqual(method, "GET")
+                self.assertNotIn("Authorization", headers)
+                calls.append(target)
+                if len(calls) == 1:
+                    return HTTPResponse(search_status, {"content-type": "text/html"}, b"<p>No results</p>", target)
+                self.assertEqual((tuple(allowed_hosts), target), ((sports.HOST,), url))
+                self.assertLessEqual(opts["max_bytes"], 524_288)
+                payload = json.dumps(schedule(datetime.now(timezone.utc))).encode()
+                return HTTPResponse(200, {"content-type": "application/json"}, payload, target)
+
+            with patch.object(self.web, "request", request):
+                run = self.send(question)
+                result = self.finished(run)
+            self.assertEqual(result["status"], "completed", result.get("error"))
+            answer = result["result"]["answer"]
+            self.assertIn("כבשה 3 שערים וספגה שני שערים", answer)
+            self.assertIn("מול ריאל מדריד", answer)
+            self.assertIn("[S1]", answer)
+            self.assertIn(url, answer)
+            self.assertNotIn("לא הצלחתי", answer)
+            self.assertEqual(len(calls), 2)
+            self.assertIn({"stage": "fetch", "host": sports.HOST}, self.activity(run))
+
+    def test_custom_discovery_profile_gets_no_new_destination(self):
+        question = "כמה גולים ברצלונה קיבלה במשחק האחרון?"
+        self.profile(config={"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True})
+        run = self.send(question)
+        pending = self.call("GET", "/integrations")["approvals"][0]
+        self.assertNotIn(sports.HOST, str(pending["destinations"]))
+        with patch.object(self.web, "request", return_value=HTTPResponse(202, {"content-type": "text/html"}, b"", "")) as send:
+            self.call("POST", "/integrations/approvals/" + pending["id"] + "/decision", {"approve": True}, role="ADMIN")
+        self.assertEqual(self.finished(run)["status"], "failed")
+        self.assertEqual(send.call_count, 1)
+
+
+class GroundedAnswerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_changed_score_requires_evidence_for_the_reported_number(self):
+        quote = "Barcelona conceded 2 goals in their last match on December 1."
+        gateway = SimpleNamespace(settings=SimpleNamespace(routes={}, provider="local"), generate=AsyncMock())
+        source = {"id": "S1", "excerpt": quote, "retrieved_at": "2026-12-01T11:00:00+00:00"}
+        for answer, expected in (("Barcelona conceded 2 goals.", True), ("Barcelona conceded 9 goals.", False)):
+            row = {"text": answer, "source": "S1", "quote": quote}
+            gateway.generate.return_value = SimpleNamespace(text=json.dumps({"claims": [row]}), simulated=False)
+            result = await _model_claims(gateway, "How many goals did Barcelona concede?", [source])
+            self.assertEqual(bool(result), expected)
+            payload = json.loads(gateway.generate.call_args.kwargs["prompt"])
+            self.assertIn("as_of_utc", payload)
+            self.assertEqual(payload["evidence"][0]["retrieved_at"], source["retrieved_at"])

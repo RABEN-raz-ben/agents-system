@@ -74,6 +74,68 @@ class ProjectMemoryTests(unittest.TestCase):
             self.assertEqual(self.call("POST", route, body, status=201)["id"], stored["id"])
             self.call("POST", route, dict(body, model_context=True), status=409)
 
+    def finished_turn(self, project, prompt, **options):
+        root = "/api/projects/" + project + "/conversations"
+        conversation = self.call("POST", root, {"title": "Quick memory"}, status=201)["id"]
+        path = root + "/" + conversation
+        run = self.call("POST", path + "/messages", {"mode": "direct", "prompt": prompt, **options}, status=202)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            result = self.call("GET", path + "/runs/" + run["id"])
+            if result["status"] == "completed":
+                return path, self.call("GET", path)["messages"], result
+            time.sleep(.03)
+        self.fail("Conversation did not complete: " + result["status"])
+
+    def test_quick_save_is_scoped_durable_and_available_to_future_chats(self):
+        prompt = "קוראים לי נטע. הצבע האהוב עליי הוא סגול."
+        path, messages, _ = self.finished_turn("one", prompt)
+        conversation = path.rsplit("/", 1)[1]
+        route = self.base + "/quick-save"
+        self.assertFalse(messages[0].get("memory_saved"))
+        for message in messages:
+            selection = {"conversation": conversation, "message_id": message["id"]}
+            self.call("POST", route, selection, role="VIEWER", status=403)
+            self.call("POST", "/api/projects/two/memory/quick-save", selection, status=404)
+            self.call("POST", route, dict(selection, content="tampered"), status=422)
+            saved = self.call("POST", route, selection, status=201)
+            self.assertEqual(saved["content"], message["content"])
+            self.assertEqual(saved["category"], "message")
+            self.assertEqual(saved["trust"], "user_recorded" if message["role"] == "user" else "model_assumption")
+            self.assertTrue(saved["model_context"])
+            self.assertTrue(saved["title"])
+            self.assertEqual(saved["source"]["sha256"], sha256(saved["content"].encode()).hexdigest())
+            self.assertEqual(saved, self.call("POST", route, selection, status=201))
+            if message["role"] == "user":
+                selected = saved
+        self.assertTrue(all(row["memory_saved"] for row in self.call("GET", path)["messages"]))
+        for query in ("מה השם שלי?", "מה הצבע האהוב עליי?"):
+            _, _, result = self.finished_turn("one", query)
+            items = result["result"]["memory"]["items"]
+            self.assertTrue(any(item["id"] == selected["id"] and prompt in item["excerpt"] for item in items))
+        _, _, other = self.finished_turn("two", "מה השם שלי?")
+        self.assertNotIn("memory", other["result"])
+        self.call("DELETE", self.base + "/" + selected["id"],
+                  {"confirm_id": selected["id"], "expected_revision": 1}, role="ADMIN")
+        self.assertFalse(self.call("GET", path)["messages"][0].get("memory_saved"))
+
+    def test_quick_save_recognizes_an_explicit_decision_label(self):
+        path, messages, _ = self.finished_turn("one", "החלטה: הממשק יוצג בעברית")
+        saved = self.call("POST", self.base + "/quick-save", {
+            "conversation": path.rsplit("/", 1)[1], "message_id": messages[0]["id"],
+        }, status=201)
+        self.assertEqual(saved["category"], "decision")
+        self.assertEqual(saved["content"], messages[0]["content"])
+
+    def test_quick_save_quote_only_message_preserves_passage_and_comment(self):
+        path, messages, _ = self.finished_turn("one", "", replies=[{"quote": "First paragraph", "comment": "Keep it"}])
+        saved = self.call("POST", self.base + "/quick-save", {
+            "conversation": path.rsplit("/", 1)[1], "message_id": messages[0]["id"],
+        }, status=201)
+        self.assertEqual(saved["content"], "First paragraph\n\nKeep it")
+        hits = self.call("GET", self.base + "?q=paragraph")["items"]
+        self.assertEqual(hits[0]["label"], "quoted passage")
+
     def edit(self, row, **changes):
         payload = {key: row[key] for key in ("title", "content", "key", "status", "model_context")}
         payload.update(expected_revision=row["revision"], **changes)

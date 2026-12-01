@@ -448,6 +448,7 @@ class SchedulerDefaultTests(unittest.TestCase):
                             with store._write():
                                 store._db.execute("ALTER TABLE conversation_messages DROP COLUMN replies")
                                 store._db.execute("ALTER TABLE conversation_runs DROP COLUMN strength")
+                                store._db.execute("DROP TABLE chat_search_policy")
                                 store._db.execute("PRAGMA user_version=7")
                         self.assertEqual(check_schema(store._db), version)
                     with TestClient(create_app({**keys, "DATA_DIR": name}), headers=auth) as api:

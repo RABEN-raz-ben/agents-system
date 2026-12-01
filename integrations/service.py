@@ -6,7 +6,7 @@ from dataclasses import replace
 from execution.protocol import ExecutionError
 from security.integration_vault import redact, variants
 
-from . import browsing, research, weather
+from . import browsing, research, sports, weather
 from .net import NetworkDenied, host_of
 from .providers import ProviderRegistry
 from .sdk import Capability, IntegrationError, SDK_VERSION, WriteNotSent, canonical, mutating_action, validate_value
@@ -58,7 +58,7 @@ class IntegrationService:
 
     def overview(self, project):
         return {"version": SDK_VERSION, "providers": list(self.providers.kinds),
-                "features": {"browser": self.broker is not None},
+                "features": {"browser": self.broker is not None, "automatic_chat_search": self.state.automatic_chat_search(project)},
                 "integrations": [self.describe(item) for item in self.state.list(project)],
                 "approvals": self.state.approvals(project)}
 
@@ -82,7 +82,13 @@ class IntegrationService:
         return self.describe(self.state.rotate(project, key, secret, actor))
 
     @staticmethod
-    def _review_action(provider, capability, arguments):
+    def _builtin_chat_web(profile):
+        return (profile["id"] == "chat-web" and profile["epoch"].startswith("builtin-")
+                and profile["revision"] == 1 and not profile["credential_ref"]
+                and profile["config"].get("search_provider") == "duckduckgo")
+
+    @staticmethod
+    def _review_action(provider, capability, arguments, *, builtin=False):
         if capability.name == "research.run" and arguments.get("sources"):
             urls = arguments["sources"]
         elif capability.name == "research.run":
@@ -95,6 +101,9 @@ class IntegrationService:
                 if place:
                     destinations += (f"GET {weather.geocoding_url(*place)}", f"GET {weather.FORECAST}")
                     description += " If search is unavailable, look up the city and its current forecast with Open-Meteo."
+                if builtin and (club := sports.selection(arguments["query"])):
+                    destinations += (f"GET {club.url}",)
+                    description += " If search is unavailable, check the club’s public ESPN schedule."
                 return replace(capability, effect="external_communication", destinations=destinations, description=description)
             allowed = provider.capabilities["fetch"].destinations
             return replace(capability, effect="external_communication",
@@ -123,9 +132,7 @@ class IntegrationService:
 
     async def request_chat_research(self, project, integration, arguments, actor, run_id):
         profile, _, _, capability = self._configured_action(project, integration, "research.run", arguments)
-        automatic = (profile["id"] == "chat-web" and profile["epoch"].startswith("builtin-")
-                     and profile["revision"] == 1 and not profile["credential_ref"]
-                     and profile["config"]["search_provider"] == "duckduckgo"
+        automatic = (self.state.automatic_chat_search(project) and self._builtin_chat_web(profile)
                      and not arguments["sources"] and arguments["limit"] <= 3)
         if not automatic:
             return self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
@@ -188,7 +195,8 @@ class IntegrationService:
         if capability is None:
             raise IntegrationError("capability_denied", "Capability is not granted to this integration")
         validate_value(capability.input_schema, arguments)
-        return profile, provider, capability, self._review_action(provider, capability, arguments)
+        return profile, provider, capability, self._review_action(provider, capability, arguments,
+                                                                 builtin=self._builtin_chat_web(profile))
 
     @staticmethod
     def _automation_scope(profile, reviewed, *, unattended):
@@ -302,7 +310,7 @@ class IntegrationService:
 
                     result, chat_answer = await research.run(
                         provider, item["arguments"], credential=secret, transport=self.transport,
-                        private=private, gateway=self.gateway, activity=activity,
+                        private=private, gateway=self.gateway, activity=activity, approved_destinations=item["destinations"],
                     )
                 elif capability.name == "browser.snapshot":
                     result = await browsing.run(provider, item["arguments"], transport=self.transport,

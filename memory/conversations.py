@@ -223,6 +223,14 @@ class ConversationStore:
                 WHERE conversation=? AND id<=? ORDER BY id DESC LIMIT ?
             """, (conversation, boundary, limit + 1))]
             messages, overflow = messages[:limit], len(messages) > limit
+            locators = {f"{conversation}/{message['id']}": message for message in messages}
+            if locators:
+                slots = ",".join("?" for _ in locators)
+                for row in self._db.execute(f"""
+                    SELECT DISTINCT locator FROM project_memory
+                    WHERE project=? AND source_kind='conversation' AND locator IN ({slots})
+                """, (project, *locators)):
+                    locators[row["locator"]]["memory_saved"] = True
             for message in messages:
                 if message["replies"] is None:
                     del message["replies"]
@@ -257,6 +265,19 @@ class ConversationStore:
                 self._partial_answer(info)
                 data["runs"].append(info)
             return data
+
+    def previous_public_search(self, project, conversation):
+        """Reuse only the immediately preceding successfully dispatched public search."""
+        with self._store._lock:
+            self._conversation(project, conversation)
+            row = self._db.execute("""
+                SELECT json_extract(a.arguments, '$.query') AS query FROM conversation_runs r
+                JOIN integration_approvals a ON a.id=r.id AND a.project=?
+                WHERE r.id=(SELECT id FROM conversation_runs WHERE conversation=? ORDER BY sequence DESC LIMIT 1)
+                AND r.status='completed' AND a.status='completed' AND a.capability='research.run'
+                AND json_array_length(a.arguments, '$.sources')=0
+                """, (project, conversation)).fetchone()
+            return row["query"] if row else None
 
     def context(self, conversation, run_id, *, max_chars=6000, max_messages=12):
         """Return a bounded prefix snapshot ordered before the current user turn."""

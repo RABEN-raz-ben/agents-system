@@ -32,26 +32,38 @@ async (page) => {
   await choice(primary);
   await heading("North workshop").waitFor();
   const goal = field("What is your goal?");
-  await goal.fill("Store our release decision in North");
+  const introduction = "קוראים לי רז";
+  await goal.fill(introduction);
   await field("Goal execution mode").selectOption("direct");
   await choice(sibling);
   await heading("South workshop").waitFor();
   ensure(!(await goal.inputValue()), "A private draft escaped its project");
   await choice(primary);
   await heading("North workshop").waitFor();
-  ensure(await goal.inputValue() === "Store our release decision in North", "Goal draft did not survive project navigation");
+  ensure(await goal.inputValue() === introduction, "Goal draft did not survive project navigation");
   await button("Start goal").click();
   await page.locator(".assistant-message").first().waitFor();
   const msg = page.locator(".user-message").first();
-  await msg.getByText("Save message to project memory", { exact: true }).click();
-  await field("Memory title", msg).fill("North release decision");
-  ensure(!(await field("Allow this message in future model context", msg).isChecked()), "Context reuse silently opted in");
-  await button("Save selected message", msg).click();
-  await msg.getByText("Saved to project memory · North release decision", { exact: true }).waitFor();
+  await button("Save to memory", msg).click();
+  const saved = button("Saved to project memory", msg);
+  await saved.waitFor();
+  ensure(await saved.isDisabled(), "Saved message could be submitted again");
   const memory = (await (await api("GET", "projects/" + primary + "/memory/export")).json()).items;
-  ensure(memory.length === 1 && memory[0].source.kind === "conversation" && memory[0].model_context === false,
-    "Source-bound memory or opt-in state missing");
+  ensure(memory.length === 1 && memory[0].source.kind === "conversation" && memory[0].model_context === true &&
+    memory[0].content === introduction && memory[0].title.trim(), "Quick save lost message content, provenance, context or title");
   ensure((await (await api("GET", "projects/" + sibling + "/memory/export")).json()).items.length === 0, "Memory crossed projects");
+
+  await page.reload();
+  await field("Access key").fill(FIXTURE_OPERATOR_KEY);
+  await button("Open workbench").click();
+  await shell.savedProject(primary);
+  await shell.conversation(introduction);
+  await saved.waitFor();
+  await page.setViewportSize({width:390, height:844});
+  ensure(await saved.isDisabled() && await page.evaluate(() => document.documentElement.scrollWidth === innerWidth),
+    "Mobile chat lost saved state or overflowed after refresh");
+  await page.setViewportSize({width:1360, height:900});
+  await page.locator("#relay-sidebar").waitFor({state:"visible"});
 
   await shell.navigate("Workspace");
   await heading("Project analytics").waitFor();
@@ -60,6 +72,17 @@ async (page) => {
   const conversation = analytics.locator("details[open]");
   ensure(await conversation.locator("dt").filter({ hasText: /^Completed$/ }).locator("xpath=following-sibling::dd[1]").innerText() === "1",
     "Completed goal was missing from scoped analytics");
+  await button("Back to chat").click();
+  await button("New chat").click();
+  await field("Message Relay").fill("איך קוראים לי?");
+  await button("Send message").click();
+  await page.locator(".assistant-message").waitFor();
+  await shell.plan();
+  const sources = page.locator(".memory-sources");
+  await sources.locator("summary").click();
+  ensure((await sources.innerText()).includes("memory:" + memory[0].id + "@1"),
+    "The name question in a new chat did not retrieve the saved message");
+  await shell.navigate("Workspace");
   await button("Browse source files").click();
   await heading("Managed source files").waitFor();
   await button("List source files").click();

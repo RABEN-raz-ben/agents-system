@@ -2,6 +2,8 @@
 
 Run the source and target privately. Assign a unique Compose project, snapshot directory and acceptance port for each trial. Record the release SHA, active model names/digests, profile, role mappings and the operator who owns the cutover. Keep the source available for rollback. One data directory supports one scheduler.
 
+SQLite schema v11 adds a per-project administrator grant for automatic public searches. Fresh and upgraded projects start with per-request review. Returning to v10 requires a verified pre-upgrade archive.
+
 SQLite schema v10 expands the conversation depth choices to five and preserves saved selections. To return to v9, restore a verified pre-v10 archive.
 
 SQLite schema v9 adds a nullable execution strength to conversation runs. The selection survives interruption and restart. Earlier runs retain their original planning limits. To return to a v8 build, restore a verified pre-upgrade archive.

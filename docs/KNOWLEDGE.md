@@ -8,7 +8,7 @@ Select a saved project, then open **Knowledge → Project memory**. The original
 
 Record requirements, architectural decisions, reusable code patterns, constraints, known issues, completed work, workflows, solutions and lessons. Use a short, stable topic key such as `database` to identify entries about the same decision. Relay flags active records with the same category and topic key when their text differs. Open each record to review the source and revision history. Update a user-authored record, or mark an outdated entry **Stale**. Approval is required again to revise a standing preference.
 
-In Conversations, **Save message to project memory** records one selected message with its project, conversation ID, message ID, original role and source digest. An operator chooses the title and category. Model-context access starts off. Enabling it makes the record eligible for a future conversation in the same project. API clients can use `POST /api/projects/{project}/memory/from-conversation` with the selected `conversation`, `message_id`, UTF-8 `expected_sha256`, `title`, `category` and optional `model_context`.
+In Conversations, **Save to memory** saves the selected message for future chats in that project. Relay derives a title and category, preserves the original role and binds the record to the conversation and message. The saved indicator survives a reload. Quick save uses `POST /api/projects/{project}/memory/quick-save` with `conversation` and `message_id`. For explicit metadata and context permission, API clients can use `POST /api/projects/{project}/memory/from-conversation` with the selected `conversation`, `message_id`, UTF-8 `expected_sha256`, `title`, `category` and optional `model_context`.
 
 | Trust shown in Relay | Origin |
 |---|---|

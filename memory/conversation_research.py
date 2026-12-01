@@ -38,7 +38,8 @@ def review_changed(conversations, receipt, *, answer=None):
         message = (receipt.get("error") or {}).get("message") or _FAILURES.get(status, "The web check failed.")
         error = {"code": "research_" + status, "message": message, "retryable": False}
         provider_error = (receipt.get("error") or {}).get("code")
-        if status == "failed" and provider_error in {"search_unavailable", "weather_unavailable"}:
+        if status == "failed" and provider_error in {"search_unavailable", "weather_unavailable", "no_sources",
+                                                      "provider_unavailable", "provider_http_error", "timeout"}:
             error["code"] = "research_" + provider_error
         conversations._finish(run_id, "failed", None, error, None, None)
 
