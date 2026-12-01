@@ -20,11 +20,14 @@ Operation = Literal[
     "git.worktree", "terminal.run", "browser.check", "artifact.export", "dependency.fetch",
     "repository.review", "repository.adopt", "repository.rollback",
     "environment.inspect", "environment.acquire", "environment.run",
+    "application.inspect", "application.review", "application.adopt", "application.start", "application.stop",
+    "application.restart", "application.status", "application.logs", "application.access", "application.export",
 ]
 REPOSITORY_MUTATIONS = {"repository.adopt", "repository.rollback"}
 
 
-ONE_USE_APPROVALS = REPOSITORY_MUTATIONS | {"environment.acquire"}
+LIFECYCLE = {"application.start", "application.stop", "application.restart", "application.access"}
+ONE_USE_APPROVALS = REPOSITORY_MUTATIONS | LIFECYCLE | {"environment.acquire", "application.adopt"}
 
 
 class Action(Input):
@@ -51,8 +54,8 @@ def _repository_approvals(request):
     if not hasattr(state, "repository_approvals"):
         state.repository_approvals = {}
     now = time.monotonic()
-    for key, (deadline, _) in list(state.repository_approvals.items()):
-        if deadline <= now:
+    for key, entry in list(state.repository_approvals.items()):
+        if entry[0] <= now:
             del state.repository_approvals[key]
     return state.repository_approvals
 
@@ -76,6 +79,7 @@ async def prepare_approval(request: Request, project: Project, action: Action, r
         raise ValueError("This operation does not need approval")
     approved = challenge(project, action)
     if action.operation in ONE_USE_APPROVALS:
+        guard = None
         if action.operation == "environment.acquire":
             from execution.development import EnvironmentPins
             pins = EnvironmentPins.model_validate(action.arguments)
@@ -84,6 +88,16 @@ async def prepare_approval(request: Request, project: Project, action: Action, r
                 raise ExecutionError("conflict", "Inspect the current source and lock before approval")
             if review["status"] != "supported" or not review["packages"]:
                 raise ExecutionError("invalid_dependency", "This environment has no approvable package plan")
+        elif action.operation == "application.adopt":
+            review = await broker.call(project, "application.review", action.arguments)
+        elif action.operation in LIFECYCLE:
+            review = await broker.call(project, "application.status", {})
+            pins = {"revision": review["revision"]} if action.operation in {"application.start", "application.restart"} else {}
+            if action.arguments != pins or review["revision"] is None:
+                raise ExecutionError("conflict", "Review the current application and lifecycle operation")
+            if action.operation == "application.access" and review["instance_id"] is None:
+                raise ExecutionError("app_stopped", "Start the application before requesting access")
+            guard = {"revision": review["revision"], "instance_id": review["instance_id"]}
         else:
             review = await broker.call(project, "repository.review", action.arguments)
         if action.operation == "repository.adopt" and (review["truncated"] or review["status"] == "rolled_back"):
@@ -94,7 +108,7 @@ async def prepare_approval(request: Request, project: Project, action: Action, r
         if len(pending) >= 64:
             raise ExecutionError("limit", "There are too many outstanding action approvals")
         token = secrets.token_hex(32)
-        pending[token] = (time.monotonic() + 300, approved)
+        pending[token] = (time.monotonic() + 300, approved, guard)
         return {"operation": action.operation, "project": project, "arguments": action.arguments,
                 "approval": token, "review": review}
     return {"operation": action.operation, "project": project, "arguments": action.arguments, "approval": approved}
@@ -112,6 +126,8 @@ async def invoke(request: Request, project: Project, action: Action):
         if action.operation in ONE_USE_APPROVALS:
             entry = _repository_approvals(request).pop(action.approval, None)
             valid = entry is not None and entry[1] == approved
+            if valid and action.operation in LIFECYCLE:
+                args = dict(args, _expected_state=entry[2])
         else:
             valid = action.approval == approved
         if not valid:

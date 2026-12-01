@@ -14,6 +14,20 @@ class BrokerClient:
             raise ValueError("Execution requires an absolute, short Unix socket path")
         self.socket = str(path)
 
+    async def strategies(self, project="default"):
+        """Discover supported engines without hanging the console on a busy or absent broker."""
+        try:
+            async with asyncio.timeout(2):
+                probe = await self.call(project, "probe")
+        except (ExecutionError, TimeoutError):
+            return set()
+        if probe == {"version": VERSION}:  # A pre-managed-app broker.
+            return {"engineering", "repository"}
+        supported = probe.get("strategies")
+        if not isinstance(supported, list):
+            return set()
+        return {name for name in ("engineering", "repository", "application") if name in supported}
+
     async def call(self, project, operation, arguments=None):
         request = Envelope(version=VERSION, project=project, operation=operation, arguments=arguments or {})
         writer = None

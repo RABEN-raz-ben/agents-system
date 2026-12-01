@@ -26,6 +26,8 @@ SELECTORS = {
         "test_validation_evidence",
     },
     "integration": {
+        "test_app_package", "test_app_runtime", "test_app_schema", "test_app_server",
+        "test_application_approvals", "test_application_workflow", "test_managed_acceptance",
         "test_adaptive", "test_api", "test_archive", "test_automation_state",
         "test_automation_webhooks", "test_automations_api", "test_benchmark",
         "test_broker_admission", "test_compose_state", "test_conversation_runs",

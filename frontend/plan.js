@@ -104,6 +104,7 @@ export const modeLabels = () => ({
   workflow: t("Multi-stage workflow", "תהליך רב־שלבי"),
   engineering: t("Software engineering", "הנדסת תוכנה"),
   repository: t("Repository engineering", "הנדסת מאגר קוד"),
+  application: t("Managed application", "יישום מנוהל"),
 });
 
 const stageLabels = () => ({
@@ -130,7 +131,7 @@ function nodeStates(run, events) {
       states.set(detail.node_id, kind.slice("node.".length));
   }
   for (const [id, step] of Object.entries(run.steps || {})) {
-    if (id === "repository" && run.strategy === "repository") {
+    if (["repository", "application"].includes(id) && run.strategy === id) {
       states.set(id, run.status === "running" ? "started" : run.status);
       continue;
     }

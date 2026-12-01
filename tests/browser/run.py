@@ -45,7 +45,8 @@ def main():
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
-    parser.add_argument("--flow", choices=("all", "automations", "workspace", "repository", "development"), default="all",
+    parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
+    parser.add_argument("--flow", choices=("all", "automations", "workspace", "repository", "development", "application"), default="all",
                         help="Select the browser scenarios")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
@@ -60,7 +61,7 @@ def main():
     if not browser:
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
     for target in (args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
-                   args.workspace_screenshot):
+                   args.workspace_screenshot, args.application_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="relay-browser-") as tmp, closing(
@@ -111,6 +112,8 @@ def main():
             + f"    return create_repository_fixture({settings!r})\n"
             + "def development():\n    from tests.browser.development_fixture import create_development_fixture\n"
             + f"    return create_development_fixture({settings!r})\n"
+            + "def application():\n    from tests.browser.application_fixture import create_application_fixture\n"
+            + f"    return create_application_fixture({settings!r})\n"
         )
         sock.bind(("127.0.0.1", 0))
         sock.listen()
@@ -143,7 +146,7 @@ def main():
                 process.wait(timeout=10)
                 raise
 
-        server = start_server(args.flow if args.flow in {"repository", "development"} else "app")
+        server = start_server(args.flow if args.flow in {"repository", "development", "application"} else "app")
         session = "relay-" + secrets.token_hex(5)
 
         def redact(message):
@@ -244,8 +247,49 @@ def main():
             print("Browser E2E passed: environment detection, exact one-use dependency review, role boundaries "
                   "and build receipts (synthetic catalog, fixture registry transport and sandbox).")
 
+        def verify_application():
+            if str(ROOT) not in sys.path:
+                sys.path.insert(0, str(ROOT))
+            from scripts.check_application_preview import access, chromium_check
+            from tests.browser.application_fixture import INITIAL, FOLLOWUP, PROJECT
+            row_id = None
+            try:
+                for followup, goal in ((False, INITIAL), (True, FOLLOWUP)):
+                    verify_flow("application.js", "RELAY_APP_MANAGEMENT_PASS", FIXTURE_ADMIN_KEY=key,
+                                FIXTURE_FOLLOWUP=followup, FIXTURE_GOAL=goal)
+                    private = access(url, PROJECT, key)
+                    result = chromium_check(ROOT / "tests/browser/application_records.cjs", cli_path, browser,
+                                            {"url": private["url"], **private["credentials"],
+                                             "followup": followup, "row_id": row_id})
+                    if result.get("verified") is not True or not result.get("row_id"):
+                        raise RuntimeError("Equipment records failed verification")
+                    row_id = result["row_id"]
+                target = root / "equipment-screenshots"
+                checked = subprocess.run(
+                    [sys.executable, "-m", "scripts.check_application_preview", "--relay-url", url,
+                     "--project", PROJECT, "--output", str(target), "--browser-executable", browser, "--cli", cli_path],
+                    cwd=ROOT, env={**child_env, "ADMIN_TOKEN": key}, text=True, capture_output=True, timeout=100)
+                if checked.returncode or json.loads(checked.stdout).get("verified") is not True:
+                    raise RuntimeError("Reader preview check did not pass: " + redact(checked.stderr)[:200])
+                if args.application_screenshot:
+                    shutil.copyfile(target / "desktop.png", args.application_screenshot)
+            finally:
+                route = f"/api/projects/{PROJECT}/engineering"
+                body = {"operation": "application.stop", "arguments": {}}
+                with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
+                    status = client.post(route + "/actions", json={**body, "operation": "application.status"})
+                    if status.is_success and status.json().get("status") == "running":
+                        token = client.post(route + "/approval", json=body).raise_for_status().json()["approval"]
+                        client.post(route + "/actions", json={**body, "approval": token}).raise_for_status()
+            print("Browser E2E passed: two simulated application design turns, approved revisions, real service, "
+                  "Hebrew equipment CRUD, search and filters, editor/reader roles, restart persistence, "
+                  "and desktop/mobile reader screenshots.")
+
         try:
             open_chrome()
+            if args.flow == "application":
+                verify_application()
+                return
             if args.flow == "development":
                 verify_development()
                 return
@@ -334,6 +378,8 @@ def main():
             verify_repository()
             open_chrome(fresh=True, factory_name="development")
             verify_development()
+            open_chrome(fresh=True, factory_name="application")
+            verify_application()
         finally:
             try:
                 close_chrome()

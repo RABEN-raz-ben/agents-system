@@ -1,0 +1,65 @@
+async page => {
+  page.setDefaultTimeout(15000);
+  const followup = FIXTURE_FOLLOWUP;
+  const key = FIXTURE_ADMIN_KEY;
+  const field = name => page.getByLabel(name,{exact:true});
+  const button = name => page.getByRole("button",{name,exact:true});
+  const text = value => page.getByText(value,{exact:true});
+  const request = (path,data) => page.request.post(new URL("/api/"+path,page.url()).href,
+    {headers:{Authorization:"Bearer "+key}, data});
+  const ensure = (value,msg) => { if (!value) throw Error(msg); };
+  const project = "equipment-room", scope = "projects/"+project;
+  if (!followup) {
+    ensure((await request("projects",{id:project,title:"Equipment room"})).ok(),"Project fixture creation failed");
+    ensure((await request(scope+"/conversations",{title:"Equipment inventory"})).ok(),"Chat fixture creation failed");
+  }
+  await page.evaluate(()=>localStorage.setItem("relay-language","en")); await page.reload();
+  await field("Access key").fill(key);await button("Open workbench").click();await button("Conversations").click();
+  await page.getByRole("combobox",{name:/^Saved projects/}).selectOption(project);
+  await page.getByRole("heading",{name:"Equipment inventory",exact:true}).waitFor();
+  await page.getByRole("combobox",{name:/^Execution mode/}).selectOption("application");
+  await field("Message Relay").fill(FIXTURE_GOAL);
+  const submitted = page.waitForResponse(r=>r.url().endsWith("/messages") && r.request().method()==="POST");
+  await button("Send message").click();
+  const submission = await submitted;
+  ensure(submission.status()===202,"Application mode was not accepted");
+  const id = (await submission.json()).id;
+  await page.waitForFunction(id=>Array.from(document.querySelectorAll("select")).some(s=>s.value===id),id);
+  await page.locator(".run-status .badge").filter({hasText:/completed/i}).waitFor();
+  await text("Design source: simulated model").waitFor();
+  const revision=await page.locator("p.code.break").filter({hasText:/^[0-9a-f]{64}$/}).textContent();
+  await page.locator("summary").filter({hasText:/^Managed application$/}).click();
+  await button("Inspect application").click();
+  const confirm = async name => { await button(name).click(); await button("Confirm · "+name).click(); };
+  if(followup) {
+    const state = async () => (await request(scope+"/engineering/actions",{operation:"application.status",arguments:{}})).json();
+    const before = await state();
+    await confirm("Restart application");await page.getByRole("link",{name:"Open private application"}).waitFor();
+    const after = await state();
+    ensure(after.status==="running" && after.revision===before.revision && after.instance_id && after.instance_id!==before.instance_id,
+      "Restart did not replace the previous worker for this revision");
+    await confirm("Stop application");await text("Stopped").waitFor();
+  }
+  await page.locator("section.note").filter({has:text(revision)}).getByRole("button",{name:"Review application candidate"}).click();
+  await page.getByRole("heading",{name:"Verification receipt",exact:true}).waitFor();
+  await confirm("Adopt candidate");
+  await confirm("Start application");
+  await page.getByRole("link",{name:"Open private application"}).waitFor();
+  await confirm("Show application access");
+  const secret = field("Editor password");
+  ensure((await secret.getAttribute("type"))==="password" && (await secret.inputValue()).length>=32,"Private role credential not masked");
+  ensure((await page.getByRole("link",{name:"Open private application"}).getAttribute("rel")).includes("noreferrer"),
+    "Private link lost referrer protection");
+  await field("Reveal passwords").check();
+  ensure(await secret.getAttribute("type")==="text","Explicit reveal did not show the credential");
+  await field("Reveal passwords").uncheck();
+  await button("Hide access details").click();
+  ensure(!(await field("Editor password").count()),"Closing access retained the credential field");
+  await button("Check service health").click();await text("ready").waitFor();
+  await button("Export application").click();
+  await page.getByRole("link",{name:"Download application ZIP"}).waitFor();
+  ensure(/^[0-9a-f]{64}$/.test(await page.locator("dt").filter({hasText:"ZIP SHA-256"}).locator("+ dd").textContent()),"Missing ZIP digest");
+  await button("View lifecycle log").click();
+  await page.getByRole("listitem").filter({hasText:" · started · "+revision}).waitFor();
+  return "RELAY_APP_MANAGEMENT_PASS";
+}

@@ -97,12 +97,13 @@ def _failure(error):
 
 
 class ConversationRuns:
-    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, repository=None, memory=None):
+    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, repository=None, application=None, memory=None):
         self.database = store
         self.store = store.conversations
         self.orchestrator = orchestrator
         self.engineering = engineering
         self.repository = repository
+        self.application = application
         self.memory = memory
         self.limits = limits
         self.capacity = capacity or JobCapacity(limits)
@@ -174,15 +175,26 @@ class ConversationRuns:
                            "objective": prompt, "dependencies": [], "capabilities": []}],
                 "acceptance_criteria": [{"id": "original-checks", "description": "Pass the protected project tests."}],
             }
+        if mode == "application":
+            if self.application is None:
+                raise ExecutionError("broker_unavailable", "Application engineering requires the private broker")
+            plan = {"strategy": "application", "version": 1, "mode": "workflow",
+                    "rationale": "Design and verify a managed application for administrator review.",
+                    "timeout_seconds": self.limits.timeout_seconds,
+                    "nodes": [{"id": "application", "agent": "software_engineer", "kind": "application",
+                               "objective": prompt, "dependencies": [], "capabilities": []}],
+                    "acceptance_criteria": [{"id": "application-checks", "description": "Pass the declared application cases."}]}
         if engineering and self.engineering is None:
             raise ExecutionError("broker_unavailable", "Software engineering requires the local execution broker")
         self._admit()
         return self._dispatch(self.store.create_run(
-            project, conversation, prompt, "workflow" if engineering or repository else mode, self.limits.max_tokens,
+            project, conversation, prompt, "workflow" if engineering or plan else mode, self.limits.max_tokens,
             actor=actor, engineering=engineering, plan=plan))
 
     async def resume(self, project, conversation, run_id, *, actor, max_additional_tokens=None, timeout_seconds=None):
         record = self.store.run(project, conversation, run_id)
+        if record.get("strategy") == "application" and self.application is None:
+            raise ExecutionError("broker_unavailable", "Application engineering requires the private broker")
         if record.get("strategy") == "repository" and self.repository is None:
             raise ExecutionError("broker_unavailable", "Repository tasks require the local execution broker")
         if record.get("strategy") == "engineering" and self.engineering is None:
@@ -234,11 +246,11 @@ class ConversationRuns:
                 self.store.start(run_id)
                 job.running = True
                 timeout = job.timeout_seconds or self.limits.timeout_seconds
-                if record.get("strategy") == "repository":
+                if record.get("strategy") in {"repository", "application"}:
                     lifetime = min(record["plan"]["timeout_seconds"], self.limits.timeout_seconds)
                     remaining = lifetime - record["usage"].get("elapsed_ms", 0) / 1000
                     if remaining <= 0:
-                        raise BudgetExceeded("The repository run used its cumulative execution time")
+                        raise BudgetExceeded("The engineering run used its cumulative execution time")
                     timeout = min(timeout, remaining)
                 budget = DurableBudget(record, self.limits, lambda usage: self.store.set_usage(run_id, usage),
                                        token_ceiling=job.token_ceiling, timeout_seconds=timeout)
@@ -268,6 +280,13 @@ class ConversationRuns:
     async def _execute(self, record, budget, *, retrieve_memory=True):
         run_id, conversation = record["id"], record["conversation"]
         goal = self.store.run_prompt(conversation, run_id)
+        if record.get("strategy") == "application":
+            if record["plan"].get("version") != 1:
+                raise InvalidTask("Unsupported saved application plan")
+            return await self.application.run(
+                record["project"], goal, budget, lambda kind, detail: self.store.event(run_id, kind, detail),
+                lambda cursor: self.store.save_engineering_progress(run_id, "application", cursor, budget.snapshot()),
+                record["steps"].get("application", {}).get("checkpoint"))
         if record.get("strategy") == "repository":
             plan = record["plan"]
             if plan.get("version") != 1:
@@ -276,7 +295,7 @@ class ConversationRuns:
             return await self.repository.run(
                 project=record["project"], goal=goal, scope=plan["scope"], budget=budget, state=state,
                 emit=lambda kind, detail: self.store.event(run_id, kind, detail),
-                persist=lambda cursor: self.store.save_repository_progress(run_id, cursor, budget.snapshot()))
+                persist=lambda cursor: self.store.save_engineering_progress(run_id, "repository", cursor, budget.snapshot()))
         context = self.store.context(conversation, run_id)
         engineering = record.get("strategy") == "engineering"
         runner = self.engineering if engineering else self.orchestrator

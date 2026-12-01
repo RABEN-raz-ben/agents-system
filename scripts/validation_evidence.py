@@ -1,4 +1,4 @@
-"""Run a fixed Phase 8 gate and write a shareable JSON receipt with allowlisted fields."""
+"""Run a fixed validation gate and write a shareable receipt with allowlisted fields."""
 
 import argparse
 from contextlib import closing
@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import re
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,9 @@ COMMANDS = {
     "unit": ["-m", "scripts.test_offline", "unit"],
     "integration": ["-m", "scripts.test_offline", "integration"],
     "repository-fixture": ["-m", "unittest", "-v", "tests.test_repository_workflow.RepositoryWorkflowTests"],
+    "managed-application": ["-m", "unittest", "-v", "tests.test_app_schema", "tests.test_app_runtime",
+                            "tests.test_app_server", "tests.test_app_package", "tests.test_application_approvals",
+                            "tests.test_application_workflow", "tests.test_managed_acceptance"],
     "browser": ["tests/browser/run.py"],
     "container": ["-m", "scripts.validate_container"],
     "oci": ["-m", "scripts.test_offline", "container"],
@@ -29,16 +33,18 @@ COMMANDS = {
                    "--url", "http://127.0.0.1:11434/v1", "--mode", "tasks",
                    "--parallel", "1", "--repeat", "1", "--timeout", "90", "--require-exact"],
 }
-TIMEOUTS = {"unit": 300, "integration": 900, "repository-fixture": 300, "browser": 1200,
+TIMEOUTS = {"unit": 300, "integration": 900, "repository-fixture": 300, "managed-application": 300, "browser": 1200,
             "container": 1500, "oci": 300, "real-model": 600}
-UNITTEST_TIERS = {"unit", "integration", "oci", "repository-fixture"}
+UNITTEST_TIERS = {"unit", "integration", "oci", "repository-fixture", "managed-application"}
 EVIDENCE_CLASS = {
     "oci": "isolated OCI parser and candidate retrieval with an immutable image",
     "unit": "offline unit checks",
     "integration": "offline integration and fixture transport",
     "repository-fixture": "repository message API, durable controller and broker with scripted model and command results",
+    "managed-application": "actual SQLite migration, local HTTP workers, approval, restart and portable release; scripted application design",
     "container": "Compose persistence and restore with Mock generation",
-    "browser": "actual browser and loopback API with Mock or scripted model generation, fixture egress, synthetic wheel acquisition and simulated repository and development commands",
+    "browser": ("actual browser, Relay API and private managed app with SQLite, login, CRUD and additive migration; "
+                "Mock or scripted generation, fixture egress, synthetic wheels and simulated repository/development commands"),
     "real-model": "Relay local task engine on four public exact-answer cases",
 }
 
@@ -192,6 +198,15 @@ def measure(tier, run_local_model=False, image=None):
     }
     status = None
     env = gate_environment()
+    if tier == "managed-application":
+        receipt["model"] = {"provider": "scripted application responses", "live_inference": False}
+        receipt["runtime"] = {"sqlite": sqlite3.sqlite_version}
+        if platform.system() != "Linux" or not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+            status, receipt["reason"] = "BLOCKED", "linux_worker_supervision_unavailable"
+        elif os.geteuid() == 0:
+            status, receipt["reason"] = "BLOCKED", "unprivileged_linux_account_required"
+        elif sqlite3.sqlite_version_info < (3, 37):
+            status, receipt["reason"] = "BLOCKED", "sqlite_strict_tables_unavailable"
     if tier == "oci":
         from execution.sandbox import SandboxError
 

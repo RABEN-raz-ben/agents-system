@@ -1,5 +1,9 @@
 # Status
 
+## Phase 11 · Managed full-stack applications · 2026-12-01
+
+The private broker can run approved data applications on unprivileged Linux, preserve their SQLite records across restart and schema updates, and export an offline release. A Hebrew equipment workflow exercised the working service and browser with scripted design replies. The separate CRM request reached the configured local model route in Cloud and received no model reply. Autonomous CRM creation and its follow-up remain BLOCKED. [Checkpoint and receipts](docs/NEXT_ITERATION_STATUS.md) · [Managed application guide](docs/MANAGED_APPLICATIONS.md)
+
 ## Phase 10 · Secure development environments · 2026-12-01
 
 Relay now inspects project profiles and can acquire a reviewed, content-addressed wheel through an administrator approval. A Cloud rehearsal fetched the real Bottle package and independently checked its identity, size, digest and cache reuse. Actual offline installation, build and serving of the generated fixture require an enforcing Cloud OCI engine. [Checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Development environments](docs/DEVELOPMENT_ENVIRONMENTS.md)

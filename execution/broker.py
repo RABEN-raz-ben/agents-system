@@ -56,11 +56,14 @@ class BrowserSnapshot(Strict):
 
 class Broker:
     def __init__(self, root, sandbox, delivery, *, workspace_factory=None, browser=None, dependencies=ApprovedDependencies,
-                 development_cache=DevelopmentCache):
-        if workspace_factory is None:
+                 development_cache=DevelopmentCache, managed_apps_only=False):
+        if managed_apps_only and sandbox is not None:
+            raise ValueError("A managed-applications-only broker cannot attach a sandbox")
+        self.managed_apps_only = managed_apps_only
+        if not managed_apps_only and workspace_factory is None:
             from .workspace import ProjectWorkspace
             workspace_factory = ProjectWorkspace
-        if browser is None:
+        if not managed_apps_only and browser is None:
             from .browser import check_browser
             browser = check_browser
         self.root = Path(root)
@@ -76,6 +79,8 @@ class Broker:
         self._locks = tuple(threading.Lock() for _ in range(16))
         self._tickets_lock = threading.Lock()
         self._tickets = {}
+        self.applications = None
+        self._app_init = threading.Lock()
 
     def dispatch(self, project, operation, args, *, cancel=None):
         envelope = Envelope(version=VERSION, project=project, operation=operation, arguments=args)
@@ -87,7 +92,26 @@ class Broker:
 
     def _dispatch(self, key, project, operation, args, cancel):
         if operation == "probe":
-            return {"version": VERSION}
+            return {"version": VERSION, "profile": "managed_apps_only" if self.managed_apps_only else "full",
+                    "strategies": ["application"] if self.managed_apps_only else ["engineering", "repository", "application"]}
+        if self.managed_apps_only and not operation.startswith("application."):
+            raise ExecutionError("capability_denied", "This broker serves only managed applications")
+        if operation.startswith("application."):
+            with self._app_init:
+                if self.applications is None:
+                    from .app_runtime import AppRuntime
+                    self.applications = AppRuntime(self.root / "applications")
+            if operation == "application.export":
+                from .app_package import build_release
+                if set(args) != {"revision"} or not self.delivery:
+                    raise ExecutionError("invalid_arguments", "Export requires the current application revision and delivery service")
+                current = self.applications.dispatch(project, "application.inspect", {})
+                if current["spec"] is None or args["revision"] != current["revision"]:
+                    raise ExecutionError("conflict", "The approved application revision changed")
+                files, release_id = build_release(current["spec"])
+                return {"revision": current["revision"], "release_id": release_id,
+                        "delivery": self.delivery.publish(project, files, entry=None)}
+            return self.applications.dispatch(project, operation, args)
         if operation == "browser.snapshot":
             return self._inspect_snapshot(project, args, cancel)
         if operation == "knowledge.parse":
@@ -389,6 +413,9 @@ class UnixBroker:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        applications = getattr(self.broker, "applications", None)
+        if applications is not None:
+            await asyncio.to_thread(applications.close)
 
 
 async def serve(broker, path):
@@ -417,25 +444,35 @@ async def serve(broker, path):
 
 def main():
     from .delivery import DeliveryService
-    from .sandbox import ContainerSandbox
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True, type=Path)
     parser.add_argument("--root", required=True, type=Path)
-    parser.add_argument("--image", required=True)
-    parser.add_argument("--engine", choices=("docker", "podman"), default="docker")
+    profile = parser.add_mutually_exclusive_group(required=True)
+    profile.add_argument("--image", help="Immutable OCI execution image for the full broker")
+    profile.add_argument("--managed-apps-only", action="store_true",
+                         help="Serve trusted declarative applications without an OCI engine")
+    parser.add_argument("--engine", choices=("docker", "podman"))
     parser.add_argument("--registry-proxy", help="Explicit credential-free proxy for approved development wheel downloads")
     args = parser.parse_args()
+    if args.managed_apps_only and (args.engine or args.registry_proxy):
+        parser.error("--engine and --registry-proxy require --image")
+    if args.managed_apps_only and (os.geteuid() == 0 or not hasattr(os, "pidfd_open")):
+        parser.error("--managed-apps-only requires a non-root Linux broker with pidfd support")
     os.umask(0o077)
     delivery = DeliveryService()
     try:
-        sandbox = ContainerSandbox(engine=args.engine, image=args.image)
+        sandbox = None
+        if args.image is not None:
+            from .sandbox import ContainerSandbox
+            sandbox = ContainerSandbox(engine=args.engine or "docker", image=args.image)
         cache_factory = DevelopmentCache
         if args.registry_proxy:
             from functools import partial
             from .development_cache import registry_transport
             cache_factory = partial(DevelopmentCache, transport_factory=partial(registry_transport, args.registry_proxy))
-        asyncio.run(serve(Broker(args.root, sandbox, delivery, development_cache=cache_factory), args.socket))
+        broker = Broker(args.root, sandbox, delivery, development_cache=cache_factory, managed_apps_only=args.managed_apps_only)
+        asyncio.run(serve(broker, args.socket))
     finally:
         delivery.close()
 

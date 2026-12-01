@@ -78,6 +78,7 @@ class Settings:
     local_models: dict[str, str] = field(default_factory=dict)
     local_catalog: tuple[LocalModelProfile, ...] = ()
     local_memory_mib: int = 1_000_000
+    require_local_response_model: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None):
@@ -115,6 +116,10 @@ class Settings:
         delay = _bounded_number(env.get("MODEL_MOCK_DELAY_MS", 0), 0, 60_000) / 1_000
         catalog = load_profiles(env.get("MODEL_LOCAL_CATALOG", ""), _local_model)
         memory = _integer(int(env.get("MODEL_LOCAL_MAX_MEMORY_MIB") or 1_000_000), 1, 1_000_000)
+        strict_identity = env.get("MODEL_LOCAL_REQUIRE_RESPONSE_MODEL", "0")
+        if strict_identity not in {"0", "1"}:
+            raise ValueError("MODEL_LOCAL_REQUIRE_RESPONSE_MODEL expects 0 or 1")
         return cls(provider, routes, fallback, local_url, local_model,
                    external_url, external_model, external_key, input_price, output_price, timeout, delay,
-                   local_models=local_models, local_catalog=catalog, local_memory_mib=memory)
+                   local_models=local_models, local_catalog=catalog, local_memory_mib=memory,
+                   require_local_response_model=strict_identity == "1")

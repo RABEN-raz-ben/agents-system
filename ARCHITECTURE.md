@@ -64,6 +64,16 @@ The broker copies candidate source as bytes over a bounded channel. The sandbox 
 
 The engineering strategy validates declared source files before starting builds. Bounded per-file generation can recover when an aggregate proposal from an empty project omits or misformats files. The broker retains capacity during cleanup after active disconnect and skips disconnected requests still waiting for admission.
 
+## Managed applications
+
+The `application` conversation strategy sends the operator's goal, approved descriptor and latest validation error to the local or simulated model route. The controller checkpoints design attempts and provenance. It validates the returned data against the fixed schema before asking the broker to stage a candidate. The broker runs declared record cases in disposable SQLite and rehearses an additive migration against a private copy of the current project database. A successful run ends at a reviewable candidate.
+
+The administrator reviews the exact base and candidate revisions, stops any active instance and approves adoption through the engineering API. A cross-process lifecycle lock serializes broker catalog access. Each project has a separate SQLite database under the broker's private `applications/` directory. Adoption rechecks compatibility and migrates in one write transaction. The catalog records pending candidates, instance generations and lifecycle events. Run checkpoints live in Relay's existing conversation store.
+
+On start, the supervisor passes a bound loopback socket and private configuration descriptor to a fresh, limited Python worker. Reviewed code serves the app's UI and authenticated CRUD endpoints. A restart brings up the new worker and checks its private health route before retiring the previous instance. The supervisor uses pidfds with boot/process identity checks when reconciling saved instances. Workers enforce their own expiry if the broker exits unexpectedly.
+
+The supervisor caps installed projects at 32 and live workers at six. Each worker admits six concurrent requests, and SQLite serializes writers within a project. The lifecycle lock also covers startup health checks and migration rehearsals, so lifecycle requests across projects can contend. The `--managed-apps-only` broker profile uses these reviewed components without an OCI engine. The full profile retains container execution for other engineering strategies. Source export uses the existing private ZIP delivery service and hashes the descriptor plus the portable runtime. [Operator and REST guide](docs/MANAGED_APPLICATIONS.md)
+
 ## Project integrations and research
 
 ```mermaid

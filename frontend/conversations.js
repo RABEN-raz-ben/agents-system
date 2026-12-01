@@ -4,6 +4,7 @@ import { currentStage, executionPlan, modeLabels } from "./plan.js";
 import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
 import { developmentEnvironment } from "./development.js";
+import { managedApplication } from "./application.js";
 
 const active = (run) => ["queued", "running"].includes(run?.status);
 const route = (part) => encodeURIComponent(part);
@@ -60,6 +61,8 @@ export function conversationsPage(
   }
 
   const page = new AbortController();
+  const application = session.features?.application ? managedApplication(project, session.role === "admin", page.signal) : null;
+  if (application) { application.hidden = true; view.append(application); }
   const environment = session.features?.development
     ? developmentEnvironment(project, session.role === "admin", page.signal) : null;
   if (environment) {
@@ -188,6 +191,7 @@ export function conversationsPage(
       create,
     );
     if (environment) environment.hidden = !selectedProject;
+    if (application) application.hidden = !selectedProject;
     if (selectedProject) await loadConversations();
     else
       thread.replaceChildren(
@@ -336,7 +340,7 @@ export function conversationsPage(
       "select",
       {},
       Object.entries(modeLabels())
-        .filter(([value]) => !["engineering", "repository"].includes(value) || session.features?.[value])
+        .filter(([value]) => !["engineering", "repository", "application"].includes(value) || session.features?.[value])
         .map(([value, label]) => el("option", { value }, label)),
     );
     const paths = el("textarea", { dir: "ltr", rows: 2 });
@@ -576,6 +580,15 @@ export function conversationsPage(
           `קטעים מוקדמים מהשיחה שנכללו בהקשר · ${olderContext}`,
         ));
         if (sources) plan.append(sources);
+        const candidate = runRecord.result?.application;
+        if (candidate) {
+          plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Application candidate","הצעת יישום")),
+            el("p",{class:"code break",dir:"ltr"},candidate.candidate_revision),
+            el("p",{},t("Declared cases passed","בדיקות מוצהרות שעברו")," · ",String(candidate.tests.passed),"/",String(candidate.tests.total)),
+            el("p",{class:"muted"},runRecord.result.simulated
+              ? t("Design source: simulated model","מקור התכנון: מודל מדומה")
+              : t("Design source: local model","מקור התכנון: מודל מקומי"))));
+        }
         if (runRecord.error?.message)
           plan.prepend(
             el(

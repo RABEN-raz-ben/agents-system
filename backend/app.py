@@ -79,9 +79,12 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 engine = Engine(store, gateway, tools, limits=limits, registry=registry, capacity=capacity)
                 engineering = None
                 repository = None
+                application = None
                 if broker is not None:
+                    from orchestration.application import ApplicationEngineer
                     from orchestration.engineering import EngineeringRun
                     from orchestration.repository_agent import RepositoryAgent
+                    application = ApplicationEngineer(broker, gateway, registry)
                     engineering = EngineeringRun(broker, gateway, registry)
                     repository = RepositoryAgent(broker, gateway, registry)
                 app.state.execution_broker = broker
@@ -92,7 +95,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 app.state.memory = MemoryService(store, env, broker)
                 app.state.conversation_runs = ConversationRuns(
                     store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity,
-                    engineering=engineering, repository=repository, memory=app.state.memory)
+                    engineering=engineering, repository=repository, application=application, memory=app.state.memory)
                 app.state.automation_disabled = automation_disabled
                 app.state.automation_store = AutomationStore(store)
                 app.state.automation_webhook_vault = Vault(data / "automation-webhooks")
@@ -168,7 +171,9 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     async def execution_error(request, error):
         status = {"broker_unavailable": 503, "sandbox_unavailable": 503, "parser_unavailable": 503,
                   "index_timeout": 504, "parser_timeout": 504, "capability_denied": 403,
-                  "approval_required": 403, "destination_denied": 403, "conflict": 409}.get(error.code, 422)
+                  "approval_required": 403, "destination_denied": 403, "conflict": 409,
+                  "app_running": 409, "app_stopped": 409, "app_busy": 503, "app_storage": 503,
+                  "app_unavailable": 503}.get(error.code, 422)
         return JSONResponse({"detail": str(error), "code": error.code}, status)
 
     @app.exception_handler(IntegrationError)
@@ -196,13 +201,15 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         return spec
 
     @app.get("/api/session")
-    def session(request: Request):
+    async def session(request: Request):
+        strategies = await broker.strategies() if broker else set()
         return {
             "role": request.state.role,
             "models": gateway.describe(),
             "limits": asdict(limits),
-            "features": {"conversations": True, "engineering": broker is not None,
-                         "repository": broker is not None, "development": broker is not None, "integrations": True,
+            "features": {"conversations": True, "engineering": "engineering" in strategies,
+                         "repository": "repository" in strategies, "application": "application" in strategies,
+                         "development": "repository" in strategies, "integrations": True,
                          "memory": True, "automations": True, "workspace": True,
                          "lab_reviews": request.state.role == "admin"},
         }
@@ -224,8 +231,8 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         return app.state.engine.registry.describe()
 
     @app.get("/api/extensions")
-    def extensions():
-        return extension_catalog(app.state.tools, engineering=broker is not None,
+    async def extensions():
+        return extension_catalog(app.state.tools, strategies=await broker.strategies() if broker else (),
                                  providers=app.state.integrations.providers.kinds)
 
     @app.get("/api/tasks")

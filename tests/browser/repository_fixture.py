@@ -41,6 +41,8 @@ def with_browser_broker(app, socket, broker):
             server.close()
             await server.wait_closed()
             await service.shutdown()
+            if broker.delivery is not None:
+                await asyncio.to_thread(broker.delivery.close)
             socket.unlink(missing_ok=True)
 
     app.router.lifespan_context = lifespan

@@ -72,7 +72,7 @@ def chat_payload(model, system, prompt, max_output, *, external, json_object=Fal
 
 
 async def chat_reply(*, url, model, key, system, prompt, max_output, input_estimate,
-                     timeout, transport, external, json_object=False):
+                     timeout, transport, external, json_object=False, require_response_model=False):
     headers = {"Accept-Encoding": "identity"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
@@ -91,6 +91,8 @@ async def chat_reply(*, url, model, key, system, prompt, max_output, input_estim
                         raise ProviderUnavailable("Model response exceeded the byte limit")
                     body.extend(chunk)
         data = json.loads(body)
+        if require_response_model and data.get("model") != model:
+            raise ModelError("The local provider did not confirm the requested model identity")
         text = data["choices"][0]["message"]["content"]
         if not isinstance(text, str) or not text.strip() or len(text.encode()) > 128 * max_output:
             raise ValueError("Invalid response text")

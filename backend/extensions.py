@@ -8,7 +8,9 @@ from models.routing import MODEL_CATALOG_VERSION
 from orchestration.goals import MODES, PLAN_VERSION
 
 
-def extension_catalog(tools, *, engineering=False, providers=()):
+def extension_catalog(tools, *, engineering=False, strategies=None, providers=()):
+    if strategies is None:
+        strategies = ("engineering", "repository") if engineering else ()
     catalog = {
         "version": 1,
         "automations": {"version": 1, "scope": "reviewed_project_workflows", "actions": list(ACTIONS)},
@@ -28,7 +30,8 @@ def extension_catalog(tools, *, engineering=False, providers=()):
              "modes": list(MODES)},
         ],
     }
-    if engineering:
-        catalog["execution_strategies"].append({"id": "engineering", "version": 1, "scope": "local_broker"})
-        catalog["execution_strategies"].append({"id": "repository", "version": 1, "scope": "managed_python_project"})
+    for strategy, scope in (("engineering", "local_broker"), ("repository", "managed_python_project"),
+                            ("application", "managed_data_application")):
+        if strategy in strategies:
+            catalog["execution_strategies"].append({"id": strategy, "version": 1, "scope": scope})
     return catalog

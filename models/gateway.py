@@ -180,6 +180,7 @@ class Gateway:
                         key=cfg.external_key if external else None, system=system, prompt=prompt,
                         input_estimate=input_estimate, max_output=max_output, timeout=timeout,
                         transport=self._transport, external=external, json_object=json_object,
+                        require_response_model=not external and cfg.require_local_response_model,
                     )
             actual = self._usage(provider, reply.input_tokens, reply.output_tokens)
             if reply.input_tokens > input_estimate or reply.output_tokens > max_output:

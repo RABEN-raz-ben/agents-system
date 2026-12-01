@@ -4,6 +4,17 @@ Start each phase with the gate for the capability being changed. Update the stat
 
 ## Capability gates
 
+### Phase 11 managed applications
+
+| Capability | Status | Evidence or next measurement |
+|---|---|---|
+| Private runtime, schemas, REST, authentication and release installation | VERIFIED | Real Cloud workers, independent SQLite and HTTP clients, public synthetic fixtures. Repeat exact-revision adoption, health, expiry, reader write denial, cross-project isolation, concurrent writes, interrupted migration and portable upgrade. |
+| Hebrew responsive UI and follow-up on an approved application with scripted generation | VERIFIED | The equipment browser flow submits two prompts, reviews, adopts and restarts, and checks the original record IDs plus the new field. The separate preview checker captures desktop and mobile images in a private directory. |
+| Autonomous CRM creation and subsequent priority feature | BLOCKED | The approved local model endpoint refused the requests. Rerun the independent two-turn CRM gate in Codex Cloud with the existing approved model installed, retain every attempt and grade the actually delivered revisions. [Commands](../TESTING.md) |
+| Sustained load and target-host qualification | IMPLEMENTED_NOT_VERIFIED | Current limits permit six live private workers. Measure concurrent API latency, resource use, migration duration under contention and recovery at capacity on a representative authorized host. Source-based framework execution retains its separate Phase 10 OCI gate. |
+
+See the [phase checkpoint](NEXT_ITERATION_STATUS.md) and [profile limits](MANAGED_APPLICATIONS.md).
+
 ### Phase 10 development environments
 
 | Capability | Status | Gate |

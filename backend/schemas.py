@@ -61,6 +61,6 @@ class ConversationCreate(Input):
 
 class ConversationMessage(Input):
     prompt: Annotated[str, Field(min_length=1, max_length=4000)]
-    mode: Literal["auto", "direct", "specialist", "multi_agent", "workflow", "engineering", "repository"] = "auto"
+    mode: Literal["auto", "direct", "specialist", "multi_agent", "workflow", "engineering", "repository", "application"] = "auto"
     editable_paths: list[Annotated[str, Field(min_length=1, max_length=180)]] | None = Field(
         default=None, min_length=1, max_length=24)

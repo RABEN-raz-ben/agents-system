@@ -1,0 +1,111 @@
+"""Exercise application generation and guarded review through Relay and its actual Unix broker."""
+
+from contextlib import asynccontextmanager
+from functools import partial
+import json
+from pathlib import Path
+import secrets
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import httpx
+
+from execution.broker import Broker
+from models import Gateway
+from models.settings import Settings
+from scripts.accept_repository_model import repository_api, wait_finished
+from tests.browser.application_fixture import SPEC
+
+
+ROOT = "/api/projects/default"
+API = ROOT + "/engineering"
+CHAT = ROOT + "/conversations"
+
+
+class ApplicationWorkflowTests(unittest.IsolatedAsyncioTestCase):
+    @asynccontextmanager
+    async def system(self, responses, *, managed_only=False):
+        config = {role + "_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
+        config.update(MODEL_PROVIDER="local", MODEL_LOCAL_NAME="fixture-model",
+                      MODEL_LOCAL_URL="http://127.0.0.1:11434/v1", MODEL_FALLBACK="",
+                      TASK_TOKENS="32000", RELAY_AUTOMATIONS_DISABLED="1")
+        observed = []
+        def reply(request):
+            observed.append(json.loads(json.loads(request.content)["messages"][-1]["content"]))
+            spec = responses[len(observed) - 1]
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(spec)}}],
+                                             "usage": {"prompt_tokens": 50, "completion_tokens": 300}})
+        gateway = Gateway(Settings.from_env(config), transport=httpx.MockTransport(reply))
+        with TemporaryDirectory() as temp, patch("backend.app.Gateway.from_env", return_value=gateway):
+            factory = partial(Broker, managed_apps_only=managed_only)
+            async with repository_api(Path(temp), None, config, broker_factory=factory) as client:
+                yield client, observed, {k: {"Authorization": "Bearer " + config[k + "_TOKEN"]}
+                                         for k in ("ADMIN", "OPERATOR", "VIEWER")}
+
+    async def submit(self, client, chat, goal):
+        job = (await client.post(chat + "/messages", json={"mode": "application", "prompt": goal})).raise_for_status().json()
+        run = await wait_finished(client, chat + "/runs/" + job["id"], timeout=15)
+        self.assertEqual(run["strategy"], "application")
+        return run
+
+    async def test_invalid_design_repair_followup_and_exact_admin_approval(self):
+        next_spec = dict(SPEC, fields=[*SPEC["fields"], {"key": "location", "label": "מיקום", "type": "text", "required": False}])
+        async with self.system([{"bad": True}, SPEC, dict(SPEC, resource="different_name"), next_spec]) as (client, observed, roles):
+            chat = CHAT + "/" + (await client.post(CHAT, json={"title": "Equipment"})).raise_for_status().json()["id"]
+            row = await self.submit(client, chat, "Create the equipment inventory.")
+            self.assertEqual(row["status"], "completed", row["error"])
+            proposal = row["result"]["application"]
+            self.assertTrue(row["result"]["simulated"])
+            self.assertEqual(len(proposal["provenance"]), 2)
+            self.assertTrue(all(p["simulated"] for p in proposal["provenance"]))
+            self.assertEqual(observed[1]["validation_error"], "invalid_spec")
+            args = {k: proposal[k] for k in ("base_revision", "candidate_revision")}
+            body = {"operation": "application.adopt", "arguments": args}
+            self.assertEqual((await client.post(API + "/approval", json=body, headers=roles["OPERATOR"])).status_code, 403)
+            self.assertEqual((await client.post(API + "/actions", json=body)).status_code, 403)
+            review = (await client.post(API + "/approval", json=body)).raise_for_status().json()
+            self.assertEqual(review["review"]["spec"]["resource"], SPEC["resource"])
+            body["approval"] = review["approval"]
+            adopted = (await client.post(API + "/actions", json=body)).raise_for_status().json()["revision"]
+            self.assertEqual(adopted, args["candidate_revision"])
+            self.assertEqual((await client.post(API + "/actions", json=body)).status_code, 403)
+            self.assertEqual((await client.post(API + "/actions", json={"operation": "application.propose",
+                                                                        "arguments": {}})).status_code, 422)
+            row = await self.submit(client, chat, "Add an optional equipment location.")
+            self.assertEqual(row["status"], "completed", row["error"])
+            self.assertEqual(observed[2]["approved_application"], review["review"]["spec"])
+            self.assertEqual(observed[3]["validation_error"], "incompatible_migration")
+            result = row["result"]["application"]
+            self.assertEqual(result["base_revision"], adopted)
+            self.assertNotEqual(result["candidate_revision"], adopted)
+            detail = (await client.post(API + "/actions", json={"operation": "application.inspect",
+                                                                "arguments": {}})).raise_for_status().json()
+            self.assertEqual(detail["revision"], adopted)
+            self.assertNotIn("credentials", detail)
+
+    async def test_failed_generation_never_stages_or_activates_a_candidate(self):
+        async with self.system([{}, {}]) as (client, observed, _):
+            chat = CHAT + "/" + (await client.post(CHAT, json={"title": "Incomplete design"})).json()["id"]
+            run = await self.submit(client, chat, "Create a typed equipment application.")
+            self.assertEqual(run["status"], "failed")
+            self.assertEqual(len(observed), 2)
+            result = (await client.post(API + "/actions", json={"operation": "application.inspect", "arguments": {}})).json()
+            self.assertIsNone(result["revision"])
+            self.assertEqual(result["candidates"], [])
+            self.assertEqual(result["status"], "stopped")
+
+    async def test_restricted_broker_advertises_only_supported_engine_before_generation(self):
+        async with self.system([SPEC], managed_only=True) as (client, observed, _):
+            features = (await client.get("/api/session")).raise_for_status().json()["features"]
+            self.assertTrue(features["application"])
+            self.assertTrue(all(not features[name] for name in ("engineering", "repository", "development")))
+            catalog = (await client.get("/api/extensions")).raise_for_status().json()["execution_strategies"]
+            self.assertEqual({s["id"] for s in catalog}, {"task_graph", "conversation_plan", "application"})
+            chat = CHAT + "/" + (await client.post(CHAT, json={"title": "Restricted broker"})).json()["id"]
+            for mode in ("engineering", "repository"):
+                denied = await client.post(chat + "/messages", json={"prompt": "Inspect this project.", "mode": mode})
+                self.assertEqual(denied.status_code, 403)
+            self.assertEqual(observed, [])
+            run = await self.submit(client, chat, "Create an equipment inventory.")
+            self.assertEqual(run["status"], "completed", run["error"])

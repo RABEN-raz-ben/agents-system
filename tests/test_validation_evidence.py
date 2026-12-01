@@ -59,6 +59,22 @@ class ValidationEvidenceTests(unittest.TestCase):
             with self.subTest(code=code, data=data), patch.object(evidence, "run_gate", return_value=(code, data)):
                 self.assertEqual(evidence.measure("unit")["status"], "FAILED")
 
+    def test_managed_worker_prerequisite_and_fixture_provenance(self):
+        with patch.object(evidence.platform, "system", return_value="Darwin"), patch.object(evidence, "run_gate") as run:
+            receipt = evidence.measure("managed-application")
+            self.assertEqual((receipt["status"], receipt["executed"]), ("BLOCKED", False))
+            run.assert_not_called()
+        with (patch.object(evidence.platform, "system", return_value="Linux"),
+              patch.object(evidence.os, "pidfd_open", create=True),
+              patch.object(evidence.signal, "pidfd_send_signal", create=True),
+              patch.object(evidence.os, "geteuid", return_value=1000, create=True),
+              patch.object(evidence.sqlite3, "sqlite_version_info", (3, 50, 0)),
+              patch.object(evidence, "run_gate", return_value=(0, b"PRIVATE_APP_RECORD\nRan 28 tests in 9.0s\n\nOK"))):
+            receipt = evidence.measure("managed-application")
+        self.assertEqual((receipt["status"], receipt["counts"]["run"]), ("VERIFIED", 28))
+        self.assertFalse(receipt["model"]["live_inference"])
+        self.assertNotIn("PRIVATE_APP_RECORD", json.dumps(receipt))
+
     def test_browser_and_compose_blockers_differ_from_failed_executions(self):
         for tier in ("browser", "container"):
             for code, status in ((1, "FAILED"), (2, "BLOCKED"), (0, "VERIFIED")):

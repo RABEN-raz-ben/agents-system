@@ -155,7 +155,7 @@ def require(passed, code):
 
 
 @asynccontextmanager
-async def services(root, sandbox, *, broker_factory=Broker):
+async def services(root, sandbox, *, broker_factory=Broker, model_settings=None):
     # Bind both listeners before starting the application. No ambient Relay settings,
     # image provisioning, provider credentials or model route enter these fixtures.
     path = root / "broker.sock"
@@ -164,7 +164,7 @@ async def services(root, sandbox, *, broker_factory=Broker):
     broker_server = await asyncio.start_unix_server(endpoint.handle, str(path), limit=FRAME_LIMIT)
     path.chmod(0o600)
     config = {role + "_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
-    app = create_app({**config, "MODEL_PROVIDER": "mock", "DATA_DIR": str(root / "state"),
+    app = create_app({"MODEL_PROVIDER": "mock", **(model_settings or {}), **config, "DATA_DIR": str(root / "state"),
                       "RELAY_AUTOMATIONS_DISABLED": "1", "RELAY_EXECUTION_SOCKET": str(path)})
     try:
         with closing(socket.socket()) as listener:

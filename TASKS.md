@@ -1,5 +1,11 @@
 # Task ledger
 
+## Phase 11 · Managed applications
+
+- [x] Exercise a Hebrew browser workflow on a real private service with scripted designs. Verify SQLite CRUD, reader and editor permissions, migration and stable record IDs.
+- [x] Verify expiry, restart and cross-project isolation, reproduce a downloadable release and run its offline installation and upgrade.
+- [ ] Qualify the two-turn CRM challenge with the approved installed model in Codex Cloud. Grade the original and upgraded releases with the supervisor's independent API, migration and Chromium checks. [Validation backlog](docs/VALIDATION_BACKLOG.md)
+
 ## Phase 10 · Secure development environments
 
 - [x] Select the Bottle full stack and declare a bounded command matrix for Python, JavaScript, Node, TypeScript and static sites.
