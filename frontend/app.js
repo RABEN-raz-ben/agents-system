@@ -1,3 +1,4 @@
+import loginKeyLimit from "./login-key-limit.js";
 import { clearReports, reportError, reportFailedRun, requestContext } from "./error-report.js";
 import { strengthPicker } from "./strength.js";
 import { toolOptions } from "./tool-panels.js";
@@ -149,6 +150,8 @@ function login() {
     autocomplete: "off",
     spellcheck: "false",
     id: "access-key",
+    minlength: 32,
+    maxlength: loginKeyLimit,
     oninput: () => {
       error.hidden = true;
       key.removeAttribute("aria-invalid");

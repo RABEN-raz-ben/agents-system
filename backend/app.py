@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from agents import AgentRegistry
@@ -204,6 +204,11 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         status = {"disabled": 403, "capability_denied": 403, "destination_denied": 403, "approval_required": 403, "conflict": 409,
                   "invalidated": 409, "busy": 429, "limit": 429, "credential_unavailable": 503}.get(error.code, 422)
         return JSONResponse({"detail": str(error), "code": error.code}, status)
+
+    @app.get("/login-key-limit.js", include_in_schema=False)
+    def login_key_limit():
+        maximum = max(map(len, access.keys.values()))
+        return Response(f"export default {maximum};", media_type="text/javascript")
 
     @app.get("/healthz")
     def health():

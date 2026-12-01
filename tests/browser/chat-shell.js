@@ -23,7 +23,11 @@ async (page) => {
   const report = dialog.getByRole("textbox");
   const dismiss = () => dialog.getByRole("button", {name:"סגירה"}).click();
   const accessKey = page.getByLabel("מפתח גישה", {exact:true});
-  await accessKey.fill("invalid-fixture-key");
+  await accessKey.fill("short");
+  ensure(await accessKey.evaluate(node => node.validity.tooShort), "Sign-in accepted a short key");
+  ensure(await accessKey.evaluate(node => node.maxLength) === FIXTURE_ROLE_KEY.length,
+    "Sign-in length must accept the configured fixture keys");
+  await accessKey.fill("invalid-fixture-key".padEnd(32, "x"));
   await button("כניסה לסביבת העבודה").click();
   await page.getByText("יש לבדוק את מפתח הגישה ולנסות שוב.", {exact:true}).waitFor();
   await dialog.waitFor();

@@ -40,6 +40,7 @@ class SetupTest(unittest.TestCase):
                 line.split("=", 1) for line in path.read_text().splitlines()
             )
             Access(settings)
+            self.assertEqual([len(settings[role]) for role in ROLES], [32, 32, 32])
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             original = path.read_bytes()
             initialize(root)

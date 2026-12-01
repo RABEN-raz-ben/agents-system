@@ -116,12 +116,12 @@ def initialize(root=ROOT):
         keys = {}
         for index, name, value in _entries(lines):
             if name in ROLES:
-                keys[name] = value or secrets.token_urlsafe(32)
+                keys[name] = value or secrets.token_urlsafe(24)
                 if not value:
                     lines[index] = name + "=" + keys[name]
         for role in ROLES:
             if role not in keys:
-                keys[role] = secrets.token_urlsafe(32)
+                keys[role] = secrets.token_urlsafe(24)
                 lines.append(role + "=" + keys[role])
         Access(keys)
         content = "\n".join(lines) + "\n"
