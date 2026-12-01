@@ -2,6 +2,8 @@
 
 Run the source and target privately. Assign a unique Compose project, snapshot directory and acceptance port for each trial. Record the release SHA, active model names/digests, profile, role mappings and the operator who owns the cutover. Keep the source available for rollback. One data directory supports one scheduler.
 
+SQLite schema v9 adds a nullable execution strength to conversation runs. The selection survives interruption and restart. Earlier runs retain their original planning limits. To return to a v8 build, restore a verified pre-upgrade archive.
+
 Replies to selected passages use SQLite schema v8. Startup adds a nullable column for the ordered quotes and comments in one transaction. Existing messages keep their original text. For rollback to v7, restore a verified pre-upgrade archive.
 
 Phase 12 upgrades the workbench to SQLite v7 when the candidate starts. Verify a pre-upgrade archive, start the candidate on a fresh restored copy with automations held, and confirm project records, skill revisions and integration action receipts before an authorized cutover. Use the pre-upgrade archive with the previous release for rollback.

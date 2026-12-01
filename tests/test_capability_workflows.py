@@ -17,6 +17,27 @@ from memory.store import (SCHEMA, CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, INTEG
 
 
 class CapabilityMigrationTests(unittest.TestCase):
+    def test_v8_run_keeps_legacy_policy_and_new_run_strength_survives_backup(self):
+        with TemporaryDirectory() as root:
+            path = Path(root) / "state.sqlite"
+            with closing(Store(path)) as initial:
+                history = initial.conversations
+                chat = history.create_conversation("default", "Existing", actor="operator")["id"]
+                old = history.create_run("default", chat, "Existing task", "auto", 1600, actor="operator")
+                history.finish(old["id"], "cancelled")
+            with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE conversation_runs DROP COLUMN strength")
+                previous.execute("PRAGMA user_version=8")
+                self.assertEqual(check_schema(previous), 8)
+            snapshot = Path(root) / "snapshot.sqlite"
+            with closing(Store(path)) as current:
+                self.assertIsNone(current.conversations.run("default", chat, old["id"])["strength"])
+                new = current.conversations.create_run("default", chat, "Next task", "auto", 1600,
+                                                       actor="operator", strength="weak")
+                current.backup(snapshot)
+            with closing(Store(snapshot, allow_schema_upgrade=False)) as restored:
+                self.assertEqual(restored.conversations.run("default", chat, new["id"])["strength"], "weak")
+
     def test_v6_snapshot_upgrades_and_reopens_prior_project_data(self):
         with TemporaryDirectory() as d:
             path = Path(d) / "state.sqlite"
@@ -128,6 +149,10 @@ class CapabilityWorkflowTests(unittest.TestCase):
         self.assertEqual(row["usage"]["calls"],0)
         receipt = result["skill"]["receipt_id"]
         self.assertEqual(self.call("GET","/skills/receipts")["items"][0]["receipt_id"],receipt)
+        auto = self.call("POST",chat+"/messages",{"prompt":"סיכום פרויקט","strength":"weak"},role="OPERATOR",status=202)
+        self.assertEqual(self.finished(chat+"/runs/"+auto["id"])["strategy"], "skill")
+        question = self.call("POST",chat+"/messages",{"prompt":"What is a project brief?"},role="OPERATOR",status=202)
+        self.assertNotEqual(self.finished(chat+"/runs/"+question["id"]).get("strategy"), "skill")
         self.call("POST",chat+"/messages",dict(goal,prompt="astronomy"),status=422)
         self.call("POST",skill+"/disable",{"version":1,"expected_generation":state["generation"]})
         self.call("POST","/skills/derive",{"slug":"old-task","receipt_id":receipt,"expected_generation":0},status=409)

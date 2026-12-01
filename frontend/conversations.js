@@ -1,3 +1,4 @@
+import { strengthLabel, strengthPicker } from "./strength.js";
 import { actions, button, el, field } from "./dom.js";
 import { api, apiResponse, badge, notify, safe, t } from "./app.js";
 import { currentStage, executionPlan, modeLabels, verificationSummary } from "./plan.js";
@@ -412,6 +413,9 @@ export function conversationsPage(
         .map(([value, label]) => el("option", { value }, label)),
     );
     if ([...mode.options].some(option => option.value === draftState.mode)) mode.value = draftState.mode;
+    const strengthPolicy = session.execution_strength;
+    const strength = strengthPolicy ? strengthPicker(t, strengthPolicy, {"aria-describedby":"team-selection-help"}) : null;
+    if (strength) strength.value = draftState.strength ?? conversation.runs.at(-1)?.strength ?? strengthPolicy.default;
     const paths = el("textarea", { dir: "ltr", rows: 2 });
     paths.value = draftState.paths;
     paths.addEventListener("input", () => { draftState.paths = paths.value; drafts.set(id, draftState); });
@@ -422,22 +426,26 @@ export function conversationsPage(
         "אפשר להשאיר ריק כדי להשתמש במודולים המותרים הקיימים. ניתן לציין עד 24 נתיבים מדויקים להגבלת עריכות או להוספת קובץ.",
       )), projectInstructions(project, request.signal));
     const optionsLabel = t("Chat options", "אפשרויות שיחה");
+    const selection = el("span", {class:"chat-mode-label"});
     const optionsToggle = el("button", {type:"button", class:"chat-options-toggle",
       "aria-label":optionsLabel, title:optionsLabel, "aria-expanded":"false", "aria-controls":"chat-options"},
-      lineIcon("M5 12h14M12 5v14"));
+      lineIcon("M4 7h5m4 0h7M4 17h10m4 0h2M9 4v6m5 4v6"), selection);
     const options = el("div", {id:"chat-options", class:"chat-options-popover", hidden:true},
-      field(t("Execution mode", "מצב ביצוע"), mode));
-    const modeLabel = el("button", {type:"button", class:"chat-mode-label",
-      title:t("Change execution mode", "שינוי מצב הביצוע"), "aria-controls":"chat-options"});
-    const optionsGroup = el("div", {class:"chat-options-group"}, optionsToggle, modeLabel, options);
+      strengthPolicy ? field(t("Execution strength", "עוצמת ביצוע"), strength) : null,
+      strengthPolicy ? el("p", {class:"muted", id:"team-selection-help"}, t(
+        "Relay can answer directly or bring in specialists for the task. Strength sets the team size limit.",
+        "Relay יכול לענות ישירות או לצרף מומחים לפי המשימה. העוצמה קובעת כמה תתי־סוכנים אפשר לצרף."
+      )) : null,
+      el("details", {class:"chat-routing-options", open:mode.value !== "auto"},
+        el("summary", {}, t("Choose a specific mode", "בחירת מצב ביצוע ידני")),
+        field(t("Execution mode", "מצב ביצוע"), mode)));
+    const optionsGroup = el("div", {class:"chat-options-group"}, optionsToggle, options);
     function setOptions(open, focusTarget) {
       options.hidden = !open;
       optionsToggle.setAttribute("aria-expanded", String(open));
-      modeLabel.setAttribute("aria-expanded", String(open));
       focusTarget?.focus({preventScroll:true});
     }
-    optionsToggle.onclick = () => setOptions(options.hidden, options.hidden ? mode : optionsToggle);
-    modeLabel.onclick = () => setOptions(options.hidden, options.hidden ? mode : modeLabel);
+    optionsToggle.onclick = () => setOptions(options.hidden, options.hidden ? (strengthPolicy ? strength : options.querySelector("summary")) : optionsToggle);
     optionsGroup.addEventListener("keydown", event => {
       if (event.key === "Escape" && !options.hidden) {
         event.preventDefault();
@@ -452,10 +460,15 @@ export function conversationsPage(
       if (event.relatedTarget && !optionsGroup.contains(event.relatedTarget)) setOptions(false);
     });
     function showMode() {
-      modeLabel.hidden = mode.value === "auto";
-      modeLabel.textContent = mode.selectedOptions[0].textContent;
+      selection.textContent = [mode.selectedOptions[0].textContent, strengthLabel(t, strength?.value)].filter(Boolean).join(" · ");
+      optionsToggle.setAttribute("aria-description", selection.textContent);
     }
     showMode();
+    strength?.addEventListener("change", () => {
+      draftState.strength = strength.value;
+      drafts.set(id, draftState);
+      showMode();
+    });
     mode.addEventListener("change", () => {
       draftState.mode = mode.value;
       drafts.set(id, draftState);
@@ -570,7 +583,8 @@ export function conversationsPage(
       send.disabled = pending || busy || (!draft.value.trim() && !completeReplies);
       send.hidden = busy;
       mode.disabled = pending || busy;
-      modeLabel.disabled = optionsToggle.disabled = pending || busy;
+      optionsToggle.disabled = pending || busy;
+      if (strength) strength.disabled = pending || busy;
       if (pending || busy) setOptions(false);
       starters.classList.toggle("has-input", Boolean(draft.value));
       starters.inert = Boolean(draft.value) || pending;
@@ -676,6 +690,7 @@ export function conversationsPage(
           const originalId = id;
           const submission = postMessage({
             prompt, mode: mode.value,
+            ...(strength ? {strength: strength.value} : {}),
             ...(submitted.length ? {replies:submitted} : {}),
             ...(mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
           }).then(result => {
@@ -833,7 +848,7 @@ export function conversationsPage(
           const focusedSection = plan.contains(focused) && focused.matches("summary")
             ? focused.parentElement.dataset.planSection : null;
           const focusedLink = plan.contains(focused) && focused.matches("a[href]") ? focused.href : null;
-          plan.replaceChildren(researchPlan(runRecord) ?? executionPlan(runRecord, events, agents));
+          plan.replaceChildren(researchPlan(runRecord, strengthPolicy?.caps) ?? executionPlan(runRecord, events, agents, strengthPolicy?.caps));
           if (runRecord.mode === "repository" || runRecord.strategy === "repository") {
             const details = repositoryProgress(runRecord, events);
             if (details) plan.append(details);

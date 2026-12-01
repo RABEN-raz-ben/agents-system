@@ -32,7 +32,7 @@ SELECTORS = {
         "test_capability_workflows", "test_memory_patterns", "test_skill_acceptance", "test_skills",
         "test_app_package", "test_app_runtime", "test_app_schema", "test_app_server",
         "test_application_approvals", "test_application_workflow", "test_managed_acceptance",
-        "test_adaptive", "test_api", "test_archive", "test_automation_state",
+        "test_execution_strength", "test_adaptive", "test_api", "test_archive", "test_automation_state",
         "test_automation_webhooks", "test_automations_api", "test_benchmark",
         "test_broker_admission", "test_compose_state", "test_conversation_runs",
         "test_engine", "test_engineering", "test_evaluate", "test_execution_delivery",

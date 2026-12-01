@@ -36,6 +36,8 @@ Project memory combines local bilingual engineering concepts with the existing r
 
 ## Conversational execution
 
+The chat router recognizes explicit broker requests and reviewed skill triggers before adaptive planning. The planner assigns registered roles to the current objectives and enforces the selected worker ceiling when creating and restoring the plan. The manager is outside the ceiling. SQLite v9 records the strength per conversation run. Task desk clients can pass the same ceiling to the standalone task planner.
+
 The composer sends an optional ordered `replies` array alongside the general `prompt`. Each item pairs a selected passage with the operator's comment. SQLite persists the items with the user turn. Local models receive the pairs as structured input, with quotes treated as reference material. Annotated messages in Automatic mode stay in the local conversation flow.
 
 1. The browser opens an in-memory draft in the active project. On the first submission it creates the conversation with a title derived from the message, retains its ID, then posts the message. Later submissions reuse the saved conversation. Sending a message commits the user turn, queued run, first event and audit record in one transaction. One run per conversation may be active. The same project ID scopes project tools, legacy jobs and recipes.

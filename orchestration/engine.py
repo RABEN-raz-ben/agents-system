@@ -15,6 +15,7 @@ from memory.store import identifier
 from models import ModelError, RunBudget
 from orchestration.capacity import EngineBusy, EngineUnavailable, JobCapacity
 from orchestration.planning import EngineLimits, InvalidTask, Node, plan
+from orchestration.strength import Strength
 from orchestration.reports import Contribution, InvalidReport, Report, consolidated
 
 
@@ -80,7 +81,8 @@ class Engine:
 
     async def submit(self, prompt: str, project: str = "default", owner: str = "local",
                      workers: list[str] | None = None, history_task_id: str | None = None,
-                     *, actor: str | None = None, recipe_id: str | None = None) -> str:
+                     *, actor: str | None = None, recipe_id: str | None = None,
+                     strength: Strength | None = None) -> str:
         if owner != "local":
             raise PermissionError("Unknown workspace owner")
         if not self._started or not self._capacity.ready:
@@ -93,7 +95,7 @@ class Engine:
             prompt.encode("utf-8")
         except ValueError:
             raise InvalidTask("Invalid project identifier or task encoding") from None
-        graph = plan(prompt, workers, self.registry, self.limits)
+        graph = plan(prompt, workers, self.registry, self.limits, strength=strength)
         self._capacity.require_space()
         history = None
         if history_task_id is not None:

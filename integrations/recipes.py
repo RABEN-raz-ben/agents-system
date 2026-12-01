@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
-from backend.schemas import Confirm, Input, Project, Short
+from backend.schemas import Confirm, Input, Project, Short, WorkerIDs
 from memory.store import text_field
 from orchestration.planning import plan
 from scripts.config import load_env
@@ -25,7 +25,7 @@ router = APIRouter(prefix="/api/projects/{project}/recipes", dependencies=[Depen
 class Recipe(Input):
     title: Short
     prompt: Annotated[str, Field(min_length=1, max_length=4000)]
-    workers: list[Short] | None = Field(default=None, min_length=1, max_length=3)
+    workers: WorkerIDs | None = None
 
 
 def record(row):

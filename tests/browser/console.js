@@ -65,13 +65,14 @@ async (page) => {
   await button("פריטים נוספים").waitFor();
 
   await shell.navigate("שולחן המשימות");
+  await page.getByRole("combobox", { name: "עוצמת ביצוע" }).selectOption("medium");
   await input("תוכן המשימה").fill("השווה מקורות ותכנן מימוש תוכנה.");
   await button("הפעלת משימה").click();
   const followup = input("שאלת המשך על התוצאה");
   await followup.waitFor();
   ensure(
-    (await page.locator(".execution .agent-node").count()) === 4,
-    "Expected four executed agent nodes",
+    (await page.locator(".execution .agent-node").count()) === 3,
+    "Expected research and software specialists plus the manager",
   );
   await followup.fill("טיוטת המשך");
   await Promise.all([
@@ -129,6 +130,8 @@ async (page) => {
     "A task from the previous project appeared",
   );
 
+  // The earlier knowledge save shows a timed success notice. Start the chat check after it clears.
+  await page.locator("#notice").filter({hasText:/^נשמר$/}).waitFor({state:"hidden"});
   await shell.navigate("שיחות");
   await shell.projects();
   await shell.details(/^פרויקט חדש$/);
@@ -151,6 +154,7 @@ async (page) => {
   await shell.plan();
   await page.getByRole("progressbar", { name: "התקדמות התוכנית" }).waitFor();
   await page.getByRole("list", { name: "שלבי התוכנית" }).waitFor();
+  await page.getByText("גודל הצוות · 2 מתוך 2 תתי־סוכנים · בינוני", {exact:true}).waitFor();
   await page
     .getByText(
       "הסוכנים המומחים עובדים לפי סדר השלבים, ואז המנהל מסכם את הממצאים.",
@@ -189,10 +193,8 @@ async (page) => {
     "The run did not disclose recorded specialist findings",
   );
   await evidence.locator("summary").click();
-  ensure(
-    !(await page.locator("#notice").textContent()),
-    "Conversation UI reported an unexpected error",
-  );
+  const notice = await page.locator("#notice").textContent();
+  ensure(!notice, "Conversation UI reported an unexpected error: " + notice);
   const screenshot = FIXTURE_SCREENSHOT_PATH;
   if (screenshot) {
     await page.setViewportSize({ width: 1480, height: 1100 });

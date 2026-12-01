@@ -1,7 +1,7 @@
 import os
 import sqlite3
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -45,6 +45,7 @@ from monitoring.host import snapshot
 from orchestration import Engine, EngineBusy, EngineLimits, EngineUnavailable
 from orchestration.adaptive import AdaptiveRun
 from orchestration.capacity import JobCapacity
+from orchestration.strength import STRENGTH_CAPS
 from scripts.config import ROOT, load_env
 from security.ingress import Access, Ingress, administrator, writer
 from security.integration_vault import Vault
@@ -66,11 +67,14 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     if review_file and not Path(review_file).is_absolute():
         raise ValueError("Use an absolute lab review file path")
     limits = EngineLimits(
+        max_workers=STRENGTH_CAPS["strong"],
         max_active=int(env.get("TASK_ACTIVE", 2)),
         max_queued=int(env.get("TASK_QUEUED", 8)),
         max_tokens=int(env.get("TASK_TOKENS", 24000)),
         timeout_seconds=float(env.get("TASK_TIMEOUT_SECONDS", 90)),
     )
+
+    chat_limits = replace(limits, max_depth=4)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -99,7 +103,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 app.state.memory = MemoryService(store, env, broker)
                 app.state.skills = SkillService(store)
                 app.state.conversation_runs = ConversationRuns(
-                    store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity,
+                    store, AdaptiveRun(registry, gateway, tools, chat_limits), chat_limits, capacity=capacity,
                     engineering=engineering, repository=repository, application=application, memory=app.state.memory,
                     skills=app.state.skills, integrations=app.state.integrations)
                 app.state.automation_disabled = automation_disabled
@@ -214,6 +218,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             "role": request.state.role,
             "models": gateway.describe(),
             "limits": asdict(limits),
+            "execution_strength": {"default": "medium", "caps": STRENGTH_CAPS},
             "features": {"conversations": True, "skills": True, "engineering": "engineering" in strategies,
                          "repository": "repository" in strategies, "application": "application" in strategies,
                          "development": "repository" in strategies, "integrations": True,
@@ -259,7 +264,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     @app.post("/api/tasks", status_code=202)
     async def submit(job: Job, role: str = Depends(writer)):
         task_id = await app.state.engine.submit(
-            job.prompt, project=job.project, workers=job.workers, actor=role
+            job.prompt, project=job.project, workers=job.workers, strength=job.strength, actor=role
         )
         return {"id": task_id}
 
@@ -272,6 +277,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             message.prompt,
             project=previous["project"],
             history_task_id=task_id,
+            strength=message.strength,
             actor=role,
         )
         return {"id": new_id}

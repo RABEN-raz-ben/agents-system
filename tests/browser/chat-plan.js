@@ -12,7 +12,7 @@ async (page) => {
     status: "unverified", detail: "This criterion still needs review."}));
   const step = {id: "weather", agent: "data_analyst",
     objective: "Retrieve the current temperature in Ashdod.", dependencies: [], capabilities: []};
-  const completed = {id: "a".repeat(32), status: "completed", strategy: "specialist",
+  const completed = {id: "a".repeat(32), status: "completed", strategy: "specialist", strength:"medium",
     steps: {weather: {checkpoint: {}}}, plan: {nodes: [step], acceptance_criteria: criteria,
       rationale: "The goal is to find the current temperature in Ashdod. This requires data retrieval from a reliable weather source."},
     result: {verification: {status: "needs_review", criteria}}};
@@ -93,6 +93,7 @@ async (page) => {
     "Completed status should only appear in the plan summary");
   await keyboardOpen(plan, summary);
   await plan.locator('.plan-steps > li[data-state="completed"]').getByText("הושלם", {exact: true}).waitFor();
+  await plan.getByText("גודל הצוות · 1 מתוך 2 תתי־סוכנים · בינוני", {exact:true}).waitFor();
   ensure(!await plan.getByRole("progressbar").count(), "Single-step plan had a redundant progress bar");
   await checksSummary.getByText("4 תנאים ממתינים לבדיקה", {exact: true}).waitFor();
   ensure(!await isOpen(checks), "Verification should initially show its summary");

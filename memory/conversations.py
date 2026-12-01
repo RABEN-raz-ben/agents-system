@@ -215,7 +215,7 @@ class ConversationStore:
             latest = self._latest(conversation)
             data["runs"] = []
             for row in self._db.execute(f"""
-                SELECT id,status,mode,error,dispatches,created_at,updated_at,
+                SELECT id,status,mode,strength,error,dispatches,created_at,updated_at,
                     json_extract(plan,'$.strategy') AS plan_strategy,
                     CASE WHEN status='completed' AND json_extract(plan,'$.strategy')='research'
                          THEN json_extract(result,'$.sources') END AS web_sources,
@@ -286,7 +286,7 @@ class ConversationStore:
             (timestamp, conversation))
 
     def create_run(self, project, conversation, prompt, mode, max_tokens, *, actor, engineering=False, plan=None,
-                   replies=None):
+                   replies=None, strength=None):
         expire_review(self, project, conversation)
         if not replies or prompt:
             text_field(prompt, "prompt", 64_000)
@@ -318,8 +318,8 @@ class ConversationStore:
                 raise ConversationConflict("Finish or cancel the active conversation run before sending another message")
             self._db.execute("""
                 INSERT INTO conversation_runs(id,conversation,mode,status,usage,max_tokens,dispatches,
-                    created_at,updated_at,plan) VALUES(?,?,?,'queued','{}',?,1,?,?,?)
-            """, (run_id, conversation, mode, max_tokens, timestamp, timestamp, packed(plan) if plan else None))
+                    created_at,updated_at,plan,strength) VALUES(?,?,?,'queued','{}',?,1,?,?,?,?)
+            """, (run_id, conversation, mode, max_tokens, timestamp, timestamp, packed(plan) if plan else None, strength))
             if engineering:
                 self._db.execute("INSERT INTO engineering_conversation_runs VALUES(?)", (run_id,))
             self._db.execute("""

@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 
 from .retrieval import index_terms, rank
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 MAX_NOTES = 256
 # Project/actor identifiers are portable URL and directory components.
 SLUG = re.compile(r"[\w][\w.-]{0,63}", re.UNICODE)
@@ -29,6 +29,8 @@ INTEGRATION_SCHEMA = Path(__file__).with_name("integrations.sql")
 KNOWLEDGE_SCHEMA = Path(__file__).with_name("knowledge.sql")
 AUTOMATION_SCHEMA = Path(__file__).with_name("automations.sql")
 REPLIES_COLUMN = "ALTER TABLE conversation_messages ADD COLUMN replies TEXT"
+STRENGTH_COLUMN = ("ALTER TABLE conversation_runs ADD COLUMN strength TEXT "
+                   "CHECK(strength IN ('weak','medium','strong'))")
 CAPABILITY_SCHEMAS = tuple(Path(__file__).with_name(name) for name in
                            ("skills.sql", "skill_runs.sql", "integration_keys.sql"))
 
@@ -118,6 +120,8 @@ def check_schema(connection):
                 expected.executescript(schema.read_text())
         if version >= 8:
             expected.execute(REPLIES_COLUMN)
+        if version >= 9:
+            expected.execute(STRENGTH_COLUMN)
         if [tuple(row) for row in connection.execute(query)] != expected.execute(query).fetchall():
             raise ValueError("Database schema does not match the application release")
     return version
@@ -206,6 +210,8 @@ class Store:
                         _create_schema(self._db, schema)
                 if 1 <= version < 8:
                     self._db.execute(REPLIES_COLUMN)
+                if 1 <= version < 9:
+                    self._db.execute(STRENGTH_COLUMN)
                     self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 check_schema(self._db)
             self._db.execute("PRAGMA journal_mode=WAL")

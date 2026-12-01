@@ -6,12 +6,16 @@ async (page) => {
   const posts = [];
   const errors = [];
   const modes = [];
+  const strengths = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("request", request => {
     if (request.method() === "POST") {
       const path = new URL(request.url()).pathname;
       posts.push(path);
-      if (path.endsWith("/messages")) modes.push(request.postDataJSON().mode);
+      if (path.endsWith("/messages")) {
+        modes.push(request.postDataJSON().mode);
+        strengths.push(request.postDataJSON().strength);
+      }
     }
   });
 
@@ -92,6 +96,14 @@ async (page) => {
   const options = button("Chat options");
   await options.focus();
   await options.press("Enter");
+  const strength = page.getByRole("combobox", {name:"Execution strength", exact:true});
+  ensure(await strength.inputValue() === "medium" && await strength.evaluate(node => node === document.activeElement),
+    "The first control should show the default medium strength");
+  ensure((await strength.locator("option").allTextContents()).join("|") ===
+    "Weak · Up to 1 sub-agent|Medium · Up to 2 sub-agents|Strong · Up to 4 sub-agents",
+    "Sub-agent caps do not match the session policy");
+  await strength.selectOption("strong");
+  await page.getByText("Choose a specific mode", {exact:true}).click();
   const picker = page.getByRole("combobox", {name: "Execution mode", exact: true});
   await picker.focus();
   // Native select type-ahead commits the visible Direct response option on macOS and Linux.
@@ -131,9 +143,13 @@ async (page) => {
     posts.filter(path => path.endsWith("/conversations")).length === 1 &&
     await page.locator(".user-message").count() === 1, "Retry duplicated a conversation or message");
   ensure(modes.length === 2 && modes.every(mode => mode === "direct"), "Keyboard-selected mode did not reach both submissions");
+  ensure(strengths.length === 2 && strengths.every(value => value === "strong"), "Retry lost its chosen strength");
   const details = page.locator("summary").filter({hasText: /^תוכנית ביצוע/});
   await details.waitFor();
   ensure(!await details.evaluate(node => node.parentElement.open), "Run details were open by default");
+  await details.click();
+  await page.getByText("גודל הצוות · 0 מתוך 4 תתי־סוכנים · חזק", {exact:true}).waitFor();
+  await details.click();
   // A long user turn overflows the transcript. A reader at the end should follow the reply.
   const transcript = page.locator(".chat-scroll");
   await message.fill("פרט את השלבים. ".repeat(45));
@@ -158,12 +174,14 @@ async (page) => {
     node.scrollHeight - node.clientHeight - node.scrollTop <= 80), "Transcript did not follow the latest reply");
 
   // While a reader is inspecting older messages, an arriving reply must not jump to the bottom.
+  await shell.mode("auto");
   await message.fill("סכם בקצרה.");
   await message.press("Enter");
   await page.locator(".user-message").nth(2).waitFor();
   await transcript.evaluate(node => { node.scrollTop = 0; });
   await page.locator(".assistant-message").nth(2).waitFor();
   ensure(await transcript.evaluate(node => node.scrollTop < 80), "Incoming reply displaced the reader");
+  ensure(modes.at(-1) === "auto" && strengths.at(-1) === "strong", "Automatic route lost its team cap");
   await button("מעבר להודעה האחרונה").click();
   ensure(await transcript.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop <= 80),
     "Jump to latest did not reveal the newest reply");

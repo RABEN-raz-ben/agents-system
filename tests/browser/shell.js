@@ -64,7 +64,9 @@
   }
   async function mode(value) {
     const picker = page.getByRole("combobox", {name: /^(Execution mode|מצב ביצוע)$/});
-    if (!await picker.isVisible()) await button(/^(Chat options|אפשרויות שיחה)$/).click();
+    const menu = page.locator("#chat-options");
+    if (!await menu.isVisible()) await button(/^(Chat options|אפשרויות שיחה)$/).click();
+    if (!await picker.isVisible()) await menu.locator("summary").click();
     await picker.selectOption(value);
   }
   return { openRail, navigate, account, project, projects, savedProject, conversation, details, plan, projectTools, mode };

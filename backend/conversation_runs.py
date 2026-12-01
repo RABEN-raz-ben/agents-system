@@ -19,6 +19,7 @@ from memory.store import packed
 from models import BudgetExceeded, ModelError, ProviderUnavailable, RunBudget
 from orchestration.capacity import EngineUnavailable, JobCapacity
 from orchestration.goals import GoalPlan
+from orchestration.strength import STRENGTH_CAPS
 from orchestration.planning import InvalidTask
 from orchestration.reports import InvalidReport
 
@@ -158,11 +159,13 @@ class ConversationRuns:
         if lost_state:
             logger.error("Scheduler lost durable conversation state for %s. Restart required.", run_id)
 
-    async def submit(self, project, conversation, prompt, *, mode="auto", actor, editable_paths=None, replies=None):
+    async def submit(self, project, conversation, prompt, *, mode="auto", actor, editable_paths=None, replies=None, strength=None):
         if not isinstance(prompt, str) or len(prompt) > self.limits.max_prompt_chars:
             raise InvalidTask("Task text is invalid or too long")
         if replies and not prompt.strip():
             prompt = ""
+        if strength is not None and strength not in STRENGTH_CAPS:
+            raise InvalidTask("Unknown execution strength")
         engineering = mode == "engineering"
         repository = mode == "repository"
         plan = None
@@ -174,7 +177,8 @@ class ConversationRuns:
         if mode == "auto" and not replies and self.integrations and needs_web_research(prompt):
             if not self._started or not self.capacity.ready:
                 raise EngineUnavailable("Scheduler unavailable")
-            return submit_research(self.store, self.integrations, project, conversation, prompt, self.limits.max_tokens, actor)
+            return submit_research(self.store, self.integrations, project, conversation, prompt, self.limits.max_tokens, actor,
+                                   strength=strength)
         if repository:
             if self.repository is None:
                 raise ExecutionError("broker_unavailable", "Repository tasks require the local execution broker")
@@ -187,10 +191,14 @@ class ConversationRuns:
                            "objective": prompt, "dependencies": [], "capabilities": []}],
                 "acceptance_criteria": [{"id": "original-checks", "description": "Pass the protected project tests."}],
             }
-        if mode == "skill":
+        matched_skill = (self.skills.match(project, prompt, automatic=True)
+                         if mode == "auto" and self.skills and not replies else None)
+        if mode == "skill" or matched_skill:
             if self.skills is None:
                 raise InvalidTask("Reviewed skills are unavailable")
-            if replies:
+            if matched_skill:
+                pin, inputs = matched_skill
+            elif replies:
                 request = prompt or next((item["comment"] for item in replies if item["comment"].strip()), "")
                 pin, inputs = self.skills.match(project, request, text_input=packed({"task": prompt, "replies": replies}, 131_072))
             else:
@@ -214,7 +222,7 @@ class ConversationRuns:
         self._admit()
         return self._dispatch(self.store.create_run(
             project, conversation, prompt, "workflow" if engineering or plan else mode, self.limits.max_tokens,
-            actor=actor, engineering=engineering, plan=plan, replies=replies))
+            actor=actor, engineering=engineering, plan=plan, replies=replies, strength=strength))
 
     async def resume(self, project, conversation, run_id, *, actor, max_additional_tokens=None, timeout_seconds=None):
         record = self.store.run(project, conversation, run_id)
@@ -344,7 +352,9 @@ class ConversationRuns:
             raise ExecutionError("broker_unavailable", "Software engineering requires the local execution broker")
 
         def parse_plan(raw):
-            return runner.parse_plan(raw) if engineering else GoalPlan.from_data(raw, runner.registry, self.limits)
+            options = {"strength": record["strength"]} if record.get("strength") else {}
+            return runner.parse_plan(raw, **options) if engineering else GoalPlan.from_data(
+                raw, runner.registry, self.limits, **options)
 
         def emit(kind, detail):
             self.store.event(run_id, kind, detail)
@@ -373,7 +383,8 @@ class ConversationRuns:
                 ]})
         if record["plan"] is None:
             emit("run.stage", {"stage": "plan"})
-            proposed = await runner.prepare(goal, context, record["mode"], budget, emit)
+            options = {"strength": record["strength"]} if record.get("strength") else {}
+            proposed = await runner.prepare(goal, context, record["mode"], budget, emit, **options)
             raw_plan = proposed.as_data()
             plan = parse_plan(raw_plan)
             self.store.set_plan(run_id, raw_plan)

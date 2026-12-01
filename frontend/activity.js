@@ -2,6 +2,7 @@ import { el } from "./dom.js";
 
 const hebrewLabels = {
   manager: "מנהל",
+  workflow: "מיומנות מקומית",
   research: "מחקר",
   software_engineer: "הנדסת תוכנה",
   quality_assurance: "אבטחת איכות",

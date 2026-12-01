@@ -109,6 +109,24 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(started["quality_assurance"]["depth"], 2)
         self.assertTrue(all(e["detail"]["simulated"] for e in events if e["kind"] == "model.call"))
 
+    async def test_strength_caps_actual_delegation_and_skips_irrelevant_roles(self):
+        gateway = ObservedGateway()
+        engine = await self.boot(gateway, max_workers=4)
+        for strength, count in (("weak", 1), ("medium", 2), ("strong", 4)):
+            gateway.calls.clear()
+            task = await engine.submit("Compare sources, implement software, verify quality and audit privacy",
+                                       strength=strength)
+            self.assertEqual((await self.result(task))["status"], "completed")
+            roles = [call["agent"] for call in gateway.calls if call["agent"] != "manager"]
+            self.assertEqual(len(roles), count)
+            self.assertEqual(len(set(roles)), count)
+        gateway.calls.clear()
+        task = await engine.submit("Hello!", strength="strong")
+        self.assertEqual((await self.result(task))["status"], "completed")
+        self.assertEqual([call["agent"] for call in gateway.calls], ["manager"])
+        with self.assertRaises(InvalidTask):
+            await engine.submit("Compare", workers=["research", "devops"], strength="weak")
+
     async def test_followup_retains_user_intent_and_partitions_numbered_objectives(self):
         gateway = ObservedGateway()
         engine = await self.boot(gateway)

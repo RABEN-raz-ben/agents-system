@@ -1,3 +1,4 @@
+import { plannedTeam } from "./strength.js";
 import { el } from "./dom.js";
 import { t } from "./app.js";
 import { agentName } from "./activity.js";
@@ -5,6 +6,12 @@ import { engineeringDelivery, engineeringFailure } from "./engineering.js";
 
 // These strings are emitted by the planner and verifier. Free-form text remains verbatim.
 const builtInText = new Map([
+  ["Select the next repository action from observed evidence.", "פעולת הקוד הבאה תיבחר לפי הממצאים שנאספו במאגר."],
+  ["Execute the enabled local workflow selected for this request.", "הפעלת המיומנות המקומית שנבחרה לבקשה."],
+  ["Design and verify a managed application for administrator review.", "תכנון ובדיקה של יישום מנוהל לקראת סקירת מנהל המערכת."],
+  ["Pass the protected project tests.", "לעבור את בדיקות הפרויקט המוגנות."],
+  ["Complete the pinned workflow.", "להשלים את כל שלבי המיומנות בגרסה שנבחרה."],
+  ["Pass the declared application cases.", "לעבור את הבדיקות שהוגדרו ליישום."],
   ["Design, build, verify and deliver in a private sandbox.", "תכנון, בנייה, אימות ומסירה בסביבה מבודדת."],
   ["Analyze the project and design the application.", "ניתוח הפרויקט ותכנון היישום."],
   ["Propose revision-bound source changes.", "הצעת שינויים לפי גרסת קובצי המקור."],
@@ -91,7 +98,7 @@ function criterionText(row) {
       t(prefix, "שמור על הטקסט המדויק: "),
       el("bdi", {}, row.description.slice(prefix.length)),
     ];
-  if (["arithmetic", "synthesis-anchors", "sandbox", "delivery"].includes(row.id))
+  if (["arithmetic", "synthesis-anchors", "sandbox", "delivery", "original-checks", "reviewed-steps", "application-checks"].includes(row.id))
     return localizeBuiltIn(row.description);
   return row.description;
 }
@@ -265,7 +272,7 @@ function evidence(sources) {
   );
 }
 
-export function executionPlan(run, events, agents) {
+export function executionPlan(run, events, agents, caps) {
   if (!run.plan)
     return el(
       "p",
@@ -301,6 +308,7 @@ export function executionPlan(run, events, agents) {
           "aria-valuemin": 0, "aria-valuenow": completed, "aria-valuemax": plan.nodes.length,
         }, t(`${completed} of ${plan.nodes.length} complete`, `${completed} מתוך ${plan.nodes.length} הושלמו`)) : null,
       ),
+      plannedTeam(t, run, caps),
       plan.rationale ? el("p", { class: "plan-rationale", dir: "auto" }, rationaleText(plan.rationale)) : null,
     ),
     el(

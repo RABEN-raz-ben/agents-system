@@ -16,7 +16,7 @@ def _can_check(profile, hosts):
     return f"{config.get('language', 'en')}.wikipedia.org" in config["allowed_hosts"]
 
 
-def submit_research(store, integrations, project, conversation, prompt, max_tokens, actor):
+def submit_research(store, integrations, project, conversation, prompt, max_tokens, actor, *, strength=None):
     plan = {
         "strategy": "research", "version": 1, "mode": "workflow",
         "rationale": "Check the question against public sources.",
@@ -24,7 +24,7 @@ def submit_research(store, integrations, project, conversation, prompt, max_toke
                    "dependencies": [], "capabilities": ["research.run"]}],
         "acceptance_criteria": [{"id": "sources", "description": "Return evidence from the approved web check."}],
     }
-    record = store.create_run(project, conversation, prompt, "auto", max_tokens, actor=actor, plan=plan)
+    record = store.create_run(project, conversation, prompt, "auto", max_tokens, actor=actor, plan=plan, strength=strength)
     run_id = record["id"]
     store.start(run_id)
     try:

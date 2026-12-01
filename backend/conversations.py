@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import Field
 
 from backend.schemas import ConversationCreate, ConversationMessage, Project, ProjectCreate
+from backend.strategy_routing import broker_strategy, continues_project_work
 from execution.protocol import ExecutionError
 from security.ingress import writer
 
@@ -58,14 +59,24 @@ def conversation(request: Request, project: Project, conversation: RunID,
 @router.post("/{project}/conversations/{conversation}/messages", status_code=202)
 async def send_message(request: Request, project: Project, conversation: RunID, message: ConversationMessage):
     broker = request.app.state.execution_broker
-    if broker and message.mode in {"application", "repository", "engineering"}:
+    mode = message.mode
+    automatic = mode == "auto" and not message.replies
+    candidate = broker_strategy(message.prompt) if automatic else mode
+    if broker and automatic and candidate is None and continues_project_work(message.prompt):
+        latest = request.app.state.store.conversations.conversation(project, conversation, limit=1)["runs"]
+        if latest and latest[-1]["status"] == "completed":
+            candidate = latest[-1].get("strategy")
+    if broker and candidate in {"application", "repository", "engineering"}:
         strategies = await broker.strategies(project)
-        if not strategies:
+        if automatic:
+            if candidate in strategies:
+                mode = candidate
+        elif not strategies:
             raise ExecutionError("broker_unavailable", "The execution broker is unavailable")
-        if message.mode not in strategies:
+        elif candidate not in strategies:
             raise ExecutionError("capability_denied", "The configured broker does not support this conversation mode")
     return await request.app.state.conversation_runs.submit(
-        project, conversation, message.prompt, mode=message.mode, actor=request.state.role,
+        project, conversation, message.prompt, mode=mode, strength=message.strength, actor=request.state.role,
         editable_paths=message.editable_paths, replies=[reply.model_dump() for reply in message.replies])
 
 

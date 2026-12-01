@@ -10,8 +10,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agents import AgentRegistry
-from orchestration.auto_routing import LIST_ITEM, PlanMode, task_affinity
+from orchestration.auto_routing import PlanMode, task_affinity
 from orchestration.planning import EngineLimits, InvalidTask
+from orchestration.strength import STRENGTH_CAPS, Strength
 from orchestration.reports import InvalidReport, _unique_fields, _valid_text
 from orchestration.exact_checks import arithmetic_result, required_literals
 
@@ -109,7 +110,8 @@ class GoalPlan:
                 "acceptance_criteria": [asdict(item) for item in self.acceptance_criteria]}
 
     @classmethod
-    def from_data(cls, raw: dict, registry: AgentRegistry, limits: EngineLimits) -> GoalPlan:
+    def from_data(cls, raw: dict, registry: AgentRegistry, limits: EngineLimits, *,
+                  strength: Strength | None = None) -> GoalPlan:
         if (not isinstance(raw, dict) or set(raw) != {"version", "mode", "rationale", "nodes", "acceptance_criteria"}
                 or type(raw["version"]) is not int or raw["version"] != PLAN_VERSION
                 or raw["mode"] not in MODES[1:] or not _valid_text(raw["rationale"], 240)
@@ -152,6 +154,9 @@ class GoalPlan:
             raise InvalidTask("Invalid goal plan delegation bounds")
         elif len({step.agent for step in nodes}) != len(nodes):
             raise InvalidTask("A specialist may occur once in a goal plan")
+        if strength is not None and (strength not in STRENGTH_CAPS or
+                                     sum(step.agent != "manager" for step in nodes) > STRENGTH_CAPS[strength]):
+            raise InvalidTask("Goal plan exceeds the selected execution strength")
         criteria = []
         allowed_ids = {"arithmetic", "synthesis-anchors"} | {
             f"{kind}-{index}" for kind in ("criterion", "literal") for index in range(1, 6)
@@ -167,12 +172,31 @@ class GoalPlan:
         return cls(mode, raw["rationale"], tuple(nodes), tuple(criteria))
 
 
+_FOCUS = {
+    "research": ("Assess the available sources", "בחינת המקורות הזמינים"),
+    "software_engineer": ("Develop the software design", "תכנון המימוש בתוכנה"),
+    "devops": ("Assess operation and recovery", "בדיקת התפעול וההתאוששות"),
+    "data_analyst": ("Analyze the figures and assumptions", "ניתוח הנתונים וההנחות"),
+    "security_reviewer": ("Check access and privacy risks", "בחינת הרשאות וסיכוני פרטיות"),
+    "quality_assurance": ("Check the requested outcome and identify gaps", "בדיקת התוצאה המבוקשת ואיתור פערים"),
+    "memory": ("Reconcile the available project knowledge", "הצלבת הידע הזמין בפרויקט"),
+    "automation": ("Design triggers and repeatable steps", "תכנון הטריגרים והשלבים החוזרים"),
+}
+
+
+def _role_objective(agent_id: str, registry: AgentRegistry, goal: str) -> str:
+    labels = _FOCUS.get(agent_id, (registry[agent_id].label, registry[agent_id].label))
+    focus = labels[1] if re.search(r"[א-ת]", goal) else labels[0]
+    return f"{focus} — {goal}"
+
+
 def build_plan(goal: str, requested: str, selected: PlanMode, proposal: PlanProposal | None,
                registry: AgentRegistry, limits: EngineLimits, candidates: list[str], allowance: int,
-               objectives: tuple[str, ...] = ()) -> GoalPlan:
+               objectives: tuple[str, ...] = (), *, worker_cap: int | None = None) -> GoalPlan:
     """Place bounded work on deterministically generated stages, independent of model output."""
     mode = selected if requested == "auto" else requested
-    capacity = min(limits.max_workers, limits.max_nodes - 1, len(candidates), allowance, 4)
+    capacity = min(limits.max_workers, limits.max_nodes - 1, len(candidates), allowance,
+                   limits.max_workers if worker_cap is None else worker_cap, 4)
     if mode == "workflow":
         capacity = min(capacity, limits.max_depth)
     constrained = False
@@ -202,24 +226,31 @@ def build_plan(goal: str, requested: str, selected: PlanMode, proposal: PlanProp
         criteria += (Criterion("synthesis-anchors", "Check delegated numeric claims and references."),)
     if mode == "direct":
         return GoalPlan(mode, rationale, (Step("answer", "manager", "Answer the current request.", (), (), "answer"),), criteria)
-    defaults = objectives or tuple(LIST_ITEM.findall(goal)[:4])
     proposed = proposal.work if proposal and proposal.mode == mode else []
-    count = 1 if mode == "specialist" else min(capacity, max(2, len(proposed), len(defaults)))
+    assignments = tuple(item.objective.strip() for item in proposed) or objectives
+    relevant = {key: task_affinity(registry[key], goal) for key in candidates}
+    domain_count = sum(score > 0 for score in relevant.values())
+    count = 1 if mode == "specialist" else min(capacity, max(2, len(assignments) or domain_count))
     remaining = list(candidates)
     nodes = []
     for index in range(count):
         suggestion = proposed[index] if index < len(proposed) else None
-        objective = (suggestion.objective.strip() if suggestion else defaults[index] if index < len(defaults) else
-                     "Address the goal using your specialty." if index == 0 or mode == "multi_agent" else
-                     "Review the earlier work against the requested outcome and identify corrections.")
-        if objectives and not suggestion and index == count - 1:
-            objective = " · ".join(defaults[index:]) or objective
-        objective = objective[:400]
+        objective = assignments[index] if index < len(assignments) else ""
+        # Keep all requested work in scope when capacity combines assignments.
+        if index == count - 1 and len(assignments) > count:
+            objective = " · ".join(assignments[index:])
+        delegates = registry[nodes[-1].agent].delegates if nodes else ()
         agent_id = max(remaining, key=lambda item: (
             int(memory_requested(goal) and "memory.search" in registry[item].tools),
             int(suggestion is not None and suggestion.specialist == item),
-            task_affinity(registry[item], objective) if objectives else registry[item].affinity(objective),
+            task_affinity(registry[item], objective) if objective else 0,
+            relevant[item],
+            int(item in delegates),
+            int(item == "quality_assurance" and bool(nodes)),
         ))
+        if not objective:
+            objective = goal if mode == "specialist" else _role_objective(agent_id, registry, goal)
+        objective = objective[:400]
         remaining.remove(agent_id)
         tools = ("memory.search",) if memory_requested(goal) and "memory.search" in registry[agent_id].tools else ()
         dependencies = (nodes[-1].id,) if nodes and mode == "workflow" else ()

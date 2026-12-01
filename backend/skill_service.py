@@ -95,18 +95,30 @@ class SkillService:
             return self.registry.draft(project, "project", slug, original["definition"], expected_generation=0,
                                        origin={**origin, "receipt_id": receipt_id}, actor=actor)
 
-    def match(self, project, goal, *, text_input=None):
+    def match(self, project, goal, *, text_input=None, automatic=False):
+        if automatic and (not goal.strip() or len(goal.encode()) > 4096):
+            return None
         matches = self.registry.discover(project, goal)
         if not matches or (len(matches) > 1 and matches[0]["score"] == matches[1]["score"]):
+            if automatic:
+                return None
             raise ValueError("The request needs one matching skill. Select one in Skills or refine the task")
         best = matches[0]
         state = self.registry.get(project, best["scope"], best["slug"], best["version"])
+        if automatic:
+            # Enablement is necessary but fuzzy discovery alone cannot invoke a skill.
+            names = [state["definition"]["title"], *state["definition"]["triggers"]]
+            request = " ".join(goal.casefold().strip(" .!?").split())
+            if not any(request == " ".join(name.casefold().split()) for name in names):
+                return None
         fields = state["definition"]["inputs"]
         if len(fields) == 1 and next(iter(fields.values()))["type"] == "text":
             inputs = {next(iter(fields)): text_input if text_input is not None else goal}
         elif text_input is not None:
             raise ValueError("This skill cannot accept excerpt replies. Choose a text-input skill or use conversation mode")
         else:
+            if automatic and fields:
+                return None
             inputs = {}
         pin = self.review_execution(project, best["scope"], best["slug"], best["version"], inputs)
         return pin, inputs

@@ -2,6 +2,8 @@
 
 ## Chat interface
 
+- [x] Exercise automatic team selection, delegation ceilings and recovery through the conversation API.
+- [ ] Qualify Hebrew final-answer fluency on a broader real-model workload.
 - [x] Exercise first-message creation, recovery, switching projects, desktop and mobile navigation and appearance in both languages.
 - [ ] Verify touch and software-keyboard behavior on a physical handset.
 

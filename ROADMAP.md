@@ -16,7 +16,7 @@
 | 12 · Skills, integrations and persistent intelligence | Review and run typed skills, derive project workflows, compare bilingual retrieval and exercise project-scoped recurring tasks with durable action receipts. [Skills guide](docs/PROJECT_SKILLS.md) |
 | 13–14 · Subsequent iterations | Record the operator's scope at the start of each phase. Define an observable capability gate, test the change on its feature branch and carry unresolved gates into the next checkpoint. [Development contract](docs/NEXT_ITERATION_CONTRACT.md) |
 
-The chat-first interface includes project history, an expandable tool menu and formatted answers with copyable code. Browser acceptance covers the interaction and appearance in Hebrew and English. [Interface checks](TESTING.md#chat-interface)
+The chat-first interface includes task-specific team selection, three delegation ceilings, project history, an expandable tool menu and formatted answers with copyable code. Browser acceptance covers the interaction and appearance in Hebrew and English. [Interface checks](TESTING.md#chat-interface)
 
 Prioritize the target host and recovery gates before enabling unattended workloads. Measure model quality and capacity with tasks that reflect the owner's work. Keep candidate adoption review-bound. [Platform acceptance](docs/PLATFORM_ACCEPTANCE.md) · [Server runbook](docs/SERVER_ACCEPTANCE.md)
 

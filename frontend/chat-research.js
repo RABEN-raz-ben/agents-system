@@ -1,3 +1,4 @@
+import { plannedTeam } from "./strength.js";
 import { api, t } from "./app.js";
 import { el } from "./dom.js";
 import { approvalCard } from "./integration-approvals.js";
@@ -32,11 +33,12 @@ export function webActivity(detail) {
     detail.host ? el("bdi", {class: "chat-web-host", dir: "ltr", title: detail.host}, detail.host) : null);
 }
 
-export function researchPlan(run) {
+export function researchPlan(run, caps) {
   if (run.strategy !== "research") return null;
   const approval = run.plan?.approval;
   return el("div", {class: "plan-content"},
     el("p", {class: "plan-mode"}, t("Web research", "מחקר באינטרנט")),
+    plannedTeam(t, run, caps),
     approval ? el("p", {class: "muted"}, el("bdi", {}, approval.integration), " · ", decisionLabel(approval.status)) : null);
 }
 

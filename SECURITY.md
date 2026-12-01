@@ -14,6 +14,8 @@ PR validation runs on ephemeral hosted runners with read-only repository permiss
 
 The operator and admin act for the same owner. Projects organize that owner's work and retrieval context. Use separate installations and OS accounts for different people or data owners. A viewer can read shared knowledge that appears in a task result. Private and agent-scoped notes stay out of the shared team synthesis.
 
+Execution strength bounds the number of delegated roles. The application validates saved conversation plans against their recorded ceiling. Each tool and broker action still requires its registered capability and any applicable approval.
+
 ## Skill and workflow permissions
 
 Only administrators can save, validate, test, enable, disable, derive or roll back skill definitions. An operator can run an enabled revision in the selected project. Definitions can reference earlier typed results, declared inputs and four reviewed local operations. Instructions, source text and retrieved content remain data. A skill has no shell, package installer, browser credentials or network authority. Global skills execute with the invoking project's data scope. The application rechecks authorization when a scheduled run claims a pinned version. Audit and receipt metadata identify the action and revision. Treat conversation output as private project data.

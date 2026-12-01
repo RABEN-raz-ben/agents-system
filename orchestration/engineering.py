@@ -11,10 +11,10 @@ from execution.protocol import Candidate, ExecutionError, SourceEdit, Strict, so
 from models.routing import RouteRequest
 from orchestration.goals import EXCERPT_INSTRUCTIONS, Criterion, read_object
 from orchestration.planning import InvalidTask
+from orchestration.strength import STRENGTH_CAPS
 from orchestration.repository_agent import development_summary
 from orchestration.reports import InvalidReport
 
-_VERSION = 1
 _STAGES = (
     ("design", "software_engineer", "Analyze the project and design the application.", (), ("engineering.inspect",)),
     ("implementation", "software_engineer", "Propose revision-bound source changes.", ("design",), ()),
@@ -117,20 +117,29 @@ class EngineeringStep:
 
 
 class EngineeringPlan:
-    nodes = tuple(EngineeringStep(*node) for node in _STAGES)
     criteria = (
         Criterion("sandbox", "The broker records successful supported commands and browser checks."),
         Criterion("delivery", "Deliver the exact source snapshot verified by the broker."),
     )
 
+    def __init__(self, strength=None):
+        if strength is not None and strength not in STRENGTH_CAPS:
+            raise InvalidTask("Invalid execution strength")
+        self.version = 1 if strength is None else 2
+        self.nodes = tuple(
+            EngineeringStep(stage, "software_engineer" if strength == "weak" else agent,
+                            objective, dependencies, capabilities)
+            for stage, agent, objective, dependencies, capabilities in _STAGES
+        )
+
     def as_data(self):
-        return {"version": _VERSION, "mode": "engineering", "rationale": "Design, build, verify and deliver in a private sandbox.",
+        return {"version": self.version, "mode": "engineering", "rationale": "Design, build, verify and deliver in a private sandbox.",
                 "nodes": [step.data() for step in self.nodes],
                 "acceptance_criteria": [{"id": x.id, "description": x.description} for x in self.criteria]}
 
     @classmethod
-    def parse(cls, value):
-        plan = cls()
+    def parse(cls, value, *, strength=None):
+        plan = cls(strength)
         if type(value) is not dict or type(value.get("version")) is not int or value != plan.as_data():
             raise InvalidTask("Engineering plan is incompatible with the installed strategy")
         return plan
@@ -142,12 +151,12 @@ class EngineeringRun:
         self.gateway = gateway
         self.registry = registry
 
-    async def prepare(self, goal, context, mode, budget, emit):
-        return EngineeringPlan()
+    async def prepare(self, goal, context, mode, budget, emit, *, strength=None):
+        return EngineeringPlan(strength)
 
     @staticmethod
-    def parse_plan(value):
-        return EngineeringPlan.parse(value)
+    def parse_plan(value, *, strength=None):
+        return EngineeringPlan.parse(value, strength=strength)
 
     async def _generate(self, step, system, payload, maximum, budget, emit, attempt, *, structured):
         reply = await self.gateway.generate(

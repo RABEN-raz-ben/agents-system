@@ -1,3 +1,4 @@
+import { strengthPicker } from "./strength.js";
 import { el, field, panel, actions, button, facts } from "./dom.js";
 import { brand, createShell, resetNavigation } from "./shell.js";
 import { executionTree } from "./activity.js";
@@ -250,6 +251,16 @@ export const stateName = (s) =>
         failed: "נכשלה",
       }[s] || s;
 export const badge = (s) => el("span", { class: "badge " + s }, stateName(s));
+function taskStrength() {
+  const policy = session.execution_strength;
+  if (!policy) return null;
+  const limit = Math.min(session.limits.max_workers, session.limits.max_nodes - 1);
+  const select = strengthPicker(t, policy, {}, limit);
+  const saved = localStorage.getItem("relay-task-strength");
+  if (Object.hasOwn(policy.caps, saved)) select.value = saved;
+  select.addEventListener("change", () => localStorage.setItem("relay-task-strength", select.value));
+  return select;
+}
 function taskPage(view) {
   const historyBase = "projects/" + encodeURIComponent(project) + "/history";
   const cursors = [null];
@@ -280,14 +291,7 @@ function taskPage(view) {
       { class: "primary", type: "submit" },
       t("Run task", "הפעלת משימה"),
     );
-    const worker = el(
-      "select",
-      { "aria-label": t("Worker assignment", "בחירת סוכן") },
-      el("option", { value: "" }, t("Automatic assignment", "בחירה אוטומטית")),
-      agents
-        .filter((a) => a.id !== "manager")
-        .map((a) => el("option", { value: a.id }, a.label)),
-    );
+    const strength = taskStrength();
     left.append(
       el(
         "section",
@@ -303,7 +307,7 @@ function taskPage(view) {
                 const job = await api("tasks", "POST", {
                   project,
                   prompt: prompt.value,
-                  ...(worker.value ? { workers: [worker.value] } : {}),
+                  ...(strength ? {strength:strength.value} : {}),
                 });
                 if (currentGeneration !== generation) return;
                 cursors.splice(1);
@@ -317,7 +321,7 @@ function taskPage(view) {
             }),
           },
           prompt,
-          el("div", { class: "row" }, worker, submit),
+          el("div", { class: "row" }, strength, submit),
         ),
       ),
     );
@@ -515,6 +519,7 @@ function taskPage(view) {
           maxlength: 1800,
           dir: "auto",
         });
+        const followupStrength = taskStrength();
         const sendFollowup = el(
           "button",
           {},
@@ -531,7 +536,7 @@ function taskPage(view) {
                   const created = await api(
                     "tasks/" + j.id + "/followup",
                     "POST",
-                    { prompt: msg.value },
+                    { prompt: msg.value, ...(followupStrength ? {strength:followupStrength.value} : {}) },
                   );
                   if (currentGeneration !== generation) return;
                   cursors.splice(1);
@@ -543,7 +548,7 @@ function taskPage(view) {
               }),
             },
             field(t("Follow up on this result", "שאלת המשך על התוצאה"), msg),
-            sendFollowup,
+            el("div", { class: "row" }, followupStrength, sendFollowup),
           ),
         );
       }

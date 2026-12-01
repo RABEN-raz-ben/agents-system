@@ -10,14 +10,14 @@ from agents import Agent, AgentRegistry
 
 PlanMode = Literal["direct", "specialist", "multi_agent", "workflow"]
 LIST_ITEM = re.compile(r"^[ \t]*(?:[-*•]|[0-9]{1,3}[.)])[ \t]+(.+)$", re.M)
-_ORDER = re.compile(r"\b(?:and then|then|afterwards|after that|ולאחר מכן|לאחר מכן|ואחר כך|אחר כך|ואז)\b", re.I)
+_ORDER = re.compile(r"\b(?:and then|then|afterwards|after that|next(?=,)|finally|ולאחר מכן|לאחר מכן|ואחר כך|אחר כך|ולבסוף|לבסוף|ובהמשך|ואז)\b", re.I)
 _PARALLEL = re.compile(r"\b(?:in parallel|independently|במקביל|בנפרד)\b", re.I)
 _ACTIONS = (
     r"analy[sz]e|audit|build|check|compare|debug|design|draft|evaluate|implement|inspect|"
     r"investigate|optimi[sz]e|plan|prepare|propose|recommend|research|review|summari[sz]e|test|validate|verify|write|"
     r"ת?(?:נתח|בדוק|בחן|תקן|סקור|חקור|פתח|בנה|כתוב|תכנן|ממש|סכם|אמת|שפר|נתחי|בדקי|"
     r"בחני|תקני|סקרי|חקרי|פתחי|בני|כתבי|תכנני|ממשי|סכמי|אמתי|שפרי)|"
-    r"השווה|השווי|תשווה|תשווי|הכן|הכיני|תכין|תכיני|הצע|הציעי|תציע|לנתח|לבדוק|לסקור|לתכנן|לכתוב|לסכם|להשוות"
+    r"השווה|השווי|תשווה|תשווי|הכן|הכיני|תכין|תכיני|הצע|הציעי|תציע|לנתח|לבדוק|לסקור|לתכנן|לכתוב|לסכם|להשוות|לתקן|לשפר|לחקור|לפרוס"
 )
 _ACTION = re.compile(rf"(?:{_ACTIONS})\b", re.I)
 _COORDINATE = re.compile(rf"(?:[,;]\s*|\s+(?:and\s+|ו))(?=(?:{_ACTIONS})\b)", re.I)
@@ -27,7 +27,7 @@ _PREVIOUS_RESULT = re.compile(
 )
 _LEAD = re.compile(
     r"^(?:(?:please|can you|could you|i (?:want|need) you to|first|בבקשה|אנא|תחילה|ראשית|"
-    r"קודם כל|קודם כול|האם תוכל|האם תוכלי|תוכל|תוכלי)"
+    r"קודם כל|קודם כול|קודם|האם תוכל|האם תוכלי|תוכל|תוכלי)"
     r"[,\s]+)+", re.I,
 )
 _TASK_LIST_HEADER = re.compile(
@@ -70,7 +70,8 @@ def route_goal(goal: str, registry: AgentRegistry, *, needs_memory: bool) -> Rou
                 tasks = tuple(_clause(_ORDER.sub("", task, count=1)) if _ORDER.match(task) else task
                               for task in tasks)
             if len(tasks) >= 2 and all(_ACTION.match(task) for task in tasks):
-                return RoutingDecision("workflow" if ordered else "multi_agent", tasks)
+                dependent = ordered or any(_PREVIOUS_RESULT.search(task) for task in tasks[1:])
+                return RoutingDecision("workflow" if dependent else "multi_agent", tasks)
 
     # Only task clauses in the opening instruction determine the shape of the work.
     # A quoted example or a list supplied as data can contain its own verbs.

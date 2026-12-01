@@ -53,7 +53,7 @@ def main():
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
-    parser.add_argument("--flow", choices=("all", "dashboards", "chat", "chat-markdown", "chat-research", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
+    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-markdown", "chat-research", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
                         help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
@@ -366,11 +366,12 @@ def main():
             if args.flow == "workspace":
                 verify_workspace()
                 return
-            verify_flow("appearance.js", "RELAY_APPEARANCE_PASS", FIXTURE_ROLE_KEY=key)
-            print("Chrome E2E passed: bilingual responsive work tools and appearance.")
-            open_chrome(fresh=True)
-            verify_chat()
-            open_chrome(fresh=True)
+            if args.flow != "console":
+                verify_flow("appearance.js", "RELAY_APPEARANCE_PASS", FIXTURE_ROLE_KEY=key)
+                print("Chrome E2E passed: bilingual responsive work tools and appearance.")
+                open_chrome(fresh=True)
+                verify_chat()
+                open_chrome(fresh=True)
             verify_flow(
                 "console.js", "RELAY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
                 FIXTURE_SCREENSHOT_PATH=str(args.screenshot.resolve()) if args.screenshot else None,
@@ -406,6 +407,8 @@ def main():
                 "active cancellation, in-flight project switch, recipe run, file approval, English mobile layout, "
                 "persistent conversations, SSE plan progress, checkpoint resume and conversational follow-up (Mock)."
             )
+            if args.flow == "console":
+                return
             open_chrome(fresh=True)
             verify_flow(
                 "integrations.js", "RELAY_INTEGRATIONS_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
