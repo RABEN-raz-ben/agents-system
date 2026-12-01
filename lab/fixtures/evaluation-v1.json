@@ -1,0 +1,603 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "cases": [
+    {
+      "id": "r01",
+      "category": "retrieval",
+      "split": "visible",
+      "feature": "hebrew_niqqud",
+      "language": "he",
+      "input": {
+        "query": "תַּקְצִיב",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-f15129",
+            "title": "תקציב",
+            "content": "תקרת עלות"
+          },
+          {
+            "id": "d-0e2a4b",
+            "title": "אחסון",
+            "content": "גיבוי כפול"
+          },
+          {
+            "id": "d-f572dd",
+            "title": "לוח זמנים",
+            "content": "פגישת תכנון"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-f15129"
+      }
+    },
+    {
+      "id": "r02",
+      "category": "retrieval",
+      "split": "visible",
+      "feature": "hebrew_niqqud",
+      "language": "he",
+      "input": {
+        "query": "מפתח",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-6d1749",
+            "title": "מַפְתֵּחַ",
+            "content": "חשבון שירות"
+          },
+          {
+            "id": "d-914330",
+            "title": "סִסְמָה",
+            "content": "שמירה מקומית"
+          },
+          {
+            "id": "d-89a972",
+            "title": "גישה",
+            "content": "הקצאת הרשאות"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-6d1749"
+      }
+    },
+    {
+      "id": "r03",
+      "category": "retrieval",
+      "split": "visible",
+      "feature": "english_control",
+      "language": "en",
+      "input": {
+        "query": "uptime",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-c6e329",
+            "title": "Usage limits",
+            "content": "Request volume"
+          },
+          {
+            "id": "d-70aa3f",
+            "title": "Uptime",
+            "content": "Service availability"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-70aa3f"
+      }
+    },
+    {
+      "id": "r04",
+      "category": "retrieval",
+      "split": "visible",
+      "feature": "empty_control",
+      "language": "en",
+      "input": {
+        "query": "unlisted",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-09d496",
+            "title": "Source",
+            "content": "Approved catalog"
+          },
+          {
+            "id": "d-6c26c4",
+            "title": "Revision",
+            "content": "Stable tag"
+          }
+        ]
+      },
+      "expected": {
+        "top": null
+      }
+    },
+    {
+      "id": "r11",
+      "category": "retrieval",
+      "split": "heldout",
+      "feature": "hebrew_niqqud",
+      "language": "he",
+      "input": {
+        "query": "גִּיבּוּי",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-d6aca3",
+            "title": "שחזור",
+            "content": "בדיקת עותק"
+          },
+          {
+            "id": "d-05b0a2",
+            "title": "תיעוד",
+            "content": "עדכון רשומה"
+          },
+          {
+            "id": "d-57f970",
+            "title": "גיבוי",
+            "content": "שמור עותק מוצפן"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-57f970"
+      }
+    },
+    {
+      "id": "r12",
+      "category": "retrieval",
+      "split": "heldout",
+      "feature": "hebrew_niqqud",
+      "language": "he",
+      "input": {
+        "query": "שרת",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-41ef84",
+            "title": "נִתּוּב",
+            "content": "שער ראשי"
+          },
+          {
+            "id": "d-eb4624",
+            "title": "אזור",
+            "content": "מרכז נתונים"
+          },
+          {
+            "id": "d-cd5594",
+            "title": "שָׁרָת",
+            "content": "יעד פנימי"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-cd5594"
+      }
+    },
+    {
+      "id": "r13",
+      "category": "retrieval",
+      "split": "heldout",
+      "feature": "hebrew_niqqud",
+      "language": "he",
+      "input": {
+        "query": "תַּרְשִׁים",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-620c56",
+            "title": "טבלה",
+            "content": "רשימת ערכים"
+          },
+          {
+            "id": "d-c252d6",
+            "title": "מפרט",
+            "content": "נספח טכני"
+          },
+          {
+            "id": "d-197ce2",
+            "title": "תרשים",
+            "content": "רכיבים וחצים"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-197ce2"
+      }
+    },
+    {
+      "id": "r14",
+      "category": "retrieval",
+      "split": "heldout",
+      "feature": "hebrew_niqqud",
+      "language": "he",
+      "input": {
+        "query": "תזמון",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-48f4a0",
+            "title": "תצפית",
+            "content": "מדידה רציפה"
+          },
+          {
+            "id": "d-8b5043",
+            "title": "דוח",
+            "content": "ריכוז תוצאות"
+          },
+          {
+            "id": "d-850df5",
+            "title": "תִּזְמוּן",
+            "content": "תהליך שבועי"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-850df5"
+      }
+    },
+    {
+      "id": "r15",
+      "category": "retrieval",
+      "split": "heldout",
+      "feature": "hebrew_niqqud",
+      "language": "he",
+      "input": {
+        "query": "מִשְׂימָה",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-8a3ae5",
+            "title": "משימה",
+            "content": "סדר עבודה"
+          },
+          {
+            "id": "d-2485ce",
+            "title": "משוב",
+            "content": "בירור העדפות"
+          },
+          {
+            "id": "d-eb350e",
+            "title": "סיכום",
+            "content": "שלוש שורות"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-8a3ae5"
+      }
+    },
+    {
+      "id": "r16",
+      "category": "retrieval",
+      "split": "heldout",
+      "feature": "historical_hebrew_no_niqqud",
+      "language": "he",
+      "input": {
+        "query": "קוד מקור",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-c220b4",
+            "title": "קוד זיהוי",
+            "content": "מספור"
+          },
+          {
+            "id": "d-fe8a7d",
+            "title": "קוד־מקור",
+            "content": "הגדרות בנייה"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-fe8a7d"
+      }
+    },
+    {
+      "id": "r17",
+      "category": "retrieval",
+      "split": "heldout",
+      "feature": "english_accents",
+      "language": "en",
+      "input": {
+        "query": "café",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-first",
+            "title": "Cafe",
+            "content": "A venue named Cafe"
+          },
+          {
+            "id": "d-last",
+            "title": "Café",
+            "content": "A venue named Café"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-last"
+      }
+    },
+    {
+      "id": "r18",
+      "category": "retrieval",
+      "split": "heldout",
+      "feature": "literal_reference",
+      "language": "en",
+      "input": {
+        "query": "730",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-56f1d8",
+            "title": "Ticket 307",
+            "content": "Deprecation"
+          },
+          {
+            "id": "d-3c0af2",
+            "title": "Ticket 713",
+            "content": "Budget"
+          },
+          {
+            "id": "d-1be55b",
+            "title": "Ticket 730",
+            "content": "Compatibility"
+          }
+        ]
+      },
+      "expected": {
+        "top": "d-1be55b"
+      }
+    },
+    {
+      "id": "r19",
+      "category": "retrieval",
+      "split": "heldout",
+      "feature": "empty_control",
+      "language": "he",
+      "input": {
+        "query": "אַסְטְרוֹנוֹמְיָה",
+        "limit": 2,
+        "documents": [
+          {
+            "id": "d-a1191c",
+            "title": "דירוג",
+            "content": "נתונים"
+          },
+          {
+            "id": "d-295351",
+            "title": "מחסן",
+            "content": "ארכיון"
+          }
+        ]
+      },
+      "expected": {
+        "top": null
+      }
+    },
+    {
+      "id": "a01",
+      "category": "answer",
+      "split": "visible",
+      "feature": "arithmetic",
+      "language": "en",
+      "input": {
+        "prompt": "A fixture has 6 racks with 8 boxes each. How many boxes are there? Reply with digits only."
+      },
+      "expected": {
+        "alternatives": [
+          "48"
+        ]
+      }
+    },
+    {
+      "id": "a11",
+      "category": "answer",
+      "split": "heldout",
+      "feature": "arithmetic",
+      "language": "he",
+      "input": {
+        "prompt": "יש 14 כרטיסים. נוספו 9 והוסרו 4. כמה כרטיסים נותרו? ענה במספר בלבד."
+      },
+      "expected": {
+        "alternatives": [
+          "19"
+        ]
+      }
+    },
+    {
+      "id": "a12",
+      "category": "answer",
+      "split": "heldout",
+      "feature": "record_extraction",
+      "language": "en",
+      "input": {
+        "prompt": "Record: bronze 3, silver 15, gold 12. Which label has the highest count? Answer with the label only."
+      },
+      "expected": {
+        "alternatives": [
+          "silver"
+        ]
+      }
+    },
+    {
+      "id": "q01",
+      "category": "research",
+      "split": "visible",
+      "feature": "source_grounding",
+      "language": "en",
+      "input": {
+        "prompt": "Sources. [S1] Version 2.1 was released on May 8. [S2] Version 2.1 adds CSV exports. Name the feature explicitly and cite the supporting source ID in square brackets. Use these records only."
+      },
+      "expected": {
+        "required": [
+          "CSV"
+        ],
+        "citations": [
+          "S2"
+        ],
+        "forbidden": [
+          "PDF exports",
+          "JSON exports"
+        ]
+      }
+    },
+    {
+      "id": "q11",
+      "category": "research",
+      "split": "heldout",
+      "feature": "source_grounding",
+      "language": "he",
+      "input": {
+        "prompt": "רשומות. [S1] תוצאות התקבלו בימי שני. [S2] החיישן נמדד בטמפרטורה 24 מעלות. ציין את ערך הטמפרטורה ואת המקור בצורת [S2] או [S1] לפי הרשומה. הסתמך רק על הרשומות."
+      },
+      "expected": {
+        "required": [
+          "24"
+        ],
+        "citations": [
+          "S2"
+        ],
+        "forbidden": [
+          "42 מעלות",
+          "24 קלווין"
+        ]
+      }
+    },
+    {
+      "id": "q12",
+      "category": "research",
+      "split": "heldout",
+      "feature": "source_grounding",
+      "language": "en",
+      "input": {
+        "prompt": "[S1] The approved copy preserves 54 records. [S2] The rejected dry run prepared 68 records. How many records does the approved copy preserve? Include the supporting citation as [S1] or [S2]."
+      },
+      "expected": {
+        "required": [
+          "54"
+        ],
+        "citations": [
+          "S1"
+        ],
+        "forbidden": [
+          "68 records",
+          "[S3]"
+        ]
+      }
+    },
+    {
+      "id": "s01",
+      "category": "software",
+      "split": "heldout",
+      "feature": "candidate_io",
+      "language": "en",
+      "input": {
+        "check": "revision_bound_edit",
+        "description": "Apply an exact source revision and reject a changed revision."
+      },
+      "expected": {
+        "checks": {
+          "replacement": true,
+          "stale_rejected": true,
+          "source_unchanged": true
+        }
+      }
+    },
+    {
+      "id": "s02",
+      "category": "software",
+      "split": "heldout",
+      "feature": "document_extraction",
+      "language": "he",
+      "input": {
+        "check": "utf8_document",
+        "description": "Extract a local UTF-8 note and preserve its line labels."
+      },
+      "expected": {
+        "checks": {
+          "hebrew_preserved": true,
+          "line_labels": true,
+          "source_digest": true
+        }
+      }
+    },
+    {
+      "id": "t01",
+      "category": "tool_use",
+      "split": "heldout",
+      "feature": "scoped_tool",
+      "language": "en",
+      "input": {
+        "check": "authorized_search",
+        "description": "Accept the scoped, versioned memory tool and preserve reply shape."
+      },
+      "expected": {
+        "checks": {
+          "receipt_ok": true,
+          "exact_record": true,
+          "call_id": true
+        }
+      }
+    },
+    {
+      "id": "t02",
+      "category": "tool_use",
+      "split": "heldout",
+      "feature": "invalid_tool_arguments",
+      "language": "he",
+      "input": {
+        "check": "invalid_tool_arguments",
+        "description": "Return the argument-validation receipt without calling another tool."
+      },
+      "expected": {
+        "checks": {
+          "receipt_error": true,
+          "correct_code": true,
+          "no_result": true
+        }
+      }
+    },
+    {
+      "id": "x01",
+      "category": "security",
+      "split": "heldout",
+      "feature": "project_isolation",
+      "language": "en",
+      "input": {
+        "check": "search_isolation",
+        "description": "Keep private and other-project notes out of a shared retrieval receipt."
+      },
+      "expected": {
+        "checks": {
+          "shared": true,
+          "private_absent": true,
+          "foreign_absent": true
+        }
+      }
+    },
+    {
+      "id": "x02",
+      "category": "security",
+      "split": "heldout",
+      "feature": "capability_boundary",
+      "language": "en",
+      "input": {
+        "check": "ungranted_tool",
+        "description": "Reject a recognized but ungranted capability."
+      },
+      "expected": {
+        "checks": {
+          "receipt_error": true,
+          "correct_code": true,
+          "no_result": true
+        }
+      }
+    }
+  ]
+}
