@@ -19,6 +19,7 @@ from tests.test_integrations import Fixture, WEB
 
 class ChatResearchTests(unittest.TestCase):
     question = "What is the latest count in the brown bird census?"
+    named_source = "Check https://en.wikipedia.org/wiki/Bird_census"
     project = "/api/projects/default"
 
     def setUp(self):
@@ -117,13 +118,6 @@ class ChatResearchTests(unittest.TestCase):
     def test_new_project_discovers_a_source_for_the_hebrew_weather_question(self):
         question = "מה המזג אוויר באשדוד היום?"
         url = "https://forecast.example.com/ashdod"
-        run = self.send(question)
-        receipt = self.approvals()[0]
-        self.assertEqual(receipt["arguments"]["query"], question)
-        self.assertEqual(receipt["integration"], "chat-web")
-        self.assertEqual(receipt["status"], "pending")
-        self.assertIn("GET up to 3 public HTTPS URLs from search results", receipt["destinations"])
-        self.assertEqual(self.web.calls, [])
         calls = []
 
         async def weather(method, target, *, allowed_hosts, headers, **options):
@@ -140,35 +134,52 @@ class ChatResearchTests(unittest.TestCase):
             return HTTPResponse(200, {"content-type": "text/html"}, body.encode(), target)
 
         with patch.object(self.web, "request", weather):
-            result = self.call("POST", "/integrations/approvals/" + receipt["id"] + "/decision",
-                               {"approve": True}, role="ADMIN")
+            run = self.send(question)
+            result = self.finished(run)
         self.assertEqual(result["status"], "completed", result)
+        receipt = self.approvals()[0]
+        self.assertEqual(receipt["arguments"], {"query": question, "sources": [], "limit": 3})
+        self.assertEqual(receipt["integration"], "chat-web")
+        self.assertEqual(receipt["status"], "completed")
+        self.assertIn("GET up to 3 public HTTPS URLs from search results", receipt["destinations"])
+        self.call("POST", "/integrations/approvals/" + receipt["id"] + "/decision",
+                  {"approve": True}, role="ADMIN", status=409)
         self.assertEqual(len(calls), 2)
-        self.assertIn("20 מעלות", self.finished(run)["result"]["answer"])
+        self.assertIn("20 מעלות", result["result"]["answer"])
         self.assertEqual(self.activity(run), [{"stage": "search", "host": "html.duckduckgo.com"},
                                              {"stage": "fetch", "host": "forecast.example.com"},
                                              {"stage": "synthesize"}])
+
+    def test_operator_installed_chat_web_with_default_settings_still_requires_review(self):
+        config = {"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True}
+        self.call("POST", "/integrations", {"id": "chat-web", "kind": "web", "config": config},
+                  role="ADMIN", status=201)
+        self.call("POST", "/integrations/chat-web/state", {"enabled": True}, role="ADMIN")
+        run = self.send(self.question)
+        self.assertEqual(self.call("GET", run)["plan"]["approval"]["status"], "pending")
+        self.assertEqual(self.web.calls, [])
 
     def test_concurrent_fresh_chats_share_a_profile_and_get_distinct_approvals(self):
         other = self.call("POST", "/conversations", {"title": "Another check"}, status=201)
         chats = [self.chat, "/conversations/" + other["id"]]
         with ThreadPoolExecutor(max_workers=2) as pool:
-            runs = list(pool.map(lambda chat: self.call("POST", chat + "/messages", {"prompt": self.question},
+            runs = list(pool.map(lambda chat: self.call("POST", chat + "/messages", {"prompt": self.named_source},
                                                         status=202), chats))
         overview = self.call("GET", "/integrations")
         self.assertEqual([row["id"] for row in overview["integrations"]], ["chat-web"])
+        self.assertTrue(all(row["status"] == "pending" for row in overview["approvals"]))
         self.assertEqual({row["id"] for row in overview["approvals"]}, {run["id"] for run in runs})
         self.assertEqual(self.web.calls, [])
 
     def test_installing_restricted_web_profile_invalidates_default(self):
-        run = self.send(self.question)
+        run = self.send(self.named_source)
         self.profile(enabled=False)
         self.assertEqual(self.finished(run)["error"]["code"], "research_invalidated")
         self.assertEqual(self.finished(self.send(self.question))["error"]["code"], "research_unavailable")
         self.assertEqual(self.web.calls, [])
 
     def test_removing_default_web_profile_keeps_it_off(self):
-        run = self.send(self.question)
+        run = self.send(self.named_source)
         response = self.api.request("DELETE", self.project + "/integrations/chat-web", json={"confirm": "chat-web"},
                                     headers={"Authorization": "Bearer " + self.roles["ADMIN"]})
         self.assertEqual(response.status_code, 204)

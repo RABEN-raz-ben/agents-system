@@ -82,7 +82,7 @@ def public_source_urls(message: str) -> list[str]:
 
 
 def needs_web_research(message: str) -> bool:
-    """Suggest a search. The integration still requires separate exact-action approval."""
+    """Select a public question for the project’s chat research policy."""
     query = message.strip()
     if not 5 <= len(query) <= 500 or not query.isprintable():
         return False

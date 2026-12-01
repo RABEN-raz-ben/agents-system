@@ -86,7 +86,7 @@ The supervisor caps installed projects at 32 and live workers at six. Each worke
 
 ## Project integrations and research
 
-The automatic conversation route classifies only the current user message. When it selects web research, the run and its exact-action approval share an identifier. Fresh projects can stage a keyless DuckDuckGo search. Discovery scopes source reads to the URLs selected for the approved research run. The pending review occupies no model worker. Approval transitions publish conversation events, and the receipt, library report and cited chat reply complete in the same SQLite transaction.
+The automatic conversation route classifies only the current user message. When it selects web research, the run and its exact-action approval share an identifier. On the built-in web profile, chat automatically authorizes a keyless DuckDuckGo search for public questions without source URLs. Requests with explicit URLs and project-configured profiles follow the administrator decision path. Discovery scopes source reads to the URLs selected for the approved research run. The pending review occupies no model worker. Approval transitions publish conversation events, and the receipt, library report and cited chat reply complete in the same SQLite transaction.
 
 ```mermaid
 flowchart LR

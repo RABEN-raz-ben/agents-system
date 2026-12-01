@@ -120,6 +120,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                     tools,
                 )
                 async with AsyncExitStack() as lifetime:
+                    lifetime.push_async_callback(app.state.integrations.close)
                     await engine.start()
                     lifetime.push_async_callback(engine.close)
                     await app.state.conversation_runs.start()

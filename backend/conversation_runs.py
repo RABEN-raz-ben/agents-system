@@ -177,7 +177,7 @@ class ConversationRuns:
         if mode == "auto" and not replies and self.integrations and needs_web_research(prompt):
             if not self._started or not self.capacity.ready:
                 raise EngineUnavailable("Scheduler unavailable")
-            return submit_research(self.store, self.integrations, project, conversation, prompt, self.limits.max_tokens, actor,
+            return await submit_research(self.store, self.integrations, project, conversation, prompt, self.limits.max_tokens, actor,
                                    strength=strength)
         if repository:
             if self.repository is None:

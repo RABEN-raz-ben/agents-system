@@ -1,4 +1,4 @@
-"""Stage a bounded, reviewed project web check for an ordinary chat turn."""
+"""Start a bounded project web check for an ordinary chat turn."""
 
 from integrations.net import host_of
 from integrations.sdk import IntegrationError
@@ -18,7 +18,7 @@ def _can_check(profile, hosts):
     return config.get("discover_sources", False) or f"{config.get('language', 'en')}.wikipedia.org" in config["allowed_hosts"]
 
 
-def submit_research(store, integrations, project, conversation, prompt, max_tokens, actor, *, strength=None):
+async def submit_research(store, integrations, project, conversation, prompt, max_tokens, actor, *, strength=None):
     plan = {
         "strategy": "research", "version": 1, "mode": "workflow",
         "rationale": "Check the question against public sources.",
@@ -41,8 +41,9 @@ def submit_research(store, integrations, project, conversation, prompt, max_toke
         if integration is None:
             raise IntegrationError("research_unavailable",
                                    "Enable a web integration with the required source hosts or search provider for this project.")
-        integrations.request(project, integration["id"], "research.run",
-                             {"query": query, "sources": sources, "limit": len(sources) or 3}, actor, chat_run_id=run_id)
+        await integrations.request_chat_research(project, integration["id"],
+                                                 {"query": query, "sources": sources, "limit": len(sources) or 3},
+                                                 actor, run_id)
     except KeyError:
         # The selected integration can be removed between discovery and staging.
         store.finish(run_id, "failed", error={"code": "research_unavailable",

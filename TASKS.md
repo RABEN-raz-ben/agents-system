@@ -2,7 +2,7 @@
 
 ## Chat interface
 
-- [x] Exercise keyless public-source discovery in a fresh project, one-use approval and citation display with fixture responses.
+- [x] Exercise automatic keyless discovery in a fresh project and verify its cited answer and restored source cards in Chrome with fixture responses.
 - [ ] Qualify live DuckDuckGo search and source availability on the target network.
 - [x] Exercise automatic team selection, delegation ceilings and recovery through the conversation API.
 - [ ] Qualify Hebrew final-answer fluency on a broader real-model workload.

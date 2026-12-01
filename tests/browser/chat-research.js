@@ -25,15 +25,10 @@ async (page) => {
   await shell.savedProject(project);
   const prompt = "מהן התוצאות העדכניות של מפקד הציפורים?";
   const draft = page.getByRole("textbox", {name: "הודעה ל־Relay", exact: true});
+  await page.setViewportSize({width:390, height:844});
   await draft.fill(prompt);
   await draft.press("Enter");
-  const review = page.locator(".integration-approval");
-  await review.getByText("ארגומנטים מדויקים לבקשה").waitFor();
-  ensure((await review.innerText()).includes(prompt), "Missing search query in chat review");
   const activity = page.locator(".chat-web-activity");
-  ensure(!(await activity.isVisible()), "Browser announced work before the administrator approved");
-  await page.setViewportSize({width:390, height:844});
-  await review.getByRole("button", {name: "אישור והפעלה"}).click();
   const followUp = "שאלת המשך בטיוטה";
   await draft.fill(followUp);
   for (const [stage, host] of [["search", "html.duckduckgo.com"], ...sources.map(source => ["fetch", source.host])]) {

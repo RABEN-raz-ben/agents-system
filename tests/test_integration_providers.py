@@ -370,3 +370,50 @@ class KeylessDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 await provider.invoke("search", {"query": "weather"}, transport=_ProviderTransport(
                     (status, media, b'<a class="result__a" href="https://weather.example/">Challenge</a>')))
             self.assertEqual(err.exception.code, "search_unavailable" if status == 202 else "provider_unavailable")
+
+    async def test_named_city_weather_can_recover_from_ddg_challenge_or_empty_results(self):
+        from integrations import research, weather
+
+        question = "מה המזג אוויר באשדוד היום?"
+        self.assertEqual(weather.location(build_provider("web", {"search_provider": "duckduckgo",
+                         "allowed_hosts": [], "discover_sources": True}), "Weather in New York today?"), ("New York", "en"))
+        provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True})
+        geo = {"results": [{"name": "אשדוד", "country_code": "IL", "latitude": 31.79, "longitude": 34.65}]}
+        forecast = {"current": {"time": "2026-12-01T10:00", "temperature_2m": 21}, "current_units": {"temperature_2m": "°C"},
+                    "daily": {"time": ["2026-12-01"], "temperature_2m_min": [15], "temperature_2m_max": [22]},
+                    "daily_units": {"temperature_2m_min": "°C", "temperature_2m_max": "°C"}}
+        for status in (200, 202):
+            events = []
+            transport = _ProviderTransport((status, "text/html", b"<p>No results</p>"),
+                                           (200, "application/json", geo), (200, "application/json", forecast))
+            report, answer = await research.run(provider, {"query": question}, credential="unused", transport=transport,
+                                                private=(), gateway=None, activity=lambda *event: events.append(event))
+            self.assertIn("21°C", answer)
+            self.assertIn("אשדוד", answer)
+            self.assertIn("מינימום 15°C ומקסימום 22°C", answer)
+            self.assertEqual(report["sources"][0]["url"], transport.calls[-1][1])
+            self.assertEqual(events, [("search", "html.duckduckgo.com"), ("search", "geocoding-api.open-meteo.com"),
+                                      ("fetch", "api.open-meteo.com"), ("synthesize",)])
+            self.assertEqual(parse_qs(urlsplit(transport.calls[1][1]).query)["name"], ["אשדוד"])
+            for method, url, options in transport.calls:
+                self.assertEqual(method, "GET")
+                self.assertEqual(options["allowed_hosts"], (urlsplit(url).hostname,))
+                self.assertNotIn("Authorization", options["headers"])
+
+    async def test_weather_fallback_enforces_policy_location_and_coordinates(self):
+        from integrations import research
+
+        for discover, question, geocode, expected in [
+            (False, "Weather in Ashdod today?", None, "search_unavailable"),
+            (True, "What's in the news today?", None, "search_unavailable"),
+            (True, "Weather in Ashdod today?", {"name": "Other", "country_code": "IL"}, "weather_unavailable"),
+            (True, "Weather in Ashdod today?", {"name": "Ashdod", "country_code": "IL",
+                                                "latitude": "https://private.local", "longitude": 34}, "weather_unavailable"),
+        ]:
+            transport = _ProviderTransport((202, "text/html", b"challenge"), (200, "application/json", {"results": [geocode]}))
+            provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": ["weather.example"],
+                                               "discover_sources": discover})
+            with self.subTest(discover=discover, question=question, geocode=geocode), self.assertRaises(IntegrationError) as err:
+                await research.run(provider, {"query": question}, credential=None, transport=transport, private=(), gateway=None)
+            self.assertEqual(err.exception.code, expected)
+            self.assertEqual(len(transport.calls), 2 if geocode else 1)

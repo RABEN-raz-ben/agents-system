@@ -48,6 +48,8 @@ export function chatError(error) {
       "כדי לבדוק את המקורות, יש להפעיל חיבור אינטרנט מתאים במסך האינטגרציות של הפרויקט."),
     research_search_unavailable: t("DuckDuckGo did not return results. You can send a public source link or choose another search provider in Integrations.",
       "DuckDuckGo לא החזיר תוצאות. אפשר לשלוח קישור למקור ציבורי לבדיקה או לבחור ספק חיפוש אחר בהגדרות האינטגרציות."),
+    research_weather_unavailable: t("Open-Meteo could not find a forecast for this city.",
+      "לא נמצאה תחזית ב־Open-Meteo לעיר שצוינה."),
     research_denied: t("The administrator declined the web check.", "המנהל דחה את הבקשה לבדיקה באינטרנט."),
     research_expired: t("The web check approval expired. Send the question again to request approval.",
       "פג תוקף הבקשה לבדיקה באינטרנט. אפשר לשלוח שוב את השאלה כדי לבקש אישור."),

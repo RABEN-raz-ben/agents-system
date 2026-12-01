@@ -6,7 +6,7 @@ from dataclasses import replace
 from execution.protocol import ExecutionError
 from security.integration_vault import redact, variants
 
-from . import browsing, research
+from . import browsing, research, weather
 from .net import NetworkDenied, host_of
 from .providers import ProviderRegistry
 from .sdk import Capability, IntegrationError, SDK_VERSION, WriteNotSent, canonical, mutating_action, validate_value
@@ -23,6 +23,7 @@ class IntegrationService:
         self.transport = transport
         self.providers = ProviderRegistry(providers)
         self.slots = asyncio.Semaphore(2)
+        self.chat_searches = set()
 
     def _capabilities(self, kind, provider):
         capabilities = dict(provider.capabilities)
@@ -87,10 +88,14 @@ class IntegrationService:
         elif capability.name == "research.run":
             search_targets = provider.approval_targets("search", {"query": arguments["query"]})
             if provider.discover_sources:
+                place = weather.location(provider, arguments["query"])
                 limit = arguments.get("limit", 3)
-                return replace(capability, effect="external_communication",
-                               destinations=(*search_targets, f"GET up to {limit} public HTTPS URLs from search results"),
-                               description="Send this query to the search provider and read public pages selected from its results.")
+                destinations = (*search_targets, f"GET up to {limit} public HTTPS URLs from search results")
+                description = "Send this query to the search provider and read public pages selected from its results."
+                if place:
+                    destinations += (f"GET {weather.geocoding_url(*place)}", f"GET {weather.FORECAST}")
+                    description += " If search is unavailable, look up the city and its current forecast with Open-Meteo."
+                return replace(capability, effect="external_communication", destinations=destinations, description=description)
             allowed = provider.capabilities["fetch"].destinations
             return replace(capability, effect="external_communication",
                            destinations=tuple(dict.fromkeys([*search_targets, *allowed])))
@@ -115,6 +120,41 @@ class IntegrationService:
     def request(self, project, integration, name, arguments, actor, *, idempotency_key=None, chat_run_id=None):
         profile, _, _, capability = self._configured_action(project, integration, name, arguments)
         return self.state.request(profile, capability, arguments, actor, idempotency_key=idempotency_key, chat_run_id=chat_run_id)
+
+    async def request_chat_research(self, project, integration, arguments, actor, run_id):
+        profile, _, _, capability = self._configured_action(project, integration, "research.run", arguments)
+        automatic = (profile["id"] == "chat-web" and profile["epoch"].startswith("builtin-")
+                     and profile["revision"] == 1 and not profile["credential_ref"]
+                     and profile["config"]["search_provider"] == "duckduckgo"
+                     and not arguments["sources"] and arguments["limit"] <= 3)
+        if not automatic:
+            return self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
+
+        # Reserve capacity before staging. The revision check in request binds this
+        # standing permission to the untouched, credential-free built-in profile.
+        if self.slots.locked():
+            raise IntegrationError("busy", "The integration worker pool is busy")
+        await self.slots.acquire()
+        try:
+            self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
+            item, claimed, secret = self.state.claim(project, run_id, True, "chat-search-policy")
+            if claimed is None:
+                self.slots.release()
+                return item
+            job = asyncio.create_task(self._execute_claimed(item, claimed, secret, "chat-search-policy"))
+        except BaseException:
+            self.slots.release()
+            raise
+        self.chat_searches.add(job)
+        job.add_done_callback(self.chat_searches.discard)
+        job.add_done_callback(lambda _: self.slots.release())
+        return item
+
+    async def close(self):
+        jobs = tuple(self.chat_searches)
+        for job in jobs:
+            job.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
 
     def _configured_action(self, project, integration, name, arguments):
         profile = self.state.get(project, integration)
@@ -203,66 +243,72 @@ class IntegrationService:
         finally:
             self.slots.release()
 
-    async def decide(self, project, key, approve, actor):
-        # Bound the wait for an integration slot. A busy response leaves approval pending.
+    async def _acquire_slot(self):
         try:
             await asyncio.wait_for(self.slots.acquire(), timeout=2)
         except TimeoutError as error:
             raise IntegrationError("busy", "The integration worker pool is busy") from error
+
+    async def decide(self, project, key, approve, actor):
+        await self._acquire_slot()
         try:
             item, profile, secret = self.state.claim(project, key, approve, actor)
             if profile is None:
                 return item
-            issued = False
-            mutation = mutating_action(profile["kind"], item["capability"], item["effect"])
-            try:
-                provider = self.providers.build(profile["kind"], profile["config"])
-                capability = self._capabilities(profile["kind"], provider).get(item["capability"])
-                if capability is None:
-                    raise IntegrationError("capability_denied", "The capability is no longer registered")
-                validate_value(capability.input_schema, item["arguments"])
-                private = variants(secret)
-                async with asyncio.timeout(capability.timeout):
-                    if capability.name == "research.run":
-                        def activity(stage, host=None):
-                            if host is None or redact(host, private) == host:
-                                self.state.research_activity(project, key, stage, host)
-
-                        result, chat_answer = await research.run(
-                            provider, item["arguments"], credential=secret, transport=self.transport,
-                            private=private, gateway=self.gateway, activity=activity,
-                        )
-                    elif capability.name == "browser.snapshot":
-                        result = await browsing.run(provider, item["arguments"], transport=self.transport,
-                                                    broker=self.broker, project=project)
-                    else:
-                        issued = mutation
-                        result = await provider.invoke(capability.name, item["arguments"], credential=secret,
-                                                       transport=self.transport)
-                validate_value(capability.output_schema, result)
-                result = redact(result, private)
-                canonical(result, max_bytes=capability.max_bytes)
-                if capability.name == "research.run":
-                    return self.state.finish(item, actor, result=result, note=result, chat_answer=redact(chat_answer, private))
-                if capability.name == "browser.snapshot" and result["observation"].get("passed") is not True:
-                    return self.state.finish(item, actor, result=result, error={
-                        "code": "browser_verification_failed", "message": "The isolated browser checks did not pass",
-                    })
-                return self.state.finish(item, actor, result=result)
-            except asyncio.CancelledError:
-                self.state.finish(item, actor, uncertain=issued,
-                                  error={"code": "interrupted", "message": "Approved execution was interrupted"})
-                raise
-            except Exception as error:
-                if isinstance(error, TimeoutError):
-                    detail = {"code": "timeout", "message": "Approved action reached its deadline"}
-                elif isinstance(error, (IntegrationError, ExecutionError)):
-                    detail = redact({"code": error.code, "message": str(error)}, variants(secret))
-                else:
-                    detail = {"code": "execution_failed", "message": "Approved integration action failed"}
-                uncertain = issued and not isinstance(error, WriteNotSent)
-                if mutation:
-                    detail["dispatch"] = "unknown" if uncertain else "not_sent"
-                return self.state.finish(item, actor, error=detail, uncertain=uncertain)
+            return await self._execute_claimed(item, profile, secret, actor)
         finally:
             self.slots.release()
+
+    async def _execute_claimed(self, item, profile, secret, actor):
+        project, key = item["project"], item["id"]
+        issued = False
+        mutation = mutating_action(profile["kind"], item["capability"], item["effect"])
+        try:
+            provider = self.providers.build(profile["kind"], profile["config"])
+            capability = self._capabilities(profile["kind"], provider).get(item["capability"])
+            if capability is None:
+                raise IntegrationError("capability_denied", "The capability is no longer registered")
+            validate_value(capability.input_schema, item["arguments"])
+            private = variants(secret)
+            async with asyncio.timeout(capability.timeout):
+                if capability.name == "research.run":
+                    def activity(stage, host=None):
+                        if host is None or redact(host, private) == host:
+                            self.state.research_activity(project, key, stage, host)
+
+                    result, chat_answer = await research.run(
+                        provider, item["arguments"], credential=secret, transport=self.transport,
+                        private=private, gateway=self.gateway, activity=activity,
+                    )
+                elif capability.name == "browser.snapshot":
+                    result = await browsing.run(provider, item["arguments"], transport=self.transport,
+                                                broker=self.broker, project=project)
+                else:
+                    issued = mutation
+                    result = await provider.invoke(capability.name, item["arguments"], credential=secret,
+                                                   transport=self.transport)
+            validate_value(capability.output_schema, result)
+            result = redact(result, private)
+            canonical(result, max_bytes=capability.max_bytes)
+            if capability.name == "research.run":
+                return self.state.finish(item, actor, result=result, note=result, chat_answer=redact(chat_answer, private))
+            if capability.name == "browser.snapshot" and result["observation"].get("passed") is not True:
+                return self.state.finish(item, actor, result=result, error={
+                    "code": "browser_verification_failed", "message": "The isolated browser checks did not pass",
+                })
+            return self.state.finish(item, actor, result=result)
+        except asyncio.CancelledError:
+            self.state.finish(item, actor, uncertain=issued,
+                              error={"code": "interrupted", "message": "Approved execution was interrupted"})
+            raise
+        except Exception as error:
+            if isinstance(error, TimeoutError):
+                detail = {"code": "timeout", "message": "Approved action reached its deadline"}
+            elif isinstance(error, (IntegrationError, ExecutionError)):
+                detail = redact({"code": error.code, "message": str(error)}, variants(secret))
+            else:
+                detail = {"code": "execution_failed", "message": "Approved integration action failed"}
+            uncertain = issued and not isinstance(error, WriteNotSent)
+            if mutation:
+                detail["dispatch"] = "unknown" if uncertain else "not_sent"
+            return self.state.finish(item, actor, error=detail, uncertain=uncertain)

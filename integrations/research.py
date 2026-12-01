@@ -12,6 +12,7 @@ from orchestration.goals import read_object
 from orchestration.reports import InvalidReport
 from security.integration_vault import redact
 
+from . import weather
 from .net import NetworkDenied, PublicHTTP, host_of
 from .sdk import IntegrationError, validate_value
 
@@ -147,18 +148,27 @@ async def run(provider, arguments, *, credential, transport, private, gateway, a
         raise IntegrationError("invalid_query", "Provide a research question")
     limit = arguments.get("limit", 3)
     urls = arguments.get("sources", [])
+    fallback = None
     if not urls:
         if "search" not in provider.capabilities:
             raise IntegrationError("capability_denied", "Provide approved sources or configure search")
-        hits = await _call(provider, "search", {"query": query, "limit": limit}, credential, transport, private, activity)
-        urls = [entry["url"] for entry in hits["items"]]
+        place = weather.location(provider, query)
+        try:
+            hits = await _call(provider, "search", {"query": query, "limit": limit}, credential, transport, private, activity)
+            urls = [entry["url"] for entry in hits["items"]]
+        except IntegrationError as error:
+            if not place or error.code not in {"search_unavailable", "provider_unavailable", "provider_http_error"}:
+                raise
+        if not urls and place:
+            fallback = redact(await weather.read(place, provider.capabilities["fetch"], transport, activity), private)
+            urls = [fallback["url"]]
     urls = list(dict.fromkeys(urls))[:limit]
     evidence = []
     unavailable = 0
     for url in urls:
         try:
             # The provider never passes its search credential to page origins.
-            source = await _call(provider, "fetch", {"url": url}, None, transport, private, activity)
+            source = fallback or await _call(provider, "fetch", {"url": url}, None, transport, private, activity)
             excerpt, relevance = extract_excerpt(source, query)
             if not excerpt:
                 raise IntegrationError("empty_source", "No extractable text")
