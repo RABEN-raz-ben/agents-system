@@ -106,7 +106,7 @@ class APITests(unittest.IsolatedAsyncioTestCase):
         async with self.server() as client:
             path = await self.new_conversation(client)
             profile = (await client.get("/api/session", headers=self.auth())).json()["execution_strength"]
-            self.assertEqual(profile, {"default": "medium", "caps": {"weak": 1, "medium": 2, "strong": 4}})
+            self.assertEqual(profile, {"default": "medium", "caps": {"instant": 1, "weak": 1, "medium": 2, "deep": 3, "strong": 4}})
             goal = "Tasks:\n- Review the code\n- Analyze the dataset\n- Inspect server deployment\n- Audit privacy"
             denied = await client.post(path + "/messages", headers=self.auth(), json={"prompt": goal, "strength": "extreme"})
             self.assertEqual(denied.status_code, 422)
@@ -118,11 +118,11 @@ class APITests(unittest.IsolatedAsyncioTestCase):
                 run = (await client.get(run_path, headers=self.auth())).json()
                 self.assertEqual((run["status"], run["strength"]), ("completed", strength), run.get("error"))
                 workers = [node for node in run["plan"]["nodes"] if node["agent"] != "manager"]
-                self.assertEqual(len(workers), count)
+                self.assertEqual(len(workers), 0 if strength == "instant" else count)
                 self.assertTrue(all(run["steps"][node["id"]]["checkpoint"] for node in workers))
         async with self.server() as client:
             history = (await client.get(path, headers=self.auth())).json()
-            self.assertEqual([row["strength"] for row in history["runs"]], ["weak", "medium", "strong"])
+            self.assertEqual([row["strength"] for row in history["runs"]], ["instant", "weak", "medium", "deep", "strong"])
 
     async def test_excerpt_replies_reach_the_model_in_pairs_and_survive_restart(self):
         quote = "Check the latest weather online.\n".ljust(4000, "א")

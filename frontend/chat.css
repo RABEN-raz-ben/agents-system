@@ -782,6 +782,12 @@ details.plan-criteria > summary { padding-block: .4rem; }
 .chat-routing-options summary { cursor:pointer; font-size:.84rem; }
 .chat-routing-options[open] summary { margin-block-end:.5rem; }
 .chat-options-toggle .chat-icon { flex:none; width:1rem; height:1rem; }
+.depth-heading, .depth-ticks { display:flex; align-items:center; justify-content:space-between; }
+.depth-heading { font-size:.88rem; }
+.depth-heading strong { color:var(--sea); }
+.depth-picker input[type="range"] { display:block; width:100%; height:2rem; margin:0; padding:0; accent-color:var(--sea); cursor:pointer; }
+.depth-ticks { margin-inline:.5rem; pointer-events:none; }
+.depth-ticks i { width:3px; height:3px; border-radius:50%; background:currentColor; opacity:.45; }
 .chat-options-popover label { gap:.4rem; }
 .chat-options-popover select { width:100%; }
 .chat-mode-label { font-size:.82rem; font-weight:550; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

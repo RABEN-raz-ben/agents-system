@@ -112,7 +112,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
     async def test_strength_caps_actual_delegation_and_skips_irrelevant_roles(self):
         gateway = ObservedGateway()
         engine = await self.boot(gateway, max_workers=4)
-        for strength, count in (("weak", 1), ("medium", 2), ("strong", 4)):
+        for strength, count in (("instant", 0), ("weak", 1), ("medium", 2), ("deep", 3), ("strong", 4)):
             gateway.calls.clear()
             task = await engine.submit("Compare sources, implement software, verify quality and audit privacy",
                                        strength=strength)

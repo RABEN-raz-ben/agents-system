@@ -94,6 +94,8 @@ class AdaptiveRun:
         history = _context(context)
         decision = route_goal(goal, self.registry, needs_memory=memory_requested(goal))
         selected = decision.mode if mode == "auto" else mode
+        if mode == "auto" and strength == "instant":
+            selected = "direct"
         ranked = self.registry.ranked(goal)
         input_bytes = len(_data(task=goal, conversation=history).encode("utf-8"))
         candidates = [agent.id for agent in ranked if self.gateway.local_route_available(

@@ -22,6 +22,7 @@ async (page) => {
   await page.getByLabel("מפתח גישה", {exact: true}).fill(FIXTURE_ROLE_KEY);
   await button("כניסה לסביבת העבודה").click();
   await message.waitFor();
+  ensure((await button("אפשרויות שיחה").innerText()).trim() === "בינוני", "The composer should show the current depth");
   const screenshot = FIXTURE_HOME_SCREENSHOT_PATH;
   if (screenshot) {
     await page.emulateMedia({colorScheme: "light"});
@@ -96,13 +97,20 @@ async (page) => {
   const options = button("Chat options");
   await options.focus();
   await options.press("Enter");
-  const strength = page.getByRole("combobox", {name:"Depth level", exact:true});
-  ensure(await strength.inputValue() === "medium" && await strength.evaluate(node => node === document.activeElement),
-    "The first control should show the default medium strength");
-  ensure((await strength.locator("option").allTextContents()).join("|") ===
-    "Light|Medium|High",
-    "Depth choices should show only the three level names");
-  await strength.selectOption("strong");
+  const strength = page.getByRole("slider", {name:"Depth level", exact:true});
+  ensure(await strength.inputValue() === "2" && await strength.evaluate(node => node === document.activeElement),
+    "Opening the menu should focus the default medium depth");
+  await strength.press("Home");
+  for (const [index, label] of ["Quick", "Light", "Medium", "Deep", "High"].entries()) {
+    if (index) await strength.press("ArrowRight");
+    ensure(await strength.inputValue() === String(index) && await strength.getAttribute("aria-valuetext") === label,
+      `Keyboard selection should announce depth ${label}`);
+  }
+  await strength.hover();
+  await page.mouse.wheel(0, 100);
+  await page.waitForFunction(() => document.querySelector(".depth-picker input").getAttribute("aria-valuetext") === "Deep");
+  ensure((await options.innerText()).trim() === "Deep", "Wheel selection did not update the composer");
+  await strength.press("End");
   await page.getByText("Choose a specific mode", {exact:true}).click();
   const picker = page.getByRole("combobox", {name: "Execution mode", exact: true});
   await picker.focus();

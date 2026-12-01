@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from memory.store import (SCHEMA, CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, INTEGRATION_SCHEMA,
-                          KNOWLEDGE_SCHEMA, AUTOMATION_SCHEMA, SCHEMA_VERSION, Store, check_schema)
+                          KNOWLEDGE_SCHEMA, AUTOMATION_SCHEMA, SCHEMA_VERSION, STRENGTH_COLUMN, Store, check_schema)
 
 
 class CapabilityMigrationTests(unittest.TestCase):
@@ -37,6 +37,28 @@ class CapabilityMigrationTests(unittest.TestCase):
                 current.backup(snapshot)
             with closing(Store(snapshot, allow_schema_upgrade=False)) as restored:
                 self.assertEqual(restored.conversations.run("default", chat, new["id"])["strength"], "weak")
+
+    def test_v9_migrates_saved_strength_and_accepts_both_new_levels(self):
+        with TemporaryDirectory() as root:
+            path = Path(root) / "state.sqlite"
+            with closing(Store(path)) as before:
+                chat = before.conversations.create_conversation("default", "History", actor="operator")["id"]
+                old = before.conversations.create_run("default", chat, "Earlier", "auto", 1600, actor="operator")
+                before.conversations.finish(old["id"], "cancelled")
+            with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE conversation_runs DROP COLUMN strength")
+                previous.execute(STRENGTH_COLUMN)
+                previous.execute("UPDATE conversation_runs SET strength='strong' WHERE id=?", (old["id"],))
+                previous.execute("PRAGMA user_version=9")
+                self.assertEqual(check_schema(previous), 9)
+            with closing(Store(path)) as current:
+                history = current.conversations
+                self.assertEqual(history.run("default", chat, old["id"])["strength"], "strong")
+                for strength in ("instant", "deep"):
+                    run = history.create_run("default", chat, "Next", "auto", 1600, actor="operator", strength=strength)
+                    history.finish(run["id"], "cancelled")
+                    self.assertEqual(history.run("default", chat, run["id"])["strength"], strength)
+                self.assertEqual(current._db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_v6_snapshot_upgrades_and_reopens_prior_project_data(self):
         with TemporaryDirectory() as d:

@@ -2,5 +2,5 @@
 
 from typing import Literal
 
-Strength = Literal["weak", "medium", "strong"]
-STRENGTH_CAPS: dict[Strength, int] = {"weak": 1, "medium": 2, "strong": 4}
+Strength = Literal["instant", "weak", "medium", "deep", "strong"]
+STRENGTH_CAPS: dict[Strength, int] = {"instant": 1, "weak": 1, "medium": 2, "deep": 3, "strong": 4}

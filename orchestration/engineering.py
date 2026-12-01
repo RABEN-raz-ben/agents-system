@@ -127,7 +127,7 @@ class EngineeringPlan:
             raise InvalidTask("Invalid execution strength")
         self.version = 1 if strength is None else 2
         self.nodes = tuple(
-            EngineeringStep(stage, "software_engineer" if strength == "weak" else agent,
+            EngineeringStep(stage, "software_engineer" if strength in {"instant", "weak"} else agent,
                             objective, dependencies, capabilities)
             for stage, agent, objective, dependencies, capabilities in _STAGES
         )

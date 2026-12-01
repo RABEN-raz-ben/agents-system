@@ -79,6 +79,8 @@ def plan(prompt: str, workers: list[str] | None, registry: AgentRegistry,
             raise InvalidTask("Unknown execution strength")
         capacity = min(capacity, STRENGTH_CAPS[strength])
 
+    if workers is None and strength == "instant":
+        return ()
     if workers is None and strength is not None:
         ranked = sorted(registry.ranked(prompt), key=lambda role: -task_affinity(role, prompt))
         chosen = [role for role in ranked if task_affinity(role, prompt)][:capacity]

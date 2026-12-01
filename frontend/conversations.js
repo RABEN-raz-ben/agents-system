@@ -1,4 +1,4 @@
-import { depthLabel } from "./strength.js";
+import { depthLabel, depthSlider } from "./strength.js";
 import { actions, button, el, field } from "./dom.js";
 import { api, apiResponse, badge, notify, safe, t } from "./app.js";
 import { currentStage, executionPlan, modeLabels, verificationSummary } from "./plan.js";
@@ -414,9 +414,8 @@ export function conversationsPage(
     );
     if ([...mode.options].some(option => option.value === draftState.mode)) mode.value = draftState.mode;
     const strengthPolicy = session.execution_strength;
-    const strength = strengthPolicy ? el("select", {"aria-label": t("Depth level", "רמת העמקה")},
-      Object.keys(strengthPolicy.caps).map(value => el("option", {value}, depthLabel(t, value)))) : null;
-    if (strength) strength.value = draftState.strength ?? conversation.runs.at(-1)?.strength ?? strengthPolicy.default;
+    const strength = strengthPolicy ? depthSlider(t, strengthPolicy,
+      draftState.strength ?? conversation.runs.at(-1)?.strength) : null;
     const paths = el("textarea", { dir: "ltr", rows: 2 });
     paths.value = draftState.paths;
     paths.addEventListener("input", () => { draftState.paths = paths.value; drafts.set(id, draftState); });
@@ -432,7 +431,7 @@ export function conversationsPage(
       "aria-label":optionsLabel, title:optionsLabel, "aria-expanded":"false", "aria-controls":"chat-options"},
       lineIcon("M4 7h5m4 0h7M4 17h10m4 0h2M9 4v6m5 4v6"), selection);
     const options = el("div", {id:"chat-options", class:"chat-options-popover", hidden:true},
-      strengthPolicy ? field(t("Depth level", "רמת העמקה"), strength) : null,
+      strength?.element,
       el("details", {class:"chat-routing-options", open:mode.value !== "auto"},
         el("summary", {}, t("Choose a specific mode", "בחירת מצב ביצוע ידני")),
         field(t("Execution mode", "מצב ביצוע"), mode)));
@@ -442,7 +441,7 @@ export function conversationsPage(
       optionsToggle.setAttribute("aria-expanded", String(open));
       focusTarget?.focus({preventScroll:true});
     }
-    optionsToggle.onclick = () => setOptions(options.hidden, options.hidden ? (strengthPolicy ? strength : options.querySelector("summary")) : optionsToggle);
+    optionsToggle.onclick = () => setOptions(options.hidden, options.hidden ? (strength?.control ?? options.querySelector("summary")) : optionsToggle);
     optionsGroup.addEventListener("keydown", event => {
       if (event.key === "Escape" && !options.hidden) {
         event.preventDefault();
@@ -457,12 +456,12 @@ export function conversationsPage(
       if (event.relatedTarget && !optionsGroup.contains(event.relatedTarget)) setOptions(false);
     });
     function showMode() {
-      selection.textContent = [mode.selectedOptions[0].textContent, depthLabel(t, strength?.value)].filter(Boolean).join(" · ");
+      selection.textContent = [mode.value !== "auto" && mode.selectedOptions[0].textContent, strength && depthLabel(t, strength.value())].filter(Boolean).join(" · ") || optionsLabel;
       optionsToggle.setAttribute("aria-description", selection.textContent);
     }
     showMode();
-    strength?.addEventListener("change", () => {
-      draftState.strength = strength.value;
+    strength?.control.addEventListener("input", () => {
+      draftState.strength = strength.value();
       drafts.set(id, draftState);
       showMode();
     });
@@ -582,7 +581,7 @@ export function conversationsPage(
       send.hidden = busy;
       mode.disabled = pending || busy;
       optionsToggle.disabled = pending || busy;
-      if (strength) strength.disabled = pending || busy;
+      if (strength) strength.control.disabled = pending || busy;
       if (pending || busy) setOptions(false);
       starters.classList.toggle("has-input", Boolean(draft.value));
       starters.inert = Boolean(draft.value) || pending;
@@ -688,7 +687,7 @@ export function conversationsPage(
           const originalId = id;
           const submission = postMessage({
             prompt, mode: mode.value,
-            ...(strength ? {strength: strength.value} : {}),
+            ...(strength ? {strength: strength.value()} : {}),
             ...(submitted.length ? {replies:submitted} : {}),
             ...(mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
           }).then(result => {

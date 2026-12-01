@@ -20,7 +20,7 @@ class ExecutionStrengthTests(unittest.IsolatedAsyncioTestCase):
     async def test_four_domains_obey_tier_and_keep_remaining_work(self):
         tasks = ["Review the code", "Analyze the dataset", "Inspect server deployment", "Audit privacy"]
         goal = "Tasks:\n" + "\n".join(f"- {task}" for task in tasks)
-        for strength, count in (("weak", 1), ("medium", 2), ("strong", 4)):
+        for strength, count in (("weak", 1), ("medium", 2), ("deep", 3), ("strong", 4)):
             with self.subTest(strength=strength):
                 plan = await self.prepare(goal, "auto", strength)
                 workers = [step for step in plan.nodes if step.agent != "manager"]
@@ -57,7 +57,7 @@ class ExecutionStrengthTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Docker deployment", plans[0].nodes[0].objective)
 
     async def test_simple_request_stays_direct_at_every_strength(self):
-        for strength in ("weak", "medium", "strong"):
+        for strength in ("instant", "weak", "medium", "deep", "strong"):
             plan = await self.prepare("What is a dataset?", "auto", strength)
             self.assertEqual([step.agent for step in plan.nodes], ["manager"])
         with self.assertRaises(InvalidTask):
