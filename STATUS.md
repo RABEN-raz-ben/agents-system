@@ -1,5 +1,9 @@
 # Status
 
+## Phase 9 · Iterative repository engineering · 2026-12-01
+
+The Cloud review branch adds a repository conversation mode for bounded Python projects. Codex implemented the controller, broker checks and adoption journal. Deterministic tests exercise model decisions and command outcomes through the real API and broker transport. Autonomous model repair and feature quality remain blocked on an installed approved model and enforcing Cloud OCI runtime. [Latest checkpoint and receipts](docs/NEXT_ITERATION_STATUS.md) · [Operator guide](docs/REPOSITORY_ENGINEERING.md)
+
 ## Phase 8 · Engineering foundation · 2026-12-01
 
 Codex established the baseline on the matching GitHub main revision, configured CI for pushes and pull requests and separated the verification tiers. The clean-base native scheduler and schema rollback rehearsals passed using synthetic data and Mock inference. The Cloud checkpoint contains the tested revisions, per-tier results, remaining prerequisites and Phase 9 handoff. [Cloud checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Validation backlog](docs/VALIDATION_BACKLOG.md)

@@ -1,6 +1,8 @@
 """Authenticated operator entry points for the optional private execution broker."""
 
 import json
+import secrets
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -16,7 +18,9 @@ Operation = Literal[
     "files.list", "files.read", "files.write", "files.patch", "files.diff", "files.import",
     "code.search", "code.dependencies", "git.status", "git.diff", "git.branch", "git.commit",
     "git.worktree", "terminal.run", "browser.check", "artifact.export", "dependency.fetch",
+    "repository.review", "repository.adopt", "repository.rollback",
 ]
+REPOSITORY_MUTATIONS = {"repository.adopt", "repository.rollback"}
 
 
 class Action(Input):
@@ -26,7 +30,7 @@ class Action(Input):
 
 
 def sensitive(action):
-    return action.operation in {"git.commit", "git.worktree", "files.import", "dependency.fetch"} or (
+    return action.operation in REPOSITORY_MUTATIONS | {"git.commit", "git.worktree", "files.import", "dependency.fetch"} or (
         action.operation == "git.branch" and "name" in action.arguments
     )
 
@@ -35,6 +39,18 @@ def challenge(project, action):
     serialized = json.dumps({"project": project, "operation": action.operation, "arguments": action.arguments},
                             sort_keys=True, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
     return digest(serialized.encode())
+
+
+def _repository_approvals(request):
+    # Issuance and claim below run on the app event loop without yielding.
+    state = request.app.state
+    if not hasattr(state, "repository_approvals"):
+        state.repository_approvals = {}
+    now = time.monotonic()
+    for key, (deadline, _) in list(state.repository_approvals.items()):
+        if deadline <= now:
+            del state.repository_approvals[key]
+    return state.repository_approvals
 
 
 def _broker(request, project):
@@ -50,12 +66,25 @@ async def capabilities(request: Request, project: Project):
 
 
 @router.post("/approval")
-def prepare_approval(request: Request, project: Project, action: Action, role: str = Depends(administrator)):
-    _broker(request, project)
+async def prepare_approval(request: Request, project: Project, action: Action, role: str = Depends(administrator)):
+    broker = _broker(request, project)
     if not sensitive(action):
         raise ValueError("This operation does not need approval")
-    return {"operation": action.operation, "project": project, "arguments": action.arguments,
-            "approval": challenge(project, action)}
+    approved = challenge(project, action)
+    if action.operation in REPOSITORY_MUTATIONS:
+        review = await broker.call(project, "repository.review", action.arguments)
+        if action.operation == "repository.adopt" and (review["truncated"] or review["status"] == "rolled_back"):
+            raise ExecutionError("conflict", "This candidate cannot be adopted")
+        if action.operation == "repository.rollback" and review["status"] == "verified":
+            raise ExecutionError("conflict", "Only adopted changes can be rolled back")
+        pending = _repository_approvals(request)
+        if len(pending) >= 64:
+            raise ExecutionError("limit", "There are too many outstanding repository approvals")
+        token = secrets.token_hex(32)
+        pending[token] = (time.monotonic() + 300, approved)
+        return {"operation": action.operation, "project": project, "arguments": action.arguments,
+                "approval": token, "review": review}
+    return {"operation": action.operation, "project": project, "arguments": action.arguments, "approval": approved}
 
 
 @router.post("/actions")
@@ -66,15 +95,22 @@ async def invoke(request: Request, project: Project, action: Action):
     role = request.state.role
     if sensitive(action):
         administrator(request)
-        if action.approval != challenge(project, action):
+        approved = challenge(project, action)
+        if action.operation in REPOSITORY_MUTATIONS:
+            entry = _repository_approvals(request).pop(action.approval, None)
+            valid = entry is not None and entry[1] == approved
+        else:
+            valid = action.approval == approved
+        if not valid:
             raise ExecutionError("approval_required", "Approve the exact operation and arguments")
         store.audit(role, "engineering.approved", {"project": project, "operation": action.operation,
-                                                    "approval": action.approval})
+                                                    "approval": approved})
     if action.operation == "dependency.fetch":
         if set(args) != {"url", "sha256"} or not all(isinstance(value, str) for value in args.values()):
             raise ValueError("Provide a wheel URL and SHA-256")
         args = dict(args, confirmation=digest((args["url"] + "\n" + args["sha256"]).encode()))
-    if action.operation in {"files.write", "files.patch", "files.import"} and not args.get("worktree"):
+    if action.operation in {"files.write", "files.patch", "files.import", "repository.adopt",
+                            "repository.rollback"} and not args.get("worktree"):
         result = await request.app.state.memory.manage_source(project, action.operation, args, broker=broker)
     else:
         result = await broker.call(project, action.operation, args)

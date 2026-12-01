@@ -78,9 +78,12 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 capacity = JobCapacity(limits)
                 engine = Engine(store, gateway, tools, limits=limits, registry=registry, capacity=capacity)
                 engineering = None
+                repository = None
                 if broker is not None:
                     from orchestration.engineering import EngineeringRun
+                    from orchestration.repository_agent import RepositoryAgent
                     engineering = EngineeringRun(broker, gateway, registry)
+                    repository = RepositoryAgent(broker, gateway, registry)
                 app.state.execution_broker = broker
                 app.state.integrations = IntegrationService(store, Vault(data / "integration-credentials"),
                                                             gateway, broker, transport=integration_transport,
@@ -89,7 +92,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 app.state.memory = MemoryService(store, env, broker)
                 app.state.conversation_runs = ConversationRuns(
                     store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity,
-                    engineering=engineering, memory=app.state.memory)
+                    engineering=engineering, repository=repository, memory=app.state.memory)
                 app.state.automation_disabled = automation_disabled
                 app.state.automation_store = AutomationStore(store)
                 app.state.automation_webhook_vault = Vault(data / "automation-webhooks")
@@ -198,7 +201,8 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             "role": request.state.role,
             "models": gateway.describe(),
             "limits": asdict(limits),
-            "features": {"conversations": True, "engineering": broker is not None, "integrations": True,
+            "features": {"conversations": True, "engineering": broker is not None,
+                         "repository": broker is not None, "integrations": True,
                          "memory": True, "automations": True, "workspace": True,
                          "lab_reviews": request.state.role == "admin"},
         }

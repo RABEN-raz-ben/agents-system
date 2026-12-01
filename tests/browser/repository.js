@@ -1,0 +1,86 @@
+async (page) => {
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  const approvals = [];
+  let submitted;
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("request", req => {
+    if (req.method() !== "POST") return;
+    if (req.url().endsWith("/engineering/approval")) approvals.push(req.postDataJSON().operation);
+    if (req.url().endsWith("/messages")) submitted = req.postDataJSON();
+  });
+  const field = name => page.getByLabel(name, { exact: true });
+  const button = name => page.getByRole("button", { name, exact: true });
+  const heading = name => page.getByRole("heading", { name, exact: true });
+  const ensure = (value, message) => { if (!value) throw Error(message); };
+  const source = async (path) => {
+    const res = await page.request.post(new URL("/api/projects/invoice/engineering/actions", page.url()).href, {
+      headers: { Authorization: "Bearer " + FIXTURE_OPERATOR_KEY },
+      data: { operation: "files.read", arguments: { path } },
+    });
+    ensure(res.ok(), "Source read failed");
+    return res.json();
+  };
+  async function signIn(key) {
+    await field("Access key").fill(key);
+    await button("Open workbench").click();
+    await button("Conversations").click();
+    await page.getByRole("combobox", { name: /^Saved projects/ }).selectOption("invoice");
+    await heading("Invoice work").waitFor();
+  }
+
+  await page.evaluate(() => localStorage.setItem("relay-language", "en"));
+  await page.reload();
+  await signIn(FIXTURE_OPERATOR_KEY);
+  const original = await source("invoice.py");
+  await page.getByRole("combobox", { name: /^Execution mode/ }).selectOption("repository");
+  await page.locator("summary").filter({ hasText: /^Project instructions$/ }).click();
+  await button("Load instructions").click();
+  await field("AGENTS.md").fill("Keep the existing protected invoice tests.");
+  await button("Save project instructions").click();
+  await page.getByText("Project instructions saved.", { exact: true }).waitFor();
+  ensure((await source("AGENTS.md")).content === "Keep the existing protected invoice tests.", "Instructions were not persisted");
+  await field("Permitted paths (optional, one per line)").fill("invoice.py\npricing.py");
+  await field("Message Relay").fill(FIXTURE_REPAIR);
+  await button("Send message").click();
+  await heading("Repository progress").waitFor();
+  await button("Review candidate diff").waitFor();
+  ensure(submitted?.mode === "repository" && submitted.editable_paths.join("|") === "invoice.py|pricing.py",
+    "The request lost its operator-selected scope");
+  await heading("Test receipts").waitFor();
+  await page.locator("summary").filter({ hasText: /^Action receipts/ }).click();
+  ensure((await page.getByText("· Failed", { exact: false }).count()) > 0, "Original test failure missing from action receipts");
+  await button("Review candidate diff").click();
+  await page.getByText("Verified", { exact: true }).waitFor();
+  ensure(!(await button("Approve adoption").count()), "Operator saw the administrative adoption control");
+  ensure((await source("invoice.py")).sha256 === original.sha256, "Submission or review changed the primary source");
+
+  await button("Sign out").click();
+  await signIn(FIXTURE_ROLE_KEY);
+  await button("Review candidate diff").click();
+  await button("Approve adoption").waitFor();
+  const diff = await page.locator("pre.report").filter({ hasText: "invoice.py" }).last().innerText();
+  ensure(diff.includes("invoice.py") && diff.includes("pricing.py"), "Review did not show both changed paths");
+  ensure(approvals.length === 0, "Review alone issued an approval");
+  await button("Approve adoption").click();
+  await page.getByText("Adopted", { exact: true }).waitFor();
+  ensure((await source("invoice.py")).sha256 !== original.sha256, "Administrative adoption did not change the source");
+  await button("עברית").click();
+  await button("בדיקת השינויים המוצעים").click();
+  await button("אישור החזרה לגרסה הקודמת").click();
+  await page.getByText("הגרסה שוחזרה", { exact: true }).waitFor();
+  ensure((await source("invoice.py")).sha256 === original.sha256, "Rollback did not restore the original");
+  ensure(approvals.join("|") === "repository.adopt|repository.rollback", "Wrong administrative approval sequence");
+
+  await button("English").click();
+  await page.getByRole("combobox", { name: /^Execution mode/ }).selectOption("repository");
+  await field("Permitted paths (optional, one per line)").fill("pricing.py");
+  await field("Message Relay").fill(FIXTURE_REPAIR + " Only edit the selected module.");
+  await button("Send message").click();
+  await page.locator(".run-error").filter({ hasText: /scope/i }).waitFor();
+  await heading("Remaining tasks").waitFor();
+  ensure(!(await button("Review candidate diff").count()), "Failed task exposed candidate adoption");
+  ensure((await source("invoice.py")).sha256 === original.sha256, "Failed scope-limited run changed primary source");
+  ensure(errors.length === 0, "Script error in repository controls: " + errors.join(" | "));
+  return "RELAY_REPOSITORY_BROWSER_PASS";
+};

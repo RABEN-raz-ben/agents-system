@@ -8,7 +8,7 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 
-from execution.protocol import ExecutionError
+from execution.protocol import ExecutionError, source_path
 from memory.conversations import ACTIVE, INTERRUPTED, MAX_NODE_ATTEMPTS, AttemptLimit, ConversationConflict
 from memory.continuity import compact
 from memory.store import packed
@@ -96,11 +96,12 @@ def _failure(error):
 
 
 class ConversationRuns:
-    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, memory=None):
+    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, repository=None, memory=None):
         self.database = store
         self.store = store.conversations
         self.orchestrator = orchestrator
         self.engineering = engineering
+        self.repository = repository
         self.memory = memory
         self.limits = limits
         self.capacity = capacity or JobCapacity(limits)
@@ -149,19 +150,40 @@ class ConversationRuns:
         if lost_state:
             logger.error("Scheduler lost durable conversation state for %s. Restart required.", run_id)
 
-    async def submit(self, project, conversation, prompt, *, mode="auto", actor):
+    async def submit(self, project, conversation, prompt, *, mode="auto", actor, editable_paths=None):
         if not isinstance(prompt, str) or len(prompt) > self.limits.max_prompt_chars:
             raise InvalidTask("Task text is invalid or too long")
         engineering = mode == "engineering"
+        repository = mode == "repository"
+        plan = None
+        if editable_paths is not None:
+            if not repository or not isinstance(editable_paths, list) or not 1 <= len(editable_paths) <= 24:
+                raise InvalidTask("Select up to 24 editable paths in repository mode")
+            if len({source_path(path).casefold() for path in editable_paths}) != len(editable_paths):
+                raise InvalidTask("Editable paths must be distinct")
+        if repository:
+            if self.repository is None:
+                raise ExecutionError("broker_unavailable", "Repository tasks require the local execution broker")
+            plan = {
+                "strategy": "repository", "version": 1, "mode": "workflow",
+                "rationale": "Select the next repository action from observed evidence.",
+                "scope": {"editable_paths": editable_paths},
+                "timeout_seconds": self.limits.timeout_seconds,
+                "nodes": [{"id": "repository", "agent": "software_engineer", "kind": "repository",
+                           "objective": prompt, "dependencies": [], "capabilities": []}],
+                "acceptance_criteria": [{"id": "original-checks", "description": "Pass the protected project tests."}],
+            }
         if engineering and self.engineering is None:
             raise ExecutionError("broker_unavailable", "Software engineering requires the local execution broker")
         self._admit()
         return self._dispatch(self.store.create_run(
-            project, conversation, prompt, "workflow" if engineering else mode, self.limits.max_tokens,
-            actor=actor, engineering=engineering))
+            project, conversation, prompt, "workflow" if engineering or repository else mode, self.limits.max_tokens,
+            actor=actor, engineering=engineering, plan=plan))
 
     async def resume(self, project, conversation, run_id, *, actor, max_additional_tokens=None, timeout_seconds=None):
         record = self.store.run(project, conversation, run_id)
+        if record.get("strategy") == "repository" and self.repository is None:
+            raise ExecutionError("broker_unavailable", "Repository tasks require the local execution broker")
         if record.get("strategy") == "engineering" and self.engineering is None:
             raise ExecutionError("broker_unavailable", "Software engineering requires the local execution broker")
         ceiling = None
@@ -211,6 +233,12 @@ class ConversationRuns:
                 self.store.start(run_id)
                 job.running = True
                 timeout = job.timeout_seconds or self.limits.timeout_seconds
+                if record.get("strategy") == "repository":
+                    lifetime = min(record["plan"]["timeout_seconds"], self.limits.timeout_seconds)
+                    remaining = lifetime - record["usage"].get("elapsed_ms", 0) / 1000
+                    if remaining <= 0:
+                        raise BudgetExceeded("The repository run used its cumulative execution time")
+                    timeout = min(timeout, remaining)
                 budget = DurableBudget(record, self.limits, lambda usage: self.store.set_usage(run_id, usage),
                                        token_ceiling=job.token_ceiling, timeout_seconds=timeout)
                 async with asyncio.timeout(timeout):
@@ -239,6 +267,15 @@ class ConversationRuns:
     async def _execute(self, record, budget, *, retrieve_memory=True):
         run_id, conversation = record["id"], record["conversation"]
         goal = self.store.run_prompt(conversation, run_id)
+        if record.get("strategy") == "repository":
+            plan = record["plan"]
+            if plan.get("version") != 1:
+                raise InvalidTask("Unsupported saved repository plan")
+            state = record["steps"].get("repository", {}).get("checkpoint")
+            return await self.repository.run(
+                project=record["project"], goal=goal, scope=plan["scope"], budget=budget, state=state,
+                emit=lambda kind, detail: self.store.event(run_id, kind, detail),
+                persist=lambda cursor: self.store.save_repository_progress(run_id, cursor, budget.snapshot()))
         context = self.store.context(conversation, run_id)
         engineering = record.get("strategy") == "engineering"
         runner = self.engineering if engineering else self.orchestrator

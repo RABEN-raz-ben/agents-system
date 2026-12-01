@@ -1,6 +1,7 @@
 """Launch a disposable loopback instance and test it using Chrome or Chromium and playwright-cli."""
 
 import argparse
+import asyncio
 from contextlib import closing
 import json
 import os
@@ -44,7 +45,8 @@ def main():
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
-    parser.add_argument("--flow", choices=("all", "automations", "workspace"), default="all", help="Select the browser scenarios")
+    parser.add_argument("--flow", choices=("all", "automations", "workspace", "repository"), default="all",
+                        help="Select the browser scenarios")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
     if not cli_path:
@@ -105,6 +107,8 @@ def main():
             "from integration_fixture import IntegrationTransport\ndef app():\n    return create_app("
             + repr(settings)
             + f", integration_transport=IntegrationTransport(Path({str(transport_log)!r}), {rotated_secret!r}))\n"
+            + "def repository():\n    from tests.browser.repository_fixture import create_repository_fixture\n"
+            + f"    return create_repository_fixture({settings!r})\n"
         )
         sock.bind(("127.0.0.1", 0))
         sock.listen()
@@ -115,10 +119,10 @@ def main():
             "browser": {"browserName": "chromium", "launchOptions": {"executablePath": str(Path(browser).absolute())}},
             "network": {"allowedOrigins": [url]},
         }))
-        command = [sys.executable, "-m", "uvicorn", "--app-dir", str(root), "--factory", "browser_fixture:app",
-                   "--fd", str(sock.fileno()), "--no-access-log", "--log-level", "warning"]
-
-        def start_server():
+        def start_server(repository=False):
+            target = "browser_fixture:repository" if repository else "browser_fixture:app"
+            command = [sys.executable, "-m", "uvicorn", "--app-dir", str(root), "--factory", target,
+                       "--fd", str(sock.fileno()), "--no-access-log", "--log-level", "warning"]
             process = subprocess.Popen(command, pass_fds=(sock.fileno(),), cwd=ROOT, env=child_env)
             try:
                 with httpx.Client(trust_env=False, timeout=0.6) as client:
@@ -137,7 +141,7 @@ def main():
                 process.wait(timeout=10)
                 raise
 
-        server = start_server()
+        server = start_server(repository=args.flow == "repository")
         session = "relay-" + secrets.token_hex(5)
 
         def redact(message):
@@ -165,7 +169,7 @@ def main():
                 if "Session closed" not in str(error):
                     raise
 
-        def open_chrome(*, fresh=False):
+        def open_chrome(*, fresh=False, repository=False):
             nonlocal server, session
             if fresh:
                 close_chrome()
@@ -173,7 +177,7 @@ def main():
                 # independent scenarios, without changing the app's production request limits.
                 server.terminate()
                 server.wait(timeout=10)
-                server = start_server()
+                server = start_server(repository=repository)
                 session = "relay-" + secrets.token_hex(5)
             cli("open", url, "--config", str(config))
             cli("snapshot")
@@ -211,8 +215,28 @@ def main():
                   "linked task and conversation evidence, scheduler state, measured usage, "
                   "scheduled work and administrator-only lab review projection (Mock and local fixtures).")
 
+        def verify_repository():
+            # The script entry point starts with tests/browser on sys.path.
+            if str(ROOT) not in sys.path:
+                sys.path.insert(0, str(ROOT))
+            from scripts.accept_repository_model import REPAIR, seed
+
+            async def seed_repository():
+                async with httpx.AsyncClient(base_url=url, headers={"Authorization": "Bearer " + key},
+                                             trust_env=False) as client:
+                    await seed(client)
+
+            asyncio.run(seed_repository())
+            verify_flow("repository.js", "RELAY_REPOSITORY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
+                        FIXTURE_OPERATOR_KEY=operator, FIXTURE_REPAIR=REPAIR)
+            print("Browser E2E passed: repository instructions, scoped submission, verification receipts, "
+                  "operator review, administrator adoption and rollback (fixture model and sandbox).")
+
         try:
             open_chrome()
+            if args.flow == "repository":
+                verify_repository()
+                return
             if args.flow == "automations":
                 verify_automations()
                 return
@@ -291,6 +315,8 @@ def main():
             verify_automations()
             open_chrome(fresh=True)
             verify_workspace()
+            open_chrome(fresh=True, repository=True)
+            verify_repository()
         finally:
             try:
                 close_chrome()

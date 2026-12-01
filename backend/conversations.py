@@ -57,7 +57,8 @@ def conversation(request: Request, project: Project, conversation: RunID,
 @router.post("/{project}/conversations/{conversation}/messages", status_code=202)
 async def send_message(request: Request, project: Project, conversation: RunID, message: ConversationMessage):
     return await request.app.state.conversation_runs.submit(
-        project, conversation, message.prompt, mode=message.mode, actor=request.state.role)
+        project, conversation, message.prompt, mode=message.mode, actor=request.state.role,
+        editable_paths=message.editable_paths)
 
 
 @router.get(_RUN)

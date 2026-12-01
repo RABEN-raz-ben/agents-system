@@ -1,4 +1,10 @@
-# Phase 8 checkpoint · 2026-12-01
+# Engineering checkpoint
+
+## Phase 9 · 2026-12-01
+
+The Cloud feature branch adds iterative repository engineering against the unpublished Phase 8 checkpoint. The acceptance criteria, reproduction commands and outstanding runtime prerequisites are recorded in the [operator guide](REPOSITORY_ENGINEERING.md), [testing guide](../TESTING.md) and [validation backlog](VALIDATION_BACKLOG.md). The review checkpoint below will identify the tested source revision and sanitized receipts.
+
+## Historical Phase 8 checkpoint · 2026-12-01
 
 | Item | Recorded state |
 |---|---|

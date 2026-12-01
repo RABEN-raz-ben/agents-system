@@ -2,6 +2,7 @@ import { actions, button, el, field, panel } from "./dom.js";
 import { api, apiResponse, badge, notify, safe, stateName, t } from "./app.js";
 import { currentStage, executionPlan, modeLabels } from "./plan.js";
 import { memorySources } from "./knowledge-memory.js";
+import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
 
 const active = (run) => ["queued", "running"].includes(run?.status);
 const route = (part) => encodeURIComponent(part);
@@ -327,9 +328,17 @@ export function conversationsPage(
       "select",
       {},
       Object.entries(modeLabels())
-        .filter(([value]) => value !== "engineering" || session.features?.engineering)
+        .filter(([value]) => !["engineering", "repository"].includes(value) || session.features?.[value])
         .map(([value, label]) => el("option", { value }, label)),
     );
+    const paths = el("textarea", { dir: "ltr", rows: 2 });
+    const repositoryOptions = el("div", { class: "stack", hidden: true },
+      field(t("Permitted paths (optional, one per line)", "נתיבים מותרים (אופציונלי, נתיב בכל שורה)"), paths),
+      el("small", { class: "muted" }, t(
+        "Leave blank to use eligible existing modules. List up to 24 exact paths to restrict edits or permit a new file.",
+        "אפשר להשאיר ריק כדי להשתמש במודולים המותרים הקיימים. ניתן לציין עד 24 נתיבים מדויקים להגבלת עריכות או להוספת קובץ.",
+      )), projectInstructions(project, request.signal));
+    mode.addEventListener("change", () => { repositoryOptions.hidden = mode.value !== "repository"; });
     const send = submitButton("Send message", "שליחת הודעה");
     const runPicker = el("select", {
       onchange: safe(() => openRun(runPicker.value)),
@@ -347,12 +356,14 @@ export function conversationsPage(
     );
     const controls = el("div", { class: "actions run-controls" }, stop, resume);
     const plan = el("div", { class: "run-plan" });
+    const candidatePanel = el("div", {});
     const runPanel = panel(
       t("Execution plan", "תוכנית ביצוע"),
       pickerField,
       progress,
       controls,
       plan,
+      candidatePanel,
     );
     const streamIssue = el("div", { role: "status" });
     runPanel.append(streamIssue);
@@ -468,12 +479,16 @@ export function conversationsPage(
         onsubmit: safe(async () => {
           const prompt = draft.value;
           if (pending || send.disabled || !prompt.trim()) return;
+          const editablePaths = paths.value.split("\n").map((path) => path.trim()).filter(Boolean);
+          if (mode.value === "repository" && editablePaths.length > 24)
+            throw Error(t("Choose up to 24 paths.", "אפשר לבחור עד 24 נתיבים."));
           pending = true;
           updateControls();
           try {
             const result = await api(url + "/messages", "POST", {
               prompt,
               mode: mode.value,
+              ...(mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
             });
             if (saved.drafts.get(id) === prompt) saved.drafts.delete(id);
             if (!visible()) return;
@@ -488,6 +503,7 @@ export function conversationsPage(
       },
       field(t("Message Relay", "הודעה ל־Relay"), draft),
       actions(field(t("Execution mode", "מצב ביצוע"), mode), send),
+      session.features?.repository ? repositoryOptions : null,
     );
     transcript.append(composer);
     thread.replaceChildren(transcript, runPanel);
@@ -506,6 +522,8 @@ export function conversationsPage(
       runRecord = knownRun ?? null;
       progress.replaceChildren(empty("Loading run…", "ההרצה נטענת…"));
       plan.replaceChildren();
+      candidatePanel.replaceChildren();
+      let reviewKey = null;
       streamIssue.replaceChildren();
       updateControls();
       const events = [];
@@ -525,11 +543,25 @@ export function conversationsPage(
         }
         const evidenceOpen = plan.querySelector(".plan-evidence")?.open;
         const memoryOpen = plan.querySelector(".memory-sources")?.open;
+        const receiptsOpen = plan.querySelector("[data-repository-receipts]")?.open;
         const sources = memorySources(runRecord.result?.memory);
         if (sources) sources.open = memoryOpen ?? false;
         plan.replaceChildren(
           executionPlan(runRecord, events, agents, evidenceOpen),
         );
+        if (runRecord.mode === "repository" || runRecord.strategy === "repository") {
+          const details = repositoryProgress(runRecord, events);
+          if (details) {
+            const receipts = details.querySelector("[data-repository-receipts]");
+            if (receipts) receipts.open = receiptsOpen ?? false;
+            plan.append(details);
+          }
+          const candidate = runRecord.result?.repository?.adoption;
+          if (candidate?.candidate_id && reviewKey !== candidate.candidate_id && runRecord.status === "completed") {
+            reviewKey = candidate.candidate_id;
+            candidatePanel.replaceChildren(repositoryReview(project, candidate, session.role === "admin", connection.signal));
+          }
+        }
         const olderContext = runRecord.result?.compacted?.excerpts;
         if (olderContext > 0) plan.append(empty(
           `Earlier conversation excerpts carried forward · ${olderContext}`,

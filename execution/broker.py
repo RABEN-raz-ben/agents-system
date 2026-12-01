@@ -20,7 +20,7 @@ from .dependencies import ApprovedDependencies
 from .source_index import dependencies as inspect_dependencies, search
 from .protocol import (
     Candidate, Envelope, ExecutionError, FRAME_LIMIT, MAX_PROJECT_BYTES, Strict, VERSION,
-    apply_edits, digest, encode, fingerprint, source_path,
+    apply_edits, digest, encode, fingerprint, source_path, source_revision,
 )
 
 # Model-generated file edits are applied to a candidate snapshot, never to the managed source.
@@ -99,6 +99,10 @@ class Broker:
                 raise ExecutionError("invalid_arguments", "Provide the approved URL, digest and confirmation")
             return deps.fetch(**args)
         workspace = self.workspace_factory(self.root / "projects" / key)
+        if operation.startswith("repository."):
+            from .repository_checks import dispatch_repository
+
+            return dispatch_repository(operation, workspace, deps, self.sandbox, args, cancel)
         if operation == "knowledge.scan":
             from .knowledge import scan_repository
 
@@ -165,7 +169,7 @@ class Broker:
 
     @staticmethod
     def _base(files, wheels):
-        return digest((fingerprint(files) + fingerprint(wheels)).encode())
+        return source_revision(files, wheels)
 
     def _inspect(self, files, deps):
         wheels = deps.wheels()

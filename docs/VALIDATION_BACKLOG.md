@@ -4,6 +4,17 @@ Start each phase with the gate for the capability being changed. Update the stat
 
 ## Capability gates
 
+### Phase 9 repository engineering
+
+| Capability | Status | Evidence or next measurement |
+|---|---|---|
+| Iterative decisions and recovery using fixtures | VERIFIED | Exercise the real API, SQLite and Unix broker with deterministic decisions and command outcomes. Require observable failures, corrected candidates, preserved source on conflict, restart on the same run, and continuation from the approved revision. [Repository gate](REPOSITORY_ENGINEERING.md) |
+| Revision-bound adoption and rollback | VERIFIED | Require exact administrator approval, rejected replay and stale revisions, and consistent source following forced process death partway through either operation. |
+| Autonomous defect repair and coordinated feature | BLOCKED | Use the installed model and enforcing Cloud OCI gate in TESTING.md. Require real authored patches, unchanged public tests, full reviewed diffs, zero external spend and independent behavioral grading on every scenario. [Runbook](../TESTING.md) |
+| Long-running representative work at target capacity | IMPLEMENTED_NOT_VERIFIED | Run an agreed multi-stage task on an enforcing Cloud host. Record wait and wall times, role calls and tokens, peak checkpoint and prompt sizes, repair attempts and a restart. Compare direct and reviewed strategies against the same independently graded outcomes before changing ceilings. |
+
+### Carried forward
+
 | Capability and scope | Status | Required observation and next check |
 |---|---|---|
 | Durable scheduling on native HTTP and SQLite | VERIFIED | Phase 8 pristine base. A timed run and signed synthetic event complete. A due occurrence survives process death, redelivery returns the original run ID and disabling dispatch returns 409. Repeat `scripts.accept_automations` without a model URL. |

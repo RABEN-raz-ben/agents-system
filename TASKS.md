@@ -1,5 +1,12 @@
 # Task ledger
 
+## Phase 9 · Iterative repository engineering
+
+- [x] Exercise exact incremental edits, protected checks, dynamic planning, resource ceilings, failure diagnostics and stall detection.
+- [x] Exercise interrupted conversations, conflicting source revisions, administrator review, crash recovery during adoption and rollback, and follow-on tasks on adopted source.
+- [ ] Qualify the execution image on an enforcing Cloud engine. Run the historical defect and multi-file feature scenarios with real model authorship and independent grading.
+- [ ] Measure latency, token use, retained context and recovery near the supported scope limits before expanding project profiles. [Validation backlog](docs/VALIDATION_BACKLOG.md)
+
 ## Phase 8 · Engineering foundation
 
 - [x] Compare the Cloud checkout with upstream, capture the original discovery result and preserve the Compose regression evidence.

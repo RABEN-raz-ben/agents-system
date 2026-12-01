@@ -1,5 +1,19 @@
 # Verification
 
+## Phase 9 repository engineering
+
+Run the existing offline, browser, app-container and OCI tiers, then collect the repository-specific receipts below. Use a fresh output directory per execution. The fixture uses HTTP, SQLite, a Unix socket and managed source files. Its scripted provider and sandbox supply deterministic decisions and check results. The historical report fixture derives its parser branch from Relay's own pre-fix source.
+
+```sh
+results=$(mktemp -d)
+.venv/bin/python -m scripts.validation_evidence repository-fixture --output "$results/workflow.json"
+.venv/bin/python -m scripts.accept_repository_model --image "$image" --output "$results/model-preflight.json"
+# With approved local weights and an enforcing Cloud broker, use a fresh filename.
+.venv/bin/python -m scripts.accept_repository_model --image "$image" --run-local-model --output "$results/model.json"
+```
+
+Set `image` to the immutable execution image ID from the OCI build below. The live gate requires original tests, independently graded invoice repair, a subsequent coordinated discount feature and the historical report-fence regression. It requires actual local provider provenance, a stable model digest and zero external spend. Its default invocation only checks prerequisites. [Acceptance criteria and historical source](docs/REPOSITORY_ENGINEERING.md)
+
 ## Phase 8 Cloud validation
 
 Use a fresh feature checkout in the remote Codex Cloud environment. With Python 3.12 available, `./scripts/setup` installs the hashed dependencies and initializes disposable settings. A provisioned checkout can reuse its matching venv. Run from the repository root. The offline baseline requires Git, Unix sockets, the Compose CLI, `sha256sum` and Poppler's `pdftotext` for the integration cases that exercise those tools.
@@ -150,7 +164,7 @@ The discovery suite uses temporary data and injected HTTP transports. It require
 
 ## Repeatable Chrome E2E
 
-In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the five browser flows.
+In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the six browser flows.
 
 ```sh
 browser_tools=$(mktemp -d)
@@ -159,7 +173,7 @@ npm ci --prefix "$browser_tools" --cache "$browser_tools/cache" --ignore-scripts
 PATH="$browser_tools/node_modules/.bin:$PATH" .venv/bin/python -m scripts.validation_evidence browser --output output/validation/browser.json
 ```
 
-The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the console, integrations, memory, automations and workspace scenarios must all succeed.
+The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the console, integrations, memory, automations, workspace and repository scenarios must all succeed. The repository scenario uses the real API, SQLite and Unix broker transport with a scripted model transport and simulated sandbox test results. Run it alone with `--flow repository`.
 
 The runner starts a disposable loopback server with Mock inference, creates ephemeral credentials and storage, and cleans up its own browser session and process. An injected legacy session response checks that serving the new assets from an older process keeps the existing task desk available. The remaining flow uses the actual API. It checks Hebrew RTL sign-in, knowledge creation and pagination, the four-node graph, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API. The conversation scenario creates a saved project and thread, checks live progress through SSE, stops and resumes the same run, views verification and evidence, and reopens the thread to send a follow-up. Pass `--screenshot docs/conversations-he.png` to refresh the synthetic README image.
 

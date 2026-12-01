@@ -173,6 +173,8 @@ class ConversationStore:
         data["project"] = project
         if self._db.execute("SELECT 1 FROM engineering_conversation_runs WHERE run_id=?", (run_id,)).fetchone():
             data["strategy"] = "engineering"
+        elif data["plan"] and data["plan"].get("strategy") == "repository":
+            data["strategy"] = "repository"
         data["resumable"] = self._resumable(data, self._latest(conversation)["id"])
         data["steps"] = {row["node_id"]: decoded(row, "checkpoint") for row in self._db.execute(
             "SELECT node_id, attempts, checkpoint FROM conversation_run_steps WHERE run_id=?", (run_id,))}
@@ -204,13 +206,17 @@ class ConversationStore:
             data["runs"] = []
             for row in self._db.execute(f"""
                 SELECT id,status,mode,error,dispatches,created_at,updated_at,
+                    json_extract(plan,'$.strategy') AS plan_strategy,
                     EXISTS(SELECT 1 FROM engineering_conversation_runs WHERE run_id=r.id) AS engineering
                 FROM conversation_runs AS r WHERE conversation=? AND id IN ({placeholders})
                 ORDER BY sequence
             """, (conversation, *ids)):
                 info = decoded(row, "error")
+                plan_strategy = info.pop("plan_strategy")
                 if info.pop("engineering"):
                     info["strategy"] = "engineering"
+                elif plan_strategy == "repository":
+                    info["strategy"] = "repository"
                 info["resumable"] = self._resumable(info, latest["id"])
                 data["runs"].append(info)
             return data
@@ -256,7 +262,7 @@ class ConversationStore:
             "UPDATE projects SET updated_at=? WHERE id=(SELECT project FROM conversations WHERE id=?)",
             (timestamp, conversation))
 
-    def create_run(self, project, conversation, prompt, mode, max_tokens, *, actor, engineering=False):
+    def create_run(self, project, conversation, prompt, mode, max_tokens, *, actor, engineering=False, plan=None):
         prompt = text_field(prompt, "prompt", 64_000)
         if mode not in MODES:
             raise ValueError("Unknown execution mode")
@@ -269,8 +275,8 @@ class ConversationStore:
                 raise ConversationConflict("Finish or cancel the active conversation run before sending another message")
             self._db.execute("""
                 INSERT INTO conversation_runs(id,conversation,mode,status,usage,max_tokens,dispatches,
-                    created_at,updated_at) VALUES(?,?,?,'queued','{}',?,1,?,?)
-            """, (run_id, conversation, mode, max_tokens, timestamp, timestamp))
+                    created_at,updated_at,plan) VALUES(?,?,?,'queued','{}',?,1,?,?,?)
+            """, (run_id, conversation, mode, max_tokens, timestamp, timestamp, packed(plan) if plan else None))
             if engineering:
                 self._db.execute("INSERT INTO engineering_conversation_runs VALUES(?)", (run_id,))
             self._db.execute("""
@@ -280,6 +286,9 @@ class ConversationStore:
             self._touch(conversation, timestamp)
             self._event(run_id, "run.status", {"status": "queued"})
             action = "engineering.submit" if engineering else "conversation.submit"
+            if plan:
+                self._event(run_id, "run.planned", {"mode": mode, "nodes": len(plan["nodes"])})
+                action = "repository.submit"
             self._store._audit(actor, action, {"project": project, "conversation": conversation, "id": run_id})
             return self._run(project, conversation, run_id)
 
@@ -342,6 +351,21 @@ class ConversationStore:
             if not update.rowcount:
                 raise RuntimeError("Run checkpoint could not be published")
             self._event(run_id, "node.completed", {"node_id": node_id, "agent": agent})
+
+    def save_repository_progress(self, run_id, state, usage):
+        """Commit the resumable cursor and corresponding resource usage together."""
+        with self._store._write():
+            changed = self._db.execute("""
+                UPDATE conversation_runs SET usage=?, updated_at=?
+                WHERE id=? AND status='running' AND json_extract(plan,'$.strategy')='repository'
+            """, (packed(usage, maximum=4096), now(), run_id))
+            if not changed.rowcount:
+                raise ConversationConflict("Repository run is no longer active")
+            self._db.execute("""
+                INSERT INTO conversation_run_steps(run_id,node_id,attempts,checkpoint)
+                VALUES(?,'repository',1,?)
+                ON CONFLICT(run_id,node_id) DO UPDATE SET checkpoint=excluded.checkpoint
+            """, (run_id, packed(state, maximum=131_072)))
 
     def set_usage(self, run_id, usage):
         with self._store._write():

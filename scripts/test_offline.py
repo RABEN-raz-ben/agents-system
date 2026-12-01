@@ -20,6 +20,8 @@ SELECTORS = {
         "test_lab_proposals.FailureAnalysisTests",
         "test_memory_retrieval.EmbeddingSettingsTests",
         "test_offline_suites",
+        "test_repository_edits", "test_repository_agent",
+        "test_repository_workflow.IndependentInvoiceGradeTests",
         "test_validation_evidence",
     },
     "integration": {
@@ -34,6 +36,7 @@ SELECTORS = {
         "test_lab_reviews", "test_lab_workspace", "test_mcp", "test_memory",
         "test_memory_ingestion", "test_memory_retrieval", "test_model_admin",
         "test_models", "test_project_memory", "test_recipes", "test_server_host",
+        "test_repository_workflow", "test_repository_checks", "test_repository_adoption",
         "test_setup", "test_tools", "test_validation_inputs",
     },
     "container": {

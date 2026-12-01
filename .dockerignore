@@ -22,6 +22,8 @@
 scripts/accept_lab.py
 scripts/accept_pressure.py
 scripts/accept_repository.py
+scripts/accept_repository_model.py
+scripts/repository_regression.py
 scripts/accept_restore.py
 scripts/check_validation_inputs.py
 scripts/test_offline.py

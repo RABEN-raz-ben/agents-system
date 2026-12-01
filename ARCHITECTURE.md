@@ -39,6 +39,10 @@ The bilingual Workspace composes existing project, history, readiness, metric, a
 
 ## Software engineering strategy
 
+Repository conversations store an application-owned controller cursor in the existing step checkpoint. The gateway routes bounded decisions to engineer, manager and QA roles according to scope and budget. The broker re-derives the candidate from a versioned project snapshot and exact edits, and runs a fixed test command. Context search, dependency and symbol queries, verification and replanning can interleave. Checkpoints retain observations, outstanding work, provenance and spend before the next dispatch. The authenticated event stream can replay progress after reconnect.
+
+The broker owns a per-project SQLite journal outside the source tree. It records verified candidates and applies approved changes under the workspace lock. A reader completes an interrupted write before opening managed source. Adoption and rollback compare source and dependency revisions and mutate only reviewed paths. Restart keeps project review records, while outstanding HTTP approval challenges expire with the process. [Repository operator and recovery guide](docs/REPOSITORY_ENGINEERING.md)
+
 The conversation scheduler records the selected engineering strategy in SQLite v3. Phase 1 runs retain their plan shapes and controls. A deterministic stage graph includes technical design, source proposal, verification and delivery. The model sees a bounded source manifest, excerpts, symbol matches and dependency manifests. Its JSON source proposals are validated against the source revision. An immutable browser plan remains in force during the bounded correction attempt.
 
 ```mermaid

@@ -97,6 +97,10 @@ def fingerprint(snapshot):
     return digest(json.dumps(metadata, separators=(",", ":"), ensure_ascii=True).encode())
 
 
+def source_revision(files, wheels):
+    return digest((fingerprint(files) + fingerprint(wheels)).encode())
+
+
 def apply_edits(files, edits):
     candidate = dict(files)
     seen = set()

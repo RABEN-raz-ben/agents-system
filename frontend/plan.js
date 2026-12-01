@@ -103,6 +103,7 @@ export const modeLabels = () => ({
   multi_agent: t("Multi-agent", "שיתוף פעולה בין סוכנים"),
   workflow: t("Multi-stage workflow", "תהליך רב־שלבי"),
   engineering: t("Software engineering", "הנדסת תוכנה"),
+  repository: t("Repository engineering", "הנדסת מאגר קוד"),
 });
 
 const stageLabels = () => ({
@@ -128,8 +129,13 @@ function nodeStates(run, events) {
     if (kind.startsWith("node.") && detail.node_id)
       states.set(detail.node_id, kind.slice("node.".length));
   }
-  for (const [id, step] of Object.entries(run.steps || {}))
+  for (const [id, step] of Object.entries(run.steps || {})) {
+    if (id === "repository" && run.strategy === "repository") {
+      states.set(id, run.status === "running" ? "started" : run.status);
+      continue;
+    }
     if (step.checkpoint != null) states.set(id, "completed");
+  }
   return states;
 }
 
@@ -271,7 +277,7 @@ export function executionPlan(run, events, agents, evidenceOpen) {
   return el(
     "div",
     { class: "plan-content" },
-    el("p", { class: "plan-mode" }, modeLabels()[plan.mode] || plan.mode),
+    el("p", { class: "plan-mode" }, modeLabels()[run.strategy] || modeLabels()[plan.mode] || plan.mode),
     plan.rationale
       ? el("p", { class: "muted", dir: "auto" }, rationaleText(plan.rationale))
       : null,

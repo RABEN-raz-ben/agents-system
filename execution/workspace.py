@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from .protocol import (ExecutionError, MAX_FILE_BYTES, MAX_FILES, MAX_PROJECT_BYTES, MAX_TREE_ENTRIES,
                        source_path, validate_tree_paths)
 from .source_index import dependencies, search
+from .repository_adoption import AdoptionHistory
 from .workspace_git import WorkspaceGit, worktree_name
 
 
@@ -58,6 +59,7 @@ class ProjectWorkspace:
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.tree = self.root / "source"
         self.worktrees = self.root / "worktrees"
+        self.adoptions = AdoptionHistory(self)
         with self._locked():
             for directory in (self.tree, self.worktrees):
                 directory.mkdir(mode=0o700, exist_ok=True)
@@ -78,6 +80,7 @@ class ProjectWorkspace:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     raise ValueError("Project workspace is busy") from None
+                self.adoptions.recover()
                 yield
             finally:
                 os.close(fd)
@@ -182,6 +185,22 @@ class ProjectWorkspace:
     def snapshot(self, *, worktree=None) -> dict[str, bytes]:
         with self._locked():
             return self._snapshot(self._tree(worktree))
+
+    def review_verified(self, request, verified_files, wheels):
+        with self._locked():
+            return self.adoptions.handle("review", request, verified_files, wheels)
+
+    def remember_verified(self, request, verified_files, wheels):
+        with self._locked():
+            return self.adoptions.handle("remember", request, verified_files, wheels)
+
+    def adopt_verified(self, request, verified_files, wheels):
+        with self._locked():
+            return self.adoptions.handle("adopt", request, verified_files, wheels)
+
+    def rollback_verified(self, request, wheels):
+        with self._locked():
+            return self.adoptions.handle("rollback", request, None, wheels)
 
     @staticmethod
     def _require_digest(current, expected):

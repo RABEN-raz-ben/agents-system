@@ -16,7 +16,7 @@ This contract applies at the start, review and handoff of each phase from 8 thro
 | Unit | The assigned deterministic component tests run successfully offline. Discovery accounts for every test. |
 | Integration | The assigned service, storage, API, transport and process tests satisfy their assertions against disposable state. Identify simulated adapters and any optional checks skipped. |
 | Container | A disposable Compose project preserves the authenticated task digest after replacement and through a fresh-volume restore. Record the tested image. Separately record whether all three immutable execution-image cases actually run on a supported broker. |
-| Browser | All five browser scenarios complete against the disposable Relay server with synthetic role credentials. Name the actual browser and provider. |
+| Browser | All registered browser scenarios complete against the disposable Relay server with synthetic role credentials. Name the actual browser and provider. |
 | Real model | A named, installed model at a trusted loopback endpoint supplies the output. Run the predeclared task and score the result independently. Record model identity, configuration, actual calls and outcome. An unavailable model leaves this gate open. |
 
 Start with the same checkout and dependency lock used for the change. Separate test failures from missing prerequisites. A skipped test needs a named gate and a reproduction command. Keep all failed attempts that bear on the acceptance decision. Never drop a case, increase a quality tolerance, grant a permission or switch providers to report a pass. Update criteria only through a documented review of the intended behavior. [Test commands](../TESTING.md)

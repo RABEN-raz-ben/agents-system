@@ -6,6 +6,8 @@ The bilingual **Workspace** brings recent project work, runtime health and usage
 
 The optional software engineering mode creates a design, source candidate and browser test plan from a natural-language request. A separate host broker builds and verifies the candidate in disposable network-disabled sandboxes. Completed runs expose the project ZIP, screenshot and a local preview for static sites. [Engineering setup and workflows](docs/ENGINEERING.md)
 
+**Repository engineering** works on an existing managed Python project. In Conversations, choose Repository engineering, optionally select editable paths, and describe the change. Relay can inspect source, revise its plan and propose edits against frozen tests. The console streams progress and presents the diff for administrator adoption or rollback. The current Cloud evidence covers scripted decisions, browser interaction and recovery. [Supported projects and review flow](docs/REPOSITORY_ENGINEERING.md) · [Autonomous acceptance gate](docs/NEXT_ITERATION_STATUS.md)
+
 The **Integrations** and **Research** pages let the administrator configure public web search, GitHub, HTTP services and reviewed MCP tools per project. An exact-action approval gates each invocation. Research checks source citations and saves the report to the project library. [Integration setup](docs/INTEGRATIONS.md)
 
 **Project memory** records decisions, requirements, approved preferences and verified engineering lessons with provenance and revisions. Relay can retrieve opted-in records, compact older conversation turns and continue from existing checkpoints. The dashboard imports bounded documents and indexes managed source. [Project memory guide](docs/KNOWLEDGE.md) · [Hebrew dashboard](docs/project-memory-he.png)
@@ -16,7 +18,7 @@ The separate **engineering laboratory** tracks benchmark cohorts, evaluates loca
 
 The Phase 7 audit records browser, local model, OCI, restore and public provider evidence alongside the remaining target gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md) · [Threat model](docs/THREAT_MODEL.md)
 
-Development for phases 8–14 uses separate offline, browser, container and real-model gates. The Cloud checkpoint names the tested revision, who performed the work and which capabilities still need evidence. [Development contract](docs/NEXT_ITERATION_CONTRACT.md) · [Phase 8 results](docs/NEXT_ITERATION_STATUS.md)
+Development for phases 8–14 uses separate offline, browser, container and real-model gates. The Cloud checkpoint names the tested revision, who performed the work and which capabilities still need evidence. [Development contract](docs/NEXT_ITERATION_CONTRACT.md) · [Current Cloud results](docs/NEXT_ITERATION_STATUS.md)
 
 ## Install on a private server
 

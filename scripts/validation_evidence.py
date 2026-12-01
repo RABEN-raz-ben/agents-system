@@ -21,6 +21,7 @@ MODEL = "qwen2.5:7b"
 COMMANDS = {
     "unit": ["-m", "scripts.test_offline", "unit"],
     "integration": ["-m", "scripts.test_offline", "integration"],
+    "repository-fixture": ["-m", "unittest", "-v", "tests.test_repository_workflow.RepositoryWorkflowTests"],
     "browser": ["tests/browser/run.py"],
     "container": ["-m", "scripts.validate_container"],
     "oci": ["-m", "scripts.test_offline", "container"],
@@ -28,13 +29,16 @@ COMMANDS = {
                    "--url", "http://127.0.0.1:11434/v1", "--mode", "tasks",
                    "--parallel", "1", "--repeat", "1", "--timeout", "90", "--require-exact"],
 }
-TIMEOUTS = {"unit": 300, "integration": 900, "browser": 1200, "container": 1500, "oci": 300, "real-model": 600}
+TIMEOUTS = {"unit": 300, "integration": 900, "repository-fixture": 300, "browser": 1200,
+            "container": 1500, "oci": 300, "real-model": 600}
+UNITTEST_TIERS = {"unit", "integration", "oci", "repository-fixture"}
 EVIDENCE_CLASS = {
     "oci": "isolated OCI parser and candidate retrieval with an immutable image",
     "unit": "offline unit checks",
     "integration": "offline integration and fixture transport",
+    "repository-fixture": "repository message API, durable controller and broker with scripted model and command results",
     "container": "Compose persistence and restore with Mock generation",
-    "browser": "actual browser and loopback API with Mock generation and fixture egress",
+    "browser": "actual browser and loopback API with Mock or scripted model generation, fixture egress and simulated repository checks",
     "real-model": "Relay local task engine on four public exact-answer cases",
 }
 
@@ -78,7 +82,7 @@ def gate_environment():
 
 def run_gate(tier, env):
     """Retain only bounded result data. The private unlinked stream dies with the process."""
-    offline = tier in {"unit", "integration", "oci"}
+    offline = tier in UNITTEST_TIERS
     with tempfile.TemporaryFile() as stream:
         proc = subprocess.Popen(
             [sys.executable, *COMMANDS[tier]], cwd=ROOT, env=env,
@@ -223,7 +227,7 @@ def measure(tier, run_local_model=False, image=None):
             status, receipt["reason"] = "BLOCKED", "missing_runtime_prerequisite"
         else:
             passed = code == 0
-            if tier in {"unit", "integration", "real-model", "oci"}:
+            if tier in UNITTEST_TIERS or tier == "real-model":
                 try:
                     counts, assertions_passed = (model_counts if tier == "real-model" else unittest_counts)(data)
                     receipt["counts"] = counts

@@ -30,4 +30,5 @@ def extension_catalog(tools, *, engineering=False, providers=()):
     }
     if engineering:
         catalog["execution_strategies"].append({"id": "engineering", "version": 1, "scope": "local_broker"})
+        catalog["execution_strategies"].append({"id": "repository", "version": 1, "scope": "managed_python_project"})
     return catalog
