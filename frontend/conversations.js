@@ -373,8 +373,9 @@ export function conversationsPage(
       safe(async () => {
         older.disabled = true;
         try {
+          const head = conversation.runs.at(-1)?.id;
           const history = await read(`${url}?before=${before}`, request.signal);
-          if (!visible()) return;
+          if (!visible() || head !== conversation.runs.at(-1)?.id) return;
           const previousHeight = scroller.scrollHeight;
           const previousTop = scroller.scrollTop;
           olderMessages = [...history.messages, ...olderMessages];
@@ -418,7 +419,8 @@ export function conversationsPage(
         receipt.submitted.every((reply, index) => reply.quote === message.replies[index].quote &&
           reply.comment === message.replies[index].comment));
     }
-    function clearSubmitted({typedText, originalReplies, submitted}) {
+    function clearSubmitted({typedText, originalReplies, submitted, resend}) {
+      if (resend) return;
       if (draftState.text === typedText) draftState.text = "";
       originalReplies.forEach((reply, index) => {
         const position = replies.indexOf(reply);
@@ -553,10 +555,12 @@ export function conversationsPage(
     const errorText = el("span", {role:"alert"});
     let reloadNeeded = false;
     const retryLabel = t("Try again", "ניסיון חוזר");
+    let failedSubmission = null;
     const retrySend = button(retryLabel, safe(async () => {
       // A lost receipt can be reconciled even while the accepted run is busy.
       if (!reloadNeeded && !(draftState.receipt && send.disabled)) {
-        composer.requestSubmit();
+        if (failedSubmission) await submitMessage(failedSubmission);
+        else composer.requestSubmit();
         return;
       }
       await showConversation(id, true);
@@ -662,6 +666,12 @@ export function conversationsPage(
           messageNodes.delete(messageId);
         }
       }
+      for (const [runId, panel] of runPanels) {
+        if (!placedRuns.has(runId)) {
+          panel.dispose();
+          runPanels.delete(runId);
+        }
+      }
       replyEditor.refreshMarks();
       lastMessageId = latest;
       older.hidden = before == null;
@@ -683,7 +693,7 @@ export function conversationsPage(
       const busy = active(panel?.record ?? latest);
       const completeReplies = replies.length > 0 && replies.every(reply => reply.comment.trim());
       send.disabled = pending || busy || !deliveryChoices.hidden || (!draft.value.trim() && !completeReplies);
-      retrySend.disabled = pending || (!reloadNeeded && !draftState.receipt && send.disabled);
+      retrySend.disabled = pending || (!reloadNeeded && !draftState.receipt && (failedSubmission ? busy : send.disabled));
       send.hidden = busy;
       mode.disabled = pending || busy;
       optionsToggle.disabled = pending || busy;
@@ -693,7 +703,7 @@ export function conversationsPage(
       starters.inert = Boolean(draft.value) || pending;
       stop.hidden = !busy;
       stop.disabled = pending;
-      if (panel) panel.updateActions();
+      for (const rendered of runPanels.values()) rendered.updateActions();
     }
 
     async function refreshConversation(signal = request.signal) {
@@ -718,6 +728,15 @@ export function conversationsPage(
       // The refresh that first renders the new run also subscribes to its updates.
       const latest = updated.runs.at(-1);
       const newPanel = latest && !runPanels.has(latest.id);
+      if (latest && latest.id !== conversation.runs.at(-1)?.id) {
+        const retained = new Set(updated.runs.map(run => run.id));
+        const removed = new Set([...olderRuns, ...conversation.runs]
+          .filter(run => (runPanels.get(run.id)?.record.status === "failed" || run.status === "failed") &&
+            !retained.has(run.id))
+          .map(run => run.id));
+        olderMessages = olderMessages.filter(message => !removed.has(message.run_id));
+        olderRuns = olderRuns.filter(run => !removed.has(run.id));
+      }
       conversation = updated;
       renderConversation();
       updateControls();
@@ -766,103 +785,112 @@ export function conversationsPage(
       return api(url + "/messages", "POST", payload);
     }
 
+    async function submitMessage(resend = null) {
+      if (pending || !deliveryChoices.hidden || active(runPanels.get(conversation.runs.at(-1)?.id)?.record)) return;
+      if (!resend && send.disabled) return;
+      const typedText = resend ? resend.message.content : draft.value;
+      const prompt = typedText.trim() ? typedText : "";
+      const originalReplies = resend ? [] : replies.slice();
+      const submitted = (resend ? resend.message.replies ?? [] : replies).map(({quote, comment}) => ({quote, comment}));
+      const total = submitted.reduce((n, reply) => n + Array.from(reply.quote).length + Array.from(reply.comment).length, 0);
+      if (total > 16000)
+        throw Error(t("Shorten the passages or replies to fit 16,000 characters.", "יש לקצר את הקטעים או התגובות לעד 16,000 תווים יחד."));
+      const receipt = {resend:Boolean(resend), after:conversation.messages.at(-1)?.id ?? 0, typedText, prompt, originalReplies, submitted};
+      let posted = false;
+      const editablePaths = paths.value.split("\n").map((path) => path.trim()).filter(Boolean);
+      if (!resend && mode.value === "repository" && editablePaths.length > 24)
+        throw Error(t("Choose up to 24 paths.", "אפשר לבחור עד 24 נתיבים."));
+      failedSubmission = resend;
+      pending = true;
+      reloadNeeded = false;
+      retrySend.textContent = retryLabel;
+      sendError.hidden = true;
+      sendingStatus.textContent = t("Sending…", "שולח…");
+      updateControls();
+      const originalId = id;
+      // Research is selected through automatic routing on the message endpoint.
+      const priorMode = resend?.run.strategy === "research" ? "auto" : resend?.run.strategy ?? resend?.run.mode;
+      const selectedStrength = resend ? resend.run.strength : strength?.value();
+      const payload = {
+        prompt, mode: priorMode ?? mode.value,
+        ...(selectedStrength ? {strength: selectedStrength} : {}),
+        ...(submitted.length ? {replies:submitted} : {}),
+        ...(!resend && mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
+      };
+      async function submit() {
+        if (draftState.receipt) {
+          // Reconnect first when both a POST response and the subsequent transcript read were lost.
+          if (!await refreshConversation()) return null;
+          if (checkReceipt(draftState.receipt)) {
+            runPanels.get(conversation.runs.at(-1)?.id)?.watch();
+            return null;
+          }
+        }
+        if (resend && payload.mode === "repository") {
+          const original = await read(url + "/runs/" + route(resend.run.id), request.signal);
+          if (original.plan?.scope?.editable_paths) payload.editable_paths = original.plan.scope.editable_paths;
+        }
+        const result = await postMessage(payload, receipt);
+        if (result) {
+          failedSubmission = null;
+          posted = true;
+          clearSubmitted(receipt);
+          delete draftState.receipt;
+          if (visible()) replyEditor.render();
+        }
+        return result;
+      }
+      const submission = submit();
+      sending.set(originalId, submission);
+      try {
+        const result = await submission;
+        if (!visible() || !result) return;
+        await refreshConversation();
+      } catch (error) {
+        if (error.status && error.status < 500 && draftState.receipt === receipt)
+          delete draftState.receipt;
+        if (!visible()) return;
+        reloadNeeded = posted;
+        errorText.textContent = posted ? t("Message sent. The conversation could not be refreshed.",
+          "ההודעה נשלחה. לא ניתן היה לטעון את השיחה המעודכנת.") : error.message;
+        if (posted) retrySend.textContent = t("Reload conversation", "טעינת השיחה מחדש");
+        sendError.hidden = false;
+        if (draftState.receipt === receipt) {
+          try {
+            if (!await refreshConversation()) return;
+          } catch (readError) {
+            if (!(readError instanceof TypeError) || !visible()) return;
+            errorText.textContent = t("Connection interrupted. Checking whether the message arrived…",
+              "החיבור נקטע. בודק אם ההודעה התקבלה…");
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            if (!visible() || draftState.receipt !== receipt) return;
+            try {
+              if (!await refreshConversation()) return;
+            } catch {
+              if (visible()) errorText.textContent = t("Delivery is still unknown. Your draft is saved. Try again to check.",
+                "עדיין לא ידוע אם ההודעה התקבלה. הטיוטה שמורה. אפשר לנסות שוב כדי לבדוק.");
+              return;
+            }
+            errorText.textContent = t("The message was not found in the conversation. Your draft is ready to retry.",
+              "ההודעה לא נמצאה בשיחה. הטיוטה מוכנה לשליחה חוזרת.");
+          }
+          if (!visible()) return;
+          if (checkReceipt(receipt)) {
+            runPanels.get(conversation.runs.at(-1)?.id)?.watch();
+          }
+        }
+      } finally {
+        if (sending.get(originalId) === submission) sending.delete(originalId);
+        if (sending.get(id) === submission) sending.delete(id);
+        sendingStatus.textContent = "";
+        pending = false;
+        if (visible()) updateControls();
+      }
+    }
+
     const composer = el(
       "form",
-      {
-        class: "form conversation-composer",
-        onsubmit: safe(async () => {
-          const typedText = draft.value;
-          const prompt = typedText.trim() ? typedText : "";
-          if (pending || send.disabled) return;
-          const originalReplies = replies.slice();
-          const submitted = replies.map(({quote, comment}) => ({quote, comment}));
-          const total = submitted.reduce((n, reply) => n + Array.from(reply.quote).length + Array.from(reply.comment).length, 0);
-          if (total > 16000)
-            throw Error(t("Shorten the passages or replies to fit 16,000 characters.", "יש לקצר את הקטעים או התגובות לעד 16,000 תווים יחד."));
-          const receipt = {after:conversation.messages.at(-1)?.id ?? 0, typedText, prompt, originalReplies, submitted};
-          let posted = false;
-          const editablePaths = paths.value.split("\n").map((path) => path.trim()).filter(Boolean);
-          if (mode.value === "repository" && editablePaths.length > 24)
-            throw Error(t("Choose up to 24 paths.", "אפשר לבחור עד 24 נתיבים."));
-          pending = true;
-          reloadNeeded = false;
-          retrySend.textContent = retryLabel;
-          sendError.hidden = true;
-          sendingStatus.textContent = t("Sending…", "שולח…");
-          updateControls();
-          const originalId = id;
-          const payload = {
-            prompt, mode: mode.value,
-            ...(strength ? {strength: strength.value()} : {}),
-            ...(submitted.length ? {replies:submitted} : {}),
-            ...(mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
-          };
-          async function submit() {
-            if (draftState.receipt) {
-              // Reconnect first when both a POST response and the subsequent transcript read were lost.
-              if (!await refreshConversation()) return null;
-              if (checkReceipt(draftState.receipt)) {
-                runPanels.get(conversation.runs.at(-1)?.id)?.watch();
-                return null;
-              }
-            }
-            const result = await postMessage(payload, receipt);
-            if (result) {
-              posted = true;
-              clearSubmitted(receipt);
-              delete draftState.receipt;
-              if (visible()) replyEditor.render();
-            }
-            return result;
-          }
-          const submission = submit();
-          sending.set(originalId, submission);
-          try {
-            const result = await submission;
-            if (!visible() || !result) return;
-            await refreshConversation();
-          } catch (error) {
-            if (error.status && error.status < 500 && draftState.receipt === receipt)
-              delete draftState.receipt;
-            if (!visible()) return;
-            reloadNeeded = posted;
-            errorText.textContent = posted ? t("Message sent. The conversation could not be refreshed.",
-              "ההודעה נשלחה. לא ניתן היה לטעון את השיחה המעודכנת.") : error.message;
-            if (posted) retrySend.textContent = t("Reload conversation", "טעינת השיחה מחדש");
-            sendError.hidden = false;
-            if (draftState.receipt === receipt) {
-              try {
-                if (!await refreshConversation()) return;
-              } catch (readError) {
-                if (!(readError instanceof TypeError) || !visible()) return;
-                errorText.textContent = t("Connection interrupted. Checking whether the message arrived…",
-                  "החיבור נקטע. בודק אם ההודעה התקבלה…");
-                await new Promise(resolve => setTimeout(resolve, 1000));
-                if (!visible() || draftState.receipt !== receipt) return;
-                try {
-                  if (!await refreshConversation()) return;
-                } catch {
-                  if (visible()) errorText.textContent = t("Delivery is still unknown. Your draft is saved. Try again to check.",
-                    "עדיין לא ידוע אם ההודעה התקבלה. הטיוטה שמורה. אפשר לנסות שוב כדי לבדוק.");
-                  return;
-                }
-                errorText.textContent = t("The message was not found in the conversation. Your draft is ready to retry.",
-                  "ההודעה לא נמצאה בשיחה. הטיוטה מוכנה לשליחה חוזרת.");
-              }
-              if (!visible()) return;
-              if (checkReceipt(receipt)) {
-                runPanels.get(conversation.runs.at(-1)?.id)?.watch();
-              }
-            }
-          } finally {
-            if (sending.get(originalId) === submission) sending.delete(originalId);
-            if (sending.get(id) === submission) sending.delete(id);
-            sendingStatus.textContent = "";
-            pending = false;
-            if (visible()) updateControls();
-          }
-        }),
-      },
+      {class: "form conversation-composer", onsubmit: safe(() => submitMessage())},
       replyEditor.list, draft,
       el("div", { class: "chat-compose-controls" }, optionsGroup, sendingStatus, send, stop),
       session.features?.repository ? repositoryOptions : null,
@@ -901,9 +929,13 @@ export function conversationsPage(
         runDetails.querySelector("summary").focus();
       }, "chat-review-notice");
       reviewNotice.hidden = true;
+      const resend = button(t("Send again", "שליחה שוב"), safe(async () => {
+        const message = [...olderMessages, ...conversation.messages].find(item => item.role === "user" && item.run_id === runId);
+        if (message && runRecord.status === "failed") await submitMessage({message, run:runRecord});
+      }));
       const runRow = el("div", {class:"chat-run-row"}, progress, resume, reviewNotice);
       const webReview = el("section", { hidden: true, "aria-label": t("Web research", "בדיקה באינטרנט") });
-      const runPanel = el("li", { class: "chat-run", "data-run-id": run.id }, webReview, runRow, runDetails, runError, streamIssue);
+      const runPanel = el("li", { class: "chat-run", "data-run-id": run.id }, webReview, runRow, runDetails, runError, resend, streamIssue);
       let runRecord = run;
       let controller;
       let preview = null;
@@ -954,12 +986,20 @@ export function conversationsPage(
       function updateActions() {
         resume.hidden = !latest() || !runRecord.resumable || active(runRecord);
         resume.disabled = pending;
+        resend.hidden = runRecord.status !== "failed";
+        const current = conversation.runs.at(-1);
+        resend.disabled = pending || !deliveryChoices.hidden || active(runPanels.get(current?.id)?.record ?? current);
         runRow.hidden = progress.parentElement !== runRow && resume.hidden && reviewNotice.hidden;
       }
       runDetails.addEventListener("toggle", () => {
         if (runDetails.open && !controller) watchRun();
       });
-      return {node: runPanel, get preview() { return preview; }, finishAnswer() {
+      return {node: runPanel, dispose() {
+        controller?.abort();
+        clearPreview();
+        runPanel.remove();
+        progress.remove();
+      }, get preview() { return preview; }, finishAnswer() {
         finished = true;
         cancelAnimationFrame(paintFrame);
         answerText = "";

@@ -20,6 +20,31 @@ from scripts.archive import DATABASE, MANIFEST, backup, restore, verify
 
 
 class ConversationStorageTests(unittest.TestCase):
+    def test_only_an_accepted_send_clears_failed_messages_in_its_own_chat(self):
+        with closing(Store(":memory:")) as store:
+            repo = store.conversations
+            chat, other = [repo.create_conversation("default", title, actor="operator")["id"]
+                           for title in ("Current", "Other")]
+            def send(conversation, prompt, **kwargs):
+                return repo.create_run("default", conversation, prompt, "auto", 100, actor="operator", **kwargs)["id"]
+
+            earlier = send(chat, "Earlier")
+            repo.start(earlier)
+            repo.finish(earlier, "completed", result={"answer": "Saved answer"})
+            for conversation in (chat, other):
+                failed = send(conversation, "Try this")
+                repo.finish(failed, "failed", error={"code": "unavailable", "retryable": False})
+            with self.assertRaises(KeyError):
+                # A malformed internal plan fails after inserting the replacement turn.
+                send(chat, "Rejected", plan={"strategy": "research"})
+            def transcript(conversation):
+                return [msg["content"] for msg in repo.conversation("default", conversation)["messages"]]
+
+            self.assertEqual(transcript(chat), ["Earlier", "Saved answer", "Try this"])
+            send(chat, "Try this")
+            self.assertEqual(transcript(chat), ["Earlier", "Saved answer", "Try this"])
+            self.assertEqual(transcript(other), ["Try this"])
+
     def test_old_schema_upgrade_and_archive_preserves_original_for_rollback(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -262,12 +287,17 @@ os._exit(0)
             await service.resume(*self.key, run["id"], actor="operator")
         fixed = _Fixture(_no_wait)
         service.orchestrator = fixed
+        failed_message = self.repo.conversation(*self.key)["messages"][0]
+        self.assertEqual(failed_message["content"], "Needs a route")
         following = await service.submit(*self.key, "Follow up", actor="operator")
         await self.wait(service, following["id"])
-        self.assertEqual(fixed.executed[0][2], [{"role": "user", "content": "Needs a route"}])
+        self.assertEqual(fixed.executed[0][2], [])
         page = self.repo.conversation(*self.key, limit=2)
-        old = self.repo.conversation(*self.key, before=page["next_cursor"])
-        self.assertEqual([item["content"] for item in old["messages"]], ["Needs a route"])
+        self.assertEqual([item["content"] for item in page["messages"]], ["Follow up", "Exact amount: 1,024"])
+        self.assertGreater(page["messages"][0]["id"], failed_message["id"])
+        self.assertIsNone(page["next_cursor"])
+        self.assertEqual([item["id"] for item in page["runs"]], [following["id"]])
+        self.assertEqual(self.repo.run(*self.key, run["id"])["usage"], terminal["usage"])
 
     async def test_queued_cancellation_releases_capacity_and_blocks_old_resume(self):
         held = asyncio.Event()
