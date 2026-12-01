@@ -107,6 +107,11 @@ async (page) => {
   }
   await checkTokenOrder();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {origin: new URL(page.url()).origin});
+  const sent = page.locator(".user-message").filter({hasText: question}).first();
+  await sent.hover();
+  await sent.getByRole("button", {name:"העתקת הודעה"}).press("Enter");
+  ensure(await page.evaluate(() => navigator.clipboard.readText()) === question, "Sent message copy changed the text");
+
   const copy = block.getByRole("button", {name: "העתקת קוד", exact: true});
   const screenshot = FIXTURE_CODE_SCREENSHOT_PATH;
   if (screenshot) {

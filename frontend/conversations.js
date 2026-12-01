@@ -6,6 +6,7 @@ import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
 import { developmentEnvironment } from "./development.js";
 import { managedApplication } from "./application.js";
+import { copyText } from "./message-format.js";
 import { renderChatAnswer } from "./chat-sources.js";
 import { historyEntries } from "./chat-history.js";
 import { quotedPassage, replyCards, selectionReply } from "./chat-quotes.js";
@@ -24,6 +25,33 @@ function lineIcon(pathData) {
   path.setAttribute("d", pathData);
   svg.append(path);
   return svg;
+}
+
+function copyMessageButton(message) {
+  const label = t("Copy message", "העתקת הודעה");
+  const icon = el("i", {class:"copy-icon", "aria-hidden":"true"});
+  let feedback;
+  const copy = el("button", {type:"button", class:"copy-message", title:label, "aria-label":label,
+    onclick:async () => {
+      const parts = (message.replies ?? []).flatMap(({quote, comment}) => [quote, comment]);
+      const content = [...parts, message.content].filter(Boolean).join("\n\n");
+      try {
+        if (await copyText(content, copy)) {
+          clearTimeout(feedback);
+          icon.className = "";
+          icon.textContent = "✓";
+          copy.setAttribute("aria-label", t("Copied", "הועתק"));
+          feedback = setTimeout(() => {
+            icon.textContent = "";
+            icon.className = "copy-icon";
+            copy.setAttribute("aria-label", label);
+          }, 1800);
+          return;
+        }
+      } catch { /* Clipboard access can be unavailable. */ }
+      notify(t("Could not copy the message", "העתקת ההודעה נכשלה"));
+    }}, icon);
+  return copy;
 }
 
 async function readEvents(path, cursor, signal, receive) {
@@ -540,6 +568,7 @@ export function conversationsPage(
                 comment && el("div", {class:"message-quote-comment", dir:"auto"}, comment))) : null,
             assistant ? renderChatAnswer(message.content, allRuns.get(message.run_id)?.web_sources, t) : message.content &&
               el("div", {class:"message-text", dir:"auto"}, message.content));
+          if (message.role === "user") node.append(copyMessageButton(message));
           if (animate && message.id > lastMessageId) {
             node.classList.add("new-message");
             node.addEventListener("animationend", () => node.classList.remove("new-message"), {once:true});

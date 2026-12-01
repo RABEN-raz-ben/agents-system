@@ -203,12 +203,31 @@
 }
 
 .chat-thread .user-message {
+  position: relative;
   align-self: flex-end;
   max-width: min(88%, 38rem);
   padding: .65rem 1.05rem;
+  padding-inline-end: 2.7rem;
   border-radius: 1.2rem;
   color: var(--ink);
   background: var(--soft);
+}
+
+.user-message .copy-message {
+  position: absolute;
+  inset-inline-end: .2rem;
+  inset-block-start: .2rem;
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .user-message:not(:hover):not(:focus-within) .copy-message { opacity: 0; }
 }
 
 .chat-thread .assistant-message {

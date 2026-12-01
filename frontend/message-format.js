@@ -101,7 +101,7 @@ function coloredSource(source, language) {
   return result.textContent === source ? result : codeText(source);
 }
 
-async function copyText(source, owner) {
+export async function copyText(source, owner) {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(source);
