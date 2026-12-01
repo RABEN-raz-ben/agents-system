@@ -15,7 +15,10 @@ from orchestration.goals import read_object
 from orchestration.reports import InvalidReport
 from security.integration_vault import redact
 
-from . import sports, weather
+from . import sports, weather, wiki_articles
+from .public_sources import WebProvider
+from .research_destinations import fallback_routes, wiki_endpoint
+from .source_routes import fallback_query
 from .net import NetworkDenied, PublicHTTP, host_of
 from .sdk import IntegrationError, validate_value
 
@@ -155,6 +158,10 @@ def _chat_answer(question, sources, claims):
 
     if claims:
         lines = [f"{literal(row['text'])} [{row['source']}]" for row in claims]
+    elif all(source.get("product_overview") for source in sources):
+        lines = ["הכלים שמצאתי בתיעוד הרשמי שלהם" if hebrew else "Tools found in their official documentation"]
+        for source in sources:
+            lines.append(f"- {literal(source['title'])} [{source['id']}]")
     else:
         lines = ["לא הצלחתי לאמת תשובה מלאה מתוך המקורות." if hebrew else
                  "I could not verify a complete answer from these sources.",
@@ -188,10 +195,36 @@ async def run(provider, arguments, *, credential, transport, private, gateway, a
     if len(query) < 5:
         raise IntegrationError("invalid_query", "Provide a research question")
     limit = arguments.get("limit", 3)
-    urls = arguments.get("sources", [])
-    fallback = None
+    evidence = []
+    attempted = set()
+    unavailable = 0
     club = None
-    if not urls:
+
+    async def read_pages(urls, *, product_docs=False):
+        nonlocal unavailable
+        for url in list(dict.fromkeys(urls))[:limit]:
+            if url in attempted:
+                continue
+            attempted.add(url)
+            try:
+                source = await _call(provider, "fetch", {"url": url}, None, transport, private, activity)
+                # Vendor READMEs often place CI badges and link definitions before the overview.
+                # Keep original prose for verbatim citation and the full document hash for provenance.
+                if product_docs:
+                    overview = re.search(r"(?m)^[^\W\d_][^\n]{44,}$", source["text"])
+                    if overview:
+                        source = {**source, "text": source["text"][overview.start():]}
+                row = _source_evidence(source, query)
+                if product_docs and source["title"].startswith("# "):
+                    row["title"] = source["title"][2:]
+                    row["product_overview"] = True
+                evidence.append(row)
+            except IntegrationError:
+                unavailable += 1
+
+    if arguments.get("sources"):
+        await read_pages(arguments["sources"])
+    else:
         if "search" not in provider.capabilities:
             raise IntegrationError("capability_denied", "Provide approved sources or configure search")
         place = weather.location(provider, query)
@@ -199,25 +232,32 @@ async def run(provider, arguments, *, credential, transport, private, gateway, a
         if not (club and provider.search_provider == "duckduckgo" and provider.discover_sources
                 and f"GET {club.url}" in approved_destinations):
             club = None
-        try:
-            hits = await _call(provider, "search", {"query": query, "limit": limit}, credential, transport, private, activity)
-            urls = [entry["url"] for entry in hits["items"]]
-        except IntegrationError as error:
-            if not (place or club) or error.code not in {"search_unavailable", "provider_unavailable", "provider_http_error"}:
-                raise
-        if not urls and place:
-            fallback = redact(await weather.read(place, provider.capabilities["fetch"], transport, activity), private)
-            urls = [fallback["url"]]
-    urls = list(dict.fromkeys(urls))[:limit]
-    evidence = []
-    unavailable = 0
-    for url in urls:
-        try:
-            # The provider never passes its search credential to page origins.
-            source = fallback or await _call(provider, "fetch", {"url": url}, None, transport, private, activity)
-            evidence.append(_source_evidence(source, query))
-        except IntegrationError:
-            unavailable += 1
+        official, wiki_language = fallback_routes(provider, query)
+        await read_pages((url for url in official if f"GET {url}" in approved_destinations), product_docs=True)
+        wiki_allowed = wiki_language and f"GET {wiki_endpoint(wiki_language)}" in approved_destinations
+        if not evidence:
+            try:
+                hits = await _call(provider, "search", {"query": query, "limit": limit},
+                                   credential, transport, private, activity)
+                await read_pages(entry["url"] for entry in hits["items"])
+            except IntegrationError as error:
+                recoverable = {"search_unavailable", "provider_unavailable", "provider_http_error"}
+                if error.code not in recoverable or not (place or club or wiki_allowed or attempted):
+                    raise
+        if not evidence and place:
+            forecast = redact(await weather.read(place, provider.capabilities["fetch"], transport, activity), private)
+            evidence.append(_source_evidence(forecast, query))
+        elif not evidence and wiki_allowed:
+            wiki = WebProvider({"search_provider": "wikimedia", "allowed_hosts": [f"{wiki_language}.wikipedia.org"],
+                                "language": wiki_language})
+            results = await _call(wiki, "search", {"query": fallback_query(query), "limit": limit},
+                                  None, transport, private, activity)
+            for item in results["items"][:limit]:
+                try:
+                    article = await wiki_articles.read(wiki_language, item, wiki.capabilities["fetch"], transport, activity)
+                    evidence.append(_source_evidence(redact(article, private), query))
+                except IntegrationError:
+                    unavailable += 1
     evidence.sort(key=lambda x: -x["relevance"])
     for index, row in enumerate(evidence, 1):
         row["id"] = f"S{index}"

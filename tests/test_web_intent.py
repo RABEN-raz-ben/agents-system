@@ -16,6 +16,7 @@ class ChatWebIntentTests(unittest.TestCase):
             "כמה עולה אייפון בישראל?", "שער הדולר היום", "Please check online for bird census figures",
             "What's the latest Python release?", "Who is the current president of Brazil?",
             "What is the exchange rate between the euro and shekel?", "Weather in Berlin",
+            "תמצא מתחרים לאפליקציה קודקס", "Find alternatives to Codex",
         ):
             with self.subTest(question=question):
                 self.assertTrue(needs_web_research(question))
@@ -28,7 +29,8 @@ class ChatWebIntentTests(unittest.TestCase):
             "Search online for fake@example.org", "Search online for API_KEY=fixture",
             "What is the latest release? Don’t use the internet.", "בלי לבדוק באינטרנט, מה חדש בשוק?",
             "מה מזג האוויר כרגע? אל תחפש ברשת", "Search online for this:\nprivate pasted content",
-            "Search online for " + "a" * 350,
+            "Search online for " + "a" * 350, "תמצא מתחרים לאפליקציה שלי",
+            "Find alternatives to Codex without browsing",
         ):
             with self.subTest(question=question):
                 self.assertFalse(needs_web_research(question))

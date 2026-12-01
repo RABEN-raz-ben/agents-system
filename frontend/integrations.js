@@ -290,7 +290,7 @@ export function integrationsPage(view, { project, session, openConversations }) 
       const enabled = search.checked;
       search.disabled = true;
       try {
-        await request("/chat-search/policy", "POST", { enabled });
+        await change("/chat-search/policy", "POST", { enabled, expanded_discovery: enabled });
       } catch (error) {
         search.checked = !enabled;
         throw error;
@@ -300,8 +300,14 @@ export function integrationsPage(view, { project, session, openConversations }) 
     });
     configuration.replaceChildren(
       field(t("Search automatically when needed", "חיפוש אוטומטי כשצריך"), search),
-      muted("Send short public queries to DuckDuckGo. For supported weather or match questions, Relay can also check Open-Meteo or ESPN. Custom providers and pasted links require review.",
-        "שאילתות ציבוריות קצרות יישלחו ל־DuckDuckGo. לתחזית או לתוצאת משחק נתמכת, Relay יכול לבדוק גם ב־Open-Meteo או ב־ESPN. ספקים אחרים וקישורים שהודבקו דורשים אישור."),
+      muted("Relay can read official product pages, send public queries to DuckDuckGo, and search Wikipedia if web results are unavailable. Weather and match questions can also use Open-Meteo or ESPN. Custom providers and pasted links require review.",
+        "Relay יכול לקרוא דפי מוצר רשמיים, לחפש ב־DuckDuckGo ולשלוח מילות חיפוש לוויקיפדיה אם התוצאות אינן זמינות. בשאלות מזג אוויר וספורט אפשר לבדוק גם ב־Open-Meteo וב־ESPN. ספקים אחרים וקישורים שהודבקו דורשים אישור."),
+      ...(data.features.automatic_chat_search && data.features.expanded_discovery === false ? [
+        muted("This project currently allows the earlier search scope. Official product pages require review and Wikipedia fallback is off.",
+          "בפרויקט פעילה הרשאת החיפוש הקודמת. קריאת דפי מוצר רשמיים דורשת אישור בכל בקשה והחיפוש החלופי בוויקיפדיה כבוי."),
+        ...(isAdmin ? [button(t("Allow the additional sources", "אישור המקורות הנוספים"),
+          safe(() => change("/chat-search/policy", "POST", { enabled: true, expanded_discovery: true })))] : []),
+      ] : []),
       ...(isAdmin ? [installForm(data.providers, (value) => change("", "POST", value))] : []),
       ...(installations.length ? installations : [isAdmin
         ? muted("Choose “Install an integration” to connect a service to this project.", "לחיבור שירות לפרויקט, בחרו ב״התקנת אינטגרציה״.")

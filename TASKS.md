@@ -17,7 +17,7 @@
 - [x] Keep drafts across tool navigation and make an uncertain send recoverable from the conversation.
 
 - [x] Exercise project opt-in for automatic keyless discovery and verify its cited answer and restored source cards in Chrome with fixture responses.
-- [ ] Qualify live DuckDuckGo search and source availability on the target network.
+- [ ] Qualify live DuckDuckGo and Wikipedia recovery across additional topics on the target network.
 - [x] Exercise automatic team selection, delegation ceilings and recovery through the conversation API.
 - [ ] Qualify Hebrew final-answer fluency on a broader real-model workload.
 - [x] Exercise first-message creation, recovery, switching projects, desktop and mobile navigation and appearance in both languages.
