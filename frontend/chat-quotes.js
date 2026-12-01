@@ -26,8 +26,59 @@ function placeBeside(popup, anchor, bounds, preferBelow) {
   popup.style.top = Math.max(bounds.top + 4, Math.min(useBelow ? below : above, bounds.bottom - height - 4)) + "px";
 }
 
+function caretAt(x, y) {
+  const caret = document.caretPositionFromPoint?.(x, y);
+  if (caret) return {node:caret.offsetNode, offset:caret.offset};
+  const range = document.caretRangeFromPoint?.(x, y);
+  return {node:range?.startContainer, offset:range?.startOffset};
+}
+
+// Some touch browsers deliver a stationary hold without selecting text. Only
+// supply a word when the browser left the selection empty on release.
+function touchWordSelection(scroller, signal) {
+  let held;
+  scroller.addEventListener("touchstart", event => {
+    held = null;
+    if (event.touches.length !== 1 || event.target.closest("a,button,input,textarea,.code-toolbar")) return;
+    const answer = event.target.closest(".assistant-message .reply-markdown");
+    if (answer && window.getSelection()?.isCollapsed) {
+      const {clientX:x, clientY:y} = event.touches[0];
+      held = {answer, x, y, start:event.timeStamp};
+    }
+  }, {passive:true, signal});
+  scroller.addEventListener("touchmove", event => {
+    const point = event.touches[0];
+    if (held && Math.hypot(point.clientX - held.x, point.clientY - held.y) > 8) held = null;
+  }, {passive:true, signal});
+  scroller.addEventListener("touchcancel", () => { held = null; }, {passive:true, signal});
+  scroller.addEventListener("touchend", event => {
+    const press = held;
+    held = null;
+    const selection = window.getSelection();
+    if (!press || event.touches.length || event.timeStamp - press.start < 550 ||
+        !selection?.isCollapsed || !Intl.Segmenter) return;
+    const {answer, x, y} = press;
+    const {node, offset} = caretAt(x, y);
+    if (node?.nodeType !== Node.TEXT_NODE || !node.length || !answer.contains(node)) return;
+    const words = new Intl.Segmenter(document.documentElement.lang, {granularity:"word"}).segment(node.data);
+    for (const index of [offset, offset - 1]) {
+      const word = words.containing(index);
+      if (!word?.isWordLike) continue;
+      const range = document.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word.segment.length);
+      if (![...range.getClientRects()].some(rect => x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom)) continue;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      event.preventDefault();
+      break;
+    }
+  }, {passive:false, signal});
+}
+
 // Keep native selection, keyboard selection, and code copying available.
 export function selectionReply(scroller, signal, t, attach, notify) {
+  touchWordSelection(scroller, signal);
   const action = el("button", {type:"button", class:"chat-quote-action", hidden:true, "aria-haspopup":"dialog"},
     el("span", {"aria-hidden":"true"}, "↩"), t("Reply to selection", "תגובה לקטע"));
   document.body.append(action);
@@ -133,10 +184,7 @@ export function replyCards(replies, draft, t, notify, changed, signal, messages)
   function passageAt(event) {
     if (!cards.size || !event.target.closest(".reply-markdown") || event.target.closest(".code-toolbar")) return;
     const {clientX:x, clientY:y} = event;
-    const caret = document.caretPositionFromPoint?.(x, y);
-    const range = !caret && document.caretRangeFromPoint?.(x, y);
-    const node = caret?.offsetNode ?? range?.startContainer;
-    const offset = caret?.offset ?? range?.startOffset;
+    const {node, offset} = caretAt(x, y);
     // At an overlap prefer the more specific passage. Equal spans use the latest reply.
     let match;
     for (const [reply, card] of cards) {

@@ -337,6 +337,11 @@ async (page) => {
   const reply = body.first().locator("p").first();
   const device = await page.context().newCDPSession(page);
   await device.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+  async function touchAt(point, hold = 0) {
+    await device.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[point]});
+    if (hold) await new Promise(resolve => setTimeout(resolve, hold));
+    await device.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  }
   await reply.scrollIntoViewIfNeeded();
   const position = await reply.evaluate((node, word) => {
     const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
@@ -353,17 +358,14 @@ async (page) => {
   ensure(position, "The saved Mock reply did not contain the fixture word");
   ensure(await reply.evaluate((node, p) => node.contains(document.elementFromPoint(p.x,p.y)), position),
     "Touch test point no longer belongs to the intended answer: " + JSON.stringify(position));
-  await device.send("Input.synthesizeTapGesture", {...position, duration:700, gestureSourceType:"touch"});
+  await touchAt(position, 700);
   await waitForSelection("Native long-press on mobile");
   const excerpt = await page.evaluate(() => getSelection().toString());
   ensure(excerpt.trim() === word, "Unexpected mobile word selection: " + excerpt);
   const box = await action.boundingBox();
   ensure(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844,
     "The mobile selection action is outside the viewport: " + JSON.stringify(box));
-  await device.send("Input.dispatchTouchEvent", {
-    type: "touchStart", touchPoints: [{x: box.x + box.width / 2, y: box.y + box.height / 2}],
-  });
-  await device.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
+  await touchAt({x:box.x + box.width / 2, y:box.y + box.height / 2});
   await preview.getByText(excerpt, {exact: true}).waitFor();
   for (const height of [844, 480]) {
     await page.setViewportSize({width:390, height});
@@ -384,7 +386,7 @@ async (page) => {
     const rect = range.getBoundingClientRect();
     return {x:rect.x + rect.width / 2, y:rect.y + rect.height / 2};
   });
-  await device.send("Input.synthesizeTapGesture", {...tap, gestureSourceType:"touch"});
+  await touchAt(tap);
   await editor.waitFor();
   ensure(await comment.inputValue() === singleComment, "Tapping a marked word reopened the wrong mobile reply");
   await done.click();
@@ -410,6 +412,9 @@ async (page) => {
   await action.click();
   await done.click();
   await message.fill("תוכל לקצר את הקטע הזה?");
+  // A streamed assistant bubble can appear before the previous run releases
+  // the composer. Enter submits only when the send button is enabled.
+  await page.waitForFunction(() => !document.querySelector(".chat-send").disabled);
   const sendingGeneralOnly = sendRequest();
   await message.press("Enter");
   const generalOnly = (await sendingGeneralOnly).postDataJSON();
