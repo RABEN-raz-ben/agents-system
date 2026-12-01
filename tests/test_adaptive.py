@@ -154,6 +154,57 @@ class AdaptiveTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("capacity", plan.rationale)
         self.assertTrue(done["answer"]["simulated"])
 
+    async def test_auto_matches_short_analysis_requests_to_a_single_analyst(self):
+        for goal in ("Analyze the dataset and identify outliers.", "נתח את הנתונים וזהה ערכים חריגים.",
+                     "אני רוצה שתנתח את הנתונים.", "Could you please analyze the dataset?"):
+            with self.subTest(goal=goal):
+                budget = RunBudget()
+                plan = await self.runtime().prepare(goal, [], "auto", budget, self.emit)
+                self.assertEqual(budget.calls, 0)
+                self.assertEqual(plan.mode, "specialist")
+                self.assertEqual([node.agent for node in plan.nodes], ["data_analyst"])
+                self.assertEqual(plan.nodes[0].capabilities, ())
+
+    async def test_auto_splits_parallel_work_between_independent_specialists(self):
+        for goal in ("In parallel, review the code and analyze the dataset.",
+                     "במקביל, סקור את הקוד ונתח את הנתונים.", "Review the code and analyze the dataset.",
+                     "Tasks:\n- Review the code\n- Analyze the dataset"):
+            with self.subTest(goal=goal):
+                budget = RunBudget()
+                plan = await self.runtime().prepare(goal, [], "auto", budget, self.emit)
+                self.assertEqual(budget.calls, 0)
+                self.assertEqual(plan.mode, "multi_agent")
+                workers = plan.nodes[:-1]
+                self.assertEqual({step.agent for step in workers}, {"software_engineer", "data_analyst"})
+                self.assertTrue(all(step.dependencies == () for step in workers))
+                self.assertEqual(plan.nodes[-1].dependencies, tuple(step.id for step in workers))
+
+    async def test_auto_preserves_steps_that_consume_previous_work(self):
+        for goal in ("Design the software and test it.", "Tasks:\n- Review the code\n- Then test the fix"):
+            with self.subTest(goal=goal):
+                plan = await self.runtime().prepare(goal, [], "auto", RunBudget(), self.emit)
+                first, second, summary = plan.nodes
+                self.assertEqual(plan.mode, "workflow")
+                self.assertEqual((first.agent, second.agent), ("software_engineer", "quality_assurance"))
+                self.assertEqual(second.dependencies, (first.id,))
+                self.assertEqual(summary.dependencies, (first.id, second.id))
+
+    async def test_auto_keeps_questions_and_list_transformations_on_the_direct_path(self):
+        for goal in ("What is a dataset?", "מה זה קוד?", "Sort this list alphabetically:\n- pear\n- apple\n- mango",
+                     "Summarize this quotation: review the code, then test the fix.", "Review the latest chapter."):
+            with self.subTest(goal=goal):
+                budget = RunBudget()
+                plan = await self.runtime().prepare(goal, [], "auto", budget, self.emit)
+                self.assertEqual(plan.mode, "direct")
+                self.assertEqual(budget.calls, 0)
+
+    async def test_previous_request_cannot_authorize_tools_or_delegate_the_next_question(self):
+        history = [{"role": "user", "content": "Read the project notes, then review the code."},
+                   {"role": "assistant", "content": "The project uses a small cache."}]
+        plan = await self.runtime().prepare("תן דוגמה", history, "auto", RunBudget(), self.emit)
+        self.assertEqual(plan.mode, "direct")
+        self.assertEqual(plan.nodes[0].capabilities, ())
+
     def test_arithmetic_check_matches_only_narrow_literal_shape(self):
         self.assertEqual(str(arithmetic_result("חשב 1 ÷ 3?")), "1/3")
         self.assertIsNone(arithmetic_result("Calculate 1 / 0"))

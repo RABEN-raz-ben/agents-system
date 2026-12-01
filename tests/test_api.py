@@ -123,6 +123,32 @@ class APITests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(cancelled.status_code, 200)
             self.assertEqual((await client.get(run_path, headers=self.auth())).json()["status"], "cancelled")
 
+    async def test_chat_default_builds_an_ordered_plan_and_honors_a_direct_override(self):
+        async with self.server() as client:
+            path = await self.new_conversation(client)
+            english = "Review the code,\nthen test the proposed fix."
+            hebrew = "סקור את הקוד ואז בדוק את התיקון."
+            for message, expected in [({"prompt": english}, "workflow"), ({"prompt": hebrew}, "workflow"),
+                                      ({"prompt": hebrew, "mode": "direct"}, "direct")]:
+                with self.subTest(message=message):
+                    sent = await client.post(path + "/messages", headers=self.auth(), json=message)
+                    self.assertEqual(sent.status_code, 202, sent.text)
+                    run_path = path + "/runs/" + sent.json()["id"]
+                    async with asyncio.timeout(5):
+                        stream = await client.get(run_path + "/stream", headers=self.auth())
+                    self.assertEqual(stream.status_code, 200)
+                    run = (await client.get(run_path, headers=self.auth())).json()
+                    self.assertEqual(run["status"], "completed", run)
+                    self.assertTrue(run["result"]["simulated"])
+                    self.assertEqual(run["plan"]["mode"], expected)
+                    nodes = run["plan"]["nodes"]
+                    if expected == "workflow":
+                        self.assertEqual([node["agent"] for node in nodes[:-1]], ["software_engineer", "quality_assurance"])
+                        self.assertEqual(nodes[1]["dependencies"], [nodes[0]["id"]])
+                        self.assertEqual(nodes[-1]["dependencies"], [step["id"] for step in nodes[:-1]])
+                    else:
+                        self.assertEqual([step["agent"] for step in nodes], ["manager"])
+
     async def test_private_task_tree_followup_and_restart(self):
         async with self.server() as c:
             self.assertEqual((await c.get("/api/tasks")).status_code, 401)

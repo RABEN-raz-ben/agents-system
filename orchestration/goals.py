@@ -10,20 +10,18 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agents import AgentRegistry
+from orchestration.auto_routing import LIST_ITEM, PlanMode, task_affinity
 from orchestration.planning import EngineLimits, InvalidTask
 from orchestration.reports import InvalidReport, _unique_fields, _valid_text
 from orchestration.exact_checks import arithmetic_result, required_literals
 
 
-PlanMode = Literal["direct", "specialist", "multi_agent", "workflow"]
 MODES = ("auto", "direct", "specialist", "multi_agent", "workflow")
 PLAN_VERSION = 1
 _MEMORY_REQUEST = re.compile(
     r"\b(?:project (?:notes|documents|knowledge)|shared (?:notes|documents|knowledge))\b"
     r"|(?:מסמכי הפרויקט|מסמכים משותפים|הערות הפרויקט|הערות משותפות|ידע משותף)", re.I,
 )
-_ORDERED_GOAL = re.compile(r"\b(?:then|afterwards|after that)\b|(?:לאחר מכן|אחר כך|ואז)", re.I)
-_LIST_ITEM = re.compile(r"^[ \t]*(?:[-*•]|[0-9]{1,3}[.)])[ \t]+(.+)$", re.M)
 
 
 class PlannedWork(BaseModel):
@@ -72,18 +70,6 @@ def read_object(raw: str, limit: int) -> dict:
 
 def memory_requested(goal: str) -> bool:
     return bool(_MEMORY_REQUEST.search(goal))
-
-
-def heuristic_mode(goal: str, registry: AgentRegistry) -> PlanMode:
-    if memory_requested(goal):
-        return "workflow" if _ORDERED_GOAL.search(goal) else "specialist"
-    if len(goal) >= 160 and _ORDERED_GOAL.search(goal):
-        return "workflow"
-    if len(_LIST_ITEM.findall(goal)) >= 3:
-        return "multi_agent"
-    if len(goal) > 600:
-        return "specialist" if registry.ranked(goal)[0].affinity(goal) else "direct"
-    return "direct"
 
 
 @dataclass(frozen=True)
@@ -177,7 +163,8 @@ class GoalPlan:
 
 
 def build_plan(goal: str, requested: str, selected: PlanMode, proposal: PlanProposal | None,
-               registry: AgentRegistry, limits: EngineLimits, candidates: list[str], allowance: int) -> GoalPlan:
+               registry: AgentRegistry, limits: EngineLimits, candidates: list[str], allowance: int,
+               objectives: tuple[str, ...] = ()) -> GoalPlan:
     """Place bounded work on deterministically generated stages, independent of model output."""
     mode = selected if requested == "auto" else requested
     capacity = min(limits.max_workers, limits.max_nodes - 1, len(candidates), allowance, 4)
@@ -210,7 +197,7 @@ def build_plan(goal: str, requested: str, selected: PlanMode, proposal: PlanProp
         criteria += (Criterion("synthesis-anchors", "Check delegated numeric claims and references."),)
     if mode == "direct":
         return GoalPlan(mode, rationale, (Step("answer", "manager", "Answer the current request.", (), (), "answer"),), criteria)
-    defaults = [item[:400] for item in _LIST_ITEM.findall(goal)[:4]]
+    defaults = objectives or tuple(LIST_ITEM.findall(goal)[:4])
     proposed = proposal.work if proposal and proposal.mode == mode else []
     count = 1 if mode == "specialist" else min(capacity, max(2, len(proposed), len(defaults)))
     remaining = list(candidates)
@@ -220,9 +207,13 @@ def build_plan(goal: str, requested: str, selected: PlanMode, proposal: PlanProp
         objective = (suggestion.objective.strip() if suggestion else defaults[index] if index < len(defaults) else
                      "Address the goal using your specialty." if index == 0 or mode == "multi_agent" else
                      "Review the earlier work against the requested outcome and identify corrections.")
+        if objectives and not suggestion and index == count - 1:
+            objective = " · ".join(defaults[index:]) or objective
+        objective = objective[:400]
         agent_id = max(remaining, key=lambda item: (
             int(memory_requested(goal) and "memory.search" in registry[item].tools),
-            int(suggestion is not None and suggestion.specialist == item), registry[item].affinity(objective),
+            int(suggestion is not None and suggestion.specialist == item),
+            task_affinity(registry[item], objective) if objectives else registry[item].affinity(objective),
         ))
         remaining.remove(agent_id)
         tools = ("memory.search",) if memory_requested(goal) and "memory.search" in registry[agent_id].tools else ()

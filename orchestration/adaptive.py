@@ -8,7 +8,8 @@ import time
 
 from models import BudgetExceeded, ProviderUnavailable
 from models.routing import RouteRequest
-from orchestration.goals import MODES, GoalPlan, PlanProposal, Step, build_plan, heuristic_mode, memory_requested, read_object
+from orchestration.auto_routing import route_goal
+from orchestration.goals import MODES, GoalPlan, PlanProposal, Step, build_plan, memory_requested, read_object
 from orchestration.planning import InvalidTask
 from orchestration.reports import InvalidReport, _valid_text
 from orchestration.exact_checks import arithmetic_result, has_result, missing_literals
@@ -83,7 +84,8 @@ class AdaptiveRun:
         if not _valid_text(goal, self.limits.max_prompt_chars) or mode not in MODES:
             raise InvalidTask("Invalid goal or execution mode")
         history = _context(context)
-        selected = heuristic_mode(goal, self.registry) if mode == "auto" else mode
+        decision = route_goal(goal, self.registry, needs_memory=memory_requested(goal)) if mode == "auto" else None
+        selected = decision.mode if decision else mode
         ranked = self.registry.ranked(goal)
         input_bytes = len(_data(task=goal, conversation=history).encode("utf-8"))
         candidates = [agent.id for agent in ranked if self.gateway.local_route_available(
@@ -94,7 +96,9 @@ class AdaptiveRun:
         remaining = budget.max_tokens - budget.input_tokens - budget.output_tokens - budget.reserved_tokens
         planning_cost = len((_PLANNER + prompt).encode("utf-8")) + 604
         answer_headroom = input_bytes + 950
-        if selected != "direct" and candidates and remaining >= planning_cost + answer_headroom:
+        # Concrete user assignments can be scheduled directly without model-authored replacements.
+        needs_planner = selected != "direct" and not (decision and decision.objectives)
+        if needs_planner and candidates and remaining >= planning_cost + answer_headroom:
             try:
                 reply = await self._generate("planner", "manager", _PLANNER, prompt, budget, emit,
                                              "structured", 540)
@@ -105,14 +109,15 @@ class AdaptiveRun:
             except (ProviderUnavailable, BudgetExceeded, InvalidReport):
                 proposal = None
                 emit("plan.fallback", {"reason": "Model planning did not return a usable proposal."})
-            if proposal is not None and mode == "auto":
+            if proposal is not None and decision and not decision.objectives:
                 selected = proposal.mode
                 if memory_requested(goal) and selected == "direct":
                     selected = "specialist"
         remaining = budget.max_tokens - budget.input_tokens - budget.output_tokens - budget.reserved_tokens
         # Reserve a synthesis-sized share before delegating. Actual calls still reserve their exact caps.
         allowance = max(0, remaining // (input_bytes + 1_450) - int(selected in ("multi_agent", "workflow")))
-        plan = build_plan(goal, mode, selected, proposal, self.registry, self.limits, candidates, allowance)
+        plan = build_plan(goal, mode, selected, proposal, self.registry, self.limits, candidates, allowance,
+                          decision.objectives if decision else ())
         return GoalPlan.from_data(plan.as_data(), self.registry, self.limits)
 
     async def execute_step(self, step: Step, *, plan: GoalPlan, goal: str, context: list[dict], prior: dict,
