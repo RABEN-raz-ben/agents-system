@@ -220,8 +220,8 @@ async (page) => {
   ensure(!await activePlan.evaluate(node => node.open), "Execution plan stayed open after the reply arrived");
   const panels = page.locator(".transcript > .chat-run");
   ensure(await panels.count() === 2 && await panels.evaluateAll(nodes => nodes.every(node =>
-    node.previousElementSibling?.matches(".assistant-message") && node.previousElementSibling.previousElementSibling?.matches(".user-message"))),
-  "Each completed turn should contain its own plan after the reply");
+    node.nextElementSibling?.matches(".assistant-message") && node.previousElementSibling?.matches(".user-message"))),
+  "Each completed turn should contain its own plan before the reply");
   await page.emulateMedia({reducedMotion: "no-preference"});
   ensure(await transcript.evaluate(node => node.scrollHeight > node.clientHeight &&
     node.scrollHeight - node.clientHeight - node.scrollTop <= 80), "Transcript did not follow the latest reply");

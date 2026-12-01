@@ -606,8 +606,6 @@ export function conversationsPage(
         position++;
       }
       const placedRuns = new Set();
-      const answered = new Set([...allMessages.values()]
-        .filter(message => message.role === "assistant").map(message => message.run_id));
       function placePlan(runId) {
         const run = allRuns.get(runId);
         if (!run || placedRuns.has(runId)) return;
@@ -636,8 +634,9 @@ export function conversationsPage(
           }
           messageNodes.set(message.id, node);
         }
+        if (message.role === "assistant") placePlan(message.run_id);
         place(node);
-        if (message.role === "assistant" || !answered.has(message.run_id)) placePlan(message.run_id);
+        if (message.role === "user") placePlan(message.run_id);
       }
       for (const [messageId, node] of messageNodes) {
         if (!allMessages.has(messageId)) {

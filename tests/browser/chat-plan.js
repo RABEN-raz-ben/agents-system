@@ -83,8 +83,8 @@ async (page) => {
     ensure(!issue, "Execution plan extends beyond the viewport: " + issue);
   }
   await summary.waitFor();
-  ensure(await panelFor(completed).evaluate(node => node.previousElementSibling?.classList.contains("assistant-message") &&
-    node.previousElementSibling.previousElementSibling?.classList.contains("user-message")), "Saved plan did not appear within its turn");
+  ensure(await panelFor(completed).evaluate(node => node.nextElementSibling?.classList.contains("assistant-message") &&
+    node.previousElementSibling?.classList.contains("user-message")), "Saved plan did not appear within its turn");
   ensure(!await isOpen(plan), "Plan should be collapsed on opening a conversation");
   await summary.getByText("4 תנאים לבדיקה", {exact: true}).waitFor();
   await summary.locator(".run-status .badge.completed").waitFor();
@@ -143,10 +143,10 @@ async (page) => {
   await panelFor(failed).waitFor();
   for (const [index, run] of runs.entries()) {
     const turn = await panelFor(run).evaluate(node => [
-      node.previousElementSibling?.textContent, node.previousElementSibling?.previousElementSibling?.textContent,
+      node.previousElementSibling?.textContent, node.nextElementSibling?.textContent,
     ]);
-    ensure(index === 2 ? turn[0]?.includes(messages[index * 2].content) :
-      turn[0]?.includes(messages[index * 2 + 1].content) && turn[1]?.includes(messages[index * 2].content),
+    ensure(turn[0]?.includes(messages[index * 2].content) &&
+      (index === 2 || turn[1]?.includes(messages[index * 2 + 1].content)),
       "A saved plan was attached to another turn");
   }
   await shell.plan();
