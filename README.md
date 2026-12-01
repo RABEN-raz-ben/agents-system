@@ -8,6 +8,8 @@ The **Integrations** and **Research** pages let the administrator configure publ
 
 **Project memory** records decisions, requirements, approved preferences and verified engineering lessons with provenance and revisions. Relay can retrieve opted-in records, compact older conversation turns and continue from existing checkpoints. The dashboard imports bounded documents and indexes managed source. [Project memory guide](docs/KNOWLEDGE.md) · [Hebrew dashboard](docs/project-memory-he.png)
 
+**Scheduled workflows** runs administrator-reviewed one-time, recurring and signed-event jobs in the background. Plans have fixed permissions and budgets, recover safe work from SQLite checkpoints, and leave receipts and alerts in the bilingual dashboard. [Schedule setup and controls](docs/AUTOMATIONS.md) · [Hebrew dashboard](docs/scheduled-workflows-he.png)
+
 The original audit verified the task lifecycle, Chrome console and Docker restore. The status ledger records browser, local model and provider results with their open gates. [Current status](STATUS.md) · [Independent audit](AUDIT_REPORT.md)
 
 ## Install on a private server
@@ -57,7 +59,8 @@ The default CPU path needs no model files, GPU or paid credentials. A real local
 | tools | Typed model-call receipts, scoped files and approvals |
 | integrations, backend/integrations.py | Versioned adapters, public HTTPS gate, researcher, project administration and approvals |
 | security/integration_vault.py | Owner-only credential storage and response redaction |
-| integrations/recipes.py | Project recipes and owner-managed scheduling |
+| integrations/recipes.py | Legacy project recipes and manual execution |
+| automation, backend/automations.py | Reviewed schedules, time and webhook triggers, durable dispatch, scoped actions and notifications |
 | frontend | Dependency-free bilingual operator console |
 | infrastructure/host, scripts/server-install, scripts/server_host.py | Ubuntu installer and systemd lifecycle |
 | scripts/model_admin.py, scripts/check_server.py | Provision/select models and verify authenticated readiness or local inference |

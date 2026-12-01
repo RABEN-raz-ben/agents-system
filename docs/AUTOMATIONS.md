@@ -1,0 +1,76 @@
+# Scheduled workflows
+
+Select a project and open **Scheduled workflows**. This dashboard covers work run by the Relay service in the background. **Automations** still opens the saved recipes for manual runs.
+
+[Hebrew dashboard with completed test workflows](scheduled-workflows-he.png)
+
+## Build and review a schedule
+
+1. Enter an instruction and select an IANA time zone such as `Asia/Jerusalem`. **Interpret schedule** suggests a trigger and steps. **Set up manually** opens the same editor.
+2. Choose a workflow template or review **Steps and permissions**. Each step has a named action, exact arguments, and an optional condition that compares one top-level field from an earlier completed receipt with a JSON value.
+3. Set the deadline, retry limit and token allowance under **Run budgets**. Relay enforces zero external model spend. Choose the missed-run policy and an optional expiration with a UTC offset.
+4. Select **Review exact workflow** and check the rendered schedule and scope. The administrator selects **Activate reviewed workflow** to save and enable that definition. A changed definition needs a fresh review. Pause the earlier workflow before replacing it.
+
+| Trigger | Example |
+|---|---|
+| One time | `Tomorrow at 09:00, summarize this project` |
+| Fixed interval | `Every 30 minutes, inspect Relay host health` |
+| Daily calendar | `Every morning, summarize this project` |
+| Weekly calendar | `Every Monday at 09:00, review open GitHub issues and suggest priorities` |
+| Monthly calendar | `Every month on the 1st at 08:00, summarize this project` |
+| Signed event | `When event service.failed, investigate available logs` |
+
+Hebrew scheduling phrases are also supported. For example, `כל בוקר בשעה 08:00, סכם את הפרויקט`. Use explicit times for precise review. An interval follows an elapsed UTC cadence anchored to its first planned slot. Calendar triggers follow the saved time zone. Missing local times are skipped, repeated times use their first occurrence, and monthly dates that do not exist in that month are skipped.
+
+Templates include project activity, local host health, the configured model catalog, and managed source status. A host health template samples the local Relay process. A remote service health or log step uses the exact approved capability of an enabled infrastructure integration. Add a GitHub integration to review its designated repository. A request to resume an earlier run needs the exact conversation and resumable run IDs. The scheduled step is pinned to the reviewed plan and cannot start an unrelated run.
+
+Use `integration.read` for an exact unattended read on an approved HTTP, GitHub or infrastructure integration. Set `confirm_no_cost: true` in the step arguments only after checking the upstream operation is nonbillable. The grant includes the project, operation, arguments, destination and integration revision. Scope changes require fresh review. Use `integration.review` to create a pending one-use request. Approve it in **Integrations** after reviewing the destination and arguments. The scheduled step records the approval request and leaves the external operation for the administrator.
+
+## Manage runs and alerts
+
+Open a workflow to inspect its next due time, latest outcome and approved definition. An operator can run an enabled workflow immediately, pause it, cancel its active run, and read or acknowledge notifications. An administrator can resume a paused workflow after the current scope is checked. Pause blocks future dispatch for that workflow. Inspect the active run if an action was already dispatched. Use its **Cancel run** control to request cancellation.
+
+The global switch stops new automation dispatch and requests cancellation of active work across all projects. The host can enforce the disabled state with `RELAY_AUTOMATIONS_DISABLED=1`. After removing that override and restarting, an administrator enables scheduling explicitly.
+
+**Skip missed runs** records an overdue occurrence as skipped when it is more than 30 seconds late. **Latest eligible slot** can run the most recent eligible occurrence after a restart. Multiple missed slots coalesce and each workflow has at most one queued or running occurrence. An event or timer that overlaps an active occurrence can be recorded as skipped. Run deadlines and schedule expiration still apply.
+
+Open **Run history** for step attempts, checkpoints, receipts and error codes. Relay resumes safe interrupted work from its stored checkpoints and uses bounded retries for eligible inputs. When the outcome of a dispatched operation is uncertain, Relay pauses its schedule. Check the destination and existing receipts before deciding whether to resume. Notifications stay in Relay and remain available after the browser closes. A project can retain up to 32 definitions. Each definition retains up to 200 terminal runs, with uncertain outcomes prioritized. Recurring intervals are at least 30 seconds. Each run supports up to eight steps, a maximum four-minute deadline, and a local token budget. The configured model catalog shows what is already available to Relay. Remote release discovery requires a separately reviewed integration action.
+
+## Send an approved event
+
+Create an event workflow and select **Issue webhook key** from its administrator controls. Copy the returned path and key. Issuing a replacement invalidates the previous key. The key belongs to one workflow and should remain with the approved sender.
+
+Version 1 signs the exact request bytes using HMAC-SHA256. Sign the UTF-8 prefix `v1\n{project}\n{schedule_id}\n{unix_seconds}\n{delivery_id}\n` followed by the raw JSON body. Send `Content-Type: application/json`, `X-Relay-Timestamp`, `X-Relay-Delivery`, and `X-Relay-Signature: sha256=<hex>`. The body carries the exact event name and an optional summary of up to 1024 bytes. Relay rejects signatures beyond a five-minute time window and deduplicates delivery IDs within the retained history. The bounded delivery ledger fails closed before evicting a key whose signature could still be valid.
+
+The following example sends a local test event to an existing approved schedule. Paste the path and key when prompted. Replace `service.failed` with the event name reviewed for that schedule.
+
+```python
+from getpass import getpass
+import hashlib
+import hmac
+import json
+from time import time
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+relay_path = input("Webhook path: ").strip()
+if not relay_path.startswith("/webhooks/automations/"):
+    raise ValueError("Use the path issued by the local Relay instance")
+_, _, _, project, schedule_id = relay_path.split("/")
+secret = getpass("Webhook signing key: ").encode("ascii")
+timestamp = str(int(time()))
+delivery = uuid4().hex
+body = json.dumps({"event": "service.failed", "summary": "Local monitoring test."}).encode()
+prefix = f"v1\n{project}\n{schedule_id}\n{timestamp}\n{delivery}\n".encode("ascii")
+digest = hmac.new(secret, prefix + body, hashlib.sha256).hexdigest()
+request = Request("http://127.0.0.1:8780" + relay_path, body, {
+    "Content-Type": "application/json",
+    "X-Relay-Timestamp": timestamp,
+    "X-Relay-Delivery": delivery,
+    "X-Relay-Signature": "sha256=" + digest,
+})
+with urlopen(request, timeout=5) as response:
+    print(response.read().decode())
+```
+
+Relay stores workflow definitions, run checkpoints and notifications in SQLite. Keep webhook credentials with the installation's protected credential backups, outside standard data archives. Reissue a key after restoring when its original file is unavailable. [Backup and recovery](../BACKUP_AND_RECOVERY.md)

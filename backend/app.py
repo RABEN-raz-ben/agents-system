@@ -10,6 +10,11 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from agents import AgentRegistry
+from automation.actions import AutomationActions
+from automation.runner import AutomationRunner
+from automation.state import AutomationError, AutomationStore, utc_now
+from automation.webhooks import router as automation_webhooks
+from backend.automations import controls as automation_controls, router as automation_api
 from backend.conversation_runs import ConversationRuns
 from backend.conversations import router as conversations
 from backend.engineering import router as engineering_api
@@ -49,6 +54,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     gateway = Gateway.from_env(env)
     socket_path = env.get("RELAY_EXECUTION_SOCKET")
     broker = BrokerClient(socket_path) if socket_path else None
+    automation_disabled = env.get("RELAY_AUTOMATIONS_DISABLED", "0") == "1"
     limits = EngineLimits(
         max_active=int(env.get("TASK_ACTIVE", 2)),
         max_queued=int(env.get("TASK_QUEUED", 8)),
@@ -78,6 +84,12 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 app.state.conversation_runs = ConversationRuns(
                     store, AdaptiveRun(registry, gateway, tools, limits), limits, capacity=capacity,
                     engineering=engineering, memory=app.state.memory)
+                app.state.automation_disabled = automation_disabled
+                app.state.automation_store = AutomationStore(store)
+                app.state.automation_webhook_vault = Vault(data / "automation-webhooks")
+                app.state.automation_actions = AutomationActions(
+                    store, app.state.integrations, app.state.conversation_runs, gateway, broker, capacity)
+                app.state.automations = AutomationRunner(app.state.automation_store, app.state.automation_actions.execute)
                 app.state.progress_streams = set()
                 app.state.engine, app.state.store, app.state.tools = (
                     engine,
@@ -89,6 +101,10 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                     lifetime.push_async_callback(engine.close)
                     await app.state.conversation_runs.start()
                     lifetime.push_async_callback(app.state.conversation_runs.close)
+                    if automation_disabled and app.state.automation_store.global_enabled():
+                        app.state.automation_store.set_global(False, "runtime", utc_now())
+                    await app.state.automations.start()
+                    lifetime.push_async_callback(app.state.automations.close)
                     yield
             finally:
                 store.close()
@@ -130,6 +146,14 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     app.add_exception_handler(EngineUnavailable, handler(503, "Scheduler unavailable"))
     app.add_exception_handler(sqlite3.Error, handler(503, "State database unavailable"))
 
+    @app.exception_handler(AutomationError)
+    async def automation_error(request, error):
+        status = {"approval_required": 403, "capability_denied": 403, "conflict": 409, "expired": 409,
+                  "scope_changed": 409, "disabled": 409, "global_disabled": 409, "paused": 409,
+                  "overlap": 409, "duplicate": 409, "limit": 429, "queue_full": 429, "delivery_limit": 429,
+                  "broker_unavailable": 503}.get(error.code, 422)
+        return JSONResponse({"detail": str(error), "code": error.code}, status)
+
     @app.exception_handler(ExecutionError)
     async def execution_error(request, error):
         status = {"broker_unavailable": 503, "sandbox_unavailable": 503, "parser_unavailable": 503,
@@ -139,7 +163,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
 
     @app.exception_handler(IntegrationError)
     async def integration_error(request, error):
-        status = {"disabled": 403, "capability_denied": 403, "destination_denied": 403, "conflict": 409,
+        status = {"disabled": 403, "capability_denied": 403, "destination_denied": 403, "approval_required": 403, "conflict": 409,
                   "invalidated": 409, "busy": 429, "limit": 429, "credential_unavailable": 503}.get(error.code, 422)
         return JSONResponse({"detail": str(error), "code": error.code}, status)
 
@@ -167,7 +191,8 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             "role": request.state.role,
             "models": gateway.describe(),
             "limits": asdict(limits),
-            "features": {"conversations": True, "engineering": broker is not None, "integrations": True, "memory": True},
+            "features": {"conversations": True, "engineering": broker is not None, "integrations": True,
+                         "memory": True, "automations": True},
         }
 
     @app.get("/api/agents")
@@ -236,6 +261,9 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     app.include_router(history)
     app.include_router(knowledge)
     app.include_router(project_memory)
+    app.include_router(automation_api)
+    app.include_router(automation_controls)
+    app.include_router(automation_webhooks)
     app.include_router(recipes)
     app.include_router(conversations)
     app.include_router(engineering_api)

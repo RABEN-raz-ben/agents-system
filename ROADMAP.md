@@ -6,7 +6,7 @@
 | 2 · Secure software engineering | Verify the private broker, managed source and Git, disposable command and browser jobs, reviewed dependency input, structured engineering and artifact delivery. Compare simulated infrastructure tests with real local model acceptance. |
 | 3 · Tool ecosystem, MCP and research | Exercise registered providers, exact-action approvals, credential lifecycle, pinned public HTTPS, isolated Chromium and persistent research. Qualify live account-backed providers and agreed dynamic browser requirements in a separate acceptance pass. |
 | 4 · Persistent memory and project intelligence | Verify SQLite memories and provenance, project isolation, bounded ingestion, incremental indexing, retrieval and continuation across restart. Qualify a dedicated multilingual embedding model against the cross-language gate. |
-| 5 · Scheduled and resumable workflows | Add durable triggers with run deduplication, notifications, retention controls and owner review. Keep an execution record that supports replay and recovery on the target host. |
+| 5 · Durable scheduling and background workflows | Verify persistent time and event triggers, exact scope review, bounded replay-safe jobs, missed-run handling and restart recovery. Qualify schedule and ledger capacity on the target host before extending providers or notifications. |
 | 6 · Controlled improvement | Evaluate candidate models, prompts and strategies offline against stable gates. Require operator review and versioned rollback for changes to the live system. |
 
 The Phase 1 and 2 follow-ups remain open. Score a Hebrew/English corpus with the owner, qualify rootless Linux and recovery on target equipment, and add approval-bound adoption of verified source.

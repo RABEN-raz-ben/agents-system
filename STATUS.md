@@ -1,5 +1,16 @@
 # Status
 
+## Phase 5 · Durable scheduling and background workflows · 2026-12-01
+
+| Area | Observed evidence |
+|---|---|
+| Native background execution | A disposable Uvicorn process fired a one-time local health sample and a 30-second interval workflow. The interval used project activity and the local model catalog, ran its matching condition and skipped its nonmatching condition. No browser was open. |
+| Signed events and restart | A signed synthetic service failure ran a local project inspection. The harness killed Relay across a later due instant. The restarted process caught up from SQLite. Replaying the signed delivery returned the original run ID and did not dispatch again. The global switch denied a new manual run. |
+| Real scheduled inference | Installed Qwen 2.5 7B on loopback Ollama summarized a scheduled project receipt and returned its exact identifier. The one call used 155 tokens and zero provider cost. The separate saved conversation continuation test used Mock inference and preserved the same plan and run ID. |
+| Browser and offline safety | Chrome passed the prior workflows and the new Hebrew and English dashboard, including approval review, local step receipts, scoped controls, signed deduplication and a timer firing off the dashboard. Offline tests covered DST, clock rollback, overlap, budgets, retries, checkpoint recovery, cancellation, scope drift, uncertain outcomes, and v5-to-v6 upgrade and restore. |
+
+The offline suite passed 274 tests with two prior opt-in OCI tests skipped. Dependency consistency, JavaScript syntax, Compose configuration and Git whitespace checks passed. Notifications are in-app. Live external provider reads, a deployed monitoring sender, production host timing and long-term retention remain acceptance gates. The current model catalog action reads local Relay configuration. [Operator guide](docs/AUTOMATIONS.md) · [Verification commands](TESTING.md)
+
 ## Phase 4 · Persistent memory and project intelligence · 2026-12-01
 
 | Area | Observed evidence |

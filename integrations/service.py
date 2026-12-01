@@ -106,6 +106,10 @@ class IntegrationService:
         return replace(capability, destinations=tuple(dict.fromkeys(urls)))
 
     def request(self, project, integration, name, arguments, actor):
+        profile, _, _, capability = self._configured_action(project, integration, name, arguments)
+        return self.state.request(profile, capability, arguments, actor)
+
+    def _configured_action(self, project, integration, name, arguments):
         profile = self.state.get(project, integration)
         if not profile["enabled"]:
             raise IntegrationError("disabled", "The integration is disabled")
@@ -114,8 +118,58 @@ class IntegrationService:
         if capability is None:
             raise IntegrationError("capability_denied", "Capability is not granted to this integration")
         validate_value(capability.input_schema, arguments)
-        capability = self._review_action(provider, capability, arguments)
-        return self.state.request(profile, capability, arguments, actor)
+        return profile, provider, capability, self._review_action(provider, capability, arguments)
+
+    @staticmethod
+    def _automation_scope(profile, reviewed, *, unattended):
+        if unattended and (profile["kind"] not in {"github", "http", "infrastructure"} or reviewed.effect != "read"):
+            raise IntegrationError("approval_required", "This operation needs a separate one-use approval")
+        return {"integration": profile["id"], "revision": profile["revision"], "epoch": profile["epoch"],
+                "capability": reviewed.name, "effect": reviewed.effect, "destinations": list(reviewed.destinations)}
+
+    def _scoped_credential(self, profile, arguments):
+        secret = None
+        if profile["credential_ref"]:
+            try:
+                secret = self.state.vault.get(profile["credential_ref"])
+            except (OSError, ValueError) as error:
+                raise IntegrationError("credential_unavailable", "The integration credential is unavailable") from error
+        if redact(arguments, variants(secret)) != arguments:
+            raise IntegrationError("sensitive_input", "Use the credential store for credentials")
+        return secret
+
+    def automation_scope(self, project, integration, name, arguments, *, unattended):
+        profile, _, _, reviewed = self._configured_action(project, integration, name, arguments)
+        self._scoped_credential(profile, arguments)
+        return self._automation_scope(profile, reviewed, unattended=unattended)
+
+    def automation_request(self, project, integration, name, arguments, scope):
+        profile, _, _, reviewed = self._configured_action(project, integration, name, arguments)
+        if self._automation_scope(profile, reviewed, unattended=False) != scope:
+            raise IntegrationError("scope_changed", "The approved integration scope has changed")
+        return self.state.request(profile, reviewed, arguments, "automation")
+
+    async def automation_read(self, project, integration, name, arguments, scope):
+        try:
+            await asyncio.wait_for(self.slots.acquire(), timeout=2)
+        except TimeoutError as error:
+            raise IntegrationError("busy", "The integration worker pool is busy") from error
+        try:
+            profile, provider, capability, reviewed = self._configured_action(project, integration, name, arguments)
+            if self._automation_scope(profile, reviewed, unattended=True) != scope:
+                raise IntegrationError("scope_changed", "The approved integration scope has changed")
+            secret = self._scoped_credential(profile, arguments)
+            try:
+                async with asyncio.timeout(capability.timeout):
+                    outcome = await provider.invoke(name, arguments, credential=secret, transport=self.transport)
+            except TimeoutError as error:
+                raise IntegrationError("timeout", "The approved integration read reached its deadline") from error
+            validate_value(capability.output_schema, outcome)
+            sanitized = redact(outcome, variants(secret))
+            canonical(sanitized, max_bytes=capability.max_bytes)
+            return sanitized
+        finally:
+            self.slots.release()
 
     async def decide(self, project, key, approve, actor):
         # Bound the wait for an integration slot. A busy response leaves approval pending.

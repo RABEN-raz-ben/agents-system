@@ -98,6 +98,29 @@ The scheduler keeps the full transcript and persists a bounded extract of older 
 
 Repository indexes use the managed base tree. Manifest digests limit reads to changed files. Each batch binds to a source revision. Managed writes invalidate the old index before a refresh and interrupted or raced scans leave older repository evidence stale. Missing files retain provenance and are excluded from current retrieval. Vectors use the installed local model digest and the exact indexed chunk revision. [Operator guide](docs/KNOWLEDGE.md)
 
+## Background automations
+
+```mermaid
+flowchart LR
+    Operator[Operator supplies text or a template] --> Draft[Typed trigger and workflow draft]
+    Admin[Administrator reviews scope and budgets] --> DB[(SQLite schedules and run ledger)]
+    Draft --> Admin
+    Clock[UTC clock and IANA calendar] --> DB
+    Hook[Signed webhook with a delivery ID] --> DB
+    DB --> Runner[Bounded background scheduler]
+    Runner --> Local[Scoped local actions and saved conversation plans]
+    Runner --> Read[Pinned integration reads]
+    Runner --> Approval[One-use integration requests]
+    Runner --> Result[Checkpoints, reports and in-app notifications]
+    Result --> DB
+```
+
+The FastAPI lifespan owns the scheduler under the existing single-instance lock. Trigger materialization and advancement share a SQLite transaction. Recurring opportunities coalesce to the latest eligible slot. Run claims persist before execution, and only a bounded number of workflows can be active. Each schedule has one queued or running occurrence. Manual idempotency keys and signed delivery IDs have a separate bounded ledger.
+
+The reviewed definition is immutable. The app maps its sequential steps to a host-owned capability registry and persists the exact scope digest. Conditions compare one top-level field from a prior receipt. Each step starts durably before external work and commits its bounded receipt before a dependent step. Replays and automatic retries apply only to eligible local operations. An unknown outcome pauses the schedule and records an actionable alert. A saved conversation step is pinned to the plan and attempt count and receives a reduced token and time envelope.
+
+The out-of-process broker and model gateway retain their own boundaries. The global kill switch persists in SQLite and cancels active work. It can also be forced off on a restore target. Notifications live in the same database and work independently of an open browser. [Operator guide](docs/AUTOMATIONS.md)
+
 ## Existing task desk and recipes
 
 1. The API authenticates a personal role key and validates the project and task. The engine checks queue capacity before committing a new task.

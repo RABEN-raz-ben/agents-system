@@ -8,6 +8,8 @@ Integration profiles and receipts travel with SQLite v4. Credential files are st
 
 SQLite v5 archives contain project memories, versions, source digests, compaction extracts and their derived search indexes. Treat vectors as derived private data and encrypt archives along with their workspace. The archive verification checks the exact database schema and integrity. Restore the matching execution broker data separately to resume source-dependent work and reconfigure the same loopback embedding service if needed. If the installed embedding digest changes, Relay recomputes vectors as it retrieves. A v5 archive is for a v5-capable release. Use the pre-upgrade backup to roll back to an older release.
 
+SQLite v6 archives include automation definitions, paused state, run checkpoints, notices and delivery history. Store webhook signing files separately under `DATA_DIR/automation-webhooks` or issue replacement keys after restore. Use `RELAY_AUTOMATIONS_DISABLED=1` on a rehearsal target and keep the original scheduler stopped when activating the restored copy. Replace the source's schedule state only after reviewing uncertain runs and deciding how to handle catch-up on the target.
+
 ## Take a snapshot
 
 Finish or cancel active work and wait for terminal status. Finish interactive provider requests. Stop the application for the whole copy. The helper refuses live apps and occupied output paths. Run from the installed checkout with access to its Docker daemon. On a root-owned installation use a trusted administrator shell. Set the actual project name and mounted backup directory first.

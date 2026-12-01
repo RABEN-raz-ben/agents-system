@@ -1,5 +1,14 @@
 # Task ledger
 
+## Phase 5 · Durable scheduling and background workflows
+
+- [x] Persist reviewed definitions, trigger cursors, per-step attempts, run receipts, deduplication keys and notifications in SQLite v6.
+- [x] Parse supported Hebrew and English time and event phrases into explicit drafts and test daylight-saving changes, clock rollback, missed runs, overlap and expiration.
+- [x] Enforce per-run step, token, time, retry and zero financial limits. Pin integration grants to their exact scope and test permission denial and uncertain recovery.
+- [x] Verify pause, resume, cancellation, signed webhook rotation and deduplication, the global kill switch and bilingual dashboard.
+- [x] Run real local scheduled health, project and model workflows, including catch-up after a killed process and duplicate webhook delivery across restart.
+- [ ] Qualify timing, retention, notification visibility and safe snapshot cutover on the target server. Verify an authenticated production monitoring sender and reviewed external reads with dedicated test resources.
+
 ## Phase 4 · Persistent memory and project intelligence
 
 - [x] Add SQLite v5 with typed records, provenance, revisions, conflict and stale handling, a project dashboard and explicit approval for standing preferences.

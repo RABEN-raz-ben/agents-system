@@ -1,5 +1,9 @@
 # Changelog
 
+## Durable scheduled workflows · 2026-12-01
+
+Added reviewed Hebrew and English scheduling, one-time and recurring triggers, signed events, scoped background steps, persisted checkpoints, alerts and global controls. SQLite v6 tracks approved definitions, run history and delivery deduplication. The original project recipes remain available. [Operator guide](docs/AUTOMATIONS.md) · [Verification](STATUS.md)
+
 ## Persistent project intelligence · 2026-12-01
 
 Added SQLite v5 project memories, explicit standing preferences, content provenance, revisions, compacted chat extracts, filtered Hebrew and English retrieval, optional local semantic embeddings and project-aware generation. The bilingual dashboard exposes ingestion, source indexing and data controls. Verified engineering outcomes can be saved as workflows, solutions or failure lessons. [Operator guide](docs/KNOWLEDGE.md) · [Verification](STATUS.md)

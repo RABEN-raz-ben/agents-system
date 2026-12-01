@@ -1,6 +1,7 @@
 """Describe the contracts implemented by this reviewed host installation."""
 
 from agents import PROFILE_VERSION
+from automation.actions import ACTIONS
 from integrations.recipes import RECIPE_PAYLOAD_VERSION
 from integrations.sdk import SDK_VERSION
 from models.routing import MODEL_CATALOG_VERSION
@@ -10,6 +11,7 @@ from orchestration.goals import MODES, PLAN_VERSION
 def extension_catalog(tools, *, engineering=False, providers=()):
     catalog = {
         "version": 1,
+        "automations": {"version": 1, "scope": "reviewed_project_workflows", "actions": list(ACTIONS)},
         "integration_sdk": {"version": SDK_VERSION, "scope": "approved_project_actions", "providers": list(providers)},
         "agent_profiles": {"version": PROFILE_VERSION, "source": "host_manifest"},
         "tools": tools.describe(),

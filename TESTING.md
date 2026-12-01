@@ -1,5 +1,19 @@
 # Verification
 
+## Phase 5 automation acceptance
+
+The offline suite covers clock movement, calendar transitions, interval and event deduplication, overlap, restart recovery, checkpointing, cancellation, scope and budget denials, unknown effects and receipt retention. External integration tests use deterministic injected HTTP transport. Saved conversation continuation in the API suite uses the Mock provider and normal conversation scheduler.
+
+```sh
+.venv/bin/python -m unittest tests.test_automation_state tests.test_automation_triggers \
+  tests.test_automation_webhooks tests.test_automations_api -v
+.venv/bin/python -m scripts.accept_automations --output output/automation-local
+.venv/bin/python -m scripts.accept_automations --output output/automation-model \
+  --model-url http://127.0.0.1:11434/v1 --model qwen2.5:7b
+```
+
+The acceptance harness uses normal HTTP, SQLite and the actual background loop. It schedules a one-time host sample and an interval project digest, posts a signed synthetic service failure, kills its disposable server across a due instant, verifies catch-up and verifies that a repeated delivery does not run again. The optional model case requires installed local weights and checks a source value in the generated report. No browser needs to remain open. Chrome also covers review, cancellation controls, signed event deduplication, timed execution and Hebrew and English layouts. Supply `--automation-screenshot` to the Chrome runner to capture the scheduling dashboard. [Observed results](STATUS.md)
+
 ## Phase 4 memory acceptance
 
 The offline suite covers isolated input parsing, transport errors, multilingual ranking, scope, revision conflicts, stale sources, SQLite migration and archive recovery. The Chrome runner includes all legacy flows and a real API and SQLite memory flow using Mock generation. Supply `--memory-screenshot output/playwright/phase4-memory.png` when a Hebrew dashboard capture is useful.

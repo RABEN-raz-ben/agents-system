@@ -49,6 +49,7 @@ services:
       TASK_ACTIVE: ${TASK_ACTIVE:-2}
       TASK_QUEUED: ${TASK_QUEUED:-8}
       TASK_TOKENS: ${TASK_TOKENS:-24000}
+      RELAY_AUTOMATIONS_DISABLED: ${RELAY_AUTOMATIONS_DISABLED:-0}
     networks: [console, private]
     volumes: ["state:/data"]
     read_only: true

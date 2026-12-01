@@ -25,9 +25,10 @@ logger = logging.getLogger(__name__)
 class DurableBudget(RunBudget):
     """Save reservations before dispatch so even a lost response consumes its allowance."""
 
-    def __init__(self, record, limits, persist):
-        super().__init__(max_tokens=min(record["max_tokens"], limits.max_tokens), max_cost_usd=0,
-                         timeout_seconds=limits.timeout_seconds)
+    def __init__(self, record, limits, persist, *, token_ceiling=None, timeout_seconds=None):
+        super().__init__(max_tokens=min(record["max_tokens"], limits.max_tokens,
+                                        token_ceiling if token_ceiling is not None else limits.max_tokens),
+                         max_cost_usd=0, timeout_seconds=timeout_seconds or limits.timeout_seconds)
         usage = record["usage"]
         self.calls = usage.get("calls", 0)
         self.uncertain_calls = usage.get("uncertain_calls", 0)
@@ -66,6 +67,8 @@ class _Dispatch:
     running: bool = False
     stop_status: str | None = None
     cancel_actor: str | None = None
+    token_ceiling: int | None = None
+    timeout_seconds: float | None = None
 
 
 def _failure(error):
@@ -130,11 +133,11 @@ class ConversationRuns:
             raise EngineUnavailable("Scheduler unavailable")
         self.capacity.require_space()
 
-    def _dispatch(self, record):
+    def _dispatch(self, record, *, token_ceiling=None, timeout_seconds=None):
         run_id = record["id"]
         self.capacity.admitted()
         task = asyncio.create_task(self._drive(record), name=run_id)
-        self._jobs[run_id] = _Dispatch(task)
+        self._jobs[run_id] = _Dispatch(task, token_ceiling=token_ceiling, timeout_seconds=timeout_seconds)
         task.add_done_callback(self._finished)
         return record
 
@@ -157,12 +160,21 @@ class ConversationRuns:
             project, conversation, prompt, "workflow" if engineering else mode, self.limits.max_tokens,
             actor=actor, engineering=engineering))
 
-    async def resume(self, project, conversation, run_id, *, actor):
+    async def resume(self, project, conversation, run_id, *, actor, max_additional_tokens=None, timeout_seconds=None):
         record = self.store.run(project, conversation, run_id)
         if record.get("strategy") == "engineering" and self.engineering is None:
             raise ExecutionError("broker_unavailable", "Software engineering requires the local execution broker")
+        ceiling = None
+        if max_additional_tokens is not None:
+            if type(max_additional_tokens) is not int or max_additional_tokens <= 0:
+                raise ValueError("A positive continuation token budget is required")
+            used = record["usage"].get("input_tokens", 0) + record["usage"].get("output_tokens", 0)
+            ceiling = used + max_additional_tokens
+        if timeout_seconds is not None:
+            timeout_seconds = min(timeout_seconds, self.limits.timeout_seconds)
         self._admit()
-        return self._dispatch(self.store.resume(project, conversation, run_id, actor=actor))
+        return self._dispatch(self.store.resume(project, conversation, run_id, actor=actor),
+                              token_ceiling=ceiling, timeout_seconds=timeout_seconds)
 
     async def cancel(self, project, conversation, run_id, *, actor):
         if self.store.status(project, conversation, run_id) not in ACTIVE:
@@ -198,9 +210,11 @@ class ConversationRuns:
             async with self.capacity.slots:
                 self.store.start(run_id)
                 job.running = True
-                budget = DurableBudget(record, self.limits, lambda usage: self.store.set_usage(run_id, usage))
-                async with asyncio.timeout(self.limits.timeout_seconds):
-                    result = await self._execute(record, budget)
+                timeout = job.timeout_seconds or self.limits.timeout_seconds
+                budget = DurableBudget(record, self.limits, lambda usage: self.store.set_usage(run_id, usage),
+                                       token_ceiling=job.token_ceiling, timeout_seconds=timeout)
+                async with asyncio.timeout(timeout):
+                    result = await self._execute(record, budget, retrieve_memory=job.token_ceiling is None)
                 self.store.finish(run_id, "completed", result=result, usage=budget.snapshot())
                 self._learn(record, result=result)
         except asyncio.CancelledError:
@@ -222,7 +236,7 @@ class ConversationRuns:
             except (sqlite3.Error, ValueError, TypeError, KeyError):
                 logger.warning("Could not record optional verified outcome for %s", record["id"])
 
-    async def _execute(self, record, budget):
+    async def _execute(self, record, budget, *, retrieve_memory=True):
         run_id, conversation = record["id"], record["conversation"]
         goal = self.store.run_prompt(conversation, run_id)
         context = self.store.context(conversation, run_id)
@@ -250,7 +264,7 @@ class ConversationRuns:
                                            "excerpts": len(compaction["excerpts"])})
             if engineering and "design" in checkpoints:
                 memory = checkpoints["design"].get("consulted_memory")
-            else:
+            elif retrieve_memory:
                 previous = next((row["content"] for row in reversed(context) if row["role"] == "user"), "")
                 query = goal[:390] + (" " + previous[:100] if previous else "")
                 remaining = budget.max_tokens - budget.input_tokens - budget.output_tokens

@@ -25,8 +25,10 @@ def main():
     parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
     parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
+    parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
+    parser.add_argument("--flow", choices=("all", "automations"), default="all", help="Select the browser scenarios")
     args = parser.parse_args()
-    for target in (args.screenshot, args.research_screenshot, args.memory_screenshot):
+    for target in (args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="relay-browser-") as tmp, closing(
@@ -125,6 +127,15 @@ def main():
             if marker not in outcome:
                 raise RuntimeError(f"Chrome scenarios did not complete: {outcome[:1200]}")
 
+        def verify_automations():
+            verify_flow(
+                "automations.js", "RELAY_AUTOMATION_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
+                FIXTURE_AUTOMATION_SCREENSHOT_PATH=(str(args.automation_screenshot.resolve())
+                                                    if args.automation_screenshot else None),
+            )
+            print("Chrome E2E passed: reviewed schedules, conditional checkpoints, notifications, per-workflow "
+                  "and global controls, signed webhook deduplication, unattended timer, and Hebrew/English mobile.")
+
         try:
             with httpx.Client(trust_env=False, timeout=0.6) as client:
                 for _ in range(20):
@@ -139,6 +150,9 @@ def main():
                 else:
                     raise RuntimeError("Server failed readiness")
             open_chrome()
+            if args.flow == "automations":
+                verify_automations()
+                return
             verify_flow(
                 "console.js", "RELAY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
                 FIXTURE_SCREENSHOT_PATH=str(args.screenshot.resolve()) if args.screenshot else None,
@@ -207,6 +221,8 @@ def main():
             print("Chrome E2E passed: project memory, conflicts, revisions, approved preferences, Markdown ingestion, "
                   "trust filters, deletion, export, attributed run context, and Hebrew and English mobile layouts "
                   "(local SQLite and Mock model).")
+            open_chrome(fresh=True)
+            verify_automations()
         finally:
             try:
                 close_chrome()
