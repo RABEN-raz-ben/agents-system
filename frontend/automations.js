@@ -1,3 +1,4 @@
+import { reportFailedRun } from "./error-report.js";
 import { actions, button, el, facts, panel } from "./dom.js";
 import { api, notify, safe, t } from "./app.js";
 import { toolAction } from "./tool-panels.js";
@@ -100,7 +101,7 @@ export function automationsPage(view, { project, session, openIntegrations }) {
   const base = "projects/" + encodeURIComponent(project) + "/automations";
   const page = new AbortController();
   const active = () => !page.signal.aborted && view.isConnected;
-  const call = (path = "", method = "GET", body, signal = page.signal) => api(base + path, method, body, signal);
+  const call = (path = "", method = "GET", body, signal = page.signal) => api(base + path, method, body, signal, {allowMissing:!path && method === "GET"});
   const loadError = el("div", { role: "status", class: "schedule-load-error" });
   const controls = el("div", { class: "schedule-top" });
   const composer = el("div", {});
@@ -284,6 +285,7 @@ export function automationsPage(view, { project, session, openIntegrations }) {
     const signal = AbortSignal.any([page.signal, runRequest.signal]);
     const run = await call("/runs" + route(id), "GET", undefined, signal);
     if (!active() || signal.aborted || selected !== id) return;
+    reportFailedRun("Scheduled workflow failed", run, base + "/runs" + route(id));
     const value = JSON.stringify(run);
     if (value === detailsStamp) return;
     detailsStamp = value;

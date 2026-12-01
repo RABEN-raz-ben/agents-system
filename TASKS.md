@@ -2,6 +2,8 @@
 
 ## Chat interface
 
+- [x] Exercise manual Codex prompt sharing for failed requests, runtime errors and failed chat runs in Chromium.
+
 - [x] Verify that the first Hebrew fragment is visible before the provider finishes, including reload, cancellation and final Markdown in the same bubble.
 - [x] Keep drafts across tool navigation and make an uncertain send recoverable from the conversation.
 

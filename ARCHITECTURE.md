@@ -1,5 +1,7 @@
 # Architecture
 
+The browser error reporter listens for uncaught exceptions, rejected promises and asset load failures. The shared API client also reports handled request failures, and run views report terminal failures observed in the UI. The dialog and its bounded recent-error cache live in the tab.
+
 ## Phase 14 integration boundaries
 
 The workspace calls the project conversation API with an operator-authored goal. A small bilingual recognizer can route explicit delivery requests into an existing engineering, managed application or repository strategy. The API checks the broker's advertised project capability before dispatch. Conversation admission, budget accounting, staged adoption and administrator approvals still apply. The ordinary planner handles other goals, including requests to explain how to build something. Explicit mode selection remains available.

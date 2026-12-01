@@ -1,3 +1,4 @@
+import { reportError, reportFailedRun } from "./error-report.js";
 import { messageMemory } from "./message-memory.js";
 import { depthLabel, depthSlider } from "./strength.js";
 import { actions, button, el, field } from "./dom.js";
@@ -50,6 +51,7 @@ function copyMessageButton(message) {
           return;
         }
       } catch { /* Clipboard access can be unavailable. */ }
+      reportError(null, "Copy chat message failed");
       notify(t("Could not copy the message", "העתקת ההודעה נכשלה"));
     }}, icon);
   return copy;
@@ -193,7 +195,7 @@ export function conversationsPage(
     let selectedProject = pageItems.find((item) => item.id === project);
     if (!selectedProject && pageItems.length === 100) {
       try {
-        selectedProject = await read("projects/" + route(project));
+        selectedProject = await api("projects/" + route(project), "GET", undefined, page.signal, {allowMissing:true});
       } catch (error) {
         if (error.status !== 404) throw error;
       }
@@ -552,7 +554,8 @@ export function conversationsPage(
     let reloadNeeded = false;
     const retryLabel = t("Try again", "ניסיון חוזר");
     const retrySend = button(retryLabel, safe(async () => {
-      if (!reloadNeeded) {
+      // A lost receipt can be reconciled even while the accepted run is busy.
+      if (!reloadNeeded && !(draftState.receipt && send.disabled)) {
         composer.requestSubmit();
         return;
       }
@@ -680,7 +683,7 @@ export function conversationsPage(
       const busy = active(panel?.record ?? latest);
       const completeReplies = replies.length > 0 && replies.every(reply => reply.comment.trim());
       send.disabled = pending || busy || !deliveryChoices.hidden || (!draft.value.trim() && !completeReplies);
-      retrySend.disabled = pending || (!reloadNeeded && send.disabled);
+      retrySend.disabled = pending || (!reloadNeeded && !draftState.receipt && send.disabled);
       send.hidden = busy;
       mode.disabled = pending || busy;
       optionsToggle.disabled = pending || busy;
@@ -1001,6 +1004,7 @@ export function conversationsPage(
               : activity ? webActivity(activity) : badge(runRecord.status));
             if (stage && !activity && !waiting) progress.append(el("span", {}, stage));
           }
+          if (latest()) reportFailedRun("Conversation run failed", runRecord, path);
           runError.textContent = chatError(runRecord.error);
           runError.dir = "auto";
           runError.hidden = !runRecord.error?.message;
@@ -1125,6 +1129,7 @@ export function conversationsPage(
                     void watch();
                   }),
                 );
+                reportError(error, "Reading conversation updates");
                 notify(error.message);
                 return;
               }

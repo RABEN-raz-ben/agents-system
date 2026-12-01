@@ -116,6 +116,7 @@ async (page) => {
   await field("Goal execution mode").selectOption("skill");
   await button("Start goal").click();
   await button("Open saved conversation").waitFor();
+  await page.getByRole("dialog", {name:"Error report for Codex"}).getByRole("button", {name:"Close"}).click();
   ensure(await button("Start goal").isDisabled(), "An ambiguous submit could be repeated automatically");
   await button("Open saved conversation").click();
   await field("Message Relay").waitFor();

@@ -1,5 +1,9 @@
 # Status
 
+## Workbench error reports · 2026-12-01
+
+Chromium exercised the Hebrew copyable Codex prompt, clipboard denial, network and server errors, failed chat runs and draft recovery using a disposable Relay instance and fixture responses. [Browser checks](TESTING.md#chat-interface)
+
 ## Message memory and current information · 2026-12-01
 
 All 627 offline unit and integration tests passed in an unprivileged Linux container with networking disabled. The macOS run encountered platform-specific failures in managed workers and recovery paths. Local Qwen 3.6 27B recalled the saved Hebrew name in a new chat and produced a cited Hebrew answer over a synthetic match report. In a separate live chat check on 2026-12-01, DuckDuckGo returned no results and the built-in profile obtained Barcelona’s last completed match from ESPN. Chrome exercised project consent, citations and saved state with fixture transport. Broader live search coverage remains open.

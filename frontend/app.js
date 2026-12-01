@@ -1,3 +1,4 @@
+import { clearReports, reportError, reportFailedRun, requestContext } from "./error-report.js";
 import { strengthPicker } from "./strength.js";
 import { toolOptions } from "./tool-panels.js";
 import { el, field, panel, actions, button, facts } from "./dom.js";
@@ -62,36 +63,56 @@ export function notify(message) {
     6500,
   );
 }
-export async function apiResponse(path, method = "GET", body, signal) {
+export async function apiResponse(path, method = "GET", body, signal, {allowMissing = false, context = requestContext(path, method)} = {}) {
   const activeToken = token;
-  const response = await fetch("/api/" + path, {
-    method,
-    headers: {
-      Authorization: "Bearer " + activeToken,
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-    signal,
-  });
+  let response;
+  try {
+    response = await fetch("/api/" + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + activeToken,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal,
+    });
+  } catch (error) {
+    if (!signal?.aborted) reportError(error, "Network request", context);
+    throw error;
+  }
   if (!response.ok) {
-    if (response.status === 401 && token === activeToken && session) logout();
     const data = await response.json().catch(() => null);
     const error = new Error(data?.detail || String(response.status));
     error.status = response.status;
+    const relevant = !signal?.aborted && token === activeToken;
+    if (response.status === 401 && token === activeToken && session) logout();
+    if (relevant && !(allowMissing && error.status === 404)) {
+      reportError(error, "API response", {...context, status:error.status, code:data?.code, accessKey:activeToken});
+    }
     throw error;
   }
   return response;
 }
-export async function api(path, method = "GET", body, signal) {
-  const response = await apiResponse(path, method, body, signal);
-  return response.status === 204 ? null : response.json();
+export async function api(path, method = "GET", body, signal, options) {
+  const context = requestContext(path, method);
+  const response = await apiResponse(path, method, body, signal, {...options, context});
+  if (response.status === 204) return null;
+  try {
+    return await response.json();
+  } catch (error) {
+    if (!signal?.aborted) reportError(error, "Reading JSON response", {...context, status:response.status});
+    throw error;
+  }
 }
 export const safe = (fn) => async (event) => {
   event?.preventDefault();
   try {
     await fn(event);
   } catch (error) {
-    if (error.name !== "AbortError") notify(error.message);
+    if (error?.name !== "AbortError") {
+      reportError(error, "Interface action");
+      notify(error?.message);
+    }
   }
 };
 function langButton() {
@@ -106,6 +127,7 @@ function langButton() {
   );
 }
 function logout() {
+  clearReports();
   token = "";
   session = null;
   selected = null;
@@ -499,6 +521,7 @@ function taskPage(view) {
         api("tasks/" + selected + "/events"),
       ]);
       if (!valid()) return;
+      reportFailedRun("Task failed", j, "tasks/" + selected);
       const inner = panel(
         t("Task activity", "פעילות המשימה"),
         el(
