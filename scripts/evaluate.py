@@ -15,35 +15,19 @@ from backend.conversation_runs import ConversationRuns
 from memory.conversations import ACTIVE
 from models import ModelError, RunBudget
 from orchestration.adaptive import AdaptiveRun
-from orchestration.reports import Report
 from monitoring.report import measure_host, resources
-from scripts.benchmark import make_gateway, task_engine
+from scripts.benchmark import make_gateway, measured_task, task_engine
 
 
 FIXTURES = Path(__file__).with_name("fixtures") / "bilingual_tasks.json"
 DIMENSIONS = ("accuracy", "completeness", "grounding", "language_and_usability")
 
 
-class ManagerOutput:
-    """Capture the manager's own response, before its display is joined to workers' text."""
-
-    def __init__(self, gateway):
-        self.gateway = gateway
-        self.agent = None
-        self.text = None
-
-    async def generate(self, **kwargs):
-        reply = await self.gateway.generate(**kwargs)
-        if kwargs["agent"] == self.agent:
-            self.text = reply.text
-        return reply
-
-
 def checks_for(case, answer):
     return {name: bool(re.search(pattern, answer, re.I)) for name, pattern in case["checks"].items()}
 
 
-async def run_case(case, gateway, capture, engine, timeout):
+async def run_case(case, gateway, engine, timeout):
     started = time.monotonic()
     answer = ""
     error = None
@@ -62,17 +46,12 @@ async def run_case(case, gateway, capture, engine, timeout):
             error = str(exc)
         usage = budget.snapshot()
     else:
-        capture.agent = engine.registry["manager"].model
-        capture.text = None
-        key = await engine.submit(case["prompt"], workers=[case["worker"]])
-        job = await engine.wait(key)
+        job, report, estimated = await measured_task(engine, case["prompt"], [case["worker"]])
         usage = job["usage"] or {}
-        if job["status"] == "completed":
-            answer = Report.parse(capture.text).display()
+        if report is not None:
+            answer = report.display()
         else:
             error = job["error"] or job["status"]
-        estimated = any(e["detail"].get("estimated", False) for e in engine.store.events(key)
-                        if e["kind"] == "model.call")
     simulated = gateway.settings.provider == "mock"
     return {
         "id": case["id"], "language": case["language"], "worker": case["worker"] if engine else None,
@@ -107,8 +86,7 @@ async def run_adaptive_case(case, gateway, runtime, store, mode, timeout):
 
 
 async def evaluate(gateway, cases, mode, timeout, gpu=False):
-    capture = ManagerOutput(gateway)
-    async with task_engine(capture, mode, 1, timeout) as engine, measure_host(gpu) as samples:
+    async with task_engine(gateway, mode, 1, timeout) as engine, measure_host(gpu) as samples:
         started = time.monotonic()
         if mode in {"direct", "multi_agent", "auto"}:
             core = AdaptiveRun(engine.registry, gateway, engine.tools, engine.limits)
@@ -120,7 +98,7 @@ async def evaluate(gateway, cases, mode, timeout, gpu=False):
             finally:
                 await runtime.close()
         else:
-            rows = [await run_case(case, gateway, capture, engine, timeout) for case in cases]
+            rows = [await run_case(case, gateway, engine, timeout) for case in cases]
         wall = time.monotonic() - started
     checks = [value for row in rows for value in (row["checks"] or {}).values()]
     completed = sum(row["error"] is None for row in rows)

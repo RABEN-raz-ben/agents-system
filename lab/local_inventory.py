@@ -7,6 +7,13 @@ import re
 from urllib.parse import urlsplit
 
 
+def unique_evidence_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate evidence field")
+    return fields
+
+
 def installed_identities(url, names):
     if not re.fullmatch(r"http://(?:127\.0\.0\.1|\[::1\])(?::[1-9][0-9]{0,4})?/v1", url):
         raise ValueError("An exact loopback inventory is required")
@@ -24,7 +31,7 @@ def installed_identities(url, names):
             raw = response.read(65537)
             if response.status != 200 or len(raw) > 65536:
                 return {}
-        rows = json.loads(raw)["models"]
+        rows = json.loads(raw, object_pairs_hook=unique_evidence_fields)["models"]
         if not isinstance(rows, list):
             return {}
         pins = {}
@@ -32,11 +39,11 @@ def installed_identities(url, names):
             name = item.get("name")
             if name not in names:
                 continue
-            digest = str(item.get("digest", "")).removeprefix("sha256:")
-            if (name in pins or not re.fullmatch(r"[0-9a-f]{64}", digest)
-                    or item.get("remote_host") or item.get("remote_model")):
+            digest = item.get("digest")
+            if (name in pins or type(digest) is not str or not re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", digest)
+                    or item.get("remote_host") not in (None, "") or item.get("remote_model") not in (None, "")):
                 return {}
-            pins[name] = "sha256:" + digest
+            pins[name] = "sha256:" + digest.removeprefix("sha256:")
         return pins if set(pins) == names else {}
     except (ValueError, TypeError, KeyError, AttributeError, OSError, http.client.HTTPException, RecursionError):
         return {}

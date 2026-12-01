@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import http.client
 import json
 import os
@@ -195,19 +196,93 @@ def runtime_metadata(tier, data):
     raise ValueError("Missing sanitized runtime identification")
 
 
+def _count(row, key):
+    value = row[key]
+    if type(value) is not int or value < 0:
+        raise ValueError("Invalid benchmark count")
+    return value
+
+
+def _zero_cost(row):
+    value = row["cost_usd"]
+    if type(value) not in (int, Decimal) or value < 0:
+        raise ValueError("Invalid benchmark cost")
+    return value == 0
+
+
+def _invalid_constant(_value):
+    raise ValueError("Invalid benchmark number")
+
+
 def model_counts(data):
-    result = json.loads(data)
-    if (result.get("evidence_class") != "response_name_checked_local" or result["simulated"] is not False
+    from lab.local_inventory import unique_evidence_fields
+    from orchestration.planning import EngineLimits
+    from scripts.benchmark import CASES
+
+    # Read costs exactly: a positive JSON decimal must never round down to free.
+    try:
+        result = json.loads(data, object_pairs_hook=unique_evidence_fields, parse_float=Decimal,
+                            parse_constant=_invalid_constant)
+    except (InvalidOperation, RecursionError):
+        raise ValueError("Invalid benchmark JSON") from None
+    if (type(result) is not dict or result.get("evidence_class") != "response_name_checked_local"
+            or result["simulated"] is not False or _count(result, "schema") != 3 or _count(result, "repeat") != 1
             or (result["provider"], result["model"], result["mode"]) != ("local", MODEL, "tasks")):
         raise ValueError("Unexpected benchmark configuration")
-    level, = result["levels"]
+    levels = result["levels"]
+    if type(levels) is not list or len(levels) != 1:
+        raise ValueError("Unexpected benchmark levels")
+    level = levels[0]
+    if type(level) is not dict or _count(level, "parallel") != 1:
+        raise ValueError("Unexpected benchmark level")
     cases = level["cases"]
-    # No prompts, model text, resource names, or fixture answers enter the receipt.
-    counts = {"submitted": len(cases), "completed": sum(c["status"] == "completed" for c in cases),
-              "exact": sum(c["correct"] is True for c in cases), "calls": sum(int(c["calls"]) for c in cases)}
-    passed = (counts["submitted"] == counts["completed"] == counts["exact"] == 4
-              and {c["case"] for c in cases} == {"arithmetic", "hebrew", "extraction", "order"}
-              and all(c["calls"] > 0 and c["uncertain_calls"] == 0 and c["cost_usd"] == 0 for c in cases))
+    if (type(cases) is not list or len(cases) != 4 or any(type(c) is not dict for c in cases)
+            or {c["case"] for c in cases} != {"arithmetic", "hebrew", "extraction", "order"}):
+        raise ValueError("Unexpected benchmark cohort")
+    answers = {name: expected for name, _, expected in CASES}
+    limits = EngineLimits()
+    # This fixed workload requires reports from research, QA, engineering and the manager.
+    required_calls = 4
+    maximum_calls = required_calls * (limits.max_retries + 1)
+    counts = {"submitted": len(cases), "completed": 0, "exact": 0, "calls": 0}
+    totals = {"input_tokens": 0, "output_tokens": 0, "completed_output_tokens": 0}
+    passed = _zero_cost(level)
+    for case in cases:
+        status = case["status"]
+        observed = case["observed_answer"]
+        expected = answers[case["case"]]
+        error = case["error"]
+        if (status not in ("completed", "failed") or type(observed) is not str or len(observed) > 140
+                or case["expected"] != expected or (error is not None and (type(error) is not str or not error))
+                or (status == "completed") != (error is None)):
+            raise ValueError("Invalid benchmark case")
+        completed = status == "completed"
+        # The producer caps this diagnostic field at 140. A clipped prefix cannot prove an exact answer.
+        exact = completed and len(observed) < 140 and observed.strip().casefold() == expected
+        if case["correct"] is not exact:
+            raise ValueError("Inconsistent benchmark grade")
+        calls = _count(case, "calls")
+        uncertain = _count(case, "uncertain_calls")
+        if calls > maximum_calls or (completed and calls < required_calls) or uncertain > calls:
+            raise ValueError("Impossible benchmark accounting")
+        counts["completed"] += completed
+        counts["exact"] += exact
+        counts["calls"] += calls
+        input_tokens = _count(case, "input_tokens")
+        output_tokens = _count(case, "output_tokens")
+        totals["input_tokens"] += input_tokens
+        totals["output_tokens"] += output_tokens
+        if completed:
+            totals["completed_output_tokens"] += output_tokens
+        zero_cost = _zero_cost(case)
+        passed = passed and exact and uncertain == 0 and zero_cost
+        if completed and (output_tokens == 0 or input_tokens + output_tokens > limits.max_tokens):
+            raise ValueError("Inconsistent token accounting for a completed benchmark case")
+    totals.update(submitted=counts["submitted"], completed=counts["completed"],
+                  quality_exact=counts["exact"], quality_total=len(cases))
+    if any(_count(level, key) != total for key, total in totals.items()):
+        raise ValueError("Inconsistent benchmark totals")
+    # Only evaluator-derived integer counts enter the shareable receipt.
     return counts, passed
 
 

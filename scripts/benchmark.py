@@ -10,6 +10,8 @@ import os
 import platform
 import time
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -20,6 +22,7 @@ from memory.store import Store
 from models import Gateway, ModelError, RunBudget
 from monitoring.report import measure_host, resources
 from orchestration import Engine, EngineLimits
+from orchestration.reports import Report
 from tools.registry import ToolRegistry
 
 
@@ -30,6 +33,43 @@ CASES = (
     ("extraction", "Inventory records: amber 4, blue 9, silver 8. Which color has the most?", "blue"),
     ("order", "Sort 18, 3, 10, 7 in increasing order. Give the third number.", "10"),
 )
+
+
+@dataclass
+class ManagerOutput:
+    text: str | None = None
+
+
+class BenchmarkGateway:
+    """Observe the final manager reply of each benchmark task before display formatting."""
+
+    def __init__(self, gateway, manager):
+        self.gateway = gateway
+        self.manager = manager
+        self.output = ContextVar("benchmark_manager_output", default=None)
+
+    async def generate(self, **kwargs):
+        reply = await self.gateway.generate(**kwargs)
+        output = self.output.get()
+        if output is not None and kwargs["agent"] == self.manager:
+            output.text = reply.text
+        return reply
+
+
+async def measured_task(engine, prompt, workers):
+    # Engine.submit creates an asyncio task which inherits this observation. Retries
+    # replace only this case's reply, even when identical prompts run in parallel.
+    output = ManagerOutput()
+    token = engine.gateway.output.set(output)
+    try:
+        key = await engine.submit(prompt, workers=workers)
+    finally:
+        engine.gateway.output.reset(token)
+    job = await engine.wait(key)
+    report = Report.parse(output.text) if job["status"] == "completed" else None
+    estimated = any(e["detail"].get("estimated", False) for e in engine.store.events(key)
+                    if e["kind"] == "model.call")
+    return job, report, estimated
 
 
 def make_gateway(provider, model, url, timeout, env=None):
@@ -62,25 +102,25 @@ async def one_case(case, gateway, engine, timeout):
             observed = reply.text
             estimated = reply.estimated
         else:
-            key = await engine.submit(question + " Make the summary field exactly the answer alone.",
-                                      workers=["research", "software_engineer"])
-            job = await engine.wait(key)
+            job, report, estimated = await measured_task(
+                engine, question + " Make the summary field exactly the answer alone.", ["research", "software_engineer"])
             usage = job["usage"]
-            if job["status"] == "completed":
-                observed = job["result"].splitlines()[0]
+            if report is not None:
+                observed = report.summary
             else:
                 error = job["error"] or job["status"]
-            events = engine.store.events(key)
-            estimated = any(e["detail"].get("estimated", False) for e in events if e["kind"] == "model.call")
     except ModelError as exc:
         error = str(exc)
     if engine is None:
         usage = budget.snapshot()
+    observed = observed.strip()
+    # A shortened incorrect answer must still be distinguishable from an exact one.
+    preview = observed if len(observed) <= 140 else observed[:139] + "…"
     return {
         "case": label, "wall_seconds": round(time.monotonic() - started, 4),
         "status": "failed" if error else "completed", "error": error,
-        "correct": None if simulated else (not error and observed.strip().casefold() == expected),
-        "observed_answer": observed[:140], "expected": expected,
+        "correct": None if simulated else (not error and observed.casefold() == expected),
+        "observed_answer": preview, "expected": expected,
         "input_tokens": usage.get("input_tokens", 0), "output_tokens": usage.get("output_tokens", 0),
         "uncertain_calls": usage.get("uncertain_calls", 0), "estimated": estimated,
         "calls": usage.get("calls", 0), "cost_usd": usage.get("cost_usd", 0),
@@ -95,9 +135,11 @@ async def task_engine(gateway, mode, level, timeout):
     with TemporaryDirectory(prefix="relay-benchmark-") as tmp:
         store = Store(Path(tmp) / "bench.db")
         try:
-            engine = Engine(store, gateway, ToolRegistry(store, Path(tmp) / "files"),
+            registry = AgentRegistry.load()
+            observer = BenchmarkGateway(gateway, registry["manager"].model)
+            engine = Engine(store, observer, ToolRegistry(store, Path(tmp) / "files"),
                             EngineLimits(max_active=level, timeout_seconds=timeout),
-                            registry=AgentRegistry.load())
+                            registry=registry)
             await engine.start()
             try:
                 yield engine
@@ -159,7 +201,7 @@ async def benchmark(gateway, mode, parallel, repeat, timeout, gpu=False):
     else:
         source = "unconfirmed"
     return {
-        "evidence_class": source, "schema": 2, "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "evidence_class": source, "schema": 3, "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "platform": platform.platform(), "provider": cfg["provider"],
         "model": cfg["models"][cfg["provider"]], "mode": mode, "simulated": cfg["provider"] == "mock",
         "repeat": repeat, "gpu_polling": gpu, "levels": measurements,

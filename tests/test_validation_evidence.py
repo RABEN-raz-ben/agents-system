@@ -121,6 +121,28 @@ class ValidationEvidenceTests(unittest.TestCase):
                 self.assertEqual(receipt["reason"], "installed_loopback_model_unavailable")
                 run.assert_not_called()
 
+    def test_inventory_requires_unambiguous_text_identity_before_dispatch(self):
+        digest = "1" * 64
+        # Include duplicate JSON keys on the wire, which a Python dict cannot represent.
+        for fields, valid in [
+            (f'"digest":"{digest}"', True), (f'"digest":"sha256:{digest}"', True),
+            (f'"digest":{digest}', False), (f'"digest":"{digest}","digest":"{digest}"', False),
+            (f'"digest":"{digest}","remote_model":false', False),
+        ]:
+            raw = ('{"models":[{"name":"' + evidence.MODEL + '",' + fields + '}]}').encode()
+            with (self.subTest(fields=fields), patch("lab.local_inventory.http.client.HTTPConnection") as conn,
+                  patch.object(evidence, "run_gate") as run):
+                response = conn.return_value.getresponse.return_value
+                response.status = 200
+                response.read.return_value = raw
+                if valid:
+                    self.assertEqual(evidence.installed_model_digest(), "sha256:" + digest)
+                else:
+                    receipt = evidence.measure("real-model", run_local_model=True)
+                    self.assertEqual(receipt["reason"], "installed_loopback_model_unavailable")
+                    self.assertFalse(receipt["executed"])
+                run.assert_not_called()
+
     def test_model_unavailable_or_opt_in_absent_never_submits_inference(self):
         for digest, opt_in in [(None, True), ("sha256:" + "0"*64, False)]:
             with (self.subTest(digest=digest), patch.object(evidence, "installed_model_digest", return_value=digest),
@@ -130,23 +152,113 @@ class ValidationEvidenceTests(unittest.TestCase):
                 self.assertFalse(receipt["executed"])
                 run.assert_not_called()
 
+    @staticmethod
+    def model_report():
+        # Fixed public cases, including their expected normalization.
+        answers = {"arithmetic": "91", "hebrew": "21", "extraction": "blue", "order": "10"}
+        cases = [{"case": name, "status": "completed", "error": None, "correct": True,
+                  "calls": 4, "uncertain_calls": 0, "cost_usd": 0.0, "input_tokens": 50, "output_tokens": 8,
+                  "observed_answer": expected.upper(), "expected": expected} for name, expected in answers.items()]
+        return {"schema": 3, "repeat": 1, "provider": "local", "model": evidence.MODEL,
+                "mode": "tasks", "simulated": False, "evidence_class": "response_name_checked_local",
+                "levels": [{"parallel": 1, "submitted": 4, "completed": 4, "quality_exact": 4, "quality_total": 4,
+                            "input_tokens": 200, "output_tokens": 32, "completed_output_tokens": 32,
+                            "cost_usd": 0.0, "cases": cases}]}
+
+    def model_receipt(self, data, *, code=0, digests=None):
+        pin = "sha256:" + "0" * 64
+        with (patch.object(evidence, "installed_model_digest", return_value=pin, side_effect=digests),
+              patch.object(evidence, "run_gate", return_value=(code, data))):
+            return evidence.measure("real-model", run_local_model=True)
+
     def test_real_model_requires_exact_answers_calls_and_zero_cost(self):
-        case = {"status": "completed", "correct": True, "calls": 4, "uncertain_calls": 0,
-                "cost_usd": 0, "observed_answer": "SYNTHETIC_PRIVATE_ANSWER"}
-        report = {"provider": "local", "model": evidence.MODEL, "mode": "tasks", "simulated": False,
-                  "evidence_class": "response_name_checked_local"}
-        for overrides, simulated, expected in [({}, False, "VERIFIED"), ({}, True, "FAILED"),
-                ({"correct": False}, False, "FAILED"), ({"calls": 0}, False, "FAILED"), ({"case": "hebrew"}, False, "FAILED"),
-                ({"cost_usd": 1}, False, "FAILED"), ({"uncertain_calls": 1}, False, "FAILED")]:
-            rows = [{**case, "case": name} for name in ("arithmetic", "hebrew", "extraction", "order")]
-            rows[-1].update(overrides)
-            sample = {**report, "simulated": simulated, "levels": [{"cases": rows}]}
-            with (self.subTest(overrides=overrides, simulated=simulated),
-                  patch.object(evidence, "installed_model_digest", return_value="sha256:" + "0"*64),
-                  patch.object(evidence, "run_gate", return_value=(0, json.dumps(sample).encode()))):
-                receipt = evidence.measure("real-model", run_local_model=True)
-            self.assertEqual(receipt["status"], expected)
-            self.assertNotIn("SYNTHETIC_PRIVATE_ANSWER", json.dumps(receipt))
+        for target, changes in [
+            ("case", {"correct": False}), ("case", {"calls": 0}), ("case", {"case": "hebrew"}),
+            ("case", {"cost_usd": 1}), ("case", {"uncertain_calls": 1}), ("report", {"simulated": True}),
+            ("case", {"calls": 0.25}), ("case", {"calls": True}), ("case", {"calls": "4"}),
+            ("case", {"calls": -1}), ("case", {"calls": 10**8}), ("case", {"uncertain_calls": False}),
+            ("case", {"input_tokens": 2.5}), ("case", {"cost_usd": False}),
+            ("case", {"observed_answer": "PRIVATE_WRONG", "expected": "PRIVATE_WRONG"}),
+            ("case", {"observed_answer": "PRIVATE_WRONG"}), ("case", {"error": "PRIVATE_ERROR"}),
+            ("level", {"quality_exact": 0}), ("level", {"submitted": 4.0}), ("level", {"parallel": True}),
+            ("level", {"input_tokens": 199}), ("level", {"cost_usd": 1}), ("report", {"repeat": 2}),
+            ("report", {"schema": 2}), ("case", {"output_tokens": 24_001}),
+        ]:
+            with self.subTest(target=target, changes=changes):
+                report = self.model_report()
+                level, = report["levels"]
+                {"report": report, "level": level, "case": level["cases"][-1]}[target].update(changes)
+                receipt = self.model_receipt(json.dumps(report))
+                self.assertEqual(receipt["status"], "FAILED")
+                self.assertNotIn("PRIVATE_", json.dumps(receipt))
+
+    def test_completed_answers_need_recorded_output_even_when_totals_agree(self):
+        report = self.model_report()
+        level, = report["levels"]
+        for case in level["cases"]:
+            case["output_tokens"] = 0
+        level.update(output_tokens=0, completed_output_tokens=0)
+        self.assertEqual(self.model_receipt(json.dumps(report))["status"], "FAILED")
+
+    def test_valid_benchmark_receipt_and_honest_failed_cohort_counts(self):
+        report = self.model_report()
+        level, = report["levels"]
+        level["cases"].reverse()
+        receipt = self.model_receipt(json.dumps(report))
+        self.assertEqual(receipt["status"], "VERIFIED")
+        self.assertEqual(receipt["counts"], {"submitted": 4, "completed": 4, "exact": 4, "calls": 16})
+        self.assertEqual(self.model_receipt(json.dumps(report), code=1)["status"], "FAILED")
+        switched = self.model_receipt(json.dumps(report), digests=["sha256:" + c * 64 for c in "ab"])
+        self.assertEqual(switched["reason"], "model_revision_changed_or_unavailable_after_run")
+
+        level["cases"][0].update(correct=False, observed_answer="PRIVATE_WRONG")
+        level["cases"][1].update(correct=False, status="failed", error="PRIVATE_ERROR", observed_answer="")
+        level.update(completed=3, quality_exact=2, completed_output_tokens=24)
+        receipt = self.model_receipt(json.dumps(report), code=1)
+        self.assertEqual(receipt["status"], "FAILED")
+        self.assertEqual(receipt["counts"], {"submitted": 4, "completed": 3, "exact": 2, "calls": 16})
+        self.assertNotIn("PRIVATE_", json.dumps(receipt))
+
+    def test_frozen_task_graph_requires_a_call_for_each_report_and_allows_one_retry_per_node(self):
+        for calls, expected in ((1, "FAILED"), (3, "FAILED"), (4, "VERIFIED"),
+                                (8, "VERIFIED"), (9, "FAILED")):
+            with self.subTest(calls=calls):
+                report = self.model_report()
+                report["levels"][0]["cases"][0]["calls"] = calls
+                self.assertEqual(self.model_receipt(json.dumps(report))["status"], expected)
+
+        report = self.model_report()
+        level, = report["levels"]
+        level["cases"][0].update(status="failed", error="stopped", correct=False, calls=1, uncertain_calls=1)
+        level.update(completed=3, quality_exact=3, completed_output_tokens=24)
+        receipt = self.model_receipt(json.dumps(report), code=1)
+        self.assertEqual(receipt["status"], "FAILED")
+        self.assertEqual(receipt["counts"], {"submitted": 4, "completed": 3, "exact": 3, "calls": 13})
+
+    def test_clipped_preview_cannot_establish_an_exact_answer(self):
+        report = self.model_report()
+        level, = report["levels"]
+        row = level["cases"][0]
+        row["observed_answer"] = row["expected"].ljust(140)
+        self.assertEqual(self.model_receipt(json.dumps(report))["status"], "FAILED")
+        row["correct"] = False
+        level["quality_exact"] = 3
+        receipt = self.model_receipt(json.dumps(report), code=1)
+        self.assertEqual((receipt["status"], receipt["counts"]["exact"]), ("FAILED", 3))
+
+    def test_malformed_benchmark_still_writes_sanitized_failure_receipt(self):
+        valid = json.dumps(self.model_report())
+        for data in ("[]", "null", "NaN", b"\xff", '{"levels": 0}', "[" * 2048 + "]" * 2048,
+                     valid.replace('"calls": 4', '"calls": 0, "calls": 4'),
+                     valid.replace('"cost_usd": 0.0', '"cost_usd": 1e-400')):
+            with self.subTest(shape=data[:20]):
+                receipt = self.model_receipt(data)
+                self.assertEqual(receipt["status"], "FAILED")
+                self.assertEqual(receipt["executed"], True)
+                with TemporaryDirectory() as tmp:
+                    output = Path(tmp) / "receipt.json"
+                    evidence.write_receipt(output, receipt)
+                    self.assertEqual(json.loads(output.read_text())["status"], "FAILED")
 
     def test_transport_and_legacy_reports_cannot_be_real_model_evidence(self):
         report = {"provider": "local", "model": evidence.MODEL, "mode": "tasks", "simulated": False}

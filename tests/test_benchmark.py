@@ -1,5 +1,6 @@
 import argparse
 import io
+import json
 import plistlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,7 +13,7 @@ import httpx
 from models import Gateway
 from monitoring.report import host_reading, resources
 from monitoring.sensors import apple_gpus, memory_reading, nvidia, thermal_reading
-from scripts.benchmark import benchmark, levels, main, make_gateway
+from scripts.benchmark import CASES, benchmark, levels, main, make_gateway
 
 
 class BenchmarkTest(unittest.IsolatedAsyncioTestCase):
@@ -109,6 +110,52 @@ class BenchmarkTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(row["quality_exact"])
         self.assertEqual(row["quality_total"], 0)
         self.assertGreater(row["resources"]["client_process_lifetime_peak_rss_mib"], 0)
+
+    async def test_task_graph_grades_the_entire_accepted_manager_summary(self):
+        # Deliberately give every worker a wrong summary. Only the final manager
+        # report, after schema repair, supplies the answer to this benchmark.
+        for scenario, suffix, exact in (
+            ("clean", "", 4),
+            ("contradictory second line", "\nThat answer is incorrect.", 0),
+            ("contradiction beyond the preview", "\n" + " " * 160 + "Incorrect.", 0),
+        ):
+            with self.subTest(scenario=scenario):
+                manager_retries = set()
+
+                def respond(request):
+                    payload = json.loads(request.content)
+                    inputs = json.loads(payload["messages"][1]["content"])
+                    task = inputs["task"]
+                    content = {"summary": "Wrong worker answer.", "findings": [], "limitations": []}
+                    if "worker_reports" in inputs:
+                        answer = next(expected for _, question, expected in CASES if task.startswith(question))
+                        if task in manager_retries:
+                            content["summary"] = answer + suffix
+                        else:
+                            manager_retries.add(task)
+                            content = {"summary": "Malformed draft."}
+                    return httpx.Response(200, json={
+                        "model": "fixture", "choices": [{"message": {"content": json.dumps(content)}}],
+                        "usage": {"prompt_tokens": 25, "completion_tokens": 15},
+                    })
+
+                settings = make_gateway("local", "fixture", "http://127.0.0.1/v1", 5, env={}).settings
+                gateway = Gateway(settings, transport=httpx.MockTransport(respond))
+                report = await benchmark(gateway, "tasks", (2,), 1, 5)
+                level, = report["levels"]
+                self.assertEqual(report["evidence_class"], "transport_fixture")
+                self.assertEqual((level["completed"], level["quality_total"]), (4, 4))
+                self.assertEqual(len(manager_retries), 4)
+                self.assertEqual([row["calls"] for row in level["cases"]], [5] * 4)
+                self.assertEqual(level["quality_exact"], exact)
+                for row in level["cases"]:
+                    self.assertEqual(row["correct"], not suffix)
+                    self.assertLessEqual(len(row["observed_answer"]), 140)
+                    full_answer = row["expected"] + suffix
+                    if len(full_answer) <= 140:
+                        self.assertEqual(row["observed_answer"], full_answer)
+                    else:
+                        self.assertNotEqual(row["observed_answer"].strip(), row["expected"])
 
     async def test_limits_and_local_only(self):
         for value in ("5", "1,1", "", "1,2,3,4,1"):
