@@ -14,6 +14,8 @@ Workbench error prompts are assembled in browser memory. The default prompt uses
 
 The Cloud review used synthetic roles and independent denial cases. The exact target image and driver supply chain, firewall and VPN policy, off-host credential recovery and enforced resource isolation require a separate target review. [Security denials](docs/validation/phase14/challenge-safety.json) · [Independent matrix](docs/PHASE14_ACCEPTANCE.md) · [Threat model](docs/THREAT_MODEL.md)
 
+The fixed local-model gate requires an unambiguous textual inventory digest and checks the four answers, typed usage and aggregate counts returned by the benchmark subprocess. A controlled service can imitate the local protocol. The operator therefore owns the identity of the loopback service, and transport rehearsals require separate attribution. Old benchmark reports retain their original grading scope. [Receipts and independent review](docs/audits/2026-12-01-model-evidence/REPORT.md)
+
 Relay is a private, single-owner workbench. An administrator controls the OS, environment, application code and local inference endpoint. Local users who can read that account's data or edit its profiles are inside the trust boundary.
 
 The threat model records the trust boundaries, Phase 14 defensive checks, historical advisory snapshot and target-host controls that still need evidence. [Threat model and dependency review](docs/THREAT_MODEL.md)

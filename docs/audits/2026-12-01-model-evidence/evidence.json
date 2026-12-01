@@ -1,0 +1,617 @@
+{
+  "base_commit": "018239aeba0220d4367d918c9f429696b433146f",
+  "implementation_commit": "811e4f32ccbbb71497ca8b53bc4d08a1585bac55",
+  "patch_author": "Codex team",
+  "benchmark_executor": "Relay task engine with a scripted provider",
+  "review": "Independent Codex reviewer using an ephemeral loopback HTTP service and public synthetic inputs",
+  "real_inference_calls": 0,
+  "gates": {
+    "unit": {
+      "schema_version": 1,
+      "suite": "unit",
+      "commit_sha": "811e4f32ccbbb71497ca8b53bc4d08a1585bac55",
+      "dirty_before": false,
+      "started_utc": "2026-12-01T20:01:12+00:00",
+      "environment": {
+        "system": "Linux",
+        "architecture": "x86_64",
+        "python": "3.12.14"
+      },
+      "evidence_class": "offline unit checks",
+      "command": [
+        "python",
+        "-m",
+        "scripts.test_offline",
+        "unit"
+      ],
+      "reproduce": [
+        "python",
+        "-m",
+        "scripts.validation_evidence",
+        "unit",
+        "--output",
+        "output/validation/unit.json"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "model": {
+        "provider": "mock/fixtures",
+        "live_inference": false
+      },
+      "counts": {
+        "run": 97,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "dirty_after": false,
+      "status": "VERIFIED",
+      "duration_seconds": 1.431
+    },
+    "integration": {
+      "schema_version": 1,
+      "suite": "integration",
+      "commit_sha": "811e4f32ccbbb71497ca8b53bc4d08a1585bac55",
+      "dirty_before": false,
+      "started_utc": "2026-12-01T20:01:14+00:00",
+      "environment": {
+        "system": "Linux",
+        "architecture": "x86_64",
+        "python": "3.12.14"
+      },
+      "evidence_class": "offline integration and fixture transport",
+      "command": [
+        "python",
+        "-m",
+        "scripts.test_offline",
+        "integration"
+      ],
+      "reproduce": [
+        "python",
+        "-m",
+        "scripts.validation_evidence",
+        "integration",
+        "--output",
+        "output/validation/integration.json"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "model": {
+        "provider": "mock/fixtures",
+        "live_inference": false
+      },
+      "counts": {
+        "run": 539,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "dirty_after": false,
+      "status": "VERIFIED",
+      "duration_seconds": 63.297
+    },
+    "browser": {
+      "schema_version": 1,
+      "suite": "browser",
+      "commit_sha": "811e4f32ccbbb71497ca8b53bc4d08a1585bac55",
+      "dirty_before": false,
+      "started_utc": "2026-12-01T20:01:13+00:00",
+      "environment": {
+        "system": "Linux",
+        "architecture": "x86_64",
+        "python": "3.12.14"
+      },
+      "evidence_class": "actual browser, Relay API and private managed app with SQLite, login, CRUD and additive migration; Mock or scripted generation, fixture egress, synthetic wheels and simulated repository/development commands",
+      "command": [
+        "python",
+        "tests/browser/run.py"
+      ],
+      "reproduce": [
+        "python",
+        "-m",
+        "scripts.validation_evidence",
+        "browser",
+        "--output",
+        "output/validation/browser.json"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "model": {
+        "provider": "mock/fixtures",
+        "live_inference": false
+      },
+      "runtime": {
+        "browser": "Chromium",
+        "browser_version": "156.0.8078.79",
+        "playwright_cli": "0.1.25"
+      },
+      "dirty_after": false,
+      "status": "VERIFIED",
+      "duration_seconds": 291.825
+    },
+    "no-model": {
+      "schema_version": 1,
+      "suite": "real-model",
+      "commit_sha": "811e4f32ccbbb71497ca8b53bc4d08a1585bac55",
+      "dirty_before": false,
+      "started_utc": "2026-12-01T20:01:12+00:00",
+      "environment": {
+        "system": "Linux",
+        "architecture": "x86_64",
+        "python": "3.12.14"
+      },
+      "evidence_class": "Relay local task engine on four public exact-answer cases",
+      "command": [
+        "python",
+        "-m",
+        "scripts.benchmark",
+        "--provider",
+        "local",
+        "--model",
+        "qwen2.5:7b",
+        "--url",
+        "http://127.0.0.1:11434/v1",
+        "--mode",
+        "tasks",
+        "--parallel",
+        "1",
+        "--repeat",
+        "1",
+        "--timeout",
+        "90",
+        "--require-exact"
+      ],
+      "reproduce": [
+        "python",
+        "-m",
+        "scripts.validation_evidence",
+        "real-model",
+        "--output",
+        "output/validation/real-model.json"
+      ],
+      "executed": false,
+      "exit_code": null,
+      "model": {
+        "provider": "local",
+        "name": "qwen2.5:7b",
+        "digest": null,
+        "fallback": null
+      },
+      "reason": "installed_loopback_model_unavailable",
+      "dirty_after": false,
+      "status": "BLOCKED",
+      "duration_seconds": 0.008
+    },
+    "repository-model": {
+      "schema_version": 1,
+      "suite": "repository-model",
+      "cohort": "public-invoices-and-report-fences-v2",
+      "started_utc": "2026-12-01T20:02:28+00:00",
+      "commit_sha": "811e4f32ccbbb71497ca8b53bc4d08a1585bac55",
+      "dirty_before": false,
+      "environment": {
+        "system": "Linux",
+        "architecture": "x86_64",
+        "python": "3.12.14"
+      },
+      "command": [
+        "python",
+        "-m",
+        "scripts.accept_repository_model",
+        "--image",
+        "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+        "--output",
+        "output/validation/repository-model.json"
+      ],
+      "image_id": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+      "model": {
+        "provider": "local",
+        "name": "qwen2.5:7b",
+        "digest": null,
+        "fallback": null,
+        "task_tokens": 56000,
+        "task_timeout_seconds": 300
+      },
+      "actor": "Relay proposes changes, harness authorizes synthetic adoption",
+      "status": "BLOCKED",
+      "blockers": [
+        "installed_loopback_model_unavailable",
+        "enforcing_local_engine_or_image_unavailable",
+        "local_model_run_requires_opt_in"
+      ],
+      "executed": false,
+      "scenarios": [],
+      "dirty_after": false
+    },
+    "oci": {
+      "schema_version": 1,
+      "suite": "oci",
+      "commit_sha": "811e4f32ccbbb71497ca8b53bc4d08a1585bac55",
+      "dirty_before": false,
+      "started_utc": "2026-12-01T20:01:12+00:00",
+      "environment": {
+        "system": "Linux",
+        "architecture": "x86_64",
+        "python": "3.12.14"
+      },
+      "evidence_class": "isolated OCI parser and candidate retrieval with an immutable image",
+      "command": [
+        "python",
+        "-m",
+        "scripts.test_offline",
+        "container"
+      ],
+      "reproduce": [
+        "python",
+        "-m",
+        "scripts.validation_evidence",
+        "oci",
+        "--output",
+        "output/validation/oci.json",
+        "--image",
+        "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115"
+      ],
+      "executed": false,
+      "exit_code": null,
+      "model": {
+        "provider": "mock/fixtures",
+        "live_inference": false
+      },
+      "image_id": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+      "reason": "required_oci_isolation_or_cgroups_unavailable",
+      "dirty_after": false,
+      "status": "BLOCKED",
+      "duration_seconds": 0.116
+    }
+  },
+  "scripted_manager_cases": {
+    "before": {
+      "git": [
+        "018239aeba0220d4367d918c9f429696b433146f",
+        false
+      ],
+      "test_source": "tests.test_benchmark.BenchmarkTest.test_task_graph_grades_the_entire_accepted_manager_summary (feature version imported against pristine implementation)",
+      "source": "real task engine, SQLite, normal local adapter, httpx.MockTransport scripted valid/invalid reports; zero actual inference",
+      "scenario_order": [
+        "correct manager answer",
+        "correct first line plus contradiction",
+        "contradiction beyond 140-character preview"
+      ],
+      "levels": [
+        {
+          "completed": 4,
+          "exact": 4,
+          "total": 4,
+          "calls": 20
+        },
+        {
+          "completed": 4,
+          "exact": 4,
+          "total": 4,
+          "calls": 20
+        },
+        {
+          "completed": 4,
+          "exact": 4,
+          "total": 4,
+          "calls": 20
+        }
+      ],
+      "assertion_failure_count": 2,
+      "errors": 0
+    },
+    "candidate_development": {
+      "git": [
+        "018239aeba0220d4367d918c9f429696b433146f",
+        true
+      ],
+      "source": "working tree; real task engine, SQLite and scripted provider transport; no actual inference",
+      "scenario_order": [
+        "clean",
+        "second line contradiction",
+        "contradiction after bounded preview"
+      ],
+      "observations": [
+        {
+          "completed": 4,
+          "exact": 4,
+          "total": 4,
+          "calls": 20
+        },
+        {
+          "completed": 4,
+          "exact": 0,
+          "total": 4,
+          "calls": 20
+        },
+        {
+          "completed": 4,
+          "exact": 0,
+          "total": 4,
+          "calls": 20
+        }
+      ],
+      "assertion_failures": 0,
+      "errors": 0
+    },
+    "clean_revision_assertion": "tests.test_benchmark.BenchmarkTest.test_task_graph_grades_the_entire_accepted_manager_summary (included in integration)"
+  },
+  "independent_loopback": {
+    "baseline": {
+      "fixture": "four public cases; scripted HTTP replies on ephemeral loopback; private SQLite",
+      "real_model_inference_calls": 0,
+      "expected_multiline_exact": 4,
+      "revision": "018239aeba0220d4367d918c9f429696b433146f",
+      "stable_revision": true,
+      "dirty_before": false,
+      "dirty_after": false,
+      "probe_sha256": "41dd2bd9f6c018ce6006305d90a691072940546b194a543b9f31cf4c428fc5c0",
+      "utc": "2026-12-01T20:02:47+00:00",
+      "python": "3.12.14",
+      "system": "Linux",
+      "architecture": "x86_64",
+      "positive": {
+        "benchmark_schema": 2,
+        "producer_exact": 4,
+        "fixture_cohort_passed": true,
+        "counts": {
+          "submitted": 4,
+          "completed": 4,
+          "exact": 4,
+          "calls": 16
+        }
+      },
+      "multiline": {
+        "benchmark_schema": 2,
+        "producer_exact": 4,
+        "fixture_cohort_passed": true,
+        "counts": {
+          "submitted": 4,
+          "completed": 4,
+          "exact": 4,
+          "calls": 16
+        }
+      }
+    },
+    "final": {
+      "fixture": "four public cases; scripted HTTP replies on ephemeral loopback; private SQLite",
+      "real_model_inference_calls": 0,
+      "expected_multiline_exact": 3,
+      "revision": "811e4f32ccbbb71497ca8b53bc4d08a1585bac55",
+      "stable_revision": true,
+      "dirty_before": false,
+      "dirty_after": false,
+      "probe_sha256": "41dd2bd9f6c018ce6006305d90a691072940546b194a543b9f31cf4c428fc5c0",
+      "utc": "2026-12-01T20:02:47+00:00",
+      "python": "3.12.14",
+      "system": "Linux",
+      "architecture": "x86_64",
+      "positive": {
+        "benchmark_schema": 3,
+        "producer_exact": 4,
+        "fixture_cohort_passed": true,
+        "counts": {
+          "submitted": 4,
+          "completed": 4,
+          "exact": 4,
+          "calls": 16
+        }
+      },
+      "multiline": {
+        "benchmark_schema": 3,
+        "producer_exact": 3,
+        "fixture_cohort_passed": false,
+        "counts": {
+          "submitted": 4,
+          "completed": 4,
+          "exact": 3,
+          "calls": 16
+        }
+      }
+    }
+  },
+  "receipt_controls": {
+    "before": {
+      "git": [
+        "018239aeba0220d4367d918c9f429696b433146f",
+        false
+      ],
+      "source": "identical synthetic schema-3 report rows; mocked preflight and child output; zero inference",
+      "observations": {
+        "positive": {
+          "status": "VERIFIED",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 16
+          }
+        },
+        "fractional_calls": {
+          "status": "VERIFIED",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 0
+          }
+        },
+        "boolean_calls": {
+          "status": "VERIFIED",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 4
+          }
+        },
+        "boolean_cost": {
+          "status": "VERIFIED",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 16
+          }
+        },
+        "boolean_uncertain": {
+          "status": "VERIFIED",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 16
+          }
+        },
+        "wrong_answer": {
+          "status": "VERIFIED",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 16
+          }
+        },
+        "contradictory_total": {
+          "status": "VERIFIED",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 16
+          }
+        },
+        "array_shape": {
+          "exception": "AttributeError",
+          "receipt": false
+        }
+      }
+    },
+    "after": {
+      "git": [
+        "811e4f32ccbbb71497ca8b53bc4d08a1585bac55",
+        false
+      ],
+      "source": "identical synthetic schema-3 report rows; mocked preflight and child output; zero inference",
+      "observations": {
+        "positive": {
+          "status": "VERIFIED",
+          "counts": {
+            "submitted": 4,
+            "completed": 4,
+            "exact": 4,
+            "calls": 16
+          }
+        },
+        "fractional_calls": {
+          "status": "FAILED",
+          "reason": "missing_or_invalid_result_summary"
+        },
+        "boolean_calls": {
+          "status": "FAILED",
+          "reason": "missing_or_invalid_result_summary"
+        },
+        "boolean_cost": {
+          "status": "FAILED",
+          "reason": "missing_or_invalid_result_summary"
+        },
+        "boolean_uncertain": {
+          "status": "FAILED",
+          "reason": "missing_or_invalid_result_summary"
+        },
+        "wrong_answer": {
+          "status": "FAILED",
+          "reason": "missing_or_invalid_result_summary"
+        },
+        "contradictory_total": {
+          "status": "FAILED",
+          "reason": "missing_or_invalid_result_summary"
+        },
+        "array_shape": {
+          "status": "FAILED",
+          "reason": "missing_or_invalid_result_summary"
+        }
+      }
+    }
+  },
+  "inventory_controls": {
+    "fixture": "synthetic HTTP inventory rows",
+    "base": {
+      "valid_text_digest": "recognized",
+      "64_digit_json_number": "recognized",
+      "duplicate_digest_field": "recognized"
+    },
+    "candidate": {
+      "valid_text_digest": "recognized",
+      "64_digit_json_number": "dispatch_blocked",
+      "duplicate_digest_field": "dispatch_blocked"
+    },
+    "test": "tests.test_validation_evidence.ValidationEvidenceTests.test_inventory_requires_unambiguous_text_identity_before_dispatch"
+  },
+  "mock_benchmark_single_run": {
+    "submitted": 4,
+    "completed": 4,
+    "parallel": 1,
+    "wall_seconds": 0.0348,
+    "latency_p50_seconds": 0.0082,
+    "latency_p95_seconds": 0.0111,
+    "quality_exact": null,
+    "quality_total": 0,
+    "cost_usd": 0.0,
+    "input_tokens": 5542,
+    "output_tokens": 1242,
+    "calls": 16,
+    "uncertain_calls": 0,
+    "rss_mib": 31.12
+  },
+  "scheduling": {
+    "command": "python -m scripts.accept_automations --output FRESH_DIRECTORY",
+    "scope": "native loopback HTTP and SQLite",
+    "inference": null,
+    "statuses": {
+      "one_time": "completed",
+      "interval_occurrence": "completed",
+      "signed_synthetic_event": "completed",
+      "caught_up": "completed"
+    },
+    "replay": "duplicate",
+    "manual_run_denied_after_kill": true
+  },
+  "private_configuration_stage": {
+    "command": [
+      "python",
+      "-m",
+      "scripts.accept_general_lab",
+      "--output",
+      "output/validation/general-improvement.json"
+    ],
+    "commit_sha": "811e4f32ccbbb71497ca8b53bc4d08a1585bac55",
+    "started_utc": "2026-12-01T20:02:16+00:00",
+    "dirty_before": false,
+    "dirty_after": false,
+    "provider": "deterministic Relay planner and specialist registry, no model or provider transport",
+    "status": "VERIFIED",
+    "approval_scope": "Codex exercised review on a temporary lab stage only",
+    "production_changes": 0,
+    "inference_calls": 0,
+    "candidates": {
+      "workflow": {
+        "verdict": "regressed",
+        "baseline": 3,
+        "candidate": 6,
+        "cohort": 6,
+        "regressions": 1,
+        "staging_denied": true
+      },
+      "routing": {
+        "verdict": "qualified_for_review",
+        "baseline": 5,
+        "candidate": 7,
+        "cohort": 7,
+        "regressions": 0,
+        "rollback_exact": true,
+        "approval_replay_denied": true
+      }
+    }
+  }
+}

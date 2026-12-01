@@ -1,5 +1,7 @@
 # Phase 14 model evaluation
 
+The subsequent [model evidence audit](audits/2026-12-01-model-evidence/REPORT.md) records the schema 3 benchmark, the independent replay of contradictory summaries and the current loopback inventory gate. The measurements below belong to the Phase 14 revision.
+
 **Current real-model quality is BLOCKED.** The Codex Cloud loopback inventory did not confirm an installed `qwen2.5:7b`. The exact-answer benchmark sent no inference requests. During development two bounded CRM attempts reached the configured local route, each recording one uncertain reservation and zero model responses. The final clean CRM gate stopped before either submission because it could not confirm a local-only model identity. The follow-up had no accepted application to extend. Website and repository challenges also require an enforcing OCI engine. No successful model generations, autonomous repairs, model-quality gain or GPU throughput measurement were observed on this revision. [Model gate](validation/phase14/real-model.json) · [Final CRM gate](validation/phase14/crm.json) · [Development attempts](validation/phase14/development-crm.json) · [Website](validation/phase14/website.json) · [Repository](validation/phase14/repository-model.json)
 
 ## What changed since the baseline

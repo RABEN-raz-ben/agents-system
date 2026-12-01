@@ -1,5 +1,9 @@
 # Status
 
+## Complete manager answers and trustworthy model receipts · 2026-12-01
+
+Codex Cloud verified implementation `811e4f32ccbbb71497ca8b53bc4d08a1585bac55` on disposable state. All 636 offline tests and the full Chromium browser gate passed. Two groups of four contradictory manager summaries went from eight false exact grades to zero, with four valid answers still accepted. The provider was scripted. The current local model and enforcing OCI qualification gates remain blocked. [Audit, browser scope and receipts](docs/audits/2026-12-01-model-evidence/REPORT.md)
+
 ## Workbench error reports · 2026-12-01
 
 Chromium exercised the Hebrew copyable Codex prompt, clipboard denial, network and server errors, failed chat runs and draft recovery using a disposable Relay instance and fixture responses. [Browser checks](TESTING.md#chat-interface)

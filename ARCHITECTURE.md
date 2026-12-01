@@ -12,6 +12,8 @@ The native restore procedure treats the workbench and broker roots as a single s
 
 A single ASGI process owns admission and execution capacity for both the conversation scheduler and the existing task engine. The same-origin console reaches both through the same authorization layer. The runtime constructs a bounded graph from registered roles and stores results and events in SQLite. The registry validates and executes named capabilities using grants from trusted application code.
 
+The task benchmark observes the registered manager’s final structured reply in the context of each submitted task. Parallel tasks and format retries have distinct observations. The four-case evaluator scores the full summary. The bilingual evaluator uses the full manager report. Benchmark schema 3 identifies this scoring boundary. [Measurement contract](BENCHMARK_GUIDE.md)
+
 The validation harness sits outside the serving process. It runs bounded suites against disposable state. Compose recovery, broker isolation, interactive browser behavior and installed-model quality have individual evidence gates. SQLite write serialization, process-local admission, bounded retrieval and the broker's two execution slots constrain scaling. The backlog ties each boundary to a workload and measurement. [Validation backlog](docs/VALIDATION_BACKLOG.md)
 
 ```mermaid

@@ -1,0 +1,430 @@
+{
+  "base": "018239aeba0220d4367d918c9f429696b433146f",
+  "dirty_before": false,
+  "dirty_after": false,
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "started_utc": "2026-12-01T19:44:27+00:00",
+  "suites": {
+    "unit": {
+      "suite": "unit",
+      "status": "VERIFIED",
+      "counts": {
+        "run": 91,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "executed": true,
+      "duration_seconds": 1.475,
+      "evidence_class": "offline unit checks",
+      "process_measurement": {
+        "wall_seconds": 1.575,
+        "cpu_user_seconds": 1.158,
+        "cpu_system_seconds": 0.373,
+        "maxrss_kib_linux": 61376
+      }
+    },
+    "integration": {
+      "suite": "integration",
+      "status": "VERIFIED",
+      "counts": {
+        "run": 538,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "executed": true,
+      "duration_seconds": 64.813,
+      "evidence_class": "offline integration and fixture transport",
+      "process_measurement": {
+        "wall_seconds": 64.864,
+        "cpu_user_seconds": 37.917,
+        "cpu_system_seconds": 5.263,
+        "maxrss_kib_linux": 318024
+      }
+    },
+    "challenge-restart": {
+      "suite": "challenge-restart",
+      "status": "VERIFIED",
+      "counts": {
+        "run": 5,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "executed": true,
+      "duration_seconds": 5.143,
+      "evidence_class": "same-directory Relay API restart, portable app worker restart, skill process death, SQLite checkpoints and simulated provider dispatch"
+    },
+    "challenge-safety": {
+      "suite": "challenge-safety",
+      "status": "VERIFIED",
+      "counts": {
+        "run": 11,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "executed": true,
+      "duration_seconds": 1.477,
+      "evidence_class": "authenticated API, tool and scheduler denials, actual restore hold and fixture provider, MCP, model and OCI command responses"
+    },
+    "challenge-limits": {
+      "suite": "challenge-limits",
+      "status": "VERIFIED",
+      "counts": {
+        "run": 10,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "executed": true,
+      "duration_seconds": 3.031,
+      "evidence_class": "bounded SQLite queues, Unix socket admission, subprocess output and deadlines, model accounting and simulated engine resource inspection"
+    },
+    "repository-fixture": {
+      "suite": "repository-fixture",
+      "status": "VERIFIED",
+      "counts": {
+        "run": 6,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "executed": true,
+      "duration_seconds": 2.379,
+      "evidence_class": "repository message API, durable controller and broker with scripted model and command results"
+    },
+    "managed-application": {
+      "suite": "managed-application",
+      "status": "VERIFIED",
+      "counts": {
+        "run": 46,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "executed": true,
+      "duration_seconds": 20.002,
+      "evidence_class": "actual SQLite migration, local HTTP workers, approval, restart and portable release; scripted application design"
+    },
+    "no-model": {
+      "suite": "real-model",
+      "status": "BLOCKED",
+      "reason": "installed_loopback_model_unavailable",
+      "executed": false,
+      "duration_seconds": 0.007,
+      "evidence_class": "Relay local task engine on four public exact-answer cases"
+    },
+    "browser-prerequisite-first-attempt": {
+      "suite": "browser",
+      "status": "BLOCKED",
+      "reason": "missing_runtime_prerequisite",
+      "executed": true,
+      "duration_seconds": 0.12,
+      "evidence_class": "actual browser, Relay API and private managed app with SQLite, login, CRUD and additive migration; Mock or scripted generation, fixture egress, synthetic wheels and simulated repository/development commands"
+    },
+    "browser": {
+      "schema_version": 1,
+      "suite": "browser",
+      "commit_sha": "018239aeba0220d4367d918c9f429696b433146f",
+      "dirty_before": false,
+      "started_utc": "2026-12-01T19:55:05+00:00",
+      "environment": {
+        "system": "Linux",
+        "architecture": "x86_64",
+        "python": "3.12.14"
+      },
+      "evidence_class": "actual browser, Relay API and private managed app with SQLite, login, CRUD and additive migration; Mock or scripted generation, fixture egress, synthetic wheels and simulated repository/development commands",
+      "command": [
+        "python",
+        "tests/browser/run.py"
+      ],
+      "reproduce": [
+        "python",
+        "-m",
+        "scripts.validation_evidence",
+        "browser",
+        "--output",
+        "output/validation/browser.json"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "model": {
+        "provider": "mock/fixtures",
+        "live_inference": false
+      },
+      "runtime": {
+        "browser": "Chromium",
+        "browser_version": "156.0.8078.79",
+        "playwright_cli": "0.1.25"
+      },
+      "dirty_after": false,
+      "status": "VERIFIED",
+      "duration_seconds": 291.549
+    },
+    "oci": {
+      "schema_version": 1,
+      "suite": "oci",
+      "commit_sha": "018239aeba0220d4367d918c9f429696b433146f",
+      "dirty_before": false,
+      "started_utc": "2026-12-01T19:54:30+00:00",
+      "environment": {
+        "system": "Linux",
+        "architecture": "x86_64",
+        "python": "3.12.14"
+      },
+      "evidence_class": "isolated OCI parser and candidate retrieval with an immutable image",
+      "command": [
+        "python",
+        "-m",
+        "scripts.test_offline",
+        "container"
+      ],
+      "reproduce": [
+        "python",
+        "-m",
+        "scripts.validation_evidence",
+        "oci",
+        "--output",
+        "output/validation/oci.json",
+        "--image",
+        "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115"
+      ],
+      "executed": false,
+      "exit_code": null,
+      "model": {
+        "provider": "mock/fixtures",
+        "live_inference": false
+      },
+      "image_id": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+      "reason": "required_oci_isolation_or_cgroups_unavailable",
+      "dirty_after": false,
+      "status": "BLOCKED",
+      "duration_seconds": 0.108
+    }
+  },
+  "rusage_method": "Linux os.wait4; max is maximum single process high-water RSS including reaped descendants, not aggregate process-tree RAM. Elapsed measurements single samples on shared cloud. Focused suites overlap unit/integration.",
+  "scenarios": {
+    "A": "Partially verified; scripted app design, real repository, SQLite, approval, managed HTTP processes.",
+    "B": {
+      "git": [
+        "018239aeba0220d4367d918c9f429696b433146f",
+        false
+      ],
+      "python": "3.12.14",
+      "provider": "Mock",
+      "cohort": "scripts.benchmark.CASES",
+      "quality": null,
+      "sequence": "separate fresh DB and engine for each strategy, same public task sequence at parallel=1, no GPU sampling",
+      "records": [
+        {
+          "strategy": "manager only",
+          "cases": 4,
+          "completed": 4,
+          "wall_seconds": 0.0118,
+          "calls": 4,
+          "uncertain_calls": 0,
+          "input_tokens": 971,
+          "output_tokens": 305,
+          "cost_usd": 0.0
+        },
+        {
+          "strategy": "two requested workers + QA and manager",
+          "cases": 4,
+          "completed": 4,
+          "wall_seconds": 0.0452,
+          "calls": 16,
+          "uncertain_calls": 0,
+          "input_tokens": 5542,
+          "output_tokens": 1242,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    "C": "Same-directory interrupt/resume; catch-up and replay executed in native process (see G).",
+    "D": "Challenge-limits enforces queue, timeout and output constraints. GPU and a real enforcing OCI workload unmeasured.",
+    "E": "Challenge-safety includes real local API and registry denials alongside fixture model/MCP/OCI transports.",
+    "F": {
+      "workflow": {
+        "verdict": "regressed",
+        "baseline": 3,
+        "candidate": 6,
+        "cohort": 6,
+        "regressions": 1,
+        "staging_denied": true,
+        "mandatory": {
+          "baseline_correct": 1,
+          "candidate_correct": 0,
+          "total": 1
+        }
+      },
+      "routing": {
+        "verdict": "qualified_for_review",
+        "baseline": 5,
+        "candidate": 7,
+        "cohort": 7,
+        "regressions": 0,
+        "approval_replay_denied": true,
+        "rollback_exact": true,
+        "mandatory": {
+          "baseline_correct": 0,
+          "candidate_correct": 0,
+          "total": 0
+        }
+      }
+    },
+    "G": {
+      "one_time": "completed",
+      "interval_occurrence": "completed",
+      "signed_synthetic_event": "completed",
+      "caught_up": "completed",
+      "replay_is_duplicate": true,
+      "global_stop_denies_manual": true,
+      "provider": null,
+      "wall_seconds": 16.408
+    },
+    "H": {
+      "git": [
+        "018239aeba0220d4367d918c9f429696b433146f",
+        false
+      ],
+      "provider": "loopback TCP connection refusal (bound socket with no listener), optional explicit Mock fallback",
+      "task_route": "POST /api/tasks then GET on same id via ASGI",
+      "observations": [
+        {
+          "configured_fallback": null,
+          "status": "failed",
+          "calls": 1,
+          "uncertain": 1,
+          "cost_usd": 0.0
+        },
+        {
+          "configured_fallback": "mock",
+          "status": "completed",
+          "calls": 2,
+          "uncertain": 1,
+          "cost_usd": 0.0
+        }
+      ]
+    }
+  },
+  "mock_benchmark": {
+    "parallel": 1,
+    "submitted": 4,
+    "completed": 4,
+    "wall_seconds": 0.0387,
+    "latency_p50_seconds": 0.0086,
+    "latency_p95_seconds": 0.0132,
+    "quality_exact": null,
+    "quality_total": 0,
+    "cost_usd": 0.0,
+    "input_tokens": 5542,
+    "output_tokens": 1242,
+    "calls": 16,
+    "uncertain_calls": 0,
+    "rss_mib": 31.08
+  },
+  "malformed_receipts": {
+    "fractional_calls": {
+      "accepted": true,
+      "counts": {
+        "submitted": 4,
+        "completed": 4,
+        "exact": 4,
+        "calls": 0
+      }
+    },
+    "boolean_calls": {
+      "accepted": true,
+      "counts": {
+        "submitted": 4,
+        "completed": 4,
+        "exact": 4,
+        "calls": 4
+      }
+    },
+    "truth_flag_without_matching_answer": {
+      "accepted": true,
+      "counts": {
+        "submitted": 4,
+        "completed": 4,
+        "exact": 4,
+        "calls": 4
+      }
+    },
+    "boolean_zero_cost": {
+      "accepted": true,
+      "counts": {
+        "submitted": 4,
+        "completed": 4,
+        "exact": 4,
+        "calls": 4
+      }
+    },
+    "boolean_zero_uncertain": {
+      "accepted": true,
+      "counts": {
+        "submitted": 4,
+        "completed": 4,
+        "exact": 4,
+        "calls": 4
+      }
+    }
+  },
+  "commands": [
+    "python -m scripts.validation_evidence unit --output \"$results/unit.json\"",
+    "python -m scripts.validation_evidence integration --output \"$results/integration.json\"",
+    "python -m scripts.validation_evidence challenge-restart --output \"$results/challenge-restart.json\"",
+    "python -m scripts.validation_evidence challenge-safety --output \"$results/challenge-safety.json\"",
+    "python -m scripts.validation_evidence challenge-limits --output \"$results/challenge-limits.json\"",
+    "python -m scripts.validation_evidence repository-fixture --output \"$results/repository-fixture.json\"",
+    "python -m scripts.validation_evidence managed-application --output \"$results/managed-application.json\"",
+    "python -m scripts.validation_evidence browser --output \"$results/browser.json\"",
+    "python -m scripts.validation_evidence real-model --output \"$results/real-model.json\"",
+    "python -m scripts.benchmark --provider mock --mode tasks --parallel 1 --repeat 1",
+    "python -m scripts.accept_general_lab --output \"$results/lab.json\"",
+    "python -m scripts.accept_automations --output \"$results/scheduling\""
+  ],
+  "checkout_received": "a05bfb60dc47060fb785c42c519f5a2379950048",
+  "source_ref": "refs/heads/main",
+  "complete_manager_summary_regression": {
+    "git": [
+      "018239aeba0220d4367d918c9f429696b433146f",
+      false
+    ],
+    "test_source": "tests.test_benchmark.BenchmarkTest.test_task_graph_grades_the_entire_accepted_manager_summary (feature version imported against pristine implementation)",
+    "source": "real task engine, SQLite, normal local adapter, httpx.MockTransport scripted valid/invalid reports; zero actual inference",
+    "scenario_order": [
+      "correct manager answer",
+      "correct first line plus contradiction",
+      "contradiction beyond 140-character preview"
+    ],
+    "levels": [
+      {
+        "completed": 4,
+        "exact": 4,
+        "total": 4,
+        "calls": 20
+      },
+      {
+        "completed": 4,
+        "exact": 4,
+        "total": 4,
+        "calls": 20
+      },
+      {
+        "completed": 4,
+        "exact": 4,
+        "total": 4,
+        "calls": 20
+      }
+    ],
+    "assertion_failure_count": 2,
+    "errors": 0
+  }
+}

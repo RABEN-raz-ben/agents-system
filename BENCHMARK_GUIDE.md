@@ -31,6 +31,8 @@ mkdir -p output/benchmarks
 
 Select a mount by passing its directory to `--storage-path` in the standalone diagnostic. Run the host collector natively for physical measurements. Inside a container, the filesystem is its mount, CPU and RAM counters follow the visible kernel, and devices or sensors may be hidden. The Operations screen reads inexpensive counters from the running API process.
 
+Schema 3 in tasks mode scores the entire accepted manager summary after trimming and case folding. A retry can replace a malformed report. Each parallel task keeps its own observation. The diagnostic answer preview is limited to 140 characters and carries an ellipsis if shortened. The standalone bilingual evaluator continues to score the manager’s full displayed report, including findings and limitations. Historical schema 2 tasks-mode scores used the first displayed line and require a fresh run for current qualification. [Qualification and replay](docs/audits/2026-12-01-model-evidence/REPORT.md)
+
 Each load level submits four short fixtures per repetition, at most four jobs in flight. Per-case latency starts on admission to a concurrency slot. Batch wall time includes the whole stream of jobs. Compare completed requests/s, median and nearest-rank p95 latency, total tokens, completed output tokens per wall second, errors, exact correctness and resource peaks. The token rate includes operational overhead and every model call in a completed graph. These fixtures score answers by case-insensitive equality after trimming surrounding whitespace. Add `--require-exact` for a nonzero exit if any real answer misses that gate. Without it, a nonzero exit indicates at least one operational failure. Quality is unscored for Mock.
 
 | Measurement | Source and interpretation |

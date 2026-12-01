@@ -1,5 +1,11 @@
 # Task ledger
 
+## Model evidence and next engineering gate
+
+- [x] Exercise the complete manager summary through the task engine, including concurrent cases, a format retry, an incorrect second line and truncation.
+- [x] Reject ambiguous inventory, invalid grades, malformed accounting and historical first-line reports in current qualification.
+- [ ] Qualify an independently graded repository repair with the approved installed model and an enforcing broker. [Audit and restart procedure](docs/audits/2026-12-01-model-evidence/REPORT.md)
+
 ## Chat interface
 
 - [x] Exercise manual Codex prompt sharing for failed requests, runtime errors and failed chat runs in Chromium.
