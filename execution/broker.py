@@ -87,6 +87,10 @@ class Broker:
             return {"version": VERSION}
         if operation == "browser.snapshot":
             return self._inspect_snapshot(project, args, cancel)
+        if operation == "knowledge.parse":
+            from .knowledge import parse_isolated
+
+            return parse_isolated(self.sandbox, args, cancel)
         if operation == "engineering.deliver":
             return self._deliver(project, args)
         deps = self.dependencies(self.root / "dependencies" / key)
@@ -95,6 +99,10 @@ class Broker:
                 raise ExecutionError("invalid_arguments", "Provide the approved URL, digest and confirmation")
             return deps.fetch(**args)
         workspace = self.workspace_factory(self.root / "projects" / key)
+        if operation == "knowledge.scan":
+            from .knowledge import scan_repository
+
+            return scan_repository(workspace, args)
         if operation in _WORKSPACE_OPS:
             return workspace.invoke(operation, args)
         if operation == "browser.check":
@@ -116,6 +124,8 @@ class Broker:
             value = Terminal.model_validate(args)
             if value.argv[0] == "browser":
                 raise ExecutionError("capability_denied", "Browser verification requires the typed browser strategy")
+            if value.argv[0] == "document-parser":
+                raise ExecutionError("capability_denied", "Document extraction requires a dedicated typed broker operation")
             for path in value.artifacts:
                 source_path(path)
             wheels = (deps.wheels() or None) if value.argv[0] == "python" else None

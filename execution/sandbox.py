@@ -248,7 +248,7 @@ class ContainerSandbox:
             raise _fail("invalid_command", "Command arguments exceed the size limit")
         program, *args = argv
         allowed = {"python": {"python"}, "node": {"node", "npm", "eslint", "tsc"},
-                   "browser": {"browser"}, "web": set(_EXECUTABLES) | {"browser"}}
+                   "browser": {"browser"}, "web": set(_EXECUTABLES) | {"browser", "document-parser"}}
         if program not in allowed[self.profile]:
             raise _fail("invalid_command", "Command is outside the configured execution profile")
         if program == "browser" and len(args) == 1:
@@ -257,6 +257,10 @@ class ContainerSandbox:
             except ImportError:
                 raise _fail("sandbox_unavailable", "The browser runner is unavailable") from None
             return ("python3", "-I", "-S", "-B", "-c", BROWSER_DRIVER, args[0])
+        if program == "document-parser" and args in (["pdf"], ["docx"]):
+            from .document_parser import DRIVER_NAME
+
+            return ("python3", "-I", "-S", "-B", DRIVER_NAME, args[0])
         if program == "python" and (
             args in (["--version"], ["-m", "unittest", "discover"], ["-m", "compileall", "-q", "."])
             or (len(args) == 1 and _code_path(args[0], (".py",)) and not args[0].startswith("-"))

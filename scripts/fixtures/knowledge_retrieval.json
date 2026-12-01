@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "documents": [
+    {"id":"checkpoint","title":"Checkpoint recovery","excerpt":"An interrupted engineering job resumes with the same run identifier. The worker restores the last verified checkpoint, skips completed stages and consumes the remaining token budget."},
+    {"id":"credentials","title":"Service credential rotation","excerpt":"Only the administrator can replace a scoped credential. Rotation invalidates pending approvals. The private token stays in the credential vault, separate from the SQLite backup."},
+    {"id":"rtl","title":"תצוגה מימין לשמאל","excerpt":"טבלאות ידע בעברית משתמשות בכיוון מימין לשמאל. תצוגת המובייל דורשת גלילה בתוך הטבלה, כדי שהמסך לא יגלוש אופקית."},
+    {"id":"pdf","title":"מגבלת קליטת מסמכים","excerpt":"חילוץ טקסט מקובצי פי די אף פועל בתהליך מבודד ללא גישה לרשת. מסמך סרוק ללא טקסט זקוק לזיהוי תווים אופטי."},
+    {"id":"backup","title":"SQLite backup and restoration","excerpt":"The stopped-service archive includes the project database and workspace. Validate the SHA-256 manifest before restoring to an empty volume and keep an encrypted offline copy."},
+    {"id":"health","title":"Readiness probe and liveness","excerpt":"The liveness endpoint checks process availability. Authenticated readiness returns HTTP 503 when the scheduler cannot persist operations."},
+    {"id":"mobile","title":"Mobile browser viewport","excerpt":"The static preview is tested at 390 and 1280 pixels. A responsive assertion catches page overflow, plus button and form actions are checked in Chromium."},
+    {"id":"preference","title":"העדפת שפה אישית","excerpt":"בעלת החשבון אישרה שממשק עברי יהיה ברירת המחדל. שינוי העדפה ארוכת טווח דורש אישור מפורש. אפשר לבחור אנגלית מהתפריט."},
+    {"id":"capacity","title":"תור עבודה ומכסת משימות","excerpt":"המתזמן מגביל את מספר המשימות הפעילות לשתיים. בקשות עודפות ממתינות בתור עד שיש מקום או נדחות בעומס גבוה."},
+    {"id":"rate","title":"HTTP service rate limit","excerpt":"The metrics service returns HTTP 429 with a retry-after hint. The dashboard records the status code and keeps existing cached observations visible."},
+    {"id":"atomicity","title":"Transactional knowledge writes","excerpt":"The report and the private project note are committed atomically. A failure rolls back both the receipt update and the document insertion."},
+    {"id":"branch","title":"Branch review before integration","excerpt":"A proposed patch stays on a feature branch. The repository owner reviews its diff and browser test receipt before approving a merge."},
+    {"id":"retention","title":"מדיניות מחיקת רשומות","excerpt":"רשומת ידע שנמחקה נעלמת מהחיפוש ומהייצוא הבא. עותקי גיבוי קודמים כפופים לתקופת השמירה שלהם."},
+    {"id":"testkeys","title":"Mock access token fixtures","excerpt":"Each disposable browser acceptance creates temporary test credentials for administrator, operator and viewer roles. The fixture erases them after the test."},
+    {"id":"memory","title":"שיוך החלטות לפרויקט","excerpt":"ההחלטה הארכיטקטונית על מסד נתונים מקומי נשמרת עבור הפרויקט שממנו התקבלה. חיפוש מוגבל למזהה של אותו פרויקט."},
+    {"id":"base","title":"Select a base revision for source work","excerpt":"Changes use the source digest as the starting revision. A concurrent edit blocks candidate publication until the difference is reviewed."}
+  ],
+  "queries": [
+    {"id":"en-checkpoint","group":"en","query":"same run resumes from the verified checkpoint","expected":"checkpoint"},
+    {"id":"en-token","group":"en","query":"who can rotate a service credential","expected":"credentials"},
+    {"id":"en-recovery","group":"en","query":"SQLite restore with encrypted offline backup","expected":"backup"},
+    {"id":"en-response","group":"en","query":"readiness HTTP 503 scheduler","expected":"health"},
+    {"id":"en-git","group":"en","query":"review a feature branch patch before merge","expected":"branch"},
+    {"id":"en-atomic","group":"en","query":"roll back the receipt and document together","expected":"atomicity"},
+    {"id":"he-rtl","group":"he","query":"טַבְלָאוֹת מִיָּמִין לִשְׂמֹאל","expected":"rtl"},
+    {"id":"he-ingestion","group":"he","query":"חילוץ טקסט מבודד ממסמך סרוק","expected":"pdf"},
+    {"id":"he-preference","group":"he","query":"בחירת הממשק העברי כברירת מחדל","expected":"preference"},
+    {"id":"he-capacity","group":"he","query":"כמה משימות פעילות המתזמן מריץ בו זמנית","expected":"capacity"},
+    {"id":"he-retention","group":"he","query":"רשומת ידע שנמחקה מגיבוי ישן","expected":"retention"},
+    {"id":"he-project","group":"he","query":"החלטות ארכיטקטוניות משויכות לפרויקט יחיד","expected":"memory"},
+    {"id":"cross-queue","group":"cross","query":"how many jobs can be executed simultaneously before they must wait","expected":"capacity"},
+    {"id":"cross-project","group":"cross","query":"architecture decisions only within the originating workspace","expected":"memory"},
+    {"id":"cross-token","group":"cross","query":"מי יכול להחליף אסימון גישה ואילו בקשות ייפסלו","expected":"credentials"},
+    {"id":"cross-backup","group":"cross","query":"איך לשחזר עותק מוצפן של מסד הנתונים לסביבה ריקה","expected":"backup"}
+  ]
+}

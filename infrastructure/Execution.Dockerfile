@@ -4,14 +4,15 @@ FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1
 # with pulls disabled and a clean, networkless workspace for every command.
 RUN apt-get -o Acquire::Retries=3 update --error-on=any \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        chromium fonts-liberation nodejs npm eslint node-typescript \
+        chromium fonts-liberation nodejs npm eslint node-typescript poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # Apply the same reviewed Bookworm LTS security floors as the workbench image.
 RUN set -eu; \
     patch_floors='libpam0g=1.5.2-6+deb12u3 libpam-modules=1.5.2-6+deb12u3 \
         libpam-modules-bin=1.5.2-6+deb12u3 libpam-runtime=1.5.2-6+deb12u3 \
-        libzstd1=1.5.4+dfsg2-5+deb12u1 zlib1g=1:1.2.13.dfsg-1+deb12u1'; \
+        libzstd1=1.5.4+dfsg2-5+deb12u1 zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+        libpoppler126=22.12.0-2+deb12u3 poppler-utils=22.12.0-2+deb12u3'; \
     set --; \
     for floor in $patch_floors; do set -- "$@" "${floor%%=*}"; done; \
     apt-get -o Acquire::Retries=3 update --error-on=any; \
