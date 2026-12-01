@@ -4,8 +4,8 @@ import argparse
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from functools import partial
 from hashlib import sha256
-import http.client
 from io import BytesIO
 import json
 import os
@@ -24,9 +24,20 @@ from zipfile import ZipFile
 
 import httpx
 
+from execution.broker import Broker
+from scripts.acceptance_profile import AcceptanceProfile
 from scripts.accept_development import services
 from scripts.accept_repository_model import wait_finished
-from scripts.validation_evidence import MODEL, installed_model_digest, revision, write_receipt
+from scripts.check_server import managed_acceptance_host
+from scripts.validation_evidence import revision, write_receipt
+
+DEFAULT_PROFILE = AcceptanceProfile()
+MODEL = DEFAULT_PROFILE.model
+TURN_TOKENS = 32_000
+MODEL_TIMEOUT = 75
+TURN_TIMEOUT = 180
+OBSERVATION_TIMEOUT = 200
+COHORT = "hebrew-inquiries-v1"
 
 
 GOAL = (
@@ -66,36 +77,43 @@ def check(ok, code):
         raise Failed(code)
 
 
-def inventory():
-    try:
-        value = installed_model_digest()
-    except ConnectionRefusedError:
-        return None, "loopback_connection_refused"
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException):
-        return None, "local_inventory_unverified"
-    return (value, "installed") if value else (None, "local_identity_unconfirmed")
-
-
-def confirm_inventory(pin):
-    current = inventory()
+def confirm_inventory(pin, profile, observation=None):
+    current = profile.inventory()
     if current != pin:
-        if current[0] is None:
-            raise Blocked("local_model_inventory_unavailable")
-        raise Failed("local_model_identity_changed")
+        if observation is not None:
+            observation["inventory_at_failure"] = {"state": current[1], "digest": current[0]}
+        if current[1] in {"installed", "digest_mismatch"}:
+            raise Failed("local_model_identity_changed")
+        raise Blocked(current[1])
+    if current[1] != "installed" or not current[0]:
+        raise Blocked("identity_unverified")
 
 
-def model_proof(row):
-    result = row["result"]
-    usage = row["usage"]
-    check(row["status"] == "completed" and result["simulated"] is False and usage["calls"] > 0
-          and usage["cost_usd"] == 0 and usage.get("uncertain_calls", 0) == 0, "real_run_accounting")
-    app = result["application"]
-    calls = app["provenance"]
-    check(len(calls) == usage["calls"] and all(call["provider"] == "local" and call["model"] == MODEL
-          and call["role"] == "software_engineer" and call["simulated"] is False for call in calls), "real_design_provenance")
-    check(SHA.fullmatch(app["candidate_revision"]), "candidate_revision")
-    tests = app["tests"]
-    check(type(tests["total"]) is int and tests["total"] >= 2 and tests["failed"] == 0 and
+def _count(value):
+    return type(value) is int and 0 <= value < 2**63
+
+
+def _zero_cost(value):
+    return type(value) in (int, float) and value == 0
+
+
+def model_proof(row, model=MODEL):
+    result, usage = row.get("result"), row.get("usage")
+    check(row.get("status") == "completed" and type(result) is dict and result.get("simulated") is False
+          and type(usage) is dict and _count(usage.get("calls"))
+          and 1 <= usage["calls"] <= 2 and _zero_cost(usage.get("cost_usd"))
+          and _count(usage.get("uncertain_calls")) and usage["uncertain_calls"] == 0, "real_run_accounting")
+    app = result.get("application")
+    check(type(app) is dict, "real_design_provenance")
+    calls = app.get("provenance")
+    check(type(calls) is list and len(calls) == usage["calls"] and all(type(call) is dict
+          and call.get("provider") == "local" and call.get("model") == model
+          and call.get("role") == "software_engineer" and call.get("simulated") is False
+          for call in calls), "real_design_provenance")
+    check(type(app.get("candidate_revision")) is str and SHA.fullmatch(app["candidate_revision"]), "candidate_revision")
+    tests = app.get("tests")
+    check(type(tests) is dict and all(_count(tests.get(k)) for k in ("total", "passed", "failed")) and
+          2 <= tests["total"] <= 24 and tests["failed"] == 0 and
           tests["passed"] == tests["total"], "generated_tests_failed")
     return app
 
@@ -361,31 +379,103 @@ async def export_grade(relay, scope, destination, spec, proof, access, delivery,
             "members": len(RELEASE_MEMBERS), "portable_install": "passed", "portable_migration": prior_id is not None}, record_id
 
 
-async def submit_turn(relay, chat, goal, observation, pin):
-    confirm_inventory(pin)
-    job = (await relay.post(chat + "/messages", json={"prompt": goal, "mode": "application"})).raise_for_status().json()
-    observation.update(submitted=True, run_id=job["id"])
-    row = await wait_finished(relay, chat + "/runs/" + job["id"], timeout=200)
-    usage = row["usage"]
-    observation.update(run_status=row["status"], accounted_calls=usage["calls"], uncertain_calls=usage["uncertain_calls"],
-                       accounted_tokens=usage["total_tokens"], cost_usd=usage["cost_usd"])
-    events = (await relay.get(chat + "/runs/" + job["id"] + "/events", params={"limit": 100})).raise_for_status().json()
-    calls = [e["detail"] for e in events if e["kind"] == "model.call"]
-    observation["model_replies"] = len(calls)
-    if row["status"] != "completed":
-        error = row["error"]["code"]
-        observation["run_error"] = error if error in {"model_unavailable", "verification_failed", "model_error",
-                                                       "budget_exhausted", "deadline"} else "other_run_failure"
-        if error == "model_unavailable" and not calls and inventory()[0] is None:
-            raise Blocked("installed_loopback_model_unavailable")
+def _observe_usage(usage, observation):
+    if type(usage) is not dict or not all(_count(usage.get(k)) for k in
+            ("calls", "uncertain_calls", "input_tokens", "output_tokens", "total_tokens")):
+        return
+    cost = usage.get("cost_usd")
+    if (type(cost) not in (int, float) or not 0 <= cost <= 1_000_000
+            or usage["input_tokens"] + usage["output_tokens"] != usage["total_tokens"]
+            or usage["uncertain_calls"] > usage["calls"]):
+        return
+    observation.update(accounting="recorded", accounted_calls=usage["calls"], uncertain_calls=usage["uncertain_calls"],
+                       accounted_tokens=usage["total_tokens"], cost_usd=cost)
+
+
+def _observed_calls(events, status):
+    check(type(events) is list and 1 <= len(events) <= 100, "incomplete_design_events")
+    previous_id = 0
+    calls = []
+    for event in events:
+        check(type(event) is dict and _count(event.get("id")) and event["id"] > previous_id
+              and type(event.get("kind")) is str and type(event.get("detail")) is dict, "incomplete_design_events")
+        previous_id = event["id"]
+        if event["kind"] == "model.call":
+            calls.append(event["detail"])
+    check(events[-1]["kind"] == "run.status" and events[-1]["detail"].get("status") == status,
+          "incomplete_design_events")
+    return calls
+
+
+def _check_design_accounting(usage, calls, provenance):
+    check(len(calls) == len(provenance), "durable_model_provenance_mismatch")
+    for event, source in zip(calls, provenance):
+        check(event.get("node_id") == "application" and event.get("agent") == "software_engineer"
+              and event.get("simulated") is False and all(event.get(k) == source[k] for k in ("provider", "role", "model")),
+              "durable_model_provenance_mismatch")
+        check(_count(event.get("input_tokens")) and _count(event.get("output_tokens"))
+              and 1 <= event["output_tokens"] <= 4096 and _zero_cost(event.get("cost_usd")), "model_call_accounting")
+    check(usage["total_tokens"] <= TURN_TOKENS and all(sum(event[k] for event in calls) == usage[k]
+          for k in ("input_tokens", "output_tokens")), "token_accounting_mismatch")
+    check(all(_count(usage.get(k)) and usage[k] == 0 for k in
+          ("pending_calls", "reserved_tokens", "reserved_input_tokens", "reserved_output_tokens"))
+          and _zero_cost(usage.get("reserved_cost_usd")), "unsettled_design_accounting")
+
+
+async def submit_turn(relay, chat, goal, observation, pin, profile):
+    observation["stage"] = "design_preflight"
+    confirm_inventory(pin, profile, observation)
+    check(pin[1] == "installed" and type(pin[0]) is str and re.fullmatch(r"sha256:[0-9a-f]{64}", pin[0]),
+          "unpinned_model_response")
+    # A missing POST acknowledgement leaves submission and consumption indeterminate.
+    observation.update(stage="design_submission", submitted=None, accounting="unknown")
+    try:
+        response = await relay.post(chat + "/messages", json={"prompt": goal, "mode": "application"})
+        check(response.status_code == 202, "turn_submission_unconfirmed")
+        job = response.json()
+        check(type(job) is dict and type(job.get("id")) is str and re.fullmatch(r"[0-9a-f]{32}", job["id"]),
+              "turn_submission_unconfirmed")
+        run_id = job["id"]
+        run = chat + "/runs/" + run_id
+        observation.update(stage="design_observation", submitted=True, run_id=run_id)
+        row = await wait_finished(relay, run, timeout=OBSERVATION_TIMEOUT)
+        check(type(row) is dict and row.get("id") == run_id and row.get("strategy") == "application"
+              and chat == f"/api/projects/{row.get('project')}/conversations/{row.get('conversation')}",
+              "unexpected_design_run")
+        status = row.get("status")
+        check(status in ("completed", "failed", "interrupted", "cancelled"), "unexpected_design_status")
+        observation["run_status"] = status
+        _observe_usage(row.get("usage"), observation)
+        if status != "completed":
+            detail = row.get("error")
+            error = detail.get("code") if type(detail) is dict else None
+            allowed = ("model_unavailable", "model_identity_unconfirmed", "verification_failed", "model_error",
+                       "budget_exhausted", "deadline",
+                       "broker_unavailable", "capability_denied", "denied", "interrupted")
+            observation["run_error"] = error if error in allowed else "other_run_failure"
+        response = await relay.get(run + "/events", params={"limit": 100})
+        calls = _observed_calls(response.raise_for_status().json(), status)
+        observation["model_replies"] = len(calls)
+        flags_known = all(type(call.get(flag)) is bool for call in calls for flag in ("usage_estimated", "truncated"))
+        observation["estimated_replies"] = sum(call["usage_estimated"] for call in calls) if flags_known else None
+        observation["truncated_replies"] = sum(call["truncated"] for call in calls) if flags_known else None
+    except (TimeoutError, httpx.TimeoutException):
+        raise Failed("turn_observation_timeout") from None
+    except httpx.HTTPError:
+        raise Failed("turn_transport_unavailable") from None
+    if status != "completed":
+        if observation["run_error"] == "model_unavailable" and not calls:
+            confirm_inventory(pin, profile, observation)
         raise Failed("relay_design_run_failed")
-    check(pin[0] and pin[1] == "installed", "unpinned_model_response")
-    confirm_inventory(pin)
-    app = model_proof(row)
-    check(len(app["provenance"]) == len(calls) and all(all(event.get(k) == v for k, v in recorded.items())
-          for event, recorded in zip(calls, app["provenance"])), "durable_model_provenance_mismatch")
+    observation["stage"] = "design_proof"
+    confirm_inventory(pin, profile, observation)
+    check(observation["accounting"] == "recorded", "invalid_design_accounting")
+    app = model_proof(row, profile.model)
+    _check_design_accounting(row["usage"], calls, app["provenance"])
+    check("base_revision" in app and (app["base_revision"] is None or
+          type(app["base_revision"]) is str and SHA.fullmatch(app["base_revision"])), "base_revision")
     observation.update(candidate_revision=app["candidate_revision"], generated_tests=app["tests"]["total"],
-                       confirmed_response_model=MODEL, pinned_model_digest=pin[0])
+                       confirmed_response_model=profile.model, pinned_model_digest=pin[0])
     return {k: app[k] for k in ("base_revision", "candidate_revision")}
 
 
@@ -402,23 +492,27 @@ def artifact_destination(artifacts, attempt_number, label):
     return destination
 
 
-async def attempt(root, attempt_record, pin, cli, artifacts):
-    settings = {"MODEL_PROVIDER": "local", "MODEL_LOCAL_NAME": MODEL, "MODEL_LOCAL_URL": "http://127.0.0.1:11434/v1",
-                "MODEL_FALLBACK": "", "MODEL_ROUTES": "{}", "MODEL_LOCAL_REQUIRE_RESPONSE_MODEL": "1", "TASK_TIMEOUT_SECONDS": "180",
-                "MODEL_TIMEOUT_SECONDS": "75", "TASK_TOKENS": "32000"}
+async def attempt(root, attempt_record, pin, cli, artifacts, profile):
+    settings = {**profile.settings(), "TASK_TIMEOUT_SECONDS": str(TURN_TIMEOUT),
+                "MODEL_TIMEOUT_SECONDS": str(MODEL_TIMEOUT), "TASK_TOKENS": str(TURN_TOKENS), "TASK_ACTIVE": "1"}
     project = f"crm-accept-{secrets.token_hex(6)}"
     scope = "/api/projects/" + project
     running = False
-    async with services(root, None, model_settings=settings) as (relay, delivery):
+    async with services(root, None, model_settings=settings,
+                        broker_factory=partial(Broker, managed_apps_only=True)) as (relay, delivery):
         (await relay.post("/api/projects", json={"id": project, "title": "בדיקת CRM"})).raise_for_status()
         conversation = (await relay.post(scope + "/conversations", json={"title": "ניהול פניות"})).raise_for_status().json()
+        check(type(conversation.get("id")) is str and re.fullmatch(r"[0-9a-f]{32}", conversation["id"]),
+              "invalid_conversation_id")
         chat = scope + "/conversations/" + conversation["id"]
         attempt_record.update(project=project, conversation_id=conversation["id"])
         old_spec = old_revision = portable_id = None
         try:
             for observation, goal in zip(attempt_record["turns"], (GOAL, FOLLOW_UP), strict=True):
                 label = observation["goal"]
-                proof = await submit_turn(relay, chat, goal, observation, pin)
+                observation["stage"] = "design"
+                proof = await submit_turn(relay, chat, goal, observation, pin, profile)
+                observation["stage"] = "review"
                 check(proof["base_revision"] == old_revision and proof["candidate_revision"] != old_revision,
                       "wrong_followup_base")
                 reviewed = await action(relay, scope, "review", proof)
@@ -434,6 +528,7 @@ async def attempt(root, attempt_record, pin, cli, artifacts):
                 adopted = await action(relay, scope, "adopt", proof, approve=True)
                 rev = proof["candidate_revision"]
                 check(adopted["status"] == "adopted" and adopted["revision"] == rev, "adoption_failed")
+                observation["stage"] = "managed_runtime"
                 started = await action(relay, scope, "start", {"revision": rev}, approve=True)
                 running = True
                 check(started["status"] == "running" and started["revision"] == rev, "start_failed")
@@ -455,8 +550,10 @@ async def attempt(root, attempt_record, pin, cli, artifacts):
                 await verify_data(access, rows, priority=feature)
                 observation.update(persisted_ids=2, api_checks="passed", feature_migration=feature)
                 target = artifact_destination(artifacts, attempt_record["attempt"], label)
+                observation["stage"] = "export"
                 observation["release"], portable_id = await export_grade(relay, scope, target, spec, proof, access,
                                                                          delivery, root, portable_id)
+                observation["stage"] = "browser"
                 observation["browser"] = await asyncio.to_thread(browser_grade, access, rows, feature, target, cli)
                 check(set(observation["browser"]["screenshots"]) == {"1280", "390"}, "missing_screenshots")
                 async with login(access, "reader") as reader:
@@ -464,62 +561,96 @@ async def attempt(root, attempt_record, pin, cli, artifacts):
                     check(saved["total"] == 2 and {r["id"] for r in saved["items"]} == {r["id"] for r in rows},
                           "browser_crud_left_unexpected_records")
                 old_spec, old_revision = spec, rev
-                observation["status"] = "VERIFIED"
+                observation.update(status="VERIFIED", stage="complete")
         finally:
             if running:
                 await action(relay, scope, "stop", approve=True)
 
 
-def measure(*, enabled, attempts, cli, artifacts, output=Path("output/validation/managed-crm.json")):
+def measure(*, enabled, attempts, cli, artifacts, output=Path("output/validation/managed-crm.json"),
+            profile=DEFAULT_PROFILE, preflight=False):
+    if type(attempts) is not int or attempts not in (1, 2) or type(enabled) is not bool or (enabled and preflight):
+        raise ValueError("Select one or two attempts and one execution mode")
     start, dirty = revision()
-    digest, state = inventory()
-    command = ["python", "-m", "scripts.accept_managed_crm", "--attempts", str(attempts)]
+    t0 = time.monotonic()
+    digest, state = profile.inventory()
+    host = managed_acceptance_host(cli)
+    blockers = list(host["blockers"])
+    if state != "installed":
+        blockers.insert(0, state)
+    command = ["python", "-m", "scripts.accept_managed_crm", "--attempts", str(attempts),
+               "--model", profile.model, "--endpoint", profile.endpoint]
+    replay_digest = profile.expected_digest or digest
+    if replay_digest:
+        command.extend(["--expected-digest", replay_digest])
+    if preflight:
+        command.append("--preflight")
     if enabled:
         command.append("--run-local-model")
-    if cli != "playwright-cli":
-        command.extend(["--cli", cli])
-    command.extend(["--output", str(output)])
-    receipt = {"schema_version": 1, "suite": "managed-crm", "cohort": "hebrew-inquiries-v1",
+    # The local CLI location and operator-chosen output path can contain private data.
+    command.extend(["--output", "output/validation/managed-crm-replay.json"])
+    receipt = {"schema_version": 2, "suite": "managed-crm", "cohort": COHORT,
                "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "commit_sha": start,
                "dirty_before": dirty, "environment": {"system": platform.system(), "arch": platform.machine(),
-               "python": platform.python_version()}, "model": {"provider": "local", "name": MODEL, "digest": digest,
-               "inventory": state, "fallback": None, "max_tokens_per_turn": 32000},
+               "python": platform.python_version()}, "model": {"provider": "local", "runtime": "ollama",
+               "name": profile.model, "endpoint": profile.endpoint, "digest": digest, "expected_digest": profile.expected_digest,
+               "inventory": state, "fallback": None, "max_tokens_per_turn": TURN_TOKENS},
+               "profile_version": 1, "identity_evidence": "operator_trusted_local_ollama_tags",
+               "limits": {"turns_per_attempt": 2, "parallel_turns": 1, "max_design_calls_per_turn": 2,
+                          "max_output_tokens_per_call": 4096, "model_timeout_seconds": MODEL_TIMEOUT,
+                          "turn_timeout_seconds": TURN_TIMEOUT, "observation_timeout_seconds": OBSERVATION_TIMEOUT,
+                          "max_cost_usd": 0},
+               "inference_authorized": enabled, "readiness": {"ready_for_approved_attempt": not blockers,
+               "blockers": blockers, "host": host}, "evidence_class": "preflight_only",
                "command": command, "attempt_limit": attempts, "attempts": [], "status": "BLOCKED"}
-    t0 = time.monotonic()
-    if not enabled:
+    if blockers:
+        receipt["reason"] = blockers[0]
+    elif preflight:
+        receipt["status"] = "READY"
+    elif not enabled:
         receipt["reason"] = "local_run_requires_opt_in"
-    elif state not in {"installed", "loopback_connection_refused"}:
-        receipt["reason"] = "local_only_model_identity_unconfirmed"
     else:
+        pin = (digest, state)
         for number in range(1, attempts + 1):
             run = {"attempt": number, "turns": [{"goal": label, "submitted": False} for label in ("initial", "follow_up")]}
             receipt["attempts"].append(run)
+            retry = False
             try:
-                pin = (digest, state)
-                confirm_inventory(pin)
+                confirm_inventory(pin, profile, run)
+                receipt["evidence_class"] = "relay_execution_attempt"
                 with TemporaryDirectory(prefix="relay-crm-", dir="/tmp") as tmp:
-                    asyncio.run(attempt(Path(tmp), run, pin, cli, artifacts))
-                check(digest and all(turn.get("status") == "VERIFIED" and turn.get("submitted") is True
-                      and turn.get("confirmed_response_model") == MODEL and turn.get("pinned_model_digest") == digest
+                    asyncio.run(attempt(Path(tmp), run, pin, cli, artifacts, profile))
+                check(all(turn.get("status") == "VERIFIED" and turn.get("submitted") is True
+                      and turn.get("confirmed_response_model") == profile.model and turn.get("pinned_model_digest") == digest
                       for turn in run["turns"]), "incomplete_two_turn_acceptance")
-                confirm_inventory(pin)
+                confirm_inventory(pin, profile, run)
                 run["status"] = "VERIFIED"
+                receipt["evidence_class"] = "local_model_and_independently_graded_releases"
                 break
             except Blocked as error:
                 run.update(status="BLOCKED", reason=str(error))
             except Failed as error:
                 run.update(status="FAILED", reason=str(error))
+                # Only known, completed design failures justify a fresh, explicitly budgeted attempt.
+                retry = str(error) in {"hebrew_application_contract", "crm_public_contract", "feature_present_before_followup"}
+            except (KeyboardInterrupt, asyncio.CancelledError):
+                run.update(status="FAILED", reason="operator_interrupted")
+            except (TimeoutError, subprocess.TimeoutExpired, httpx.TimeoutException):
+                run.update(status="FAILED", reason="attempt_timeout")
             except Exception as error:
-                run.update(status="FAILED", reason=type(error).__name__)  # Excludes URLs, credentials and raw model text.
+                run.update(status="FAILED", reason=type(error).__name__)
             for turn in run["turns"]:
                 if "status" not in turn:
                     if turn["goal"] == "follow_up" and run["turns"][0]["status"] != "VERIFIED":
                         turn.update(status="BLOCKED", reason="initial_acceptance_incomplete")
                     else:
                         turn.update(status=run["status"], reason=run["reason"])
+            if not retry:
+                break
         statuses = {r["status"] for r in receipt["attempts"]}
         receipt["status"] = "VERIFIED" if "VERIFIED" in statuses else "FAILED" if "FAILED" in statuses else "BLOCKED"
     end, receipt["dirty_after"] = revision()
+    receipt["end_commit_sha"] = end
     if end != start or not dirty and receipt["dirty_after"]:
         receipt.update(status="FAILED", reason="checkout_changed")
     receipt["duration_seconds"] = round(time.monotonic() - t0, 3)
@@ -530,16 +661,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path, help="Fresh sanitized receipt; sibling .artifacts holds independent deliverables")
     parser.add_argument("--attempts", type=int, choices=(1, 2), default=2)
-    parser.add_argument("--run-local-model", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--preflight", action="store_true", help="Check readiness only; READY exits 0 without inference")
+    mode.add_argument("--run-local-model", action="store_true", help="Authorize this bounded local inference run")
+    parser.add_argument("--model", default=DEFAULT_PROFILE.model, help="Exact installed Ollama model name")
+    parser.add_argument("--endpoint", default=DEFAULT_PROFILE.endpoint, help="Explicit literal loopback Ollama /v1 URL")
+    parser.add_argument("--expected-digest", help="Require this canonical sha256 digest before any submission")
     parser.add_argument("--cli", default="playwright-cli", help="Path to pinned @playwright/cli and its Playwright dependency")
     args = parser.parse_args()
+    try:
+        profile = AcceptanceProfile(model=args.model, endpoint=args.endpoint, expected_digest=args.expected_digest)
+    except ValueError as error:
+        parser.error(str(error))
     target = args.output.resolve().with_suffix(".artifacts")
     if os.path.lexists(args.output) or os.path.lexists(target):
         parser.error("Use a fresh receipt and sibling artifact directory")
-    receipt = measure(enabled=args.run_local_model, attempts=args.attempts, cli=args.cli, artifacts=target, output=args.output)
+    receipt = measure(enabled=args.run_local_model, attempts=args.attempts, cli=args.cli, artifacts=target, output=args.output,
+                      profile=profile, preflight=args.preflight)
     write_receipt(args.output, receipt)
-    print("managed-crm", receipt["status"], "attempts", len(receipt["attempts"]))
-    return {"VERIFIED": 0, "FAILED": 1, "BLOCKED": 2}[receipt["status"]]
+    print("managed-crm", receipt["status"], receipt.get("reason", ""), "attempts", len(receipt["attempts"]))
+    return {"VERIFIED": 0, "READY": 0, "FAILED": 1, "BLOCKED": 2}[receipt["status"]]
 
 
 if __name__ == "__main__":

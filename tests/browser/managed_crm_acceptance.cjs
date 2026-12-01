@@ -1,28 +1,32 @@
 // Independent browser grading on the app produced by the real acceptance run.
 const { createRequire } = require("module");
-const { readFileSync } = require("fs");
+const { readFileSync, realpathSync } = require("fs");
 const { dirname, join } = require("path");
-const fixture = JSON.parse(readFileSync(0, "utf8"));
 const pinned = require("./package-lock.json").packages;
 
-function installedBrowser() {
-  const localRequire = createRequire(fixture.cli);
-  const cli = JSON.parse(readFileSync(join(dirname(fixture.cli), "package.json"), "utf8"));
-  if (cli.name !== "@playwright/cli" || cli.version !== pinned["node_modules/@playwright/cli"].version) {
+function installedPlaywright(cliPath) {
+  const localRequire = createRequire(cliPath);
+  const cli = JSON.parse(readFileSync(join(dirname(cliPath), "package.json"), "utf8"));
+  const lock = pinned["node_modules/@playwright/cli"];
+  if (Number(process.versions.node.split(".")[0]) < 20 || cli.name !== "@playwright/cli" ||
+      cli.version !== lock.version || realpathSync(join(dirname(cliPath), lock.bin["playwright-cli"])) !== cliPath) {
     throw new Error("playwright-cli version");
   }
   for (const name of ["playwright", "playwright-core"]) {
-    if (localRequire(name + "/package.json").version !== pinned["node_modules/" + name].version) {
+    const metadata = JSON.parse(readFileSync(localRequire.resolve(name + "/package.json"), "utf8"));
+    if (metadata.name !== name || metadata.version !== pinned["node_modules/" + name].version) {
       throw new Error("playwright library version");
     }
+    localRequire.resolve(name);
   }
-  return localRequire("playwright").chromium;
+  return localRequire;
 }
 
-async function main() {
+async function main(fixture) {
   let browser;
   try {
-    browser = await installedBrowser().launch({ executablePath: fixture.chromium, headless: true });
+    const { chromium } = installedPlaywright(fixture.cli)("playwright");
+    browser = await chromium.launch({ executablePath: fixture.chromium, headless: true });
   } catch {
     process.exitCode = 2;
     return;
@@ -103,4 +107,12 @@ async function main() {
     await browser.close();
   }
 }
-main().catch(() => { process.exitCode = 1; });
+if (process.argv[2] === "--check-installed") {
+  try {
+    installedPlaywright(process.argv[3]); // Resolve packages without loading their code.
+  } catch {
+    process.exitCode = 2;
+  }
+} else {
+  main(JSON.parse(readFileSync(0, "utf8"))).catch(() => { process.exitCode = 1; });
+}

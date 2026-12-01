@@ -6,6 +6,8 @@ Qualify one bounded repository repair with a pinned local model, an enforcing OC
 
 ## Priorities after Phase 14
 
+The next managed application gate is one approved two-turn CRM run with a locally installed Ollama model and an independently checked portable migration. It can run on a qualifying Linux host before the separate OCI coding gate. [Readiness and run commands](docs/MODEL_EVALUATION.md#reproduce-a-managed-crm-acceptance-profile)
+
 | Priority | Deliverable and exit condition |
 |---|---|
 | P0 · Qualify the physical trust boundary | Verify private access from allowed and disallowed devices, cgroup v2 CPU/memory/PID enforcement, broker identity, volume ownership, emergency stop and independent restore on the exact Ubuntu release. |

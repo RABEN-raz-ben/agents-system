@@ -14,6 +14,17 @@ class ProviderUnavailable(ModelError):
     """The configured provider failed; an explicitly permitted fallback may run."""
 
 
+class ProviderIdentityError(ModelError):
+    """A strict local response did not identify the selected model."""
+
+
+def _strict_response_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ProviderIdentityError("The strict local response contained ambiguous fields")
+    return fields
+
+
 @dataclass(frozen=True)
 class Reply:
     text: str
@@ -108,9 +119,9 @@ async def _stream_reply(response, model, require_response_model, max_output, inp
     async for event in _event_data(response):
         if event == "[DONE]":
             break
-        frame = json.loads(event)
+        frame = json.loads(event, object_pairs_hook=_strict_response_fields if require_response_model else None)
         if require_response_model and frame.get("model") != model:
-            raise ModelError("The local provider did not confirm the requested model identity")
+            raise ProviderIdentityError("The local provider did not confirm the requested model identity")
         if frame.get("usage") is not None:
             usage = frame["usage"]
         choices = frame["choices"]
@@ -165,9 +176,9 @@ async def chat_reply(*, url, model, key, system, prompt, max_output, input_estim
                     if len(body) + len(chunk) > 512 * 1024:
                         raise ProviderUnavailable("Model response exceeded the byte limit")
                     body.extend(chunk)
-        data = json.loads(body)
+        data = json.loads(body, object_pairs_hook=_strict_response_fields if require_response_model else None)
         if require_response_model and data.get("model") != model:
-            raise ModelError("The local provider did not confirm the requested model identity")
+            raise ProviderIdentityError("The local provider did not confirm the requested model identity")
         choice = data["choices"][0]
         truncated = choice.get("finish_reason") == "length"
         text = choice["message"]["content"]

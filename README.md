@@ -56,6 +56,8 @@ Use the [Ubuntu 24.04 first-boot instructions](SERVER_SETUP.md) for the reviewed
 
 ## Run locally
 
+To check whether an installed Ollama model can take the two-turn Hebrew CRM challenge, run the read-only preflight. Its receipt identifies the selected model, host prerequisites and the first blocker. [Managed CRM commands](docs/MODEL_EVALUATION.md#reproduce-a-managed-crm-acceptance-profile)
+
 From this directory with Python 3.12 and its venv module installed:
 
 ```sh

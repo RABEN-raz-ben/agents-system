@@ -2,6 +2,9 @@
 
 ## Model evidence and next engineering gate
 
+- [x] Select a CRM model and endpoint through the public CLI, inspect host and inventory without inference, and exercise wrong-model denial through Relay and the private broker.
+- [ ] On a qualifying Linux host, pin the selected manifest and run one authorized two-turn CRM attempt. [Commands and limits](docs/MODEL_EVALUATION.md#reproduce-a-managed-crm-acceptance-profile)
+
 - [x] Exercise the complete manager summary through the task engine, including concurrent cases, a format retry, an incorrect second line and truncation.
 - [x] Reject ambiguous inventory, invalid grades, malformed accounting and historical first-line reports in current qualification.
 - [ ] Qualify an independently graded repository repair with the approved installed model and an enforcing broker. [Audit and restart procedure](docs/audits/2026-12-01-model-evidence/REPORT.md)

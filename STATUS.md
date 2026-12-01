@@ -1,5 +1,9 @@
 # Status
 
+## Managed CRM model qualification
+
+The CRM gate accepts an explicit local Ollama profile and reports readiness independently of generation. On the Cloud Linux host the process controls and pinned browser dependencies passed. The configured Ollama endpoint was unavailable. The real-model CRM gate remains **BLOCKED**. [Operator procedure](docs/MODEL_EVALUATION.md#reproduce-a-managed-crm-acceptance-profile) · [Checkpoint and receipts](docs/NEXT_ITERATION_STATUS.md)
+
 ## Complete manager answers and trustworthy model receipts · 2026-12-01
 
 Codex Cloud verified implementation `811e4f32ccbbb71497ca8b53bc4d08a1585bac55` on disposable state. All 636 offline tests and the full Chromium browser gate passed. Two groups of four contradictory manager summaries went from eight false exact grades to zero, with four valid answers still accepted. The provider was scripted. The current local model and enforcing OCI qualification gates remain blocked. [Audit, browser scope and receipts](docs/audits/2026-12-01-model-evidence/REPORT.md)

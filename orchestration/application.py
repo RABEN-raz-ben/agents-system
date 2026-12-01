@@ -63,6 +63,7 @@ class ApplicationEngineer:
                 state["provenance"].append(source)
                 emit("model.call", dict(source, node_id="application", agent="software_engineer",
                                         input_tokens=reply.input_tokens, output_tokens=reply.output_tokens,
+                                        usage_estimated=reply.estimated, truncated=reply.truncated,
                                         cost_usd=reply.cost_usd, latency_ms=reply.latency_ms))
                 try:
                     proposal = validate_spec(read_object(reply.text, 32_768))

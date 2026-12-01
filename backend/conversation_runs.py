@@ -15,7 +15,7 @@ from execution.protocol import ExecutionError, source_path
 from memory.conversations import ACTIVE, INTERRUPTED, MAX_NODE_ATTEMPTS, AttemptLimit, ConversationConflict
 from memory.continuity import compact
 from memory.store import packed
-from models import BudgetExceeded, ModelError, ProviderUnavailable, RunBudget
+from models import BudgetExceeded, ModelError, ProviderIdentityError, ProviderUnavailable, RunBudget
 from orchestration.capacity import EngineUnavailable, JobCapacity
 from orchestration.goals import GoalPlan
 from orchestration.strength import STRENGTH_CAPS
@@ -87,6 +87,7 @@ def _failure(error):
                                               "dependency_approval_required"}}
     failures = (
         (ProviderUnavailable, "model_unavailable", "Requested model route is unavailable", True),
+        (ProviderIdentityError, "model_identity_unconfirmed", "The local provider did not confirm the requested model", False),
         (BudgetExceeded, "budget_exhausted", "Run reached its model budget or deadline", False),
         (TimeoutError, "deadline", "Run reached its execution deadline", True),
         (AttemptLimit, "attempt_limit", "A step reached its lifetime attempt limit", False),

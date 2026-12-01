@@ -1,11 +1,75 @@
 """Check authenticated local readiness; optionally verify a synthetic real-inference task."""
 import argparse
+import ctypes
 import json
 import os
+from pathlib import Path
+import platform
+import shutil
+import signal
+import sqlite3
+import subprocess
 import time
 import httpx
 
-from scripts.config import load_env
+from scripts.config import ROOT, load_env
+
+
+def _linux_process_controls():
+    """Check the worker's identity and signalling primitives on the current process."""
+    from execution.app_runtime import _identity
+
+    try:
+        pid = os.getpid()
+        _identity(pid)
+        fd = os.pidfd_open(pid)
+        try:
+            signal.pidfd_send_signal(fd, 0)  # Existence and permission check only.
+        finally:
+            os.close(fd)
+        # PR_GET_NO_NEW_PRIVS queries the kernel; the worker sets it at startup.
+        zero = ctypes.c_ulong(0)
+        return ctypes.CDLL(None).prctl(39, zero, zero, zero, zero) in (0, 1)
+    except (AttributeError, OSError, ValueError, IndexError):
+        return False
+
+
+def managed_acceptance_host(cli):
+    """Inspect prerequisites for the native CRM worker and its independent browser grader."""
+    system = platform.system()
+    machine = platform.machine()
+    isolation = {
+        "non_root": os.geteuid() != 0,
+        "sqlite_strict": sqlite3.sqlite_version_info >= (3, 37),
+        "linux_process_controls": system == "Linux" and _linux_process_controls(),
+    }
+    node = shutil.which("node")
+    installed_cli = shutil.which(cli)
+    chrome = any(shutil.which(name) for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"))
+    tools = {"node": bool(node), "chromium": chrome, "cli": bool(installed_cli), "pinned_dependencies": False}
+    if node and installed_cli:
+        grader = ROOT / "tests/browser/managed_crm_acceptance.cjs"
+        try:
+            result = subprocess.run(
+                [node, str(grader), "--check-installed", str(Path(installed_cli).resolve(strict=True))],
+                env={"PATH": os.environ.get("PATH", "")}, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4, check=False,
+            )
+            tools["pinned_dependencies"] = result.returncode == 0
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            pass
+    blockers = []
+    if system != "Linux":
+        blockers.append("unsupported_platform")
+    elif not all(isolation.values()):
+        blockers.append("managed_isolation_unavailable")
+    if not all(tools.values()):
+        blockers.append("browser_tools_unavailable")
+    return {
+        "platform": {"system": system if system in ("Linux", "Darwin") else "other",
+                     "architecture": machine if machine in ("arm64", "aarch64", "x86_64") else "other"},
+        "isolation": isolation, "browser": tools, "blockers": blockers,
+    }
 
 
 def check(client, inference=False, timeout=120):

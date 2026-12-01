@@ -1,12 +1,14 @@
 import copy
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from scripts import config, server_host as host
+from scripts import check_server, config, server_host as host
 
 
 def manifest(profile):
@@ -31,6 +33,62 @@ def manifest(profile):
 
 
 class HostTests(unittest.TestCase):
+    def test_crm_host_reports_platform_kernel_and_browser_blockers_separately(self):
+        for system, uid, sqlite, controls, reasons in (
+            ("Darwin", 501, (3, 45), False, ["unsupported_platform"]),
+            ("Linux", 0, (3, 45), True, ["managed_isolation_unavailable"]),
+            ("Linux", 1000, (3, 35), True, ["managed_isolation_unavailable"]),
+            ("Linux", 1000, (3, 45), False, ["managed_isolation_unavailable"]),
+            ("Linux", 1000, (3, 45), True, []),
+        ):
+            with (self.subTest(system=system, uid=uid, sqlite=sqlite, controls=controls),
+                  patch.object(check_server.platform, "system", return_value=system),
+                  patch.object(check_server.os, "geteuid", return_value=uid),
+                  patch.object(check_server.sqlite3, "sqlite_version_info", sqlite),
+                  patch.object(check_server, "_linux_process_controls", return_value=controls) as probe,
+                  patch.object(check_server.shutil, "which", return_value=None),
+                  patch.object(check_server.subprocess, "run") as command):
+                result = check_server.managed_acceptance_host("/private/fixture-cli")
+                self.assertEqual(result["blockers"], reasons + ["browser_tools_unavailable"])
+                self.assertEqual(probe.call_count, int(system == "Linux"))
+                command.assert_not_called()
+                self.assertNotIn("/private/", json.dumps(result))
+
+    def test_crm_grader_preflight_checks_installed_layout_without_executing_it(self):
+        # Leave Node optional for the offline lane. On hosts with Node, exercise
+        # the same module resolver and package lock as the actual browser grader.
+        node = shutil.which("node")
+        lock = json.loads((config.ROOT / "tests/browser/package-lock.json").read_text())["packages"]
+        with tempfile.TemporaryDirectory() as folder:
+            modules = Path(folder) / "node_modules"
+            cli = modules / "@playwright/cli/playwright-cli.js"
+            for name in ("@playwright/cli", "playwright", "playwright-core"):
+                package = modules / name
+                package.mkdir(parents=True)
+                (package / "package.json").write_text(json.dumps({
+                    "name": name, "version": lock["node_modules/" + name]["version"], "main": "index.js",
+                }))
+                (package / "index.js").write_text("throw new Error('outside the preflight boundary')")
+            cli.write_text("#!/bin/sh\nexit 1\n")
+            cli.chmod(0o700)
+            chrome = Path(folder) / "chromium"
+            chrome.symlink_to(cli)
+            with patch.dict(os.environ, PATH=folder + os.pathsep + os.environ.get("PATH", "")):
+                result = check_server.managed_acceptance_host(str(cli))
+                self.assertTrue(result["browser"]["chromium"])
+                if not node:
+                    self.assertIn("browser_tools_unavailable", result["blockers"])
+                    return
+                major = int(subprocess.check_output([node, "-p", "process.versions.node.split('.')[0]"],
+                                                     env={}, text=True, timeout=4))
+                self.assertEqual(result["browser"]["pinned_dependencies"], major >= 20)
+                self.assertEqual("browser_tools_unavailable" in result["blockers"], major < 20)
+                (modules / "playwright-core/package.json").write_text('{"name":"playwright-core","version":"0.0.0"}')
+                mismatch = check_server.managed_acceptance_host(str(cli))
+                self.assertIn("browser_tools_unavailable", mismatch["blockers"])
+                self.assertFalse(mismatch["browser"]["pinned_dependencies"])
+                self.assertNotIn(folder, json.dumps(mismatch))
+
     def test_plan_runs_offline_without_commands_or_environment(self):
         script = config.ROOT / "scripts/server-install"
         for profile in host.SERVICES:
