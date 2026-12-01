@@ -1,4 +1,5 @@
 import { el, field, panel, actions, button, facts } from "./dom.js";
+import { brand, createShell, resetNavigation } from "./shell.js";
 import { executionTree } from "./activity.js";
 import { recipesPage } from "./recipes.js";
 import { knowledgePage, operationsPage } from "./resources.js";
@@ -28,7 +29,7 @@ const pages = () => ({
     workspace: t("Workspace", "סביבת עבודה"),
   }),
   tasks: t("Task desk", "שולחן המשימות"),
-  ...(session.features?.conversations && {
+  ...(session.features?.conversations && session.role !== "viewer" && {
     conversations: t("Conversations", "שיחות"),
   }),
   agents: t("Agents", "סוכנים"),
@@ -44,19 +45,6 @@ const pages = () => ({
   }),
   operations: t("Operations", "תפעול"),
 });
-const navSymbols = {
-  workspace: "⌂",
-  tasks: "▦",
-  conversations: "▱",
-  agents: "◇",
-  skills: "⌘",
-  knowledge: "▤",
-  recipes: "↻",
-  automations: "◷",
-  integrations: "⊞",
-  research: "⌕",
-  operations: "≋",
-};
 export function notify(message) {
   document.querySelector("#notice").textContent = message;
   clearTimeout(noticeTimer);
@@ -108,20 +96,13 @@ function langButton() {
     "lang",
   );
 }
-function brand() {
-  return el(
-    "div",
-    { class: "brand", lang: "en" },
-    el("i", { class: "mark", "aria-hidden": "true" }),
-    "Relay",
-  );
-}
 function logout() {
   token = "";
   session = null;
   selected = null;
   agents = [];
   conversationState.clear();
+  resetNavigation();
   project = "default";
   page = "tasks";
   render();
@@ -150,7 +131,7 @@ function login() {
           const info = await api("session");
           agents = await api("agents");
           session = info;
-          page = session.features?.workspace ? "workspace" : "tasks";
+          page = pages().conversations ? "conversations" : session.features?.workspace ? "workspace" : "tasks";
           key.value = "";
           render();
         } catch (e) {
@@ -164,52 +145,19 @@ function login() {
     field(t("Access key", "מפתח גישה"), key),
     submit,
   );
-  return el(
-    "main",
-    { class: "login" },
-    el(
-      "section",
-      { class: "splash" },
-      brand(),
-      el(
-        "div",
-        {},
-        el(
-          "h1",
-          {},
-          t("Your private AI workbench", "סביבת העבודה הפרטית שלך ל־AI"),
-        ),
-        el(
-          "div",
-          { class: "flow", "aria-hidden": "true" },
-          "Manager",
-          el("i"),
-          "Agents",
-          el("i"),
-          "Memory",
-        ),
-      ),
-    ),
-    el(
-      "section",
-      { class: "entry" },
-      langButton(),
-      el("h2", {}, t("Connect to Relay", "כניסה ל־Relay")),
-      el(
-        "p",
-        { class: "muted" },
-        t(
-          "Use a role key from the .env file on your server.",
-          "מפתח הגישה נמצא בקובץ ‎.env בשרת שלך. ההרשאות נקבעות לפי המפתח.",
-        ),
-      ),
-      form,
-    ),
-  );
+  return el("main", {class:"login"},
+    el("div", {class:"login-header"}, brand(), langButton()),
+    el("section", {class:"entry"},
+      el("h1", {}, t("Connect to Relay", "כניסה ל־Relay")),
+      el("p", {class:"muted"}, t(
+        "Enter the role key from your server’s .env file.",
+        "כדי להיכנס, יש להזין את מפתח הגישה מקובץ ‎.env בשרת שלך.",
+      )), form));
+
 }
 function choose(next, target) {
   if (next === "tasks" && target) selected = target;
-  if (next === "conversations" && target) {
+  if (next === "conversations" && target !== undefined) {
     const saved = conversationState.get(project) || {};
     if (saved.conversationRecord?.id !== target) delete saved.conversationRecord;
     saved.conversation = target;
@@ -224,7 +172,9 @@ function chooseProject(next) {
   selected = null;
   render();
 }
+let disposeShell;
 function render() {
+  disposeShell?.();
   disposePage?.();
   disposePage = null;
   clearTimeout(timer);
@@ -237,71 +187,13 @@ function render() {
   }
   const titles = pages(),
     view = el("main", { class: "content" });
-  const workspace = el("input", {
-    value: project,
-    required: true,
-    pattern: "[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,47}",
-    dir: "ltr",
-    "aria-label": t("Project", "פרויקט"),
+  const {shell, rail, titleSlot, historyRail, closeDrawer, openSidebar, dispose} = createShell({
+    t, titles, page, project, role:session.role, choose, chooseProject, languageButton:langButton, logout, view,
+    recents:conversationState.get(project)?.recents ?? [],
   });
-  const changeProject = () => {
-    if (workspace.reportValidity()) chooseProject(workspace.value);
-  };
-  workspace.addEventListener("change", changeProject);
-  const nav = el(
-    "nav",
-    { class: "nav", "aria-label": t("Sections", "אזורים") },
-    Object.entries(titles).map(([k, v]) =>
-      el(
-        "button",
-        {
-          type: "button",
-          "aria-current": k === page ? "page" : null,
-          onclick: () => choose(k),
-        },
-        el(
-          "span",
-          { class: "nav-symbol", "aria-hidden": "true" },
-          navSymbols[k],
-        ),
-        v,
-      ),
-    ),
-  );
-  main.replaceChildren(
-    el(
-      "div",
-      { class: "shell" },
-      el(
-        "aside",
-        {},
-        brand(),
-        nav,
-        el(
-          "div",
-          { class: "rail-foot" },
-          el(
-            "span",
-            { class: "role" },
-            t("Access", "הרשאה") + " · " + session.role,
-          ),
-          button(t("Sign out", "יציאה"), logout),
-        ),
-      ),
-      el(
-        "div",
-        { class: "stage" },
-        el(
-          "header",
-          { class: "top" },
-          el("label", { class: "project" }, t("Project", "פרויקט"), workspace),
-          langButton(),
-        ),
-        view,
-      ),
-    ),
-  );
-  view.append(el("h1", { class: "title" }, titles[page]));
+  disposeShell = dispose;
+  main.replaceChildren(shell);
+  if (page !== "conversations") view.append(el("h1", {class:"title"}, titles[page]));
   const state = { session, agents, project, redraw: render };
   const openConversations = titles.conversations ? () => choose("conversations") : null;
   if (page === "workspace") disposePage = workspacePage(view, { ...state, choose });
@@ -310,29 +202,11 @@ function render() {
     if (!conversationState.has(project)) conversationState.set(project, {});
     disposePage = conversationsPage(view, {
       ...state,
-      chooseProject,
+      chooseProject, rail, titleSlot, historyRail, closeDrawer, openSidebar, isSessionCurrent: () => session === state.session,
       saved: conversationState.get(project),
     });
   }
-  if (page === "agents")
-    view.append(
-      el(
-        "div",
-        { class: "cards" },
-        agents.map((a) =>
-          panel(
-            a.label,
-            el("p", { dir: "auto" }, a.role),
-            facts([
-              [t("Model route", "נתיב מודל"), a.model],
-              [t("Tools", "כלים"), a.tools.join(", ") || "—"],
-              [t("Delegates", "האצלה"), a.delegates.join(", ") || "—"],
-              [t("Output limit", "מגבלת פלט"), a.limits.max_output_tokens],
-            ]),
-          ),
-        ),
-      ),
-    );
+  if (page === "agents") agentsPage(view);
   if (page === "skills") disposePage = skillsPage(view,state);
   if (page === "knowledge") disposePage = knowledgePage(view, state);
   if (page === "recipes") safe(() => recipesPage(view, state))();
@@ -343,6 +217,26 @@ function render() {
   if (page === "integrations") disposePage = integrationsPage(view, { ...state, openConversations });
   if (page === "research") disposePage = researchPage(view, { ...state, openConversations });
   if (page === "operations") safe(() => operationsPage(view, state))();
+}
+function agentsPage(view) {
+  const list = el("div", {class:"agent-catalog"});
+  const search = el("input", {type:"search", placeholder:t("Search agents","חיפוש סוכנים"),
+    "aria-label":t("Search agents","חיפוש סוכנים"), oninput:draw});
+  function draw() {
+    const query = search.value.trim().toLocaleLowerCase();
+    const matches = agents.filter(agent => [agent.label, agent.id, agent.role].join(" ").toLocaleLowerCase().includes(query));
+    list.replaceChildren(...matches.map(agent => el("details", {class:"agent-entry"},
+      el("summary", {}, el("strong", {dir:"auto"}, agent.label), el("span", {dir:"auto"}, agent.role)),
+      facts([
+        [t("Model route","נתיב מודל"),agent.model],
+        [t("Tools","כלים"),agent.tools.join(", ") || "—"],
+        [t("Delegates","האצלה"),agent.delegates.join(", ") || "—"],
+        [t("Output limit","מגבלת פלט"),agent.limits.max_output_tokens],
+      ]))));
+    if (!matches.length) list.append(el("p", {class:"muted"}, t("No matching agents.","לא נמצאו סוכנים מתאימים.")));
+  }
+  draw();
+  view.append(el("section", {class:"panel agent-directory"}, search, list));
 }
 export const stateName = (s) =>
   language === "en"
@@ -414,6 +308,7 @@ function taskPage(view) {
                 if (currentGeneration !== generation) return;
                 cursors.splice(1);
                 selected = job.id;
+                layout.classList.add("show-task");
                 prompt.value = "";
                 await refresh();
               } finally {
@@ -427,7 +322,14 @@ function taskPage(view) {
       ),
     );
   }
-  left.append(detail);
+  const layout = el("div", {class:"cols task-layout"}, right, left);
+  const back = button(t("Back to tasks","חזרה למשימות"), () => {
+    layout.classList.remove("show-task");
+    history.querySelector('[aria-pressed="true"]')?.focus();
+  }, "back-to-tasks");
+  detail.className = "task-detail";
+  left.append(back, detail);
+  if (selected) layout.classList.add("show-task");
   const provider = session.models.provider;
   right.append(
     panel(
@@ -449,7 +351,7 @@ function taskPage(view) {
         : null,
     ),
   );
-  view.append(el("div", { class: "cols" }, left, right));
+  view.append(layout);
   let ticket = 0,
     displayedTerminalId = null;
   async function refresh() {
@@ -475,6 +377,7 @@ function taskPage(view) {
             "aria-pressed": j.id === selected,
             onclick: safe(async () => {
               selected = j.id;
+              layout.classList.add("show-task");
               await refresh();
             }),
           },

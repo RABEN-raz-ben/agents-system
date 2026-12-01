@@ -40,14 +40,17 @@ def main():
         "--cli", default="playwright-cli", help="Installed playwright-cli executable"
     )
     parser.add_argument("--browser-executable", help="Installed Google Chrome or Chromium executable")
+    parser.add_argument("--mobile-screenshot", type=Path, help="Optional 390px Hebrew code conversation screenshot")
+    parser.add_argument("--code-screenshot", type=Path, help="Optional Hebrew chat with a synthetic Markdown answer")
+    parser.add_argument("--home-screenshot", type=Path, help="Optional Hebrew chat welcome screenshot")
     parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
     parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
-    parser.add_argument("--flow", choices=("all", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
-                        help="Select the browser scenarios")
+    parser.add_argument("--flow", choices=("all", "dashboards", "chat", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
+                        help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
     if not cli_path:
@@ -60,14 +63,16 @@ def main():
     browser = next((path for name in candidates if (path := shutil.which(name))), None)
     if not browser:
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
-    for target in (args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
+    for target in (args.mobile_screenshot, args.code_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
                    args.workspace_screenshot, args.application_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="relay-browser-") as tmp, closing(
+    with TemporaryDirectory(prefix="relay-ui-") as tmp, closing(
         socket.socket()
     ) as sock:
-        root = Path(tmp)
+        # macOS can expose its temporary directory through /var, a symlink.
+        # Use the actual disposable directory so the broker can verify each ancestor.
+        root = Path(tmp).resolve()
         # Keep browser sessions, command history and fixture credentials in this run.
         child_env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL", "TZ") if name in os.environ}
         child_env.update(XDG_CACHE_HOME=str(root / "cache"), XDG_CONFIG_HOME=str(root / "config"),
@@ -191,6 +196,7 @@ def main():
             flow = root / filename
             # playwright-cli evaluates the callback as an expression inside parentheses.
             source = Path(__file__).with_name(filename).read_text().strip().removesuffix(";")
+            source = source.replace("BROWSER_SHELL", Path(__file__).with_name("shell.js").read_text().strip())
             for placeholder, value in fixtures.items():
                 source = source.replace(placeholder, json.dumps(value))
             flow.write_text(source)
@@ -291,8 +297,25 @@ def main():
             print("Browser E2E passed: reviewed skill versions, validation, testing, discovery, execution, "
                   "project boundaries, disable and rollback (real SQLite, deterministic actions).")
 
+        def verify_chat():
+            verify_flow("chat-shell.js", "RELAY_CHAT_SHELL_PASS", FIXTURE_ROLE_KEY=key,
+                        FIXTURE_HOME_SCREENSHOT_PATH=str(args.home_screenshot.resolve()) if args.home_screenshot else None)
+            verify_flow("chat-history.js", "RELAY_CHAT_HISTORY_PASS", FIXTURE_ROLE_KEY=key)
+            verify_flow("chat-markdown.js", "RELAY_CHAT_MARKDOWN_PASS", FIXTURE_ROLE_KEY=key,
+                        FIXTURE_MOBILE_SCREENSHOT_PATH=str(args.mobile_screenshot.resolve()) if args.mobile_screenshot else None,
+                        FIXTURE_CODE_SCREENSHOT_PATH=str(args.code_screenshot.resolve()) if args.code_screenshot else None)
+            print("Chrome E2E passed: chat-first entry, accessible motion, keyboard navigation, clipboard, "
+                  "safe code rendering from a fixture answer, themes, multiline draft "
+                  "and first-send recovery (real API, injected 503 and Mock inference).")
+
         try:
             open_chrome()
+            if args.flow == "chat":
+                verify_chat()
+                return
+            if args.flow == "appearance":
+                verify_flow("appearance.js", "RELAY_APPEARANCE_PASS", FIXTURE_ROLE_KEY=key)
+                return
             if args.flow == "skills":
                 verify_skills()
                 return
@@ -311,6 +334,11 @@ def main():
             if args.flow == "workspace":
                 verify_workspace()
                 return
+            verify_flow("appearance.js", "RELAY_APPEARANCE_PASS", FIXTURE_ROLE_KEY=key)
+            print("Chrome E2E passed: bilingual responsive work tools and appearance.")
+            open_chrome(fresh=True)
+            verify_chat()
+            open_chrome(fresh=True)
             verify_flow(
                 "console.js", "RELAY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
                 FIXTURE_SCREENSHOT_PATH=str(args.screenshot.resolve()) if args.screenshot else None,
@@ -388,6 +416,8 @@ def main():
             verify_automations()
             open_chrome(fresh=True)
             verify_workspace()
+            if args.flow == "dashboards":
+                return
             open_chrome(fresh=True, factory_name="repository")
             verify_repository()
             open_chrome(fresh=True, factory_name="development")

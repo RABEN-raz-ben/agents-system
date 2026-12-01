@@ -1,13 +1,27 @@
-import { actions, button, el, field, panel } from "./dom.js";
+import { actions, button, el, field } from "./dom.js";
 import { api, apiResponse, badge, notify, safe, stateName, t } from "./app.js";
 import { currentStage, executionPlan, modeLabels } from "./plan.js";
 import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
 import { developmentEnvironment } from "./development.js";
 import { managedApplication } from "./application.js";
+import { renderAnswer } from "./message-format.js";
+import { historyEntries } from "./chat-history.js";
 
 const active = (run) => ["queued", "running"].includes(run?.status);
 const route = (part) => encodeURIComponent(part);
+
+function lineIcon(pathData) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("chat-icon");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", pathData);
+  svg.append(path);
+  return svg;
+}
 
 async function readEvents(path, cursor, signal, receive) {
   const response = await apiResponse(
@@ -48,7 +62,7 @@ const empty = (en, he) => el("p", { class: "muted" }, t(en, he));
 
 export function conversationsPage(
   view,
-  { project, chooseProject, agents, saved, session },
+  { project, chooseProject, agents, saved, session, rail, historyRail = rail, titleSlot, closeDrawer, openSidebar, isSessionCurrent },
 ) {
   if (session.role === "viewer") {
     view.append(
@@ -61,28 +75,63 @@ export function conversationsPage(
   }
 
   const page = new AbortController();
+  const stage = view.closest(".stage");
+  const viewport = window.visualViewport;
+  function fitViewport() {
+    // Some mobile browsers shrink only the visual viewport when the keyboard opens.
+    // Pinch zoom stays under browser control.
+    if (viewport.scale === 1 && viewport.height < window.innerHeight - 1) {
+      stage.style.setProperty("--chat-visible-height", Math.floor(viewport.height) + "px");
+    } else {
+      stage.style.removeProperty("--chat-visible-height");
+    }
+  }
+  if (viewport) {
+    fitViewport();
+    viewport.addEventListener("resize", fitViewport, {signal:page.signal});
+  }
+  const drafts = saved.drafts ??= new Map();
+  const sending = saved.sending ??= new Map();
   const application = session.features?.application ? managedApplication(project, session.role === "admin", page.signal) : null;
-  if (application) { application.hidden = true; view.append(application); }
   const environment = session.features?.development
     ? developmentEnvironment(project, session.role === "admin", page.signal) : null;
-  if (environment) {
-    environment.hidden = true;
-    view.append(environment);
-  }
+  const projectTools = el("details", { class: "chat-project-tools", hidden: true },
+    el("summary", {}, t("Project tools", "כלי הפרויקט")), el("div", {}, environment, application));
   let turn, stream;
   const base = "projects/" + route(project) + "/conversations";
   const read = (path, signal = page.signal) =>
     api(path, "GET", undefined, signal);
-  const projects = el("div", {});
+  const projects = el("div", { class: "chat-projects" });
+  const projectMenu = el("details", { class:"chat-project-menu" },
+    el("summary", {},
+      lineIcon("M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V8z"),
+      t("Projects", "פרויקטים")), projects, projectTools);
   const list = el("div", { class: "conversation-list" });
-  const thread = el("div", { class: "stack conversation-thread" });
-  const side = el(
-    "div",
-    { class: "stack conversation-sidebar" },
-    panel(t("Projects", "פרויקטים"), projects),
-  );
-  const layout = el("div", { class: "conversation-layout" }, side, thread);
-  view.append(layout);
+  const filterLabel = t("Filter loaded chats", "סינון השיחות שנטענו");
+  const filter = el("input", {class:"chat-history-filter", type:"search", dir:"auto",
+    value:saved.historyFilter ?? "", placeholder:filterLabel, "aria-label":filterLabel, hidden:true});
+  const noMatches = el("p", {class:"chat-no-matches", hidden:true, role:"status"},
+    t("No matches in loaded chats.", "לא נמצאו התאמות בשיחות שנטענו."));
+  function filterChats() {
+    saved.historyFilter = filter.value;
+    const match = filter.hidden ? "" : filter.value.trim().toLocaleLowerCase();
+    let count = 0;
+    for (const row of list.children) {
+      row.hidden = !row.dataset.title.toLocaleLowerCase().includes(match);
+      if (!row.hidden) count++;
+    }
+    noMatches.hidden = !match || count > 0;
+  }
+  filter.addEventListener("input", filterChats);
+  const thread = el("section", { class: "chat-thread" });
+  const newChat = button(t("New chat", "שיחה חדשה"), safe(() => {
+    closeDrawer();
+    return showConversation(null, true);
+  }), "chat-new");
+  newChat.prepend(el("span", { "aria-hidden": "true" }, "+"));
+  newChat.disabled = true;
+  view.classList.add("chat-view");
+  view.append(thread);
   let items = [];
   let beforeConversation = null;
   const moreConversations = button(
@@ -100,6 +149,11 @@ export function conversationsPage(
       }
     }),
   );
+  moreConversations.hidden = true;
+  const history = el("section", { class: "chat-history", hidden: true },
+    el("h2", {}, t("Chat history", "היסטוריית שיחות")), filter, list, noMatches, moreConversations);
+  rail.append(newChat, projectMenu);
+  historyRail.append(history);
 
   async function loadProjects() {
     let pageItems = await read("projects");
@@ -190,65 +244,29 @@ export function conversationsPage(
       actions(moreProjects),
       create,
     );
-    if (environment) environment.hidden = !selectedProject;
-    if (application) application.hidden = !selectedProject;
+    projectTools.hidden = !selectedProject || !(application || environment);
+    if (!selectedProject) projectMenu.open = true;
     if (selectedProject) await loadConversations();
     else
       thread.replaceChildren(
-        empty(
+        el("div", {class:"project-setup"}, empty(
           "Save this project to start a conversation.",
           "יש לשמור את הפרויקט כדי להתחיל שיחה.",
-        ),
+        ), button(t("Set up project", "הגדרת פרויקט"), () => {
+          projectMenu.open = create.open = true;
+          openSidebar();
+          title.focus();
+        })),
       );
   }
 
-  async function loadConversations(wanted = saved.conversation) {
+  async function loadConversations() {
     const pageItems = await read(base);
     if (page.signal.aborted) return;
     items = pageItems;
     beforeConversation = items.length === 100 ? items.at(-1).id : null;
-    const id =
-      items.find((item) => item.id === wanted)?.id ??
-      saved.conversationRecord?.id ??
-      items[0]?.id;
-    if (!side.contains(list)) {
-      const name = el("input", { required: true, maxlength: 100, dir: "auto" });
-      const submit = submitButton("Create conversation", "יצירת שיחה");
-      side.append(
-        panel(
-          t("Conversation list", "רשימת שיחות"),
-          list,
-          actions(moreConversations),
-          el(
-            "form",
-            {
-              class: "form conversation-create",
-              onsubmit: safe(async () => {
-                submit.disabled = true;
-                try {
-                  const result = await api(base, "POST", {
-                    title: name.value.trim(),
-                  });
-                  if (page.signal.aborted) return;
-                  name.value = "";
-                  await loadConversations(result.id);
-                } finally {
-                  submit.disabled = false;
-                }
-              }),
-            },
-            field(t("Conversation name", "שם השיחה"), name),
-            submit,
-          ),
-        ),
-      );
-    }
-    renderConversationList(id);
-    if (id) await showConversation(id);
-    else
-      thread.replaceChildren(
-        empty("Create a conversation to begin.", "צרו שיחה כדי להתחיל."),
-      );
+    newChat.disabled = false;
+    await showConversation(saved.conversation ?? null);
   }
 
   function renderConversationList(id) {
@@ -259,8 +277,9 @@ export function conversationsPage(
       !choices.has(id)
     )
       choices.set(id, saved.conversationRecord);
+    saved.recents = historyEntries([...choices.values()], document.documentElement.lang);
     list.replaceChildren(
-      ...[...choices.values()].map((item) =>
+      ...saved.recents.map((item) =>
         el(
           "button",
           {
@@ -268,34 +287,44 @@ export function conversationsPage(
             class: "item",
             "aria-pressed": item.id === id,
             "data-conversation": item.id,
-            onclick: safe(() => showConversation(item.id)),
+            "data-title": item.title,
+            title:item.title,
+            onclick: safe(() => { closeDrawer(); return showConversation(item.id, true); }),
           },
           el("span", { dir: "auto" }, item.title),
+          item.duplicateLabel ? el("time", {datetime:item.created_at}, item.duplicateLabel) : null,
         ),
       ),
     );
     moreConversations.hidden = beforeConversation == null;
+    history.hidden = choices.size === 0;
+    filter.hidden = choices.size < 6;
+    filterChats();
   }
 
-  async function showConversation(id) {
+  async function showConversation(id, focus = false) {
     turn?.abort();
     stream?.abort();
+    titleSlot?.replaceChildren();
     const request = new AbortController();
     turn = request;
     const visible = () => !page.signal.aborted && !request.signal.aborted;
-    const url = base + "/" + route(id);
     saved.conversation = id;
-    saved.drafts ??= new Map();
-    for (const item of list.children)
-      item.setAttribute(
-        "aria-pressed",
-        String(item.dataset.conversation === id),
-      );
-    thread.replaceChildren(empty("Loading conversation…", "השיחה נטענת…"));
-
-    let conversation = await read(url, request.signal);
+    renderConversationList(id);
+    if (id || sending.has(id))
+      thread.replaceChildren(empty("Loading conversation…", "השיחה נטענת…"));
+    // A new view may mount while the previous view is still posting this draft.
+    // Wait before reading its transcript or offering another submit button.
+    if (sending.has(id)) {
+      await sending.get(id).catch(() => {});
+      if (!visible()) return;
+      id = saved.conversation;
+    }
+    let url = id && base + "/" + route(id);
+    let conversation = id ? await read(url, request.signal) : { messages: [], runs: [], next_cursor: null };
     if (!visible()) return;
-    saved.conversationRecord = { id, title: conversation.title };
+    if (id) saved.conversationRecord = { id, title: conversation.title, created_at:conversation.created_at };
+    renderConversationList(id);
     let selectedRun = null;
     let runRecord = null;
     let pending = false;
@@ -314,45 +343,125 @@ export function conversationsPage(
         try {
           const history = await read(`${url}?before=${before}`, request.signal);
           if (!visible()) return;
+          const previousHeight = scroller.scrollHeight;
+          const previousTop = scroller.scrollTop;
           olderMessages = [...history.messages, ...olderMessages];
           olderRuns = [...history.runs, ...olderRuns];
           before = history.next_cursor;
-          renderConversation();
+          renderConversation(false);
+          scroller.scrollTop = previousTop + scroller.scrollHeight - previousHeight;
         } finally {
           older.disabled = false;
         }
       }),
     );
-    const transcript = panel(conversation.title, actions(older), messages);
-    transcript.querySelector("h2").dir = "auto";
+    const welcome = el("header", { class: "chat-welcome" },
+      el("h1", {}, t("How can I help?", "במה אפשר לעזור?")));
+    const title = el("h1", { class: "chat-title", dir: "auto" }, conversation.title ?? "");
+    const draftState = drafts.get(id) ?? { text: "", mode: "auto", paths: "" };
     const draft = el("textarea", {
       maxlength: 4000,
       required: true,
       dir: "auto",
+      rows: 1,
+      "aria-label": t("Message Relay", "הודעה ל־Relay"),
       placeholder: t(
-        "Ask a question or describe the work",
-        "אפשר לשאול שאלה או לתאר משימה",
+        "Message Relay",
+        "כתבו הודעה ל־Relay",
       ),
     });
-    draft.value = saved.drafts.get(id) ?? "";
-    draft.addEventListener("input", () => saved.drafts.set(id, draft.value));
+    draft.value = draftState.text;
+    draft.addEventListener("input", () => {
+      draftState.text = draft.value;
+      drafts.set(id, draftState);
+      updateControls();
+    });
+    const suggestions = [
+      [t("Plan a task", "תכנון משימה"),
+        t("Help me break this task into steps: ", "עזור לי לחלק את המשימה הבאה לשלבים: "),
+        "M9 6h11M9 12h11M9 18h11M3 6l1 1 2-3M3 12l1 1 2-3M3 18l1 1 2-3"],
+      [t("Summarize notes", "סיכום הערות"),
+        t("Summarize these notes and list the next steps: ", "סכם את ההערות הבאות וציין מה כדאי לעשות בהמשך: "),
+        "M5 3h10l4 4v14H5z M14 3v5h5 M8.5 12h7M8.5 16h5"],
+      [t("Compare options", "השוואת אפשרויות"),
+        t("Compare the benefits and tradeoffs of these options: ", "השווה בין האפשרויות הבאות ופרט את היתרונות והחסרונות של כל אחת: "),
+        "M4 5h6v14H4z M14 5h6v14h-6z M6.5 9h1M16.5 9h1 M6.5 12h1M16.5 12h1"],
+    ];
+    const starters = el("div", {class:"chat-starters", role:"group",
+      "aria-label":t("Conversation starters", "הצעות לפתיחת שיחה")},
+      suggestions.map(([label, prompt, icon]) => el("button", {
+        type:"button", onclick:() => {
+          if (draft.value || pending) return;
+          draft.value = prompt;
+          draft.dispatchEvent(new Event("input"));
+          draft.focus();
+          draft.setSelectionRange(prompt.length, prompt.length);
+        },
+      }, lineIcon(icon), label)));
     const mode = el(
       "select",
-      {},
+      { "aria-label": t("Execution mode", "מצב ביצוע") },
       Object.entries(modeLabels())
         .filter(([value]) => value === "skill" ? session.features?.skills
           : !["engineering", "repository", "application"].includes(value) || session.features?.[value])
         .map(([value, label]) => el("option", { value }, label)),
     );
+    if ([...mode.options].some(option => option.value === draftState.mode)) mode.value = draftState.mode;
     const paths = el("textarea", { dir: "ltr", rows: 2 });
-    const repositoryOptions = el("div", { class: "stack", hidden: true },
+    paths.value = draftState.paths;
+    paths.addEventListener("input", () => { draftState.paths = paths.value; drafts.set(id, draftState); });
+    const repositoryOptions = el("div", { class: "stack chat-repository-options", hidden: mode.value !== "repository" },
       field(t("Permitted paths (optional, one per line)", "נתיבים מותרים (אופציונלי, נתיב בכל שורה)"), paths),
       el("small", { class: "muted" }, t(
         "Leave blank to use eligible existing modules. List up to 24 exact paths to restrict edits or permit a new file.",
         "אפשר להשאיר ריק כדי להשתמש במודולים המותרים הקיימים. ניתן לציין עד 24 נתיבים מדויקים להגבלת עריכות או להוספת קובץ.",
       )), projectInstructions(project, request.signal));
-    mode.addEventListener("change", () => { repositoryOptions.hidden = mode.value !== "repository"; });
-    const send = submitButton("Send message", "שליחת הודעה");
+    const optionsLabel = t("Chat options", "אפשרויות שיחה");
+    const optionsToggle = el("button", {type:"button", class:"chat-options-toggle",
+      "aria-label":optionsLabel, title:optionsLabel, "aria-expanded":"false", "aria-controls":"chat-options"},
+      lineIcon("M5 12h14M12 5v14"));
+    const options = el("div", {id:"chat-options", class:"chat-options-popover", hidden:true},
+      field(t("Execution mode", "מצב ביצוע"), mode));
+    const modeLabel = el("button", {type:"button", class:"chat-mode-label",
+      title:t("Change execution mode", "שינוי מצב הביצוע"), "aria-controls":"chat-options"});
+    const optionsGroup = el("div", {class:"chat-options-group"}, optionsToggle, modeLabel, options);
+    function setOptions(open, focusTarget) {
+      options.hidden = !open;
+      optionsToggle.setAttribute("aria-expanded", String(open));
+      modeLabel.setAttribute("aria-expanded", String(open));
+      focusTarget?.focus({preventScroll:true});
+    }
+    optionsToggle.onclick = () => setOptions(options.hidden, options.hidden ? mode : optionsToggle);
+    modeLabel.onclick = () => setOptions(options.hidden, options.hidden ? mode : modeLabel);
+    optionsGroup.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !options.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        setOptions(false, optionsToggle);
+      }
+    });
+    document.addEventListener("pointerdown", event => {
+      if (!options.hidden && !optionsGroup.contains(event.target)) setOptions(false);
+    }, {signal:request.signal});
+    optionsGroup.addEventListener("focusout", event => {
+      if (event.relatedTarget && !optionsGroup.contains(event.relatedTarget)) setOptions(false);
+    });
+    function showMode() {
+      modeLabel.hidden = mode.value === "auto";
+      modeLabel.textContent = mode.selectedOptions[0].textContent;
+    }
+    showMode();
+    mode.addEventListener("change", () => {
+      draftState.mode = mode.value;
+      drafts.set(id, draftState);
+      repositoryOptions.hidden = mode.value !== "repository";
+      showMode();
+      setOptions(false, draft);
+    });
+    const sendLabel = t("Send message", "שליחת הודעה");
+    const send = el("button", { type: "submit", class: "chat-send", "aria-label": sendLabel, title: sendLabel },
+      lineIcon("M12 19V5m-6 6 6-6 6 6"));
+    const sendingStatus = el("span", { class: "chat-sending", role: "status" });
     const runPicker = el("select", {
       onchange: safe(() => openRun(runPicker.value)),
     });
@@ -367,21 +476,40 @@ export function conversationsPage(
       t("Resume run", "המשך הרצה"),
       safe(() => action("resume")),
     );
-    const controls = el("div", { class: "actions run-controls" }, stop, resume);
     const plan = el("div", { class: "run-plan" });
     const candidatePanel = el("div", {});
-    const runPanel = panel(
-      t("Execution plan", "תוכנית ביצוע"),
-      pickerField,
-      progress,
-      controls,
-      plan,
-      candidatePanel,
-    );
+    const runDetails = el("details", { class: "chat-run-details" },
+      el("summary", {}, t("Execution plan", "תוכנית ביצוע")), pickerField, plan, candidatePanel);
     const streamIssue = el("div", { role: "status" });
-    runPanel.append(streamIssue);
+    const runError = el("p", { class: "run-error", role: "status", hidden: true });
+    const reviewNotice = button(t("Review candidate", "סקירת ההצעה"), () => {
+      runDetails.open = true;
+      runDetails.querySelector("summary").focus();
+    }, "chat-review-notice");
+    reviewNotice.hidden = true;
+    const runRow = el("div", {class:"chat-run-row"}, progress, resume, reviewNotice);
+    const runPanel = el("section", { class: "chat-run" }, runRow, runDetails);
+    const scroller = el("div", { class: "chat-scroll" },
+      el("div", { class: "chat-column" }, titleSlot ? null : title, older, messages, runPanel));
+    const jumpLabel = t("Jump to latest message", "מעבר להודעה האחרונה");
+    const jump = el("button", {type:"button", class:"jump-latest", hidden:true, "aria-label":jumpLabel,
+      title:jumpLabel, onclick:() => {
+        scroller.scrollTop = scroller.scrollHeight;
+        jump.hidden = true;
+        draft.focus({preventScroll:true});
+      }}, lineIcon("M12 4v15m-6-6 6 6 6-6"));
+    const nearLatest = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    scroller.addEventListener("scroll", () => {
+      if (!jump.hidden && nearLatest()) jump.hidden = true;
+    }, {passive:true});
+    const sendError = el("p", { class: "chat-send-error", role: "alert", hidden: true });
+    const messageNodes = new Map();
+    let lastMessageId = null;
 
-    function renderConversation() {
+    function renderConversation(follow = true) {
+      const nearEnd = nearLatest();
+      const latest = conversation.messages.at(-1)?.id ?? 0;
+      const arrived = lastMessageId !== null && latest > lastMessageId;
       const allMessages = new Map(
         [...olderMessages, ...conversation.messages].map((message) => [
           message.id,
@@ -391,34 +519,40 @@ export function conversationsPage(
       const allRuns = new Map(
         [...olderRuns, ...conversation.runs].map((run) => [run.id, run]),
       );
-      const rendered = [...allMessages.values()].map((message) =>
-        el(
-          "li",
-          {
-            class:
-              "message " +
-              (message.role === "assistant"
-                ? "assistant-message"
-                : "user-message"),
-          },
-          el(
-            "strong",
-            {},
-            message.role === "assistant" ? "Relay" : t("You", "אתם"),
-          ),
-          el("div", { class: "message-text", dir: "auto" }, message.content),
-        ),
-      );
-      messages.replaceChildren(...rendered);
+      let position = 0;
+      const animate = lastMessageId !== null && follow && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      for (const message of allMessages.values()) {
+        let node = messageNodes.get(message.id);
+        if (!node) {
+          const assistant = message.role === "assistant";
+          node = el("li", {class:"message " + (assistant ? "assistant-message" : "user-message")},
+            el("strong", {}, assistant ? "Relay" : t("You", "אתם")),
+            assistant ? renderAnswer(message.content, t) : el("div", {class:"message-text", dir:"auto"}, message.content));
+          if (animate && message.id > lastMessageId) {
+            node.classList.add("new-message");
+            node.addEventListener("animationend", () => node.classList.remove("new-message"), {once:true});
+          }
+          messageNodes.set(message.id, node);
+        }
+        if (messages.children[position] !== node) messages.insertBefore(node, messages.children[position] ?? null);
+        position++;
+      }
+      for (const [messageId, node] of messageNodes) {
+        if (!allMessages.has(messageId)) {
+          node.remove();
+          messageNodes.delete(messageId);
+        }
+      }
+      lastMessageId = latest;
       older.hidden = before == null;
-      if (!rendered.length)
-        messages.append(
-          el(
-            "li",
-            { class: "muted" },
-            t("No messages yet.", "עדיין אין הודעות."),
-          ),
-        );
+      const isFresh = !id && !allMessages.size && !conversation.runs.length;
+      thread.classList.toggle("is-fresh", isFresh);
+      welcome.hidden = !isFresh;
+      starters.hidden = !isFresh;
+      scroller.hidden = isFresh;
+      title.textContent = conversation.title ?? "";
+      title.hidden = !id;
+      if (titleSlot && id && title.parentNode !== titleSlot) titleSlot.replaceChildren(title);
       runPicker.replaceChildren(
         ...[...allRuns.values()].reverse().map((run, n) =>
           el(
@@ -432,13 +566,20 @@ export function conversationsPage(
       );
       if (selectedRun) runPicker.value = selectedRun;
       runPanel.hidden = !conversation.runs.length;
+      if (follow && nearEnd) scroller.scrollTop = scroller.scrollHeight;
+      if (follow && arrived && !nearEnd) jump.hidden = false;
     }
 
     function updateControls() {
       const latest = conversation.runs.at(-1);
       const busy = active(runRecord?.id === latest?.id ? runRecord : latest);
-      send.disabled = pending || busy;
+      send.disabled = pending || busy || !draft.value.trim();
+      send.hidden = busy;
       mode.disabled = pending || busy;
+      modeLabel.disabled = optionsToggle.disabled = pending || busy;
+      if (pending || busy) setOptions(false);
+      starters.classList.toggle("has-input", Boolean(draft.value));
+      starters.inert = Boolean(draft.value) || pending;
       runPicker.disabled = busy || pending;
       stop.hidden = !active(runRecord);
       resume.hidden = !runRecord?.resumable || busy;
@@ -485,6 +626,31 @@ export function conversationsPage(
       }
     }
 
+    async function postMessage(payload) {
+      if (!id) {
+        const words = Array.from(payload.prompt.trim().replace(/\s+/gu, " "));
+        const title = words.length > 64 ? words.slice(0, 63).join("") + "…" : words.join("");
+        const created = await api(base, "POST", { title });
+        id = created.id;
+        url = base + "/" + route(id);
+        conversation.title = created.title;
+        drafts.delete(null);
+        drafts.set(id, draftState);
+        sending.set(id, sending.get(null));
+        if (saved.conversation == null) {
+          saved.conversation = id;
+          saved.conversationRecord = created;
+        }
+        items.unshift(created);
+        if (!page.signal.aborted) renderConversationList(saved.conversation);
+        // A second write must never be issued with a subsequently changed session.
+        if (!isSessionCurrent()) return null;
+      }
+      const result = await api(url + "/messages", "POST", payload);
+      if (draftState.text === payload.prompt) draftState.text = "";
+      return result;
+    }
+
     const composer = el(
       "form",
       {
@@ -496,32 +662,64 @@ export function conversationsPage(
           if (mode.value === "repository" && editablePaths.length > 24)
             throw Error(t("Choose up to 24 paths.", "אפשר לבחור עד 24 נתיבים."));
           pending = true;
+          sendError.hidden = true;
+          sendingStatus.textContent = t("Sending…", "שולח…");
           updateControls();
+          const originalId = id;
+          const submission = postMessage({
+            prompt, mode: mode.value,
+            ...(mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
+          });
+          sending.set(originalId, submission);
           try {
-            const result = await api(url + "/messages", "POST", {
-              prompt,
-              mode: mode.value,
-              ...(mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
-            });
-            if (saved.drafts.get(id) === prompt) saved.drafts.delete(id);
-            if (!visible()) return;
-            if (draft.value === prompt) draft.value = "";
+            const result = await submission;
+            if (!visible() || !result) return;
+            draft.value = draftState.text;
             await refreshConversation();
             if (visible()) await openRun(result.id, result);
+          } catch (error) {
+            if (!visible()) return;
+            sendError.textContent = error.message;
+            sendError.hidden = false;
+            // A lost response may follow a committed write. Reconcile with
+            // the transcript before the user decides whether to submit again.
+            if (id && (!error.status || error.status >= 500)) {
+              const lastId = conversation.messages.at(-1)?.id ?? 0;
+              await refreshConversation();
+              if (!visible()) return;
+              const accepted = conversation.messages.find(message => message.id > lastId &&
+                message.role === "user" && message.content === prompt);
+              if (accepted) {
+                if (draft.value === prompt) draft.value = draftState.text = "";
+                sendError.hidden = true;
+                await openRun(accepted.run_id);
+              }
+            }
           } finally {
+            if (sending.get(originalId) === submission) sending.delete(originalId);
+            if (sending.get(id) === submission) sending.delete(id);
+            sendingStatus.textContent = "";
             pending = false;
             if (visible()) updateControls();
           }
         }),
       },
-      field(t("Message Relay", "הודעה ל־Relay"), draft),
-      actions(field(t("Execution mode", "מצב ביצוע"), mode), send),
+      draft,
+      el("div", { class: "chat-compose-controls" }, optionsGroup, sendingStatus, send, stop),
       session.features?.repository ? repositoryOptions : null,
     );
-    transcript.append(composer);
-    thread.replaceChildren(transcript, runPanel);
+    draft.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229 ||
+          event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      if (!send.disabled) composer.requestSubmit();
+    });
+    const liveRow = el("div", {class:"chat-live-row"});
+    const dock = el("div", { class: "chat-dock" }, jump, liveRow, runError, streamIssue, sendError, composer, starters);
+    thread.replaceChildren(scroller, welcome, dock);
     renderConversation();
     updateControls();
+    if (focus || (!id && document.activeElement === document.body)) draft.focus({ preventScroll: true });
     if (conversation.runs.length) await openRun(conversation.runs.at(-1).id);
 
     async function openRun(runId, knownRun) {
@@ -533,6 +731,9 @@ export function conversationsPage(
       selectedRun = runId;
       runPicker.value = runId;
       runRecord = knownRun ?? null;
+      runError.hidden = true;
+      progress.dataset.active = "false";
+      reviewNotice.hidden = true;
       progress.replaceChildren(empty("Loading run…", "ההרצה נטענת…"));
       plan.replaceChildren();
       candidatePanel.replaceChildren();
@@ -542,9 +743,18 @@ export function conversationsPage(
       const events = [];
       let cursor = 0;
       let initial = true;
+      runDetails.addEventListener("toggle", () => {
+        if (runDetails.open && runRecord && attached()) renderRun();
+      }, { signal: connection.signal });
 
       function renderRun() {
-        const stage = active(runRecord) ? currentStage(events) : null;
+        const executing = active(runRecord);
+        progress.dataset.active = String(executing);
+        const statusOwner = executing ? liveRow : runRow;
+        if (progress.parentElement !== statusOwner) statusOwner.prepend(progress);
+        reviewNotice.hidden = runRecord.status !== "completed" ||
+          !(runRecord.result?.repository?.adoption?.candidate_id || runRecord.result?.application);
+        const stage = executing ? currentStage(events) : null;
         const summary = [runRecord.status, stage].join("|");
         if (
           progress.dataset.summary !== summary ||
@@ -554,6 +764,11 @@ export function conversationsPage(
           progress.replaceChildren(badge(runRecord.status));
           if (stage) progress.append(el("span", {}, stage));
         }
+        runError.textContent = runRecord.error?.message ?? "";
+        runError.dir = "auto";
+        runError.hidden = !runRecord.error?.message;
+        updateControls();
+        if (!runDetails.open) return;
         const evidenceOpen = plan.querySelector(".plan-evidence")?.open;
         const memoryOpen = plan.querySelector(".memory-sources")?.open;
         const receiptsOpen = plan.querySelector("[data-repository-receipts]")?.open;
@@ -598,15 +813,6 @@ export function conversationsPage(
               ? t("Design source: simulated model","מקור התכנון: מודל מדומה")
               : t("Design source: local model","מקור התכנון: מודל מקומי"))));
         }
-        if (runRecord.error?.message)
-          plan.prepend(
-            el(
-              "p",
-              { class: "run-error", dir: "auto" },
-              runRecord.error.message,
-            ),
-          );
-        updateControls();
       }
 
       async function watch() {

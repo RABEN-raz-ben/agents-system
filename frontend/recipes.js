@@ -1,5 +1,6 @@
 import { actions, button, el, field, panel } from "./dom.js";
 import { api, notify, safe, t } from "./app.js";
+import { toolAction } from "./tool-panels.js";
 
 export async function recipesPage(view, { project, session, agents }) {
   if (session.role === "viewer") {
@@ -39,10 +40,13 @@ export async function recipesPage(view, { project, session, agents }) {
   const save = el("button", { type: "submit", class: "primary" });
   const items = el("div");
   const result = el("p", { role: "status", class: "muted" });
+  const editor = toolAction(t("New recipe", "תבנית חדשה"));
   let editing = null;
 
   function edit(recipe = null) {
     editing = recipe?.id || null;
+    editor.querySelector("summary").textContent = editing
+      ? t("Edit recipe", "עריכת תבנית") : t("New recipe", "תבנית חדשה");
     title.value = recipe?.title || "";
     prompt.value = recipe?.prompt || "";
     for (const check of checks)
@@ -50,7 +54,10 @@ export async function recipesPage(view, { project, session, agents }) {
     save.textContent = editing
       ? t("Update recipe", "עדכון התבנית")
       : t("Save recipe", "שמירת תבנית");
-    if (editing) title.focus();
+    if (editing) {
+      editor.open = true;
+      title.focus();
+    }
   }
   edit();
 
@@ -170,6 +177,8 @@ export async function recipesPage(view, { project, session, agents }) {
             value,
           );
           edit();
+          editor.open = false;
+          editor.querySelector("summary").focus();
           await refresh();
           notify(t("Recipe saved", "התבנית נשמרה"));
         } finally {
@@ -185,13 +194,7 @@ export async function recipesPage(view, { project, session, agents }) {
       button(t("Clear", "ניקוי"), () => edit()),
     ),
   );
-  view.append(
-    el(
-      "div",
-      { class: "cols" },
-      panel(t("Saved tasks", "משימות שמורות"), result, items),
-      panel(t("Task recipe", "תבנית משימה"), form),
-    ),
-  );
+  editor.append(form);
+  view.append(panel(t("Saved tasks", "משימות שמורות"), editor, result, items));
   await refresh();
 }

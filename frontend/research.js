@@ -2,6 +2,7 @@ import { actions, button, el, field, panel } from "./dom.js";
 import { safe, t } from "./app.js";
 import { approvalCard, researchResult } from "./integration-approvals.js";
 import { guarded, missingProject, muted, projectIntegrations, submit } from "./integration-view.js";
+import { toolAction } from "./tool-panels.js";
 
 export function researchPage(view, { project, session, openConversations }) {
   if (session.role === "viewer") {
@@ -12,6 +13,7 @@ export function researchPage(view, { project, session, openConversations }) {
   const isAdmin = session.role === "admin";
   const compose = el("div", {});
   const history = el("div", { "aria-live": "polite" });
+  const start = toolAction(t("Start research", "התחלת מחקר"), compose);
   const provider = el("select", { required: true });
   const query = el("textarea", { minlength: 5, maxlength: 500, required: true, dir: "auto" });
   const urls = el("textarea", { maxlength: 4000, dir: "ltr", spellcheck: "false" });
@@ -45,6 +47,10 @@ export function researchPage(view, { project, session, openConversations }) {
     query.value = "";
     urls.value = "";
     await load(receipt.id);
+    if (!signal.aborted) {
+      start.open = false;
+      history.querySelector(`[data-approval="${CSS.escape(receipt.id)}"] > summary`)?.focus();
+    }
   }
   const form = el("form", { class: "form", onsubmit: guarded(review, ask) },
     field(t("Web integration", "אינטגרציית אינטרנט"), provider),
@@ -78,8 +84,7 @@ export function researchPage(view, { project, session, openConversations }) {
   refresh.onclick = guarded(refresh, () => load());
   compose.append(muted("Loading research…", "המחקר נטען…"));
   view.append(el("div", { class: "stack" },
-    panel(t("New research", "מחקר חדש"), compose),
-    panel(t("Reports and approvals", "דוחות ואישורים"), refresh, history),
+    panel(t("Reports and approvals", "דוחות ואישורים"), actions(refresh), start, history),
   ));
   void safe(async () => {
     try {
@@ -89,7 +94,10 @@ export function researchPage(view, { project, session, openConversations }) {
         if (!signal.aborted) compose.replaceChildren(muted("Could not load research.", "לא ניתן לטעון את המחקר."));
         throw error;
       }
-      if (!signal.aborted) compose.replaceChildren(missingProject(openConversations));
+      if (!signal.aborted) {
+        start.open = true;
+        compose.replaceChildren(missingProject(openConversations));
+      }
     }
   })();
   return dispose;

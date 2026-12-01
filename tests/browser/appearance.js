@@ -1,0 +1,92 @@
+async (page) => {
+  const shell = (BROWSER_SHELL)(page);
+  const pages = [
+    ["conversations", "Conversations", "שיחות", ".conversation-composer textarea"],
+    ["workspace", "Workspace", "סביבת עבודה", ".workspace-grid:not([aria-busy]) .facts"],
+    ["tasks", "Task desk", "שולחן המשימות", "#task-prompt"],
+    ["agents", "Agents", "סוכנים", ".agent-entry > summary"],
+    ["skills", "Skills", "מיומנויות", ".skill-controls:not([disabled]) input[type=search]"],
+    ["knowledge", "Knowledge", "מאגר הידע", ".tool-search input"],
+    ["recipes", "Automations", "אוטומציות", ".tool-action > summary"],
+    ["automations", "Scheduled workflows", "תהליכים מתוזמנים", ".schedule-switch"],
+    ["integrations", "Integrations", "אינטגרציות", ".integration-details.tool-action > summary"],
+    ["research", "Research", "מחקר", ".tool-action > summary"],
+    ["operations", "Operations", "תפעול", ".service-state .badge"],
+  ];
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.setDefaultTimeout(5000);
+  const viewports = [
+    {width:1920, height:1080}, {width:1440, height:960}, {width:1024, height:768},
+    {width:768, height:1024}, {width:844, height:390}, {width:320, height:568},
+    {width:390, height:340}, {width:390, height:844},
+  ];
+  const button = name => page.getByRole("button", {name, exact: true});
+  let views = 0;
+
+  async function sweep(id, lang) {
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      for (const theme of ["light", "dark"]) {
+        await page.emulateMedia({colorScheme: theme});
+        await page.waitForFunction(expected => document.documentElement.dataset.theme === expected, theme);
+        const issue = await page.evaluate(({id, lang, theme}) => {
+          const root = document.documentElement;
+          if (root.lang !== lang || root.dir !== (lang === "he" ? "rtl" : "ltr")) return "incorrect document language or direction";
+          if (root.scrollWidth > innerWidth) return `document width ${root.scrollWidth}px`;
+          const main = document.querySelector("main");
+          if (!main || main.closest("[inert]")) return "main area is unavailable";
+          if (id === "conversations") {
+            for (const control of main.querySelectorAll(".conversation-composer, .chat-starters button")) {
+              const rect = control.getBoundingClientRect();
+              if (rect.top < 0 || rect.bottom > innerHeight + 1) return "fresh chat controls extend below the usable viewport";
+            }
+          }
+          const colors = getComputedStyle(root);
+          if (!colors.colorScheme.includes(theme)) return "native controls use the wrong theme";
+          for (const node of main.querySelectorAll("button, input, textarea, select, summary, h1, h2, dd, .report")) {
+            if (!node.checkVisibility()) continue;
+            const bounds = node.getBoundingClientRect();
+            if (!bounds.width || !bounds.height) continue;
+            if (bounds.left < -1 || bounds.right > innerWidth + 1)
+              return `${node.tagName} outside viewport [${bounds.left.toFixed(0)}, ${bounds.right.toFixed(0)}]`;
+          }
+          return "";
+        }, {id, lang, theme});
+        if (issue) throw Error(`${id} · ${lang} · ${theme} · ${viewport.width}px · ${issue}`);
+        views++;
+      }
+    }
+  }
+
+  for (const lang of ["he", "en"]) {
+    if (lang === "en") await button("English").click();
+    await page.locator("#access-key").waitFor();
+    await sweep("login", lang);
+  }
+  await button("עברית").click();
+  await page.locator("#access-key").fill(FIXTURE_ROLE_KEY);
+  await button("כניסה לסביבת העבודה").click();
+
+  for (const lang of ["he", "en"]) {
+    if (lang === "en") await shell.account("English");
+    for (const [id, en, he, selector] of pages) {
+      const current = await page.locator(".shell").getAttribute("data-page");
+      if (current !== id) await shell.navigate(lang === "en" ? en : he);
+      const main = page.locator(`.shell[data-page="${id}"] main`);
+      await main.locator(selector).first().waitFor();
+      if (id === "agents") await main.locator(selector).first().click();
+      if (id === "integrations" || id === "recipes") await main.locator(selector).click();
+      if (id === "automations") await shell.details(/^(New workflow|תהליך חדש)$/);
+      if (id === "skills") await button(lang === "en" ? "New skill" : "מיומנות חדשה").click();
+      await sweep(id, lang);
+      if (id === "knowledge") {
+        await button(lang === "en" ? "Project memory" : "זיכרון הפרויקט").click();
+        await shell.details(/^(New memory|רשומת זיכרון חדשה)$/);
+        await sweep("memory", lang);
+      }
+    }
+  }
+  if (errors.length) throw Error(errors.join(" | "));
+  return `RELAY_APPEARANCE_PASS · ${views} rendered views`;
+}

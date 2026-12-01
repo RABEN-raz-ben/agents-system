@@ -1,0 +1,180 @@
+async (page) => {
+  const shell = (BROWSER_SHELL)(page);
+  const button = name => page.getByRole("button", {name, exact: true});
+  const message = page.getByRole("textbox", {name: "הודעה ל־Relay", exact: true});
+  const ensure = (ok, detail) => { if (!ok) throw Error(detail); };
+  const posts = [];
+  const errors = [];
+  const modes = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", request => {
+    if (request.method() === "POST") {
+      const path = new URL(request.url()).pathname;
+      posts.push(path);
+      if (path.endsWith("/messages")) modes.push(request.postDataJSON().mode);
+    }
+  });
+
+  await page.getByLabel("מפתח גישה", {exact: true}).fill(FIXTURE_ROLE_KEY);
+  await button("כניסה לסביבת העבודה").click();
+  await message.waitFor();
+  const screenshot = FIXTURE_HOME_SCREENSHOT_PATH;
+  if (screenshot) {
+    await page.emulateMedia({colorScheme: "light"});
+    await page.setViewportSize({width: 1440, height: 900});
+    await page.screenshot({path: screenshot});
+  }
+  const starter = button("תכנון משימה");
+  await starter.focus();
+  await starter.press("Enter");
+  ensure((await message.inputValue()).trim() && await message.evaluate(node => document.activeElement === node),
+    "A starter did not place a draft in the focused composer");
+  ensure(!posts.some(path => path.endsWith("/conversations") || path.endsWith("/messages")),
+    "Choosing a starter sent or persisted the prompt");
+  await button("שיחה חדשה").click();
+  ensure(!posts.some(path => path.endsWith("/conversations")), "New chat eagerly created a history entry");
+  await button("הגדרות").click();
+  const appearance = page.getByRole("combobox", {name: "מראה", exact: true});
+  await appearance.selectOption("dark");
+  ensure(await page.locator("html").getAttribute("data-theme") === "dark", "Dark selection was ignored");
+  await page.reload();
+  await page.getByLabel("מפתח גישה", {exact: true}).waitFor();
+  ensure(await page.locator("html").getAttribute("data-theme") === "dark", "Manual theme was lost on reload");
+  await page.getByLabel("מפתח גישה", {exact: true}).fill(FIXTURE_ROLE_KEY);
+  await button("כניסה לסביבת העבודה").click();
+  await button("הגדרות").click();
+  await appearance.selectOption("light");
+  ensure(await page.locator("html").getAttribute("data-theme") === "light", "Light selection was ignored");
+  await appearance.selectOption("system");
+  await page.emulateMedia({colorScheme: "dark"});
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+  await page.emulateMedia({colorScheme: "light"});
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+  await button("הגדרות").click();
+
+  await page.setViewportSize({width: 390, height: 844});
+  // Observe motion in both directions. The visual state changes before keyboard focus is handed back.
+  await page.evaluate(() => {
+    window.drawerMotions = [];
+    const rail = document.getElementById("relay-sidebar");
+    const observer = new MutationObserver(() => {
+      for (const animation of rail.getAnimations()) {
+        if (window.drawerMotions.includes(animation) || !animation.effect.getKeyframes().some(frame => frame.transform)) continue;
+        window.drawerMotions.push(animation);
+      }
+    });
+    observer.observe(rail, {attributes: true});
+  });
+  const opener = button("פתיחת סרגל הצד");
+  await opener.focus();
+  await opener.press("Enter");
+  const drawer = page.getByRole("dialog", {name: "סרגל הצד", exact: true});
+  await drawer.waitFor();
+  ensure(await drawer.evaluate(node => node.contains(document.activeElement)), "Drawer did not receive keyboard focus");
+  await page.keyboard.press("Shift+Tab");
+  ensure(await drawer.evaluate(node => node.contains(document.activeElement)), "Backward tab escaped the drawer");
+  await page.waitForFunction(() => window.drawerMotions.length === 1);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => window.drawerMotions.length === 2);
+  await drawer.waitFor({state: "hidden"});
+  ensure(await opener.evaluate(node => document.activeElement === node), "Escape lost the drawer opener focus");
+
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await opener.press("Enter");
+  await drawer.waitFor();
+  ensure(await drawer.evaluate(node => !node.getAnimations().length), "Reduced motion animated the drawer opening");
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({state: "hidden"});
+  ensure(await page.evaluate(() => window.drawerMotions.length === 2), "Reduced motion animated the drawer closing");
+  await page.emulateMedia({reducedMotion: "no-preference"});
+
+  await shell.account("English");
+  const options = button("Chat options");
+  await options.focus();
+  await options.press("Enter");
+  const picker = page.getByRole("combobox", {name: "Execution mode", exact: true});
+  await picker.focus();
+  // Native select type-ahead commits the visible Direct response option on macOS and Linux.
+  await picker.press("d");
+  ensure(await options.getAttribute("aria-expanded") === "false", "Selecting a mode kept the menu open");
+  await shell.account("עברית");
+  const line = "מה אפשר לעשות כאן?";
+  const prompt = line + "\nסכם בקצרה";
+  await message.fill(line);
+  await message.press("Shift+Enter");
+  await message.pressSequentially("סכם בקצרה");
+  ensure(await message.inputValue() === prompt && !posts.some(path => path.endsWith("/messages")),
+    "Shift+Enter did not preserve a multiline draft");
+  await page.route("**/conversations/*/messages", route => route.fulfill({
+    status: 503, json: {detail: "Fixture temporarily unavailable"},
+  }), {times: 1});
+  let releaseCreation;
+  const holdCreation = new Promise(resolve => { releaseCreation = resolve; });
+  await page.route("**/projects/default/conversations", async route => {
+    if (route.request().method() === "POST") await holdCreation;
+    await route.continue();
+  });
+  const creating = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/conversations"));
+  await message.press("Enter");
+  await creating;
+  await message.press("Enter");
+  releaseCreation();
+  await page.getByText("Fixture temporarily unavailable", {exact: true}).waitFor();
+  ensure(await message.inputValue() === prompt, "First submission failure discarded the draft");
+  ensure(posts.filter(path => path.endsWith("/conversations")).length === 1,
+    "The first submission created more than one conversation");
+  await page.waitForFunction(() => !document.querySelector(".chat-send").disabled);
+  await message.press("Enter");
+  await page.locator(".assistant-message").waitFor();
+  const attempts = posts.filter(path => path.endsWith("/messages"));
+  ensure(attempts.length === 2 && attempts[0] === attempts[1] &&
+    posts.filter(path => path.endsWith("/conversations")).length === 1 &&
+    await page.locator(".user-message").count() === 1, "Retry duplicated a conversation or message");
+  ensure(modes.length === 2 && modes.every(mode => mode === "direct"), "Keyboard-selected mode did not reach both submissions");
+  const details = page.locator("summary").filter({hasText: /^תוכנית ביצוע/});
+  await details.waitFor();
+  ensure(!await details.evaluate(node => node.parentElement.open), "Run details were open by default");
+  // A long user turn overflows the transcript. A reader at the end should follow the reply.
+  const transcript = page.locator(".chat-scroll");
+  await message.fill("פרט את השלבים. ".repeat(45));
+  await message.press("Enter");
+  const activity = page.locator('.run-status[data-active="true"]');
+  await activity.waitFor();
+  ensure(await activity.evaluate(node => getComputedStyle(node, "::before").animationName !== "none"),
+    "An active run did not show its working indicator");
+  await page.emulateMedia({reducedMotion: "reduce"});
+  ensure(await activity.evaluate(node => getComputedStyle(node, "::before").animationName === "none"),
+    "Reduced motion left the active status pulsing");
+  await page.locator(".assistant-message").nth(1).waitFor();
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  ensure(await transcript.evaluate(node => node.scrollHeight > node.clientHeight &&
+    node.scrollHeight - node.clientHeight - node.scrollTop <= 80), "Transcript did not follow the latest reply");
+
+  // While a reader is inspecting older messages, an arriving reply must not jump to the bottom.
+  await message.fill("סכם בקצרה.");
+  await message.press("Enter");
+  await page.locator(".user-message").nth(2).waitFor();
+  await transcript.evaluate(node => { node.scrollTop = 0; });
+  await page.locator(".assistant-message").nth(2).waitFor();
+  ensure(await transcript.evaluate(node => node.scrollTop < 80), "Incoming reply displaced the reader");
+  await button("מעבר להודעה האחרונה").click();
+  ensure(await transcript.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop <= 80),
+    "Jump to latest did not reveal the newest reply");
+  const usable = (direction) => message.evaluate((node, dir) => {
+    const rect = node.getBoundingClientRect();
+    return document.documentElement.dir === dir && document.documentElement.scrollWidth <= innerWidth &&
+      rect.top >= 0 && rect.bottom <= innerHeight && rect.width >= 160;
+  }, direction);
+  ensure(await usable("rtl"), "Hebrew mobile composer overflowed or was outside the viewport");
+
+  await shell.account("English");
+  const englishMessage = page.getByRole("textbox", {name: "Message Relay", exact: true});
+  await englishMessage.waitFor();
+  ensure(await englishMessage.evaluate(node => document.documentElement.dir === "ltr" &&
+    document.documentElement.scrollWidth <= innerWidth && node.getBoundingClientRect().bottom <= innerHeight),
+    "English mobile composer overflowed or was outside the viewport");
+  await shell.account("עברית");
+  await shell.account("יציאה");
+  ensure(!errors.length, "Conversation shell raised errors: " + errors.join(" | "));
+  return "RELAY_CHAT_SHELL_PASS";
+}

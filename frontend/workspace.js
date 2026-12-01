@@ -66,15 +66,15 @@ function recentWork(tasks, conversations, canConverse, choose) {
     !jobs ? unavailable()
       : jobs.length ? el("ul", { class: "workspace-entries", "aria-label": t("Recent tasks", "משימות אחרונות") }, taskRows)
         : mute("No task activity in this project.", "אין פעילות משימות בפרויקט הזה."),
+    canConverse ? el("h3", {}, t("Conversations", "שיחות")) : null,
+    canConverse && (!conversations ? unavailable()
+      : conversations.length ? el("ul", { class: "workspace-entries", "aria-label": t("Recent conversations", "שיחות אחרונות") },
+        conversationRows) : mute("No conversations in this project.", "אין שיחות בפרויקט הזה.")),
     usage.length ? facts([
       [t("Recorded tokens in these tasks", "טוקנים שתועדו במשימות האלה"), number(tokens)],
       [t("Mean recorded task elapsed", "משך משימה ממוצע שתועד"), mean == null ? "—" : `${number(Math.round(mean))} ms`],
       [t("Reported cost of these tasks", "עלות מדווחת של המשימות האלה"), cost],
     ]) : null,
-    canConverse ? el("h3", {}, t("Conversations", "שיחות")) : null,
-    canConverse && (!conversations ? unavailable()
-      : conversations.length ? el("ul", { class: "workspace-entries", "aria-label": t("Recent conversations", "שיחות אחרונות") },
-        conversationRows) : mute("No conversations in this project.", "אין שיחות בפרויקט הזה.")),
   ];
 }
 
@@ -185,22 +185,20 @@ export function workspacePage(view, { session, project, choose }) {
   }));
   const open = (name, en, he) => button(t(en, he), () => choose(name));
   const grid = el("div", { class: "workspace-grid" },
-    el("div", { class: "stack" },
-      panel(t("Recent project work", "פעילות אחרונה בפרויקט"), work),
-      canSchedule ? panel(t("Scheduled work", "עבודה מתוזמנת"), automation) : null),
-    el("div", { class: "stack" },
-      panel(t("Runtime health", "זמינות המערכת"), health),
-      canWrite ? panel(t("Approval inbox", "תיבת אישורים"), review) : null,
-      canReview ? panel(t("Improvement reviews", "בדיקת הצעות שיפור"), lab) : null));
+    canWrite ? panel(t("Approval inbox", "תיבת אישורים"), review) : null,
+    panel(t("Recent project work", "פעילות אחרונה בפרויקט"), work),
+    canSchedule ? panel(t("Scheduled work", "עבודה מתוזמנת"), automation) : null,
+    canReview ? panel(t("Improvement reviews", "בדיקת הצעות שיפור"), lab) : null,
+    panel(t("Runtime health", "זמינות המערכת"), health));
   const intro = el("section", { class: "panel workspace-intro" },
-    el("div", { class: "workspace-heading" }, label, refresh),
-    el("nav", { class: "actions", "aria-label": t("Workspace shortcuts", "קיצורי דרך בסביבת העבודה") },
+    el("div", { class: "workspace-heading" }, label, refresh));
+  const shortcuts = el("nav", { class: "actions workspace-shortcuts", "aria-label": t("Workspace shortcuts", "קיצורי דרך בסביבת העבודה") },
       canConverse ? open("conversations", "Open conversations", "פתיחת שיחות") : null,
       open("tasks", "Open task desk", "פתיחת שולחן המשימות"),
       canWrite ? open("knowledge", "Open project knowledge", "פתיחת מאגר הידע בפרויקט") : null,
       canIntegrate ? open("research", "Start research", "התחלת מחקר") : null,
-      open("operations", "Open runtime controls", "פתיחת בקרות תפעול")));
-  view.append(el("div", { class: "workspace-home" }, intro, grid));
+      open("operations", "Open runtime controls", "פתיחת בקרות תפעול"));
+  view.append(el("div", { class: "workspace-home" }, intro, grid, shortcuts));
   refresh.click();
   return () => lifecycle.abort();
 }

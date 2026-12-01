@@ -1,0 +1,211 @@
+.reply-markdown {
+  --code-bg: #f7f8fa;
+  --code-ink: #27334a;
+  --code-keyword: #7b36aa;
+  --code-string: #126347;
+  --code-number: #904812;
+  --code-name: #155597;
+  --code-comment: #566776;
+  --code-meta: #93355b;
+  white-space: normal;
+  line-height: 1.75;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-theme="dark"] .reply-markdown {
+  --code-bg: #1a1d23;
+  --code-ink: #e5eaf2;
+  --code-keyword: #d5a9ff;
+  --code-string: #94d7ae;
+  --code-number: #f8c087;
+  --code-name: #94caff;
+  --code-comment: #a1aebb;
+  --code-meta: #ffa7c5;
+}
+.reply-markdown.unformatted,
+.reply-markdown p {
+  white-space: pre-line;
+}
+.reply-markdown p,
+.reply-markdown ul,
+.reply-markdown ol,
+.reply-markdown blockquote {
+  margin: 0.65em 0;
+}
+.reply-markdown > :first-child,
+.reply-markdown li > :first-child {
+  margin-block-start: 0;
+}
+.reply-markdown > :last-child,
+.reply-markdown li > :last-child {
+  margin-block-end: 0;
+}
+.reply-markdown h2,
+.reply-markdown h3,
+.reply-markdown h4 {
+  line-height: 1.4;
+  margin: 1.2em 0 0.4em;
+}
+.reply-markdown h2 {
+  font-size: 1.28em;
+}
+.reply-markdown h3 {
+  font-size: 1.13em;
+}
+.reply-markdown ul,
+.reply-markdown ol {
+  /* Mixed-direction list items place their marker on either side. */
+  padding-inline: 1.6em;
+}
+.reply-markdown li + li {
+  margin-block-start: 0.5em;
+}
+.reply-markdown blockquote {
+  border-inline-start: 3px solid var(--line);
+  padding-inline-start: 1em;
+  color: var(--muted);
+}
+.reply-markdown .inline-code {
+  background: var(--soft);
+  color: var(--ink);
+  border-radius: 0.35em;
+  padding: 0.12em 0.33em;
+  font: 0.88em/1.5 var(--mono);
+  unicode-bidi: isolate;
+}
+.reply-table {
+  overflow-x: auto;
+  margin-block: 0.8rem;
+}
+.reply-markdown table {
+  border-collapse: collapse;
+  font-size: 0.93em;
+}
+.reply-markdown td,
+.reply-markdown th {
+  text-align: start;
+  border: 1px solid var(--line);
+  padding: 0.4em 0.65em;
+}
+.code-block {
+  margin-block: 0.85rem 1rem;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--code-bg);
+  color: var(--code-ink);
+}
+.code-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem 0.85rem;
+  background: var(--soft);
+  border-block-end: 1px solid var(--line);
+}
+.code-language {
+  font: 0.77rem/1.5 var(--mono);
+  font-weight: 650;
+}
+.copy-code {
+  display: inline-flex;
+  gap: 0.45em;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  padding: 0.35em 0.45em;
+}
+.copy-code:hover,
+.copy-code.did-copy {
+  color: var(--sea);
+}
+.copy-icon {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  display: inline-block;
+}
+.copy-icon::before,
+.copy-icon::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 8px;
+  border: 1.3px solid currentColor;
+  border-radius: 2px;
+}
+.copy-icon::before {
+  top: 1px;
+  left: 2px;
+}
+.copy-icon::after {
+  top: 4px;
+  left: 5px;
+  background: var(--soft);
+}
+.code-block pre {
+  margin: 0;
+  padding: 1rem 1.1rem;
+  overflow-x: auto;
+  tab-size: 4;
+  text-align: left;
+  white-space: pre;
+  unicode-bidi: isolate;
+  direction: ltr;
+  line-height: 1.65;
+}
+.code-block code {
+  color: var(--code-ink);
+  font: 0.88rem/1.65 var(--mono);
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.syntax-keyword,
+.syntax-selector-tag,
+.syntax-operator {
+  color: var(--code-keyword);
+}
+.syntax-string,
+.syntax-regexp,
+.syntax-addition {
+  color: var(--code-string);
+}
+.syntax-number,
+.syntax-literal,
+.syntax-symbol {
+  color: var(--code-number);
+}
+.syntax-title,
+.syntax-built_in,
+.syntax-type,
+.syntax-name,
+.syntax-attribute,
+.syntax-attr,
+.syntax-property {
+  color: var(--code-name);
+}
+.syntax-meta,
+.syntax-variable,
+.syntax-deletion,
+.syntax-selector-class {
+  color: var(--code-meta);
+}
+.syntax-comment,
+.syntax-quote {
+  color: var(--code-comment);
+  font-style: italic;
+}
+.copy-buffer {
+  position: fixed;
+  inset: 0 auto auto 0;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+}

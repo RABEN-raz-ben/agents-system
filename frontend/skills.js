@@ -48,9 +48,13 @@ export function skillsPage(view, {session, project}) {
   }
   function links(rows) {
     if (!rows.length) return el("p",{class:"muted"},t("No skills found.", "לא נמצאו מיומנויות."));
-    return el("div",{class:"stack"},rows.map(row=>el("div",{class:"schedule-row"},
-      control(titleFor(row),()=>inspect(row,row.version)),
-      el("span",{class:"muted",dir:"auto"},scopeName(row.scope)," · ",row.slug," · ",versionTitle(row.version)))));
+    return el("ul",{class:"skill-list"},rows.map(row=>el("li",{},
+      el("button",{type:"button",class:"skill-row","aria-label":titleFor(row),onclick:run(async()=>{
+        await inspect(row,row.version);
+        details.querySelector("h2")?.focus();
+      })},
+        el("strong",{dir:"auto"},titleFor(row)),
+        el("small",{},scopeName(row.scope)," · ",el("bdi",{},row.slug)," · ",versionTitle(row.version))))));
   }
   async function refresh() {
     const [data, recent] = await Promise.all([call(), admin ? call("/receipts?limit=20") : null]);
@@ -136,6 +140,7 @@ export function skillsPage(view, {session, project}) {
       state.origin ? el("details",{},el("summary",{},t("Derived from execution","נגזר מהרצה")),report(state.origin)) : null,
       el("details",{},el("summary",{},t("Definition and tests","הגדרה ובדיקות")),report(definition),
         state.test_result ? report(state.test_result) : null),controls,confirmation,execute,result));
+    details.querySelector("h2").tabIndex = -1;
   }
   const receiptInput = admin ? keyField() : null, derivedSlug = admin ? keyField() : null;
   const recentReceipt = admin ? el("select",{onchange:()=>{receiptInput.value=recentReceipt.value;}}) : null;
@@ -151,16 +156,16 @@ export function skillsPage(view, {session, project}) {
     })},field(t("Recent executions","הרצות אחרונות"),recentReceipt),field(t("Receipt ID","מזהה אסמכתה"),receiptInput),field(t("New skill ID","מזהה המיומנות החדשה"),derivedSlug),
     submit(t("Create derived draft","יצירת טיוטה נגזרת")))) : null;
   view.append(notice,body);
-  body.append(el("div",{class:"schedule-dashboard"},
-    el("div",{class:"stack"},panel(t("Skill catalog","קטלוג מיומנויות"),
-      actions(control(t("Refresh catalog","רענון הקטלוג"),refresh),
-        admin ? control(t("New skill","מיומנות חדשה"),()=>draft(null)) : null),catalog,metadata),
-      panel(t("Find an enabled skill","חיפוש מיומנות פעילה"),
+  body.append(el("div",{class:"schedule-dashboard skills-layout"},
+    el("div",{class:"stack"},panel(t("Find an enabled skill","חיפוש מיומנות פעילה"),
         el("form",{class:"form",onsubmit:run(async()=>{
           const found = await call("/discover?q="+encodeURIComponent(query.value));
           matches.replaceChildren(links(found.items));
-        })},field(t("Task or trigger","משימה או ביטוי הפעלה"),query),submit(t("Discover skills","חיפוש מיומנויות"))),matches),derive),
-    el("div",{class:"stack"},editor,details)));
+        })},field(t("Task or trigger","משימה או ביטוי הפעלה"),query),submit(t("Discover skills","חיפוש מיומנויות"))),matches),
+      panel(t("Skill catalog","קטלוג מיומנויות"),
+        actions(admin ? control(t("New skill","מיומנות חדשה"),()=>draft(null),"primary") : null,
+          control(t("Refresh catalog","רענון הקטלוג"),refresh)),catalog,metadata),derive),
+    el("div",{class:"stack skill-inspector"},editor,details)));
   run(refresh)();
   return () => page.abort();
 }

@@ -1,5 +1,6 @@
 import { actions, button, el, facts, panel } from "./dom.js";
 import { api, notify, safe, t } from "./app.js";
+import { toolAction } from "./tool-panels.js";
 import {
   automationAction, automationBusy, automationComposer, automationJson, reuseWorkflow, scheduleDate, triggerSummary,
 } from "./automation-compose.js";
@@ -122,8 +123,8 @@ export function automationsPage(view, { project, session, openIntegrations }) {
     controls,
     loadError,
     el("div", { class: "schedule-dashboard" },
-      el("div", { class: "stack" }, composer,
-        panel(t("Project workflows", "תהליכים בפרויקט"), schedules), signing),
+      el("div", { class: "stack" },
+        panel(t("Project workflows", "תהליכים בפרויקט"), composer, schedules), signing),
       el("div", { class: "stack" },
         panel(t("Run history", "היסטוריית הרצות"), actions(filter, refreshButton), runs), runDetail,
         panel(t("Notifications", "התראות"), notices))),
@@ -327,10 +328,11 @@ export function automationsPage(view, { project, session, openIntegrations }) {
         if (!active()) return;
         current = data;
         loadError.textContent = "";
-        if (!composer.hasChildNodes()) composer.append(automationComposer({
-          admin, request: call, catalog: current.actions, templates: current.templates,
-          active, refresh: () => refresh(true),
-        }));
+        if (!composer.hasChildNodes()) composer.append(toolAction(t("New workflow", "תהליך חדש"),
+          automationComposer({
+            admin, request: call, catalog: current.actions, templates: current.templates,
+            active, refresh: () => refresh(true),
+          })));
         renderSwitch(current.enabled, current.environment_disabled);
         renderSchedules();
         renderRuns();

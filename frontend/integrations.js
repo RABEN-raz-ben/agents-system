@@ -50,7 +50,7 @@ function installForm(providers, install) {
   selectExample();
   kind.onchange = selectExample;
   const save = submit("Install disabled", "התקנה במצב כבוי");
-  return el("details", { class: "integration-details", open: true },
+  return el("details", { class: "integration-details tool-action" },
     el("summary", {}, t("Install an integration", "התקנת אינטגרציה")),
     el("form", {
       class: "form",
@@ -206,8 +206,8 @@ export function integrationsPage(view, { project, session, openConversations }) 
   refresh.onclick = guarded(refresh, async () => renderApprovals((await request()).approvals));
   view.append(el("div", { class: "integration-layout" },
     el("div", { class: "stack" },
-      panel(t("Available capabilities", "יכולות זמינות"), capabilities),
       panel(t("Approval inbox", "תיבת אישורים"), refresh, inbox),
+      panel(t("Available capabilities", "יכולות זמינות"), capabilities),
     ),
     panel(t("Project integrations", "אינטגרציות בפרויקט"), configuration),
   ));
@@ -245,9 +245,8 @@ export function integrationsPage(view, { project, session, openConversations }) 
     if (signal.aborted) return;
     const installations = data.integrations.map((item) => integrationCard(item, isAdmin, change));
     configuration.replaceChildren(
-      ...installations,
-      !installations.length ? muted("No integrations installed.", "אין אינטגרציות מותקנות.") : null,
-      isAdmin ? installForm(data.providers, (value) => change("", "POST", value)) : null,
+      ...(isAdmin ? [installForm(data.providers, (value) => change("", "POST", value))] : []),
+      ...(installations.length ? installations : [muted("No integrations installed.", "אין אינטגרציות מותקנות.")]),
     );
     capabilities.replaceChildren(invokeForm(data.integrations, invoke, data.features?.browser));
     renderApprovals(data.approvals);

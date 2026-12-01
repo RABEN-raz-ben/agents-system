@@ -1,6 +1,7 @@
 import { el, field, panel, actions, button, facts } from "./dom.js";
 import { api, safe, t, notify } from "./app.js";
 import { mountProjectMemory } from "./knowledge-memory.js";
+import { toolAction } from "./tool-panels.js";
 
 export function knowledgePage(view, options) {
   const { session } = options;
@@ -39,6 +40,8 @@ export function knowledgePage(view, options) {
 
 async function documentLibrary(view, { project, agents, session }) {
   const base = "projects/" + encodeURIComponent(project);
+  const newLabel = t("New library item", "פריט חדש במאגר");
+  const editor = toolAction(newLabel);
   const title = el("input", { required: true, maxlength: 160, dir: "auto" }),
     content = el("textarea", { required: true, maxlength: 64000, dir: "auto" });
   const scope = el(
@@ -82,6 +85,7 @@ async function documentLibrary(view, { project, agents, session }) {
   );
   const clearEdit = () => {
     editId = null;
+    editor.querySelector("summary").textContent = newLabel;
     title.value = "";
     content.value = "";
     scope.value = "private";
@@ -97,6 +101,7 @@ async function documentLibrary(view, { project, agents, session }) {
     q = el("input", {
       maxlength: 500,
       type: "search",
+      placeholder: t("Search knowledge", "חיפוש במאגר"),
       "aria-label": t("Search knowledge", "חיפוש במאגר"),
     });
   const edit = (n) => {
@@ -111,6 +116,8 @@ async function documentLibrary(view, { project, agents, session }) {
     kind = n.kind;
     file.disabled = true;
     save.textContent = t("Update item", "עדכון פריט");
+    editor.open = true;
+    editor.querySelector("summary").textContent = t("Edit library item", "עריכת פריט במאגר");
     title.focus();
   };
   const pageSize = 10;
@@ -201,6 +208,8 @@ async function documentLibrary(view, { project, agents, session }) {
             kind,
           });
         clearEdit();
+        editor.open = false;
+        editor.querySelector("summary").focus();
         await refresh();
         notify(t("Saved", "נשמר"));
       }),
@@ -226,29 +235,29 @@ async function documentLibrary(view, { project, agents, session }) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }),
   );
-  view.append(
-    el(
-      "div",
-      { class: "cols" },
-      panel(
-        t("Project library", "ספריית הפרויקט"),
-        el(
-          "form",
-          { class: "actions", onsubmit: safe(() => refresh()) },
-          q,
-          el("button", {}, t("Search", "חיפוש")),
-        ),
-        list,
-        exportBtn,
-      ),
-      panel(t("Knowledge editor", "עריכת ידע"), form),
-    ),
-  );
+  editor.append(form);
+  view.append(panel(
+    t("Project library", "ספריית הפרויקט"),
+    el("form", { class: "actions tool-search", onsubmit: safe(() => refresh()) },
+      q, el("button", {}, t("Search", "חיפוש"))),
+    editor, list, exportBtn,
+  ));
   await refresh();
 }
 
 export async function operationsPage(view, { project, session, redraw }) {
-  const metric = await api("metrics");
+  const [metric, ready] = await Promise.all([api("metrics"), api("readiness").catch(() => null)]);
+  const schedulerReady = ready?.scheduler?.ready;
+  const service = panel(t("Service status", "מצב השירותים"),
+    el("div", { class: "service-state" },
+      el("strong", {}, t("Scheduler", "מתזמן")),
+      el("span", { class: "badge " + (schedulerReady === true ? "completed" : "failed") },
+        schedulerReady === true ? t("Ready", "זמין") : t("Unavailable", "אינו זמין"))),
+    facts([
+      [t("Running", "בביצוע"), ready?.scheduler?.running],
+      [t("Queued", "בתור"), ready?.scheduler?.queued],
+      [t("Model provider", "ספק מודל"), session.models.provider],
+    ]));
   const left = el(
     "div",
     { class: "stack" },
@@ -291,7 +300,8 @@ export async function operationsPage(view, { project, session, redraw }) {
       ),
     ),
   );
-  view.append(el("div", { class: "cols" }, left, right));
+  view.append(el("div", { class: "stack operations-layout" }, service,
+    el("div", { class: "cols" }, left, right)));
   if (session.role === "viewer") return;
   const base = "projects/" + encodeURIComponent(project) + "/files",
     path = el("input", {
@@ -376,7 +386,7 @@ export async function operationsPage(view, { project, session, redraw }) {
         : null,
     ),
   );
-  right.append(
+  right.prepend(
     panel(
       t("File approvals", "אישורי קבצים"),
       ...(rows.length
