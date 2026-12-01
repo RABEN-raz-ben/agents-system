@@ -1,0 +1,37 @@
+{
+  "suite": "managed-application-browser",
+  "commit_sha": "0f83d63b1c6aae0e2cafe9397918b40378a8cc30",
+  "evidence_class": "chromium_with_scripted_design_turns",
+  "status": "VERIFIED",
+  "live_model_inference": false,
+  "scenario": "application.js",
+  "system": "Linux",
+  "architecture": "x86_64",
+  "chromium": "156.0.8078.79",
+  "playwright_cli": "0.1.25",
+  "hebrew_turns": 2,
+  "managed_service": "actual",
+  "verified_downloads": [
+    {
+      "version": 1,
+      "size_bytes": 68138,
+      "sha256": "4899f5c34341cd5f5bb74520736406f146d854884cf4d4ca4cb60f6d5e906d50"
+    },
+    {
+      "version": 2,
+      "size_bytes": 68209,
+      "sha256": "dac6d5fca080fdb36be5006a0fea74353ae6b5559f4e98323d59be88a4f9edda"
+    }
+  ],
+  "exit_code": 0,
+  "reproduce": [
+    "python",
+    "tests/browser/run.py",
+    "--flow",
+    "application",
+    "--cli",
+    "playwright-cli",
+    "--browser-executable",
+    "/usr/bin/chromium"
+  ]
+}

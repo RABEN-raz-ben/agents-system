@@ -1,0 +1,60 @@
+{
+  "suite": "managed-crm-wrong-response-identity",
+  "commit_sha": "0f83d63b1c6aae0e2cafe9397918b40378a8cc30",
+  "evidence_class": "synthetic_loopback_transport",
+  "live_model_inference": false,
+  "host_prerequisites_in_this_test": "injected_as_ready",
+  "started_utc": "2026-12-01T21:08:52+00:00",
+  "profile_version": 1,
+  "cohort": "hebrew-inquiries-v1",
+  "model": {
+    "runtime": "ollama",
+    "name": "synthetic-cli-model:8b",
+    "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "expected_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "endpoint": "disposable literal loopback with dynamically assigned port",
+  "preflight": {
+    "status": "READY",
+    "inventory_gets": 1,
+    "completion_posts": 0
+  },
+  "run": {
+    "status": "FAILED",
+    "inventory_gets": 3,
+    "completion_posts": 1,
+    "nonlocal_access_attempts": 0,
+    "attempt_limit": 2,
+    "attempts_made": 1,
+    "reason": "relay_design_run_failed",
+    "initial": {
+      "submitted": true,
+      "stage": "design_observation",
+      "accounting": "recorded",
+      "run_status": "failed",
+      "accounted_calls": 1,
+      "uncertain_calls": 1,
+      "accounted_tokens": 6492,
+      "cost_usd": 0.0,
+      "run_error": "model_identity_unconfirmed",
+      "model_replies": 0,
+      "estimated_replies": 0,
+      "truncated_replies": 0,
+      "status": "FAILED"
+    },
+    "follow_up": {
+      "goal": "follow_up",
+      "submitted": false,
+      "status": "BLOCKED",
+      "reason": "initial_acceptance_incomplete"
+    },
+    "release_artifacts_created": false
+  },
+  "reproduce": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_managed_acceptance.ManagedCliTransportTests"
+  ]
+}

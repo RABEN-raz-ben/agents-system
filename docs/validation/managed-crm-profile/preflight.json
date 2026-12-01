@@ -1,0 +1,83 @@
+{
+  "schema_version": 2,
+  "suite": "managed-crm",
+  "cohort": "hebrew-inquiries-v1",
+  "started_utc": "2026-12-01T21:08:08+00:00",
+  "commit_sha": "0f83d63b1c6aae0e2cafe9397918b40378a8cc30",
+  "dirty_before": false,
+  "environment": {
+    "system": "Linux",
+    "arch": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": {
+    "provider": "local",
+    "runtime": "ollama",
+    "name": "qwen2.5:7b",
+    "endpoint": "http://127.0.0.1:11434/v1",
+    "digest": null,
+    "expected_digest": null,
+    "inventory": "endpoint_unavailable",
+    "fallback": null,
+    "max_tokens_per_turn": 32000
+  },
+  "profile_version": 1,
+  "identity_evidence": "operator_trusted_local_ollama_tags",
+  "limits": {
+    "turns_per_attempt": 2,
+    "parallel_turns": 1,
+    "max_design_calls_per_turn": 2,
+    "max_output_tokens_per_call": 4096,
+    "model_timeout_seconds": 75,
+    "turn_timeout_seconds": 180,
+    "observation_timeout_seconds": 200,
+    "max_cost_usd": 0
+  },
+  "inference_authorized": false,
+  "readiness": {
+    "ready_for_approved_attempt": false,
+    "blockers": [
+      "endpoint_unavailable"
+    ],
+    "host": {
+      "platform": {
+        "system": "Linux",
+        "architecture": "x86_64"
+      },
+      "isolation": {
+        "non_root": true,
+        "sqlite_strict": true,
+        "linux_process_controls": true
+      },
+      "browser": {
+        "node": true,
+        "chromium": true,
+        "cli": true,
+        "pinned_dependencies": true
+      },
+      "blockers": []
+    }
+  },
+  "evidence_class": "preflight_only",
+  "command": [
+    "python",
+    "-m",
+    "scripts.accept_managed_crm",
+    "--attempts",
+    "1",
+    "--model",
+    "qwen2.5:7b",
+    "--endpoint",
+    "http://127.0.0.1:11434/v1",
+    "--preflight",
+    "--output",
+    "output/validation/managed-crm-replay.json"
+  ],
+  "attempt_limit": 1,
+  "attempts": [],
+  "status": "BLOCKED",
+  "reason": "endpoint_unavailable",
+  "dirty_after": false,
+  "end_commit_sha": "0f83d63b1c6aae0e2cafe9397918b40378a8cc30",
+  "duration_seconds": 0.075
+}
