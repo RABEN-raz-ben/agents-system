@@ -248,25 +248,264 @@
 }
 
 .chat-run-details {
-  margin-block-start: .45rem;
+  overflow-wrap: anywhere;
 }
+.chat-run-row:not([hidden]) + .chat-run-details { margin-block-start: .35rem; }
 
-.chat-run-details > summary {
+.chat-run-details > summary,
+details.plan-criteria > summary,
+.chat-run-details .plan-evidence > summary {
+  display: flex;
+  align-items: center;
+  gap: .25rem .55rem;
   width: fit-content;
+  max-width: 100%;
+  min-height: 2.5rem;
+  list-style: none;
   cursor: pointer;
   color: var(--muted);
-  padding-block: .4rem;
+  font-size: .94rem;
+  font-weight: 550;
+  line-height: 1.4;
+  border-radius: .25rem;
 }
 
-.chat-run-details[open] {
-  padding: .6rem 1rem 1rem;
-  border: 1px solid var(--line);
-  border-radius: .85rem;
-  background: var(--surface);
+.chat-run-details :is(.plan-criteria, .plan-evidence) > summary::-webkit-details-marker,
+.chat-run-details > summary::-webkit-details-marker { display: none; }
+
+.chat-run-details > summary { flex-wrap: wrap; padding-block: .45rem; }
+.chat-run-details > summary > span:first-child,
+details.plan-criteria .plan-check-title {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  font-weight: 600;
+}
+.chat-run-details .chat-plan-outcome, .chat-plan-review-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  margin: 0;
+  font-size: .83rem;
+  font-weight: 450;
+  color: var(--muted);
+}
+.chat-run-details .chat-plan-outcome .badge {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.chat-plan-review-hint[data-status="needs_review"] { color: var(--warn); }
+.chat-run-details .chat-plan-outcome::before,
+.chat-plan-review-hint::before {
+  content: "";
+  flex: none;
+  width: .15rem;
+  height: .15rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.chat-run-details[open] .chat-plan-review-hint { display: none; }
+
+.chat-run-details > summary > span:first-child::after,
+details.plan-criteria .plan-check-title::after,
+.chat-run-details .plan-evidence > summary::after {
+  content: "";
+  flex: none;
+  width: .38rem;
+  height: .38rem;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(var(--plan-chevron));
+}
+.chat-run-details summary { --plan-chevron: 45deg; }
+.chat-run-details summary:dir(rtl) { --plan-chevron: -135deg; }
+.chat-run-details[open] > summary,
+.chat-run-details details[open] > summary { --plan-chevron: 135deg; }
+.chat-run-details summary:hover { color: var(--ink); }
+
+.chat-run-details[open] > summary { color: var(--ink); }
+.chat-run-details > .run-plan {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 1rem;
 }
 
-.chat-run-details > label {
-  max-width: 20rem;
+.chat-run-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+  margin-block: .1rem .75rem;
+  color: var(--muted);
+  font-size: .79rem;
+}
+.chat-run-picker select {
+  padding: .3rem .55rem;
+  border-radius: .5rem;
+  font-size: .83rem;
+}
+
+.plan-content {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.plan-overview,
+.plan-step-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .15rem .65rem;
+}
+.plan-mode { margin: 0; font-size: .95rem; font-weight: 650; }
+.plan-step-number { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.plan-count, .plan-step-state, .plan-check-count, .plan-check-state {
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.plan-rationale,
+.plan-objective {
+  width: fit-content;
+  max-width: 100%;
+  margin: .2rem 0 0;
+  color: var(--muted);
+  font-size: .94rem;
+  line-height: 1.55;
+}
+.plan-steps {
+  --marker-size: 1.1rem;
+  --marker-top: .15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plan-steps > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--marker-size) minmax(0, 1fr);
+  gap: .65rem;
+}
+.plan-steps > li:not(:last-child) { padding-block-end: .9rem; }
+.plan-steps > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--marker-size) / 2 - .5px);
+  inset-block: calc(var(--marker-top) + var(--marker-size) + 2px) calc(-1 * var(--marker-top) + 2px);
+  border-inline-start: 1px solid var(--line);
+}
+.plan-marker {
+  display: grid;
+  place-items: center;
+  width: var(--marker-size);
+  height: var(--marker-size);
+  margin-block-start: var(--marker-top);
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  color: var(--muted);
+}
+.plan-steps [data-state="completed"] > .plan-marker {
+  color: var(--sea);
+  background: var(--tint);
+  border-color: transparent;
+}
+.plan-steps [data-state="completed"] > .plan-marker::after {
+  content: "";
+  width: .49rem;
+  height: .25rem;
+  margin-block-start: -.12rem;
+  border: solid currentColor;
+  border-width: 0 0 1.6px 1.6px;
+  transform: rotate(-45deg);
+}
+.plan-steps [data-state="started"] > .plan-marker { color: var(--sea); border-color: currentColor; }
+.plan-steps [data-state="started"] > .plan-marker::after {
+  content: "";
+  width: .4rem;
+  height: .4rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.plan-steps [data-state="retry"] > .plan-marker { border: 2px dotted var(--warn); }
+.plan-steps :is([data-state="failed"], [data-state="interrupted"]) > .plan-marker {
+  border-color: transparent;
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.plan-steps :is([data-state="failed"], [data-state="interrupted"], [data-state="cancelled"]) > .plan-marker::after {
+  content: "";
+  width: .45rem;
+  border-block-start: 2px solid currentColor;
+}
+.plan-capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  margin: .35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.plan-capabilities li {
+  min-width: 0;
+  padding: .1rem .4rem;
+  border-radius: .3rem;
+  background: var(--soft);
+  font: .75rem/1.5 var(--mono);
+}
+
+details.plan-criteria,
+.plan-check-empty { border-block-start: 1px solid var(--line); }
+.plan-check-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .15rem .55rem;
+  padding-block: .6rem;
+}
+details.plan-criteria > summary { padding-block: .4rem; }
+.plan-check-title { color: var(--ink); font-weight: 600; }
+.plan-check-body { margin-block: .1rem .5rem; }
+.plan-check-body p { margin: .3rem 0; }
+.plan-criteria .plan-check-list {
+  display: grid;
+  gap: .55rem;
+  list-style: none;
+  padding: 0;
+  margin: .35rem 0;
+}
+.plan-check-list > li {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: .1rem;
+  min-width: 0;
+  padding-inline-start: .95rem;
+  font-size: .94rem;
+}
+.plan-check-list > li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: .15rem;
+  inset-block-start: .62rem;
+  width: .26rem;
+  height: .26rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.plan-criteria .plan-check-list > li + li { margin: 0; }
+.plan-check-list [data-state="failed"]::before { background: var(--danger); }
+.plan-check-list [data-state="failed"] .plan-check-state { color: var(--danger); }
+.plan-check-list [data-state="passed"] .plan-check-state { color: var(--sea); }
+.plan-check-description { max-width: 100%; }
+.plan-check-detail { color: var(--muted); }
+
+@media (pointer: coarse) {
+  .chat-run-details > summary,
+  .chat-run-details details > summary,
+  .chat-run-picker select { min-height: 2.75rem; }
 }
 
 .chat-welcome {

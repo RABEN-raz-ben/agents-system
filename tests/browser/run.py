@@ -43,13 +43,15 @@ def main():
     parser.add_argument("--mobile-screenshot", type=Path, help="Optional 390px Hebrew code conversation screenshot")
     parser.add_argument("--code-screenshot", type=Path, help="Optional Hebrew chat with a synthetic Markdown answer")
     parser.add_argument("--home-screenshot", type=Path, help="Optional Hebrew chat welcome screenshot")
+    parser.add_argument("--plan-screenshot", type=Path, help="Optional expanded Hebrew execution plan screenshot")
+    parser.add_argument("--plan-mobile-screenshot", type=Path, help="Optional Hebrew execution plan screenshot at 390px")
     parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
     parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
-    parser.add_argument("--flow", choices=("all", "dashboards", "chat", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
+    parser.add_argument("--flow", choices=("all", "dashboards", "chat", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills"), default="all",
                         help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
@@ -64,7 +66,7 @@ def main():
     if not browser:
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
     for target in (args.mobile_screenshot, args.code_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
-                   args.workspace_screenshot, args.application_screenshot):
+                   args.workspace_screenshot, args.application_screenshot, args.plan_screenshot, args.plan_mobile_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="relay-ui-") as tmp, closing(
@@ -297,10 +299,18 @@ def main():
             print("Browser E2E passed: reviewed skill versions, validation, testing, discovery, execution, "
                   "project boundaries, disable and rollback (real SQLite, deterministic actions).")
 
+        def verify_plan():
+            verify_flow("chat-plan.js", "RELAY_PLAN_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
+                        FIXTURE_PLAN_SCREENSHOT=str(args.plan_screenshot.resolve()) if args.plan_screenshot else None,
+                        FIXTURE_MOBILE_PLAN_SCREENSHOT=str(args.plan_mobile_screenshot.resolve()) if args.plan_mobile_screenshot else None)
+            print("Chrome E2E passed: bilingual execution plan, recorded steps, independent verification, keyboard "
+                  "disclosures, run selection and mobile light/dark layouts (synthetic saved-run responses).")
+
         def verify_chat():
             verify_flow("chat-shell.js", "RELAY_CHAT_SHELL_PASS", FIXTURE_ROLE_KEY=key,
                         FIXTURE_HOME_SCREENSHOT_PATH=str(args.home_screenshot.resolve()) if args.home_screenshot else None)
             verify_flow("chat-history.js", "RELAY_CHAT_HISTORY_PASS", FIXTURE_ROLE_KEY=key)
+            verify_plan()
             verify_flow("chat-markdown.js", "RELAY_CHAT_MARKDOWN_PASS", FIXTURE_ROLE_KEY=key,
                         FIXTURE_MOBILE_SCREENSHOT_PATH=str(args.mobile_screenshot.resolve()) if args.mobile_screenshot else None,
                         FIXTURE_CODE_SCREENSHOT_PATH=str(args.code_screenshot.resolve()) if args.code_screenshot else None)
@@ -310,6 +320,9 @@ def main():
 
         try:
             open_chrome()
+            if args.flow == "plan":
+                verify_plan()
+                return
             if args.flow == "chat":
                 verify_chat()
                 return

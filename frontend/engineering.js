@@ -35,7 +35,7 @@ export function engineeringDelivery(result) {
       "Links are available on the broker’s machine until they expire.",
       "הקישורים זמינים במחשב שמריץ את מתווך הביצוע עד שפג תוקפם.",
     )),
-    el("details", { class: "plan-evidence" },
+    el("details", { class: "plan-evidence", "data-plan-section": "sandbox-evidence" },
       el("summary", {}, t("Sandbox execution evidence", "תיעוד הביצוע בסביבה המבודדת")),
       el("ul", {}, commands, viewports),
       el("p", { dir: "ltr" }, delivery.source_sha256),
@@ -47,7 +47,7 @@ export function engineeringFailure(events) {
   const failed = events.findLast((event) => event.kind === "engineering.checked" && !event.detail.ok)?.detail;
   if (!failed) return null;
   const commands = failed.commands.filter((command) => command.exit_code !== 0);
-  return el("details", { class: "plan-evidence" },
+  return el("details", { class: "plan-evidence", "data-plan-section": "sandbox-failure" },
     el("summary", {}, t("Last failed sandbox check", "בדיקת הסביבה האחרונה שנכשלה")),
     commands.map((command) => el("div", {},
       el("code", { dir: "ltr" }, command.argv.join(" ")),

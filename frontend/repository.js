@@ -151,7 +151,7 @@ export function repositoryProgress(run, events) {
     el("h3", {}, t("Repository progress", "התקדמות במאגר הקוד")), facts(rows),
     showList(t("Work plan", "תוכנית העבודה"), current.plan, (step) => step),
     showList(t("Remaining tasks", "משימות שנותרו"), remaining, (step) => step),
-    observations.length ? el("details", { class: "plan-evidence", "data-repository-receipts": "" },
+    observations.length ? el("details", { class: "plan-evidence", "data-repository-receipts": "", "data-plan-section": "repository-receipts" },
       el("summary", {}, t("Action receipts", "תוצאות הפעולות"), " · ", String(observations.length)),
       el("ol", {}, observations.map(({ detail }) => el("li", {}, el("bdi", {}, detail.action),
         detail.ok === true ? t(" · Passed", " · עבר") : detail.ok === false ? t(" · Failed", " · נכשל") : null,
@@ -159,7 +159,7 @@ export function repositoryProgress(run, events) {
     review?.tests ? el("section", {}, el("h4", {}, t("Test receipts", "תוצאות הבדיקות")), testCounts(review.tests),
       checkpoint?.verification?.diagnostic && !checkpoint.verification.ok
         ? el("pre", { dir: "auto", class: "report" }, checkpoint.verification.diagnostic) : null) : null,
-    changes.length && !outcome?.adoption ? el("details", { class: "plan-evidence" },
+    changes.length && !outcome?.adoption ? el("details", { class: "plan-evidence", "data-plan-section": "repository-changes" },
       el("summary", {}, t("Proposed changes", "שינויים מוצעים")),
       changes.map((change) => el("section", {}, el("code", { dir: "ltr" }, change.path),
         el("pre", { dir: "ltr", class: "report" }, change.diff))),

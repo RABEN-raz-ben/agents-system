@@ -1,6 +1,6 @@
 import { actions, button, el, field } from "./dom.js";
 import { api, apiResponse, badge, notify, safe, stateName, t } from "./app.js";
-import { currentStage, executionPlan, modeLabels } from "./plan.js";
+import { currentStage, executionPlan, modeLabels, verificationSummary } from "./plan.js";
 import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
 import { developmentEnvironment } from "./development.js";
@@ -466,7 +466,8 @@ export function conversationsPage(
       onchange: safe(() => openRun(runPicker.value)),
     });
     const pickerField = field(t("Run", "הרצה"), runPicker);
-    const progress = el("div", { class: "run-status row", role: "status" });
+    pickerField.className = "chat-run-picker";
+    const progress = el("span", { class: "run-status row", role: "status" });
     const stop = button(
       t("Stop run", "עצירת הרצה"),
       safe(() => action("cancel")),
@@ -478,8 +479,9 @@ export function conversationsPage(
     );
     const plan = el("div", { class: "run-plan" });
     const candidatePanel = el("div", {});
-    const runDetails = el("details", { class: "chat-run-details" },
-      el("summary", {}, t("Execution plan", "תוכנית ביצוע")), pickerField, plan, candidatePanel);
+    const reviewHint = el("span", { class: "chat-plan-review-hint", hidden: true });
+    const planSummary = el("summary", {}, el("span", {}, t("Execution plan", "תוכנית ביצוע")), reviewHint);
+    const runDetails = el("details", { class: "chat-run-details" }, planSummary, pickerField, plan, candidatePanel);
     const streamIssue = el("div", { role: "status" });
     const runError = el("p", { class: "run-error", role: "status", hidden: true });
     const reviewNotice = button(t("Review candidate", "סקירת ההצעה"), () => {
@@ -565,6 +567,7 @@ export function conversationsPage(
         ),
       );
       if (selectedRun) runPicker.value = selectedRun;
+      pickerField.hidden = allRuns.size < 2;
       runPanel.hidden = !conversation.runs.length;
       if (follow && nearEnd) scroller.scrollTop = scroller.scrollHeight;
       if (follow && arrived && !nearEnd) jump.hidden = false;
@@ -585,6 +588,7 @@ export function conversationsPage(
       resume.hidden = !runRecord?.resumable || busy;
       stop.disabled = pending;
       resume.disabled = pending;
+      runRow.hidden = progress.parentElement !== runRow && resume.hidden && reviewNotice.hidden;
     }
 
     async function refreshConversation(signal = request.signal) {
@@ -734,7 +738,10 @@ export function conversationsPage(
       runError.hidden = true;
       progress.dataset.active = "false";
       reviewNotice.hidden = true;
-      progress.replaceChildren(empty("Loading run…", "ההרצה נטענת…"));
+      reviewHint.hidden = true;
+      progress.classList.remove("chat-plan-outcome");
+      runRow.prepend(progress);
+      progress.replaceChildren(t("Loading run…", "ההרצה נטענת…"));
       plan.replaceChildren();
       candidatePanel.replaceChildren();
       let reviewKey = null;
@@ -750,8 +757,14 @@ export function conversationsPage(
       function renderRun() {
         const executing = active(runRecord);
         progress.dataset.active = String(executing);
-        const statusOwner = executing ? liveRow : runRow;
-        if (progress.parentElement !== statusOwner) statusOwner.prepend(progress);
+        if (executing && progress.parentElement !== liveRow) liveRow.prepend(progress);
+        if (!executing && progress.parentElement !== planSummary) planSummary.insertBefore(progress, reviewHint);
+        progress.classList.toggle("chat-plan-outcome", !executing);
+        const review = runRecord.result?.verification;
+        const hint = review && !executing ? verificationSummary(review) : "";
+        if (reviewHint.textContent !== hint) reviewHint.textContent = hint;
+        reviewHint.dataset.status = review?.status ?? "";
+        reviewHint.hidden = !hint;
         reviewNotice.hidden = runRecord.status !== "completed" ||
           !(runRecord.result?.repository?.adoption?.candidate_id || runRecord.result?.application);
         const stage = executing ? currentStage(events) : null;
@@ -769,21 +782,16 @@ export function conversationsPage(
         runError.hidden = !runRecord.error?.message;
         updateControls();
         if (!runDetails.open) return;
-        const evidenceOpen = plan.querySelector(".plan-evidence")?.open;
-        const memoryOpen = plan.querySelector(".memory-sources")?.open;
-        const receiptsOpen = plan.querySelector("[data-repository-receipts]")?.open;
-        const sources = memorySources(runRecord.result?.memory);
-        if (sources) sources.open = memoryOpen ?? false;
-        plan.replaceChildren(
-          executionPlan(runRecord, events, agents, evidenceOpen),
-        );
+        const openSections = new Set(Array.from(plan.querySelectorAll("details[open][data-plan-section]"),
+          section => section.dataset.planSection));
+        const focused = document.activeElement;
+        const focusedSection = plan.contains(focused) && focused.matches("summary")
+          ? focused.parentElement.dataset.planSection : null;
+        const focusedLink = plan.contains(focused) && focused.matches("a[href]") ? focused.href : null;
+        plan.replaceChildren(executionPlan(runRecord, events, agents));
         if (runRecord.mode === "repository" || runRecord.strategy === "repository") {
           const details = repositoryProgress(runRecord, events);
-          if (details) {
-            const receipts = details.querySelector("[data-repository-receipts]");
-            if (receipts) receipts.open = receiptsOpen ?? false;
-            plan.append(details);
-          }
+          if (details) plan.append(details);
           const candidate = runRecord.result?.repository?.adoption;
           if (candidate?.candidate_id && reviewKey !== candidate.candidate_id && runRecord.status === "completed") {
             reviewKey = candidate.candidate_id;
@@ -795,6 +803,7 @@ export function conversationsPage(
           `Earlier conversation excerpts carried forward · ${olderContext}`,
           `קטעים מוקדמים מהשיחה שנכללו בהקשר · ${olderContext}`,
         ));
+        const sources = memorySources(runRecord.result?.memory);
         if (sources) plan.append(sources);
         const skill = runRecord.result?.skill;
         if (skill) plan.append(el("section",{class:"plan-criteria"},el("h3",{},t("Skill execution","ביצוע מיומנות")),
@@ -802,7 +811,7 @@ export function conversationsPage(
             skill.scope === "global" ? t("Global","כללי") : project),
           el("p",{},t("Model calls","קריאות למודל")," · ",String(runRecord.result.execution.model_calls)),
           el("p",{class:"code break",dir:"ltr"},skill.receipt_id),
-          el("details",{},el("summary",{},t("Step results","תוצאות השלבים")),
+          el("details",{"data-plan-section":"skill-steps"},el("summary",{},t("Step results","תוצאות השלבים")),
             el("pre",{class:"report",dir:"auto"},JSON.stringify(skill.steps,null,2)))));
         const candidate = runRecord.result?.application;
         if (candidate) {
@@ -813,6 +822,13 @@ export function conversationsPage(
               ? t("Design source: simulated model","מקור התכנון: מודל מדומה")
               : t("Design source: local model","מקור התכנון: מודל מקומי"))));
         }
+        for (const section of plan.querySelectorAll("details[data-plan-section]")) {
+          if (openSections.has(section.dataset.planSection)) section.open = true;
+          if (section.dataset.planSection === focusedSection)
+            section.querySelector("summary").focus({ preventScroll: true });
+        }
+        if (focusedLink) Array.from(plan.querySelectorAll("a[href]"))
+          .find(link => link.href === focusedLink)?.focus({ preventScroll: true });
       }
 
       async function watch() {

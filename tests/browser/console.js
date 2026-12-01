@@ -137,21 +137,20 @@ async (page) => {
   await button("יצירת פרויקט").click();
   await page.locator(".header-project").filter({hasText: "conversation-lab"}).waitFor();
   const message = input("הודעה ל־Relay");
-  const run = page.getByRole("combobox", { name: "הרצה", exact: true });
   await message.fill("1. סקור את משימות הפיתוח\n2. בדוק את סדר הביצוע");
   await shell.mode("workflow");
   const progressResponse = page.waitForResponse(
     (r) => /\/runs\/.*\/stream\?after=/.test(r.url()) && r.status() === 200,
   );
   await button("שליחת הודעה").click();
+  const progressStream = await progressResponse;
   ensure(
-    (await progressResponse)
-      .headers()
-      ["content-type"].startsWith("text/event-stream"),
+    progressStream.headers()["content-type"].startsWith("text/event-stream"),
     "Live plan did not connect to the SSE endpoint",
   );
   await shell.plan();
   await page.getByRole("progressbar", { name: "התקדמות התוכנית" }).waitFor();
+  await page.getByRole("list", { name: "שלבי התוכנית" }).waitFor();
   await page
     .getByText(
       "הסוכנים המומחים עובדים לפי סדר השלבים, ואז המנהל מסכם את הממצאים.",
@@ -169,14 +168,13 @@ async (page) => {
     .getByText(/תלוי בשלבים/)
     .first()
     .waitFor();
-  const originalRun = await run.inputValue();
+  const originalRun = new URL(progressStream.url()).pathname.split("/").at(-2);
   await button("עצירת הרצה").click();
+  const resumed = page.waitForResponse(response => response.url().endsWith("/runs/" + originalRun + "/resume") &&
+    response.request().method() === "POST" && response.ok());
   await button("המשך הרצה").click();
+  ensure((await (await resumed).json()).id === originalRun, "Resume started a different run");
   await page.locator(".assistant-message").first().waitFor();
-  ensure(
-    (await run.inputValue()) === originalRun,
-    "Resume started a different run",
-  );
   ensure(
     (await page.locator(".user-message").count()) === 1,
     "Resume duplicated the original message",
@@ -207,6 +205,7 @@ async (page) => {
   await button("שליחת הודעה").click();
   await page.locator(".assistant-message").nth(1).waitFor();
   await shell.plan();
+  await shell.details(/^אימות התוצאה/);
   await page
     .locator(".plan-criteria")
     .getByText("שמור על הטקסט המדויק: RELAY-QA-31", { exact: true })

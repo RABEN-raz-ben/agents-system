@@ -379,53 +379,8 @@ textarea {
   background: var(--danger-bg);
   overflow-wrap: anywhere;
 }
-.plan-mode {
-  font-weight: 650;
-}
-.plan-progress,
-.plan-step-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.plan-progress progress {
-  flex: 1;
-  min-width: 0;
-  accent-color: var(--sea);
-}
-.plan-steps,
 .plan-criteria ul {
   padding-inline-start: 1.5rem;
-}
-.plan-steps > li {
-  background: var(--soft);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  margin-bottom: 8px;
-  padding: 9px 11px;
-  overflow-wrap: anywhere;
-}
-.plan-steps > li::marker {
-  color: var(--sea);
-  font-weight: 650;
-}
-.plan-steps p {
-  margin: 4px 0;
-}
-.plan-capabilities {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  list-style: none;
-  padding: 0;
-  margin-top: 5px;
-}
-.plan-capabilities li {
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: var(--soft);
-  font: 0.73rem/1.5 var(--mono);
 }
 .plan-criteria li + li {
   margin-top: 7px;

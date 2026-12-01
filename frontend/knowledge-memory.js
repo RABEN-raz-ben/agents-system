@@ -185,7 +185,7 @@ async function fileBase64(file) {
 export function memorySources(memory) {
   if (!memory?.items?.length) return null;
   const sourceLabel = t("Project memory sources", "מקורות מזיכרון הפרויקט");
-  return el("details", { class: "memory-sources" },
+  return el("details", { class: "memory-sources", "data-plan-section": "memory-sources" },
     el("summary", {}, sourceLabel + " · " + memory.items.length),
     memory.method && el("p", { class: "muted" }, label(METHOD, memory.method)),
     el("ul", {},
