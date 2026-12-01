@@ -1,5 +1,20 @@
 # Verification
 
+## Phase 10 development environments
+
+Use the approved public Bottle wheel fixture and synthetic projects in the selected Codex Cloud environment. Each invocation needs a fresh output filename. Obtain the immutable execution `image` ID with the execution image build below. The runtime gate checks the daemon before any project install or application code runs.
+
+```sh
+results=$(mktemp -d)
+.venv/bin/python -m scripts.test_offline all
+.venv/bin/python -m scripts.accept_development acquisition --allow-wheel-download --output "$results/acquisition.json"
+# Select the trusted Cloud registry proxy explicitly when required.
+.venv/bin/python -m scripts.accept_development acquisition --cloud-registry-proxy --allow-wheel-download --output "$results/proxied-acquisition.json"
+.venv/bin/python -m scripts.accept_development runtime --image "$image" --cloud-registry-proxy --allow-wheel-download --output "$results/runtime.json"
+```
+
+The acquisition gate uses real HTTP, a Unix broker and an independent wheel metadata check. The runtime gate additionally requires two fresh rounds of build, test, lint and isolated browser observations, plus independent checks of the downloaded archives. The browser UI tier uses synthetic registry bytes and simulated project commands. [Acceptance criteria](docs/DEVELOPMENT_ENVIRONMENTS.md)
+
 ## Phase 9 repository engineering
 
 Run the existing offline, browser, app-container and OCI tiers, then collect the repository-specific receipts below. Use a fresh output directory per execution. The fixture uses HTTP, SQLite, a Unix socket and managed source files. Its scripted provider and sandbox supply deterministic decisions and check results. The historical report fixture derives its parser branch from Relay's own pre-fix source.
@@ -164,7 +179,7 @@ The discovery suite uses temporary data and injected HTTP transports. It require
 
 ## Repeatable Chrome E2E
 
-In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the six browser flows.
+In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the seven browser flows.
 
 ```sh
 browser_tools=$(mktemp -d)
@@ -173,7 +188,7 @@ npm ci --prefix "$browser_tools" --cache "$browser_tools/cache" --ignore-scripts
 PATH="$browser_tools/node_modules/.bin:$PATH" .venv/bin/python -m scripts.validation_evidence browser --output output/validation/browser.json
 ```
 
-The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the console, integrations, memory, automations, workspace and repository scenarios must all succeed. The repository scenario uses the real API, SQLite and Unix broker transport with a scripted model transport and simulated sandbox test results. Run it alone with `--flow repository`.
+The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the console, integrations, memory, automations, workspace, repository and development environment scenarios must all succeed. The repository scenario uses the real API, SQLite and Unix broker transport with a scripted model transport and simulated sandbox test results. Run it alone with `--flow repository`. The development flow checks project inspection, dependency approval, download integrity and build and failure receipts through the real API and private broker. It uses a synthetic test catalog, injected registry transport and scripted sandbox results. Select it with `--flow development`.
 
 The runner starts a disposable loopback server with Mock inference, creates ephemeral credentials and storage, and cleans up its own browser session and process. An injected legacy session response checks that serving the new assets from an older process keeps the existing task desk available. The remaining flow uses the actual API. It checks Hebrew RTL sign-in, knowledge creation and pagination, the four-node graph, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API. The conversation scenario creates a saved project and thread, checks live progress through SSE, stops and resumes the same run, views verification and evidence, and reopens the thread to send a follow-up. Pass `--screenshot docs/conversations-he.png` to refresh the synthetic README image.
 

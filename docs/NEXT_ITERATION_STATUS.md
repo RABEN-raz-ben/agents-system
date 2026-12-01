@@ -1,6 +1,10 @@
 # Engineering checkpoint
 
-## Phase 9 · 2026-12-01
+## Phase 10 · 2026-12-01
+
+The Cloud branch extends the Phase 9 checkpoint with reviewed package acquisition, a per-project dependency cache and registered development profiles. [Phase 10 acceptance criteria](DEVELOPMENT_ENVIRONMENTS.md) · [Validation procedures](../TESTING.md)
+
+## Historical Phase 9 · 2026-12-01
 
 The implementation was tested on the Cloud feature branch `phase-9-iterative-engineering` at `3bad870e3477bf5af1b4a1b0fd96208af8a3e2c6`. Its parent is the clean unpublished Phase 8 checkpoint `866d130bafe39dec2f7143a29390b246de06ef1f`. GitHub main remained at `dc4030bf1096e1937d38265b3459c8677d877716` at inspection. Codex authored the implementation, prepared the fixtures and ran these checks on Debian 13 x86_64 with Python 3.12.14. The review checkpoint adds sanitized evidence after the tested implementation. [Acceptance criteria and operator guide](REPOSITORY_ENGINEERING.md)
 

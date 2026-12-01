@@ -19,8 +19,12 @@ Operation = Literal[
     "code.search", "code.dependencies", "git.status", "git.diff", "git.branch", "git.commit",
     "git.worktree", "terminal.run", "browser.check", "artifact.export", "dependency.fetch",
     "repository.review", "repository.adopt", "repository.rollback",
+    "environment.inspect", "environment.acquire", "environment.run",
 ]
 REPOSITORY_MUTATIONS = {"repository.adopt", "repository.rollback"}
+
+
+ONE_USE_APPROVALS = REPOSITORY_MUTATIONS | {"environment.acquire"}
 
 
 class Action(Input):
@@ -30,7 +34,7 @@ class Action(Input):
 
 
 def sensitive(action):
-    return action.operation in REPOSITORY_MUTATIONS | {"git.commit", "git.worktree", "files.import", "dependency.fetch"} or (
+    return action.operation in ONE_USE_APPROVALS | {"git.commit", "git.worktree", "files.import", "dependency.fetch"} or (
         action.operation == "git.branch" and "name" in action.arguments
     )
 
@@ -71,15 +75,24 @@ async def prepare_approval(request: Request, project: Project, action: Action, r
     if not sensitive(action):
         raise ValueError("This operation does not need approval")
     approved = challenge(project, action)
-    if action.operation in REPOSITORY_MUTATIONS:
-        review = await broker.call(project, "repository.review", action.arguments)
+    if action.operation in ONE_USE_APPROVALS:
+        if action.operation == "environment.acquire":
+            from execution.development import EnvironmentPins
+            pins = EnvironmentPins.model_validate(action.arguments)
+            review = await broker.call(project, "environment.inspect", {})
+            if review["revision"] != pins.revision or review["lock_id"] != pins.lock_id:
+                raise ExecutionError("conflict", "Inspect the current source and lock before approval")
+            if review["status"] != "supported" or not review["packages"]:
+                raise ExecutionError("invalid_dependency", "This environment has no approvable package plan")
+        else:
+            review = await broker.call(project, "repository.review", action.arguments)
         if action.operation == "repository.adopt" and (review["truncated"] or review["status"] == "rolled_back"):
             raise ExecutionError("conflict", "This candidate cannot be adopted")
         if action.operation == "repository.rollback" and review["status"] == "verified":
             raise ExecutionError("conflict", "Only adopted changes can be rolled back")
         pending = _repository_approvals(request)
         if len(pending) >= 64:
-            raise ExecutionError("limit", "There are too many outstanding repository approvals")
+            raise ExecutionError("limit", "There are too many outstanding action approvals")
         token = secrets.token_hex(32)
         pending[token] = (time.monotonic() + 300, approved)
         return {"operation": action.operation, "project": project, "arguments": action.arguments,
@@ -96,7 +109,7 @@ async def invoke(request: Request, project: Project, action: Action):
     if sensitive(action):
         administrator(request)
         approved = challenge(project, action)
-        if action.operation in REPOSITORY_MUTATIONS:
+        if action.operation in ONE_USE_APPROVALS:
             entry = _repository_approvals(request).pop(action.approval, None)
             valid = entry is not None and entry[1] == approved
         else:

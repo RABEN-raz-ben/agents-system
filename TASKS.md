@@ -1,5 +1,11 @@
 # Task ledger
 
+## Phase 10 · Secure development environments
+
+- [x] Select the Bottle full stack and declare a bounded command matrix for Python, JavaScript, Node, TypeScript and static sites.
+- [x] Verify exact locked resolution, actual pinned public wheel acquisition, cache integrity, project permissions, stale revisions and approval replay.
+- [ ] On an enforcing Cloud engine, install the reviewed wheel offline in fresh jobs, run the application tests and lint, compare both source ZIPs and check both viewport responses. Record the OCI image and receipts. [Validation backlog](docs/VALIDATION_BACKLOG.md)
+
 ## Phase 9 · Iterative repository engineering
 
 - [x] Exercise exact incremental edits, protected checks, dynamic planning, resource ceilings, failure diagnostics and stall detection.

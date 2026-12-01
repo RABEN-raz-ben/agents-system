@@ -11,6 +11,7 @@ from execution.protocol import Candidate, ExecutionError, SourceEdit, Strict, so
 from models.routing import RouteRequest
 from orchestration.goals import Criterion, read_object
 from orchestration.planning import InvalidTask
+from orchestration.repository_agent import development_summary
 from orchestration.reports import InvalidReport
 
 _VERSION = 1
@@ -230,8 +231,10 @@ class EngineeringRun:
     @staticmethod
     def _model_workspace(workspace, *, excerpts):
         rows = workspace["files"][:48]
+        development = development_summary(workspace.get("development"))
         return {"files": [row if excerpts else {k: row[k] for k in ("path", "sha256", "bytes")} for row in rows],
                 "wheels": workspace["wheels"], "total_files": len(workspace["files"]),
+                **({"development": development} if development else {}),
                 "symbols": workspace.get("symbols", [])[:16], "dependencies": workspace.get("dependencies", [])[:4]}
 
     async def _implementation(self, step, goal, design, workspace, budget, emit, *, previous=None, failure=None):

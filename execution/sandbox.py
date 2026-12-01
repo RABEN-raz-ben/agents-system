@@ -34,7 +34,10 @@ _BACKEND_UID = "65533"
 _BACKEND_SCRATCH = "/tmp/relay-app"
 _BACKEND_LOG = "startup.log"
 _BACKEND_LOG_HEADING = b"\n[Generated backend stdout/stderr, untrusted]\n"
-_BROWSER_EVIDENCE = "/tmp/relay-browser-evidence"
+_BROWSER_EVIDENCE = "/tmp/relay-controller/browser-evidence"
+_WHEEL_INPUT = "/tmp/relay-controller/wheels"
+_DEPENDENCY_TARGET = "/tmp/relay-installed"
+_ENGINE_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin"
 _PROFILES = {"python", "node", "browser", "web"}
 _IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _WHEEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.+-]{1,180}\.whl\Z")
@@ -84,6 +87,11 @@ if any(name != "lo" and int(Path("/sys/class/net", name, "flags").read_text(), 1
        for _, name in socket.if_nameindex()):
     raise SystemExit("unexpected active network interface")
 
+# Reserve control paths before any project code runs. A browser backend has a separate UID.
+control = Path("/tmp/relay-controller")
+control.mkdir(mode=0o700)
+wheel_dir = control / "wheels"
+wheel_dir.mkdir(mode=0o700)
 # A second UID may read source for a browser server. It cannot modify the tree.
 os.umask(0o022 if shared_source else 0o077)
 source = json.loads(sys.stdin.buffer.read(6 * 1024 * 1024 + 1))
@@ -98,10 +106,34 @@ for name, payload in source.items():
     total += len(value)
     if total > 4 * 1024 * 1024 or len(value) > 1024 * 1024:
         raise SystemExit("workspace limit exceeded")
-    target = Path("/workspace", path)
+    target = wheel_dir / path.name if path.parts[0] == ".relay-wheels" else Path("/workspace", path)
     target.parent.mkdir(mode=0o755 if shared_source else 0o700, parents=True, exist_ok=True)
     with target.open("xb") as output:
         output.write(value)
+"""
+_FINISH_INSTALL = r"""
+import os, shutil, stat, sys
+from pathlib import Path
+
+inputs, installed = map(Path, sys.argv[1:])
+shutil.rmtree(inputs)
+# Only regular files and directories enter the shared import tree. The backend
+# can read them but cannot write or replace them. The original wheels are gone.
+count = 0
+for directory, names, files in os.walk(installed, topdown=False):
+    count += len(names) + len(files)
+    if count > 4096:
+        raise SystemExit("installed dependency inventory exceeded its limit")
+    for child in names + files:
+        path = Path(directory, child)
+        info = path.lstat()
+        if stat.S_ISDIR(info.st_mode):
+            path.chmod(0o555)
+        elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+            path.chmod(0o444)
+        else:
+            raise SystemExit("invalid installed dependency entry")
+installed.chmod(0o555)
 """
 _BACKEND_LAUNCH = r"""
 import os, shutil, subprocess, sys
@@ -183,6 +215,7 @@ class SandboxResult:
     stderr: str
     artifacts: dict[str, bytes]
     duration_ms: int
+    failure_stage: str | None = None
 
 
 def _fail(code, message):
@@ -215,7 +248,7 @@ class ContainerSandbox:
             raise _fail("sandbox_unavailable", "Set the immutable ID of a preinstalled execution image")
         if engine not in {"docker", "podman"} or profile not in _PROFILES:
             raise _fail("sandbox_unavailable", "Unsupported execution engine or image profile")
-        executable = shutil.which(engine)
+        executable = shutil.which(engine, path=_ENGINE_PATH)
         if not executable:
             raise _fail("sandbox_unavailable", "The configured container engine is unavailable")
         self.executable = str(Path(executable).resolve())
@@ -284,6 +317,42 @@ class ContainerSandbox:
         if program == "tsc" and args == ["--noEmit"]:
             return ("tsc", "--noEmit")
         raise _fail("invalid_command", "Command arguments are outside the execution policy")
+
+    def _development_command(self, argv):
+        if (not isinstance(argv, tuple) or not 1 <= len(argv) <= 8
+                or not all(isinstance(arg, str) and 0 < len(arg) <= 12288 for arg in argv)):
+            raise _fail("invalid_command", "A fixed development check is required")
+        if argv[0] == "browser":
+            return self._command(argv)
+        simple_python = argv == ("python", "-m", "compileall", "-q", ".")
+        discovery = (argv == ("python", "-m", "unittest", "discover")
+                     or argv[:-1] == ("python", "-m", "unittest", "discover", "-s") and argv[-1] in {"test", "tests"})
+        if self.profile in {"web", "python"}:
+            if simple_python:
+                return ("python3", "-I", "-S", "-B", "-m", "compileall", "-q", ".")
+            if discovery or argv == ("dev-lint-py",):
+                return self._development_driver("unittest", *argv[4:]) if discovery else self._development_driver("lint")
+        if self.profile in {"web", "node"}:
+            if argv == ("tsc", "--noEmit"):
+                return self._command(argv)
+            path = argv[-1]
+            if not path.startswith("-") and _code_path(path, (".js", ".mjs", ".cjs")):
+                if argv in {("node", "--check", path), ("node", "--test", path)}:
+                    return ("node", argv[1], "--", path)
+                if argv == ("dev-lint-js", path):
+                    source = "script" if path.endswith(".cjs") else "module"
+                    options = json.dumps({"ecmaVersion": 2020, "sourceType": source}, separators=(",", ":"))
+                    return ("eslint", "--no-eslintrc", "--no-inline-config", "--no-ignore", "--no-color",
+                            "--env", "browser,node,es6", "--parser-options", options,
+                            "--rule", "no-debugger:error", "--rule", "no-dupe-keys:error", "--", path)
+        if self.profile == "web" and len(argv) == 2 and argv[0] == "dev-check-html" and _code_path(argv[1], (".html",)):
+            return self._development_driver("html", argv[1])
+        raise _fail("invalid_command", "Command is outside the fixed development checks")
+
+    @staticmethod
+    def _development_driver(*args):
+        driver = Path(__file__).with_name("development_driver.py").read_text(encoding="utf-8")
+        return ("python3", "-I", "-S", "-B", "-c", driver, *args)
 
     @staticmethod
     def _snapshot(files, wheels):
@@ -358,17 +427,26 @@ class ContainerSandbox:
             inspected, = json.loads(image_info)
             if inspected["Id"].removeprefix("sha256:") != self.image[7:] or inspected["Config"].get("Volumes"):
                 raise ValueError
+            image_env = inspected["Config"].get("Env") or []
+            if not isinstance(image_env, list) or not all(isinstance(item, str) and "=" in item for item in image_env):
+                raise ValueError
+            for item in image_env:
+                key = item.partition("=")[0].upper()
+                if key.endswith(("_PROXY", "_TOKEN", "_PASSWORD", "_CREDENTIALS", "_API_KEY", "_SECRET")):
+                    raise ValueError
         except (ValueError, TypeError, KeyError, AttributeError):
-            raise _fail("sandbox_unavailable", "Execution image identity or volume policy does not match") from None
+            raise _fail("sandbox_unavailable", "Execution image identity, environment or volume policy does not match") from None
+        return sorted(image_env)
 
     def check_available(self):
         """Verify the local engine policy and installed image without starting a container."""
         with tempfile.TemporaryDirectory(prefix="relay-engine-") as config:
             self._preflight(self._engine_env(config), time.monotonic() + 10, None)
 
-    @staticmethod
-    def _engine_env(config):
-        env = {"HOME": str(Path.home()), "PATH": "/usr/local/bin:/usr/bin:/bin",
+    def _engine_env(self, config):
+        if self.engine == "docker":
+            (Path(config) / "config.json").write_text('{"auths":{},"proxies":{}}', encoding="ascii")
+        env = {"HOME": config if self.engine == "docker" else str(Path.home()), "PATH": "/usr/local/bin:/usr/bin:/bin",
                "LANG": "C.UTF-8", "DOCKER_CONFIG": config, "LC_ALL": "C"}
         if sys.platform == "linux":
             env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
@@ -399,7 +477,7 @@ class ContainerSandbox:
             options += ("--detach",)
         if backend:
             options += ("--user", f"{_BACKEND_UID}:{_BACKEND_UID}")
-        deps = ("PYTHONPATH=/workspace/.relay-deps",) if dependencies else ()
+        deps = (f"PYTHONPATH={_DEPENDENCY_TARGET}",) if dependencies else ()
         return ("exec", *options, name, "/usr/bin/env", "-i", *_SANDBOX_ENV, *deps, *command)
 
     def _backend_diagnostics(self, env, name, deadline, cancel, remaining):
@@ -421,14 +499,15 @@ class ContainerSandbox:
             return b""
         return heading + output[-(remaining - len(heading)):]
 
-    def _require_container(self, env, name, deadline, cancel):
+    def _require_container(self, env, name, deadline, cancel, image_env):
         data = self._checked(self._cli(env, ("container", "inspect", name), deadline, cancel),
                              "Could not inspect the execution sandbox")
         try:
             info, = json.loads(data)
             mounts = info["Mounts"] or []
             config = info["HostConfig"]
-            if (config["Privileged"] or config["NetworkMode"] != "none"
+            if (sorted(info["Config"].get("Env") or []) != image_env
+                    or config["Privileged"] or config["NetworkMode"] != "none"
                     or not config["ReadonlyRootfs"] or config.get("PidMode") == "host"
                     or any(config.get(key) for key in ("Binds", "VolumesFrom", "Devices", "DeviceRequests", "PortBindings"))
                     or any(mount["Type"] != "tmpfs" or mount["Destination"] not in {"/workspace", "/tmp"}
@@ -450,7 +529,14 @@ class ContainerSandbox:
     def run(self, files: dict[str, bytes], argv: tuple[str, ...], *, artifacts: tuple[str, ...] = (),
             timeout: float = 25, cancel: threading.Event | None = None,
             wheels: dict[str, bytes] | None = None) -> SandboxResult:
-        command = self._command(argv)
+        return self._run(files, argv, self._command(argv), artifacts=artifacts, timeout=timeout, cancel=cancel, wheels=wheels)
+
+    def run_development(self, files, argv, *, artifacts=(), timeout=25, cancel=None, wheels=None):
+        """Run an application-selected, lifecycle-hook-free development check in a fresh sandbox."""
+        return self._run(files, argv, self._development_command(argv), artifacts=artifacts, timeout=timeout,
+                         cancel=cancel, wheels=wheels)
+
+    def _run(self, files, argv, command, *, artifacts, timeout, cancel, wheels):
         if type(timeout) not in {int, float} or not 1 <= timeout <= 90:
             raise _fail("invalid_command", "Invalid sandbox timeout")
         if not isinstance(artifacts, tuple) or len(artifacts) > _MAX_ARTIFACTS:
@@ -468,7 +554,7 @@ class ContainerSandbox:
             except ValidationError:
                 raise _fail("invalid_command", "Invalid browser verification arguments") from None
         isolated_backend = browser is not None and browser.server != "static"
-        if wheels is not None and argv[0] != "python" and not (browser and browser.server == "python"):
+        if wheels is not None and argv[0] not in {"python", "dev-lint-py"} and not (browser and browser.server == "python"):
             raise _fail("invalid_command", "Offline wheels are supported by the Python profile")
         data = self._snapshot(files, wheels)
         started = time.monotonic()
@@ -476,12 +562,12 @@ class ContainerSandbox:
         name = "relay-exec-" + uuid.uuid4().hex
         with tempfile.TemporaryDirectory(prefix="relay-engine-") as config:
             env = self._engine_env(config)
-            self._preflight(env, deadline, cancel)
+            image_env = self._preflight(env, deadline, cancel)
             try:
                 create = self._container_args(name, int(timeout) + 10, shared_source=isolated_backend)
                 self._checked(self._cli(env, create, deadline, cancel),
                               "Could not allocate the sandbox")
-                self._require_container(env, name, deadline, cancel)
+                self._require_container(env, name, deadline, cancel, image_env)
                 self._checked(self._cli(env, ("start", name), deadline, cancel), "Could not start the sandbox")
                 seed = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", _SEED,
                                        str(self.memory_mib * _MIB), str(self.pids), _UID,
@@ -492,12 +578,15 @@ class ContainerSandbox:
                 if wheels:
                     install = self._exec_args(
                         name, ("python3", "-I", "-m", "pip", "--isolated", "install", "--no-index", "--no-deps",
-                               "--no-compile", "--target", "/workspace/.relay-deps", "--",
-                               *(f"/workspace/.relay-wheels/{key}" for key in wheels)))
-                    code, stdout, stderr = self._cli(env, install, deadline, cancel)
+                               "--no-cache-dir", "--only-binary=:all:", "--no-compile", "--target", _DEPENDENCY_TARGET, "--",
+                               *(f"{_WHEEL_INPUT}/{key}" for key in sorted(wheels))))
+                    code, _, _ = self._cli(env, install, deadline, cancel)
                     if code:
-                        return SandboxResult(code, _text(stdout), _text(stderr), {},
-                                             round((time.monotonic() - started) * 1000))
+                        return SandboxResult(code, "", "Offline wheel installation failed", {},
+                                             round((time.monotonic() - started) * 1000), failure_stage="dependency_install")
+                    prepare = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", _FINISH_INSTALL,
+                                                     _WHEEL_INPUT, _DEPENDENCY_TARGET))
+                    self._checked(self._cli(env, prepare, deadline, cancel), "Could not seal the offline dependency tree")
                 if isolated_backend:
                     app = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", _BACKEND_LAUNCH,
                                                 _BACKEND_SCRATCH, _BACKEND_LOG, str(_MAX_BACKEND_LOG),

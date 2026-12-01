@@ -4,6 +4,16 @@ Start each phase with the gate for the capability being changed. Update the stat
 
 ## Capability gates
 
+### Phase 10 development environments
+
+| Capability | Status | Gate |
+|---|---|---|
+| Profile detection, dependency policy, operator review and cache | VERIFIED | Run the offline and browser suites. Require denial of unsupported manifests, unsafe registry URLs, hash/size mismatches, stale source and missing permission. Verify recoverable acquisition and no cross-project grant. |
+| Trusted acquisition on the public registry | VERIFIED | Fetch the exact Bottle 0.13.4 wheel through the explicitly selected Cloud registry proxy, compare digest and package metadata, then repeat acquisition without a second transfer. |
+| Reproducible full-stack installation, build, test, lint and serving | BLOCKED | On an enforcing Codex Cloud engine, run two fresh rounds. Require both builds to return byte-identical downloadable ZIPs, actual installed-package checks and a browser-observed API result at both widths. [Runbook](../TESTING.md) |
+| Expansion of the trusted adapter and package catalog | IMPLEMENTED_NOT_VERIFIED | The code-owned adapter and catalog extension points exist. Each new execution or acquisition profile needs its own approved registry, lock, integrity, deny-path and live reproducibility evidence. Current Node and TypeScript profiles cover supported dependency-free projects. |
+
+
 ### Phase 9 repository engineering
 
 | Capability | Status | Evidence or next measurement |

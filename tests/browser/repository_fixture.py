@@ -23,11 +23,15 @@ def create_repository_fixture(settings):
     gateway = Gateway.from_env(config, transport=httpx.MockTransport(InvoiceModel().respond))
     with patch("backend.app.Gateway.from_env", return_value=gateway):
         app = create_app(config)
+    return with_browser_broker(app, socket, Broker(root / "browser-repository", InvoiceSandbox(), None))
+
+
+def with_browser_broker(app, socket, broker):
     previous_lifespan = app.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(asgi):
-        service = UnixBroker(Broker(root / "browser-repository", InvoiceSandbox(), None))
+        service = UnixBroker(broker)
         server = await asyncio.start_unix_server(service.handle, str(socket), limit=FRAME_LIMIT)
         socket.chmod(0o600)
         try:

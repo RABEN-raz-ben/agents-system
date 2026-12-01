@@ -1,5 +1,9 @@
 # Status
 
+## Phase 10 · Secure development environments · 2026-12-01
+
+Relay now inspects project profiles and can acquire a reviewed, content-addressed wheel through an administrator approval. A Cloud rehearsal fetched the real Bottle package and independently checked its identity, size, digest and cache reuse. Actual offline installation, build and serving of the generated fixture require an enforcing Cloud OCI engine. [Checkpoint](docs/NEXT_ITERATION_STATUS.md) · [Development environments](docs/DEVELOPMENT_ENVIRONMENTS.md)
+
 ## Phase 9 · Iterative repository engineering · 2026-12-01
 
 The Cloud review branch adds a repository conversation mode for bounded Python projects. Codex implemented the controller, broker checks and adoption journal. Deterministic tests exercise model decisions and command outcomes through the real API and broker transport. Autonomous model repair and feature quality remain blocked on an installed approved model and enforcing Cloud OCI runtime. [Latest checkpoint and receipts](docs/NEXT_ITERATION_STATUS.md) · [Operator guide](docs/REPOSITORY_ENGINEERING.md)

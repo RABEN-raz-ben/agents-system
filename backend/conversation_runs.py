@@ -78,7 +78,8 @@ def _failure(error):
         return next((item for item in details if not item["retryable"]), details[0])
     if isinstance(error, ExecutionError):
         return {"code": error.code, "message": str(error),
-                "retryable": error.code in {"broker_unavailable", "sandbox_unavailable", "sandbox_timeout", "review_expired"}}
+                "retryable": error.code in {"broker_unavailable", "sandbox_unavailable", "sandbox_timeout", "review_expired",
+                                              "dependency_approval_required"}}
     failures = (
         (ProviderUnavailable, "model_unavailable", "Requested model route is unavailable", True),
         (BudgetExceeded, "budget_exhausted", "Run reached its model budget or deadline", False),

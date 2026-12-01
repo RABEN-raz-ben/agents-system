@@ -64,9 +64,9 @@ class SandboxPolicyTests(unittest.TestCase):
         self.assertIn(_IMAGE, command)
 
     def test_oci_inspection_blocks_unexpected_host_mount_before_start(self):
-        answer = json.dumps([{"Mounts": [{"Type": "bind", "Destination": "/workspace"}],
+        answer = json.dumps([{"Config": {"Env": []}, "Mounts": [{"Type": "bind", "Destination": "/workspace"}],
                               "HostConfig": {"Privileged": False, "NetworkMode": "none", "ReadonlyRootfs": True}}])
-        with patch.object(self.sandbox, "_preflight"), patch.object(
+        with patch.object(self.sandbox, "_preflight", return_value=[]), patch.object(
             self.sandbox, "_cli", side_effect=[(0, b"created", b""), (0, answer.encode(), b""), (0, b"removed", b"")]
         ) as cli:
             self.assert_sandbox_error("sandbox_unavailable", self.sandbox.run, {}, ("python", "--version"))
@@ -75,7 +75,7 @@ class SandboxPolicyTests(unittest.TestCase):
 
     def test_clean_environment_and_teardown_when_exec_hits_output_limit(self):
         ambient = "runtime-fixture-" + secrets.token_hex(10)
-        inspected = json.dumps([{"Mounts": [], "HostConfig": {
+        inspected = json.dumps([{"Config": {"Env": []}, "Mounts": [], "HostConfig": {
             "Privileged": False, "NetworkMode": "none", "ReadonlyRootfs": True, "Binds": None,
         }}]).encode()
         steps = []
@@ -92,13 +92,13 @@ class SandboxPolicyTests(unittest.TestCase):
             return 0, b"", b""
 
         with patch.dict(os.environ, {"DOCKER_HOST": "tcp://outside.invalid", "HTTP_PROXY": ambient}), patch.object(
-            self.sandbox, "_preflight",
+            self.sandbox, "_preflight", return_value=[],
         ), patch.object(self.sandbox, "_cli", side_effect=fake_cli):
             self.assert_sandbox_error("sandbox_output_limit", self.sandbox.run, {}, ("python", "--version"))
         self.assertEqual(steps, ["create", "container", "start", "exec", "exec", "rm"])
 
     def test_dynamic_browser_backend_uses_fixed_distinct_user_before_controller(self):
-        inspected = json.dumps([{"Mounts": [], "HostConfig": {
+        inspected = json.dumps([{"Config": {"Env": []}, "Mounts": [], "HostConfig": {
             "Privileged": False, "NetworkMode": "none", "ReadonlyRootfs": True,
         }}]).encode()
         observed = []
@@ -124,7 +124,7 @@ class SandboxPolicyTests(unittest.TestCase):
                 return 0, b"RuntimeError: synthetic backend failure\n", b""
             return 0, b"", b""
 
-        with patch.object(self.sandbox, "_preflight"), patch.object(self.sandbox, "_cli", side_effect=fake_cli):
+        with patch.object(self.sandbox, "_preflight", return_value=[]), patch.object(self.sandbox, "_cli", side_effect=fake_cli):
             result = self.sandbox.run({"app.py": b"print('fixture')"},
                                       ("browser", '{"server":"python","entry":"app.py"}'),
                                       artifacts=("preview.png",))

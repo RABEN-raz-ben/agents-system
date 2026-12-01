@@ -1,5 +1,6 @@
 import { actions, button, el, facts, field } from "./dom.js";
-import { api, safe, t } from "./app.js";
+import { safe, t } from "./app.js";
+import { engineeringRequest } from "./engineering.js";
 
 const reviewState = (status) => ({
   verified: t("Verified", "אומת"), adopted: t("Adopted", "השינויים הוחלו"), rolled_back: t("Rolled back", "הגרסה שוחזרה"),
@@ -10,11 +11,6 @@ const stageName = (stage) => ({
   verify: t("Checking the candidate", "בדיקת ההצעה"), review: t("Reviewing the change", "סקירת השינויים"),
   complete: t("Candidate ready for review", "ההצעה מוכנה לסקירה"),
 })[stage] ?? stage;
-
-function engineeringRequest(project, endpoint, operation, args, signal, approval) {
-  return api("projects/" + encodeURIComponent(project) + "/engineering/" + endpoint,
-    "POST", { operation, arguments: args, ...(approval ? { approval } : {}) }, signal);
-}
 
 export function projectInstructions(project, signal) {
   const path = "AGENTS.md";

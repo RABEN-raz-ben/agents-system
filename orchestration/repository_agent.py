@@ -36,7 +36,9 @@ ACT = POLICY + (
     '{"action":"patch","edits":[{"path":"...","search":"unique exact old text","replacement":"new text"}]}. '
     'An optional "plan" lists remaining tasks. Inspect relevant files before patching. Patches apply in order '
     'to the current candidate. For an authorized new file use an empty search. Check and repair actual failures. '
-    'A patch automatically runs the fixed checks. Tests, policies, dependencies and operator scope are immutable.'
+    'A patch automatically runs the fixed checks. Tests, policies, dependencies and operator scope are immutable. '
+    'If development.authorization_request is present, {"action":"request_dependencies"} records a request '
+    'for the operator to review the exact lock. You cannot fetch, install, or approve packages.'
 )
 REVIEW = POLICY + (
     'Independently review the candidate diff against the operator task and frozen test receipt. '
@@ -52,6 +54,40 @@ def key(value):
     return sha256(packed(value).encode()).hexdigest()
 
 
+def development_summary(value):
+    """Project broker diagnostics into a bounded context without wheel URLs or caller-supplied operations."""
+    if value is None:
+        return None
+    if type(value) is not dict or value.get("status") not in ("supported", "unsupported"):
+        raise InvalidReport("Invalid development environment summary")
+    profile, codes = value.get("profile"), value.get("diagnostics")
+    packages, approved = value.get("packages"), value.get("approved")
+    if (profile is not None and (not isinstance(profile, str) or not re.fullmatch("[a-z][a-z0-9-]{0,39}", profile))
+            or type(codes) is not list or len(codes) > 32 or any(
+                not isinstance(code, str) or not re.fullmatch("[a-z][a-z0-9_]{0,63}", code) for code in codes)
+            or type(approved) is not bool or type(packages) is not list or len(packages) > 4):
+        raise InvalidReport("Invalid development environment diagnostics")
+    rows = []
+    for row in packages:
+        if (type(row) is not dict or not isinstance(row.get("name"), str) or not isinstance(row.get("version"), str)
+                or not re.fullmatch("[a-z0-9][a-z0-9-]{0,95}", row["name"])
+                or not re.fullmatch("[0-9][A-Za-z0-9.!_+-]{0,62}", row["version"])):
+            raise InvalidReport("Invalid development package identity")
+        rows.append({"name": row["name"], "version": row["version"]})
+    revisions = {field: value.get(field) for field in ("revision", "lock_id")}
+    if any(v is not None and (not isinstance(v, str) or not BASE.fullmatch(v)) for v in revisions.values()):
+        raise InvalidReport("Invalid development environment revision")
+    request = value.get("authorization_request")
+    if request is not None:
+        expected = {"operation": "environment.acquire", "arguments": revisions}
+        if (request != expected or not all(revisions.values()) or approved or not rows
+                or value["status"] != "supported" or not profile):
+            raise InvalidReport("Invalid broker dependency review request")
+        request = expected
+    return {"profile": profile, "status": value["status"], "diagnostics": codes.copy(), "approved": approved,
+            "packages": rows, **revisions, "authorization_request": request}
+
+
 def valid_plan(value):
     if (type(value) is not list or not 1 <= len(value) <= 6 or
             not all(isinstance(item, str) and item.strip() and len(item) <= 240 for item in value)):
@@ -62,7 +98,8 @@ def valid_plan(value):
 def parse_action(value, editable):
     action = value.get("action")
     allowed = {"read": {"path", "offset"}, "search": {"query"}, "symbols": {"query"},
-               "dependencies": set(), "diff": set(), "verify": set(), "patch": {"edits"}, "stop": set()}
+               "dependencies": set(), "request_dependencies": set(), "diff": set(), "verify": set(),
+               "patch": {"edits"}, "stop": set()}
     if not isinstance(action, str) or action not in allowed or set(value) - ({"action", "plan"} | allowed[action]):
         raise ExecutionError("denied", "The proposed operation is outside the repository tool policy")
     args = {k: v for k, v in value.items() if k not in {"action", "plan"}}
@@ -310,31 +347,81 @@ class _Iteration:
             raise InvalidReport("Invalid broker inventory")
         if args and set(paths) != set(args["editable_paths"]):
             raise ExecutionError("denied", "Broker returned an unexpected editable scope")
-        if self.s["base"] is not None:
-            if base != self.s["base"] or sorted(paths) != sorted(self.s["editable_paths"]):
-                raise ExecutionError("conflict", "Repository changes require a fresh run")
-            return
         original = receipt.get("source_sha256")
         if not isinstance(original, str) or not BASE.fullmatch(original):
             raise InvalidReport("Missing original source fingerprint")
-        if not paths:
-            raise ExecutionError("scope_denied", "No eligible repository files available to edit")
-        if not receipt["checks"]["files"]:
+        development = development_summary(receipt.get("development"))
+        self.s["development"] = development
+        if self.s["base"] is not None:
+            if original != self.s["base_source"] or sorted(paths) != sorted(self.s["editable_paths"]):
+                raise ExecutionError("conflict", "Repository changes require a fresh run")
+            if self.s["stage"] == "awaiting_dependencies":
+                self.resume_dependencies(base, development)
+            elif base != self.s["base"]:
+                raise ExecutionError("conflict", "Repository changes require a fresh run")
+        else:
+            existing = {f["path"] for f in receipt["files"]}
+            # An explicit scope may include new files. Preserve this apart from the bounded display.
+            self.s.update(base=base, base_source=original, candidate=original, candidate_revision=base,
+                          editable_paths=paths, existing_scope=sorted(existing.intersection(paths)) if args else None,
+                          stage="plan", inventory=path_window(existing, 2800, self.goal), inventory_count=len(existing),
+                          limits=scope_limits(len(paths), self.budget), strategy=select_strategy(len(paths), self.budget),
+                          observation={"checks": receipt["checks"], "symbols": packed(receipt.get("symbols", []))[:800],
+                                       "dependencies": packed(receipt.get("dependencies", []))[:800]},
+                          guidance=packed(receipt.get("guidance"))[:2000],
+                          remaining_tasks=["Plan the change using the inspected inventory"])
+        if not paths or not receipt["checks"]["files"]:
+            if development and development["authorization_request"]:
+                self.request_dependencies("inspection")
+            if development and development["status"] == "supported":
+                self.s["remaining_tasks"] = ["Use Development environment to run the supported project build and tests"]
+            if not paths:
+                raise ExecutionError("scope_denied", "No eligible repository files available to edit")
             raise ExecutionError("checks_unavailable", "Existing fixed unittest checks are required")
-        existing = {f["path"] for f in receipt["files"]}
-        # Default scope contains existing files only. Explicit scope can include
-        # new files. Keep the exact existence decision separate from UI excerpts.
-        existing_scope = sorted(existing.intersection(paths)) if args else None
-        self.s.update(base=base, base_source=original, candidate=original, candidate_revision=base,
-                      editable_paths=paths, existing_scope=existing_scope, stage="plan",
-                      inventory=path_window(existing, 2800, self.goal), inventory_count=len(existing),
-                      limits=scope_limits(len(paths), self.budget),
-                      strategy=select_strategy(len(paths), self.budget),
-                      observation={"checks": receipt["checks"], "symbols": packed(receipt.get("symbols", []))[:800],
-                                   "dependencies": packed(receipt.get("dependencies", []))[:800]},
-                      guidance=packed(receipt.get("guidance"))[:2000],
-                      remaining_tasks=["Plan the change using the inspected inventory"])
         self.save()
+
+    def resume_dependencies(self, base, development):
+        """Only the approved wheel attachment may change this pristine base."""
+        s = self.s
+        requested = s.get("dependency_request")
+        if not development or requested != {
+            "operation": "environment.acquire", "project": self.project,
+            "arguments": {"revision": development["revision"], "lock_id": development["lock_id"]},
+        }:
+            raise ExecutionError("conflict", "The development lock changed. Start a fresh repository run")
+        if development["authorization_request"]:
+            if base != s["base"]:
+                raise ExecutionError("conflict", "Repository changes require a fresh run")
+            self.request_dependencies("inspection")
+        if development["status"] != "supported" or not development["approved"] or not development["packages"]:
+            raise ExecutionError("conflict", "The requested development environment is unavailable")
+        if (s["edits"] or s["candidates"] or s["pending"] or s["adoption"] or s["diff"]["changes"]
+                or s["candidate"] != s["base_source"] or s["candidate_revision"] != s["base"]):
+            raise ExecutionError("conflict", "Existing candidate work requires a fresh run after dependency approval")
+        s.update(stage="act" if s["plan"] else "plan", last_error=None,
+                 remaining_tasks=s["plan"] or ["Plan the change using the inspected inventory"])
+        if base != s["base"]:
+            previous = s["base"]
+            s.update(base=base, candidate_revision=base, verification=None, read_context=[], read_paths=[], seen=[],
+                     observation={"development": "dependency_approval_confirmed"})
+            self.save()
+            self.event("repository.observation", "approved_dependencies", previous_base=previous, base=base)
+
+    def request_dependencies(self, origin):
+        development = self.s.get("development") or {}
+        request = development.get("authorization_request")
+        if not request:
+            raise ExecutionError("denied", "The inspected project has no matching dependency approval to request")
+        fresh = self.s["stage"] != "awaiting_dependencies"
+        self.s.update(stage="awaiting_dependencies", dependency_request={"project": self.project, **request},
+                      pending=None, remaining_tasks=[
+                          "Ask an administrator to review and approve this exact lock in Development environment",
+                          "After approval, run the project build and tests there. Start a fresh repository run if needed",
+                      ])
+        self.save()
+        if fresh:
+            self.event("repository.dependency_request", "request_dependencies", origin=origin, **request["arguments"])
+        raise ExecutionError("dependency_approval_required", "The project's dependency lock needs administrator approval")
 
     def args(self):
         args = {"base": self.s["base"], "edits": self.s["edits"]}
@@ -366,6 +453,8 @@ class _Iteration:
                 "plan": s["plan"], "verification": s["verification"],
                 "remaining_actions": s["limits"]["actions"] - s["actions"],
                 "remaining_seconds": max(0, int(remaining_seconds)), "remaining_tokens": remaining}
+        if s.get("development"):
+            data["development"] = s["development"]
         if s["stage"] == "review":
             data["diff"] = s["diff"]
             if s["diff"]["truncated"] or len(packed(data).encode()) > capacity:
@@ -469,6 +558,8 @@ class _Iteration:
         s = self.s
         action = s["pending"]
         kind = action["action"]
+        if kind == "request_dependencies":
+            self.request_dependencies("model")
         if kind == "verify":
             if s.get("rejected_candidate") == s["candidate"]:
                 raise ExecutionError("stalled", "The reviewer requested a changed candidate")
@@ -523,6 +614,8 @@ class _Iteration:
 
     async def verify(self):
         s = self.s
+        if (s.get("development") or {}).get("authorization_request"):
+            self.request_dependencies("verification")
         verified, adoption = await self.broker("verify", self.args())
         s.update(verification=verified, adoption=adoption, observation=verified, pending=None)
         self.event("repository.observation", "verify", ok=verified["ok"], tests=verified["tests"])

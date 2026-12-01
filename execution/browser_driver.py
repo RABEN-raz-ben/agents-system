@@ -19,7 +19,7 @@ import time
 
 ORIGIN = "http://127.0.0.1:4173"
 HEIGHT = 800
-EVIDENCE = Path("/tmp/relay-browser-evidence")
+EVIDENCE = Path("/tmp/relay-controller/browser-evidence")
 CHROMIUM = ("/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome",
             "/opt/google/chrome/chrome")
 STATIC_SERVER = """

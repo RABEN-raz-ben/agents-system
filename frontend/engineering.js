@@ -1,5 +1,10 @@
 import { brokerLink, el } from "./dom.js";
-import { t } from "./app.js";
+import { api, t } from "./app.js";
+
+export function engineeringRequest(project, endpoint, operation, args, signal, approval) {
+  return api("projects/" + encodeURIComponent(project) + "/engineering/" + endpoint,
+    "POST", { operation, arguments: args, ...(approval ? { approval } : {}) }, signal);
+}
 
 export function engineeringDelivery(result) {
   const delivery = result?.delivery;

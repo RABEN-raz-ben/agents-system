@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import json
 import time
 import unittest
 from unittest.mock import patch
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 
 from agents import AgentRegistry
 from execution.protocol import ExecutionError
+from orchestration.engineering import EngineeringRun
 from models import BudgetExceeded, RunBudget
 from orchestration.repository_agent import RepositoryAgent, broker_summary, check_receipt, key, parse_action, scope_limits, select_strategy
 from orchestration.reports import InvalidReport
@@ -21,11 +23,14 @@ class BrokerFixture:
     def __init__(self):
         self.base = BASE
         self.ops = []
+        self.paths = ['a.py']
+        self.development = None
 
     async def call(self, project, op, args):
         self.ops.append(op)
         if op == 'repository.inspect':
-            return {'base': self.base, 'source_sha256': ORIGINAL, 'editable_paths': ['a.py'], 'files': [{'path': 'a.py'}],
+            return {'base': self.base, 'source_sha256': ORIGINAL, 'editable_paths': self.paths, 'files': [{'path': 'a.py'}],
+                    'development': self.development,
                     'checks': {'files': 1}, 'guidance': {'path': 'AGENTS.md', 'text': 'Example only'}}
         if op == 'repository.explore' and args['kind'] == 'read':
             return {'path': 'a.py', 'content': 'def value():\n    return 1\n', 'next_offset': None}
@@ -53,10 +58,11 @@ class RepositoryAgentTests(unittest.IsolatedAsyncioTestCase):
         self.copies = []
         self.events = []
 
-    async def run_agent(self, responses, state=None):
+    async def run_agent(self, responses, state=None, scope=None):
         self.model = Decisions(responses)
         runner = RepositoryAgent(self.broker, self.model, AgentRegistry.load())
-        return await runner.run(project='p', goal='Update the existing value.', scope={'editable_paths': ['a.py']},
+        return await runner.run(project='p', goal='Update the existing value.',
+                                scope={'editable_paths': ['a.py']} if scope is None else scope,
                                 budget=RunBudget(16000, timeout_seconds=10), persist=self.copies.append,
                                 emit=lambda *event: self.events.append(event), state=state)
 
@@ -191,3 +197,169 @@ class RepositoryAgentTests(unittest.IsolatedAsyncioTestCase):
                        dict(adoption=dict(proof, candidate_revision=source)), dict(exit_code=1), dict(adoption=None)):
             with self.subTest(change=change), self.assertRaises(InvalidReport):
                 check_receipt(dict(good, **change), state)
+
+    def require_dependencies(self):
+        arguments = {"revision": "d" * 64, "lock_id": "e" * 64}
+        request = {"operation": "environment.acquire", "arguments": arguments}
+        self.broker.development = {
+            "profile": "bottle-web", "status": "supported", "diagnostics": [], "approved": False,
+            "packages": [{"name": "bottle", "version": "0.13.4", "url": "PRIVATE_REGISTRY_DATA"}],
+            **arguments, "authorization_request": request, "approval": "PRIVATE_APPROVAL_DATA",
+        }
+        return request
+
+    async def test_model_can_request_approval_without_acquiring_and_resume_rechecks_lock(self):
+        request = self.require_dependencies()
+        with self.assertRaises(ExecutionError) as stopped:
+            await self.run_agent(['{"plan":["Inspect dependencies"]}', '{"action":"request_dependencies"}'])
+        self.assertEqual(stopped.exception.code, "dependency_approval_required")
+        self.assertEqual(self.broker.ops, ["repository.inspect"])
+        saved = self.copies[-1]
+        self.assertEqual(saved["stage"], "awaiting_dependencies")
+        self.assertEqual(saved["dependency_request"], {"project": "p", **request})
+        self.assertIn("administrator", saved["remaining_tasks"][0])
+        prompt = self.model.calls[-1]["prompt"]
+        self.assertEqual(json.loads(prompt)["development"]["authorization_request"], request)
+        self.assertNotIn("PRIVATE", prompt)
+        self.assertNotIn("PRIVATE", str(saved))
+        recorded = [row for name, row in self.events if name == "repository.dependency_request"]
+        self.assertEqual(len(recorded), 1)
+        self.assertEqual(recorded[0]["origin"], "model")
+        with self.assertRaises(ExecutionError) as unmet:
+            await self.run_agent([], state=saved)
+        self.assertEqual(unmet.exception.code, "dependency_approval_required")
+        self.assertFalse(self.model.calls)
+        self.assertEqual(sum(k == "repository.dependency_request" for k, _ in self.events), 1)
+        self.broker.development.update(approved=True, authorization_request=None)
+        with self.assertRaises(asyncio.CancelledError):
+            await self.run_agent([asyncio.CancelledError()], state=saved)
+        self.assertEqual(self.copies[-1]["stage"], "act")
+        self.assertEqual(self.copies[-1]["model_calls"], saved["model_calls"] + 1)
+        self.broker.development.update(lock_id="0" * 64)
+        with self.assertRaisesRegex(ExecutionError, "lock changed"):
+            await self.run_agent([], state=saved)
+        self.assertFalse(self.model.calls)
+
+    async def test_no_editable_source_can_record_operator_request_without_model_or_fetch(self):
+        request = self.require_dependencies()
+        self.broker.paths = []
+        with self.assertRaises(ExecutionError) as stopped:
+            await self.run_agent([], scope={})
+        self.assertEqual(stopped.exception.code, "dependency_approval_required")
+        self.assertFalse(self.model.calls)
+        self.assertEqual(self.broker.ops, ["repository.inspect"])
+        self.assertEqual(self.copies[-1]["dependency_request"]["arguments"], request["arguments"])
+        self.broker.development.update(approved=True, authorization_request=None)
+        with self.assertRaises(ExecutionError) as denied:
+            await self.run_agent([], state=self.copies[-1], scope={})
+        self.assertEqual(denied.exception.code, "scope_denied")
+        self.assertIn("Development environment", self.copies[-1]["remaining_tasks"][0])
+
+    async def test_requested_verify_waits_for_exact_dependency_approval(self):
+        self.require_dependencies()
+        with self.assertRaises(ExecutionError) as stopped:
+            await self.run_agent(['{"plan":["Check project"]}', '{"action":"verify"}'])
+        self.assertEqual(stopped.exception.code, "dependency_approval_required")
+        self.assertEqual(self.broker.ops, ["repository.inspect"])
+
+    async def test_request_rejects_missing_or_contradictory_grants(self):
+        with self.assertRaises(ExecutionError) as denied:
+            await self.run_agent(['{"plan":["Repair value"]}', '{"action":"request_dependencies"}'])
+        self.assertEqual(denied.exception.code, "denied")
+        self.assertNotIn("dependency_request", self.copies[-1])
+        for change in ({"approved": True}, {"status": "unsupported"}, {"revision": "0" * 64},
+                       {"authorization_request": {"operation": "environment.run", "arguments": {}}}):
+            with self.subTest(change=change):
+                self.require_dependencies()
+                self.broker.development.update(change)
+                with self.assertRaises(InvalidReport):
+                    await self.run_agent([])
+                self.assertFalse(self.model.calls)
+        with self.assertRaises(ExecutionError):
+            parse_action({"action": "request_dependencies", "url": "PRIVATE_REGISTRY_DATA"}, [])
+
+    def test_engineering_model_workspace_includes_only_bounded_development_projection(self):
+        request = self.require_dependencies()
+        context = EngineeringRun._model_workspace({"files": [], "wheels": [], "development": self.broker.development},
+                                                  excerpts=False)
+        self.assertEqual(context["development"]["packages"], [{"name": "bottle", "version": "0.13.4"}])
+        self.assertEqual(context["development"]["authorization_request"], request)
+        self.assertNotIn("PRIVATE", str(context))
+        self.assertNotIn("development", EngineeringRun._model_workspace({"files": [], "wheels": []}, excerpts=True))
+
+
+class DevelopmentApprovalResumeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_cached_wheel_attachment_rebinds_only_unchanged_pristine_run(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        import httpx
+
+        from execution import development_lock
+        from execution.broker import Broker
+        from execution.development_cache import DevelopmentCache
+        from execution.protocol import digest
+        from scripts.accept_development import FILES, VERSION, WHEEL_SHA, WHEEL_URL
+
+        wheel = b"Synthetic approved package bytes. This test does not install a wheel."
+        wheel_key = ("bottle", VERSION)
+        fixture_pin = replace(development_lock.CATALOG[wheel_key], sha256=digest(wheel), size=len(wheel))
+        files = {**FILES, "logic.py": "def value():\n    return 1\n",
+                 "requirements.lock": FILES["requirements.lock"].replace(WHEEL_SHA, digest(wheel))}
+        transfers, events, checkpoints = [], [], []
+
+        def get_fixture(request):
+            self.assertEqual((request.method, str(request.url)), ("GET", WHEEL_URL))
+            transfers.append(request.method)
+            return httpx.Response(200, stream=httpx.ByteStream(wheel))
+
+        def cache(path):
+            return DevelopmentCache(path, transport=httpx.MockTransport(get_fixture))
+
+        with TemporaryDirectory() as directory, patch.object(development_lock, "CATALOG", {wheel_key: fixture_pin}):
+            broker = Broker(Path(directory), SimpleNamespace(image="sha256:" + "2" * 64), None, development_cache=cache)
+            broker.dispatch("p", "files.import", {"files": files})
+
+            async def call(project, operation, arguments):
+                self.assertIn(operation, ("repository.inspect", "repository.explore"))
+                return broker.dispatch(project, operation, arguments)
+
+            async def run(replies, saved=None):
+                runner = RepositoryAgent(SimpleNamespace(call=call), Decisions(replies), AgentRegistry.load())
+                return await runner.run(project="p", goal="Read the project value", scope={"editable_paths": ["logic.py"]},
+                                        budget=RunBudget(16000, timeout_seconds=10), persist=checkpoints.append,
+                                        emit=lambda *event: events.append(event), state=saved)
+
+            with self.assertRaises(ExecutionError) as waiting_error:
+                await run(['{"plan":["Inspect the project"]}', '{"action":"request_dependencies"}'])
+            self.assertEqual(waiting_error.exception.code, "dependency_approval_required")
+            waiting = checkpoints[-1]
+            self.assertEqual(transfers, [])
+            # Only this separate operator action touches the registry transport.
+            broker.dispatch("p", "environment.acquire", waiting["dependency_request"]["arguments"])
+            self.assertEqual(transfers, ["GET"])
+            inventory = broker.dispatch("p", "repository.inspect", {"editable_paths": ["logic.py"]})
+            self.assertNotEqual(inventory["base"], waiting["base"])
+            self.assertEqual(inventory["source_sha256"], waiting["base_source"])
+            self.assertEqual(inventory["development"]["revision"], waiting["development"]["revision"])
+            self.assertEqual(inventory["development"]["lock_id"], waiting["development"]["lock_id"])
+            with self.assertRaises(asyncio.CancelledError):
+                await run(['{"action":"read","path":"logic.py"}', asyncio.CancelledError()], waiting)
+            self.assertEqual(checkpoints[-1]["base"], inventory["base"])
+            self.assertEqual(checkpoints[-1]["candidate_revision"], inventory["base"])
+            self.assertIn("return 1", checkpoints[-1]["read_context"][0]["content"])
+            self.assertEqual(checkpoints[-1]["model_calls"], waiting["model_calls"] + 2)
+            self.assertEqual(checkpoints[-1]["actions"], waiting["actions"] + 2)
+            self.assertEqual(checkpoints[-1]["limits"], waiting["limits"])
+            self.assertTrue(any(data["action"] == "approved_dependencies"
+                                for name, data in events if name == "repository.observation"))
+            dirty_candidate = dict(waiting, candidates=["c" * 64])
+            with self.assertRaisesRegex(ExecutionError, "fresh run"):
+                await run([], dirty_candidate)
+            broker.dispatch("p", "files.write", {"path": "logic.py", "content": "def value():\n    return 7\n",
+                                                 "expected_sha256": digest(files["logic.py"].encode())})
+            with self.assertRaisesRegex(ExecutionError, "fresh run"):
+                await run([], waiting)
+            self.assertEqual(checkpoints[-1]["base"], waiting["base"])
+            self.assertEqual(transfers, ["GET"])

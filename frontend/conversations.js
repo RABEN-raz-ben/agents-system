@@ -3,6 +3,7 @@ import { api, apiResponse, badge, notify, safe, stateName, t } from "./app.js";
 import { currentStage, executionPlan, modeLabels } from "./plan.js";
 import { memorySources } from "./knowledge-memory.js";
 import { projectInstructions, repositoryProgress, repositoryReview } from "./repository.js";
+import { developmentEnvironment } from "./development.js";
 
 const active = (run) => ["queued", "running"].includes(run?.status);
 const route = (part) => encodeURIComponent(part);
@@ -59,6 +60,12 @@ export function conversationsPage(
   }
 
   const page = new AbortController();
+  const environment = session.features?.development
+    ? developmentEnvironment(project, session.role === "admin", page.signal) : null;
+  if (environment) {
+    environment.hidden = true;
+    view.append(environment);
+  }
   let turn, stream;
   const base = "projects/" + route(project) + "/conversations";
   const read = (path, signal = page.signal) =>
@@ -180,6 +187,7 @@ export function conversationsPage(
       actions(moreProjects),
       create,
     );
+    if (environment) environment.hidden = !selectedProject;
     if (selectedProject) await loadConversations();
     else
       thread.replaceChildren(

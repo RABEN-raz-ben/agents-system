@@ -142,7 +142,10 @@ def check_browser(sandbox, snapshot, check, *, wheels=None, cancel=None):
                "duration_ms": result.duration_ms, "screenshot_sha256": None,
                "isolated_backend": False}
     if result.exit_code != 0:
-        return {**failure, "error": "browser_sandbox_failed"}, None
+        error = "browser_sandbox_failed"
+        if getattr(result, "failure_stage", None) == "dependency_install":
+            error = "dependency_install_failed"
+        return {**failure, "error": error}, None
     try:
         report = _Report.model_validate_json(result.stdout)
     except ValidationError:

@@ -45,7 +45,7 @@ def main():
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
-    parser.add_argument("--flow", choices=("all", "automations", "workspace", "repository"), default="all",
+    parser.add_argument("--flow", choices=("all", "automations", "workspace", "repository", "development"), default="all",
                         help="Select the browser scenarios")
     args = parser.parse_args()
     cli_path = shutil.which(args.cli)
@@ -109,6 +109,8 @@ def main():
             + f", integration_transport=IntegrationTransport(Path({str(transport_log)!r}), {rotated_secret!r}))\n"
             + "def repository():\n    from tests.browser.repository_fixture import create_repository_fixture\n"
             + f"    return create_repository_fixture({settings!r})\n"
+            + "def development():\n    from tests.browser.development_fixture import create_development_fixture\n"
+            + f"    return create_development_fixture({settings!r})\n"
         )
         sock.bind(("127.0.0.1", 0))
         sock.listen()
@@ -119,8 +121,8 @@ def main():
             "browser": {"browserName": "chromium", "launchOptions": {"executablePath": str(Path(browser).absolute())}},
             "network": {"allowedOrigins": [url]},
         }))
-        def start_server(repository=False):
-            target = "browser_fixture:repository" if repository else "browser_fixture:app"
+        def start_server(factory_name="app"):
+            target = "browser_fixture:" + factory_name
             command = [sys.executable, "-m", "uvicorn", "--app-dir", str(root), "--factory", target,
                        "--fd", str(sock.fileno()), "--no-access-log", "--log-level", "warning"]
             process = subprocess.Popen(command, pass_fds=(sock.fileno(),), cwd=ROOT, env=child_env)
@@ -141,7 +143,7 @@ def main():
                 process.wait(timeout=10)
                 raise
 
-        server = start_server(repository=args.flow == "repository")
+        server = start_server(args.flow if args.flow in {"repository", "development"} else "app")
         session = "relay-" + secrets.token_hex(5)
 
         def redact(message):
@@ -169,7 +171,7 @@ def main():
                 if "Session closed" not in str(error):
                     raise
 
-        def open_chrome(*, fresh=False, repository=False):
+        def open_chrome(*, fresh=False, factory_name="app"):
             nonlocal server, session
             if fresh:
                 close_chrome()
@@ -177,7 +179,7 @@ def main():
                 # independent scenarios, without changing the app's production request limits.
                 server.terminate()
                 server.wait(timeout=10)
-                server = start_server(repository=repository)
+                server = start_server(factory_name)
                 session = "relay-" + secrets.token_hex(5)
             cli("open", url, "--config", str(config))
             cli("snapshot")
@@ -232,8 +234,21 @@ def main():
             print("Browser E2E passed: repository instructions, scoped submission, verification receipts, "
                   "operator review, administrator adoption and rollback (fixture model and sandbox).")
 
+        def verify_development():
+            if str(ROOT) not in sys.path:
+                sys.path.insert(0, str(ROOT))
+            from tests.browser.development_fixture import FIXTURE_SHA, project_files
+            verify_flow("development.js", "RELAY_DEVELOPMENT_BROWSER_PASS", FIXTURE_ADMIN_KEY=key,
+                        FIXTURE_OPERATOR_KEY=operator, FIXTURE_VIEWER_KEY=viewer,
+                        FIXTURE_DIGEST=FIXTURE_SHA, FIXTURE_PROJECT_FILES=project_files())
+            print("Browser E2E passed: environment detection, exact one-use dependency review, role boundaries "
+                  "and build receipts (synthetic catalog, fixture registry transport and sandbox).")
+
         try:
             open_chrome()
+            if args.flow == "development":
+                verify_development()
+                return
             if args.flow == "repository":
                 verify_repository()
                 return
@@ -315,8 +330,10 @@ def main():
             verify_automations()
             open_chrome(fresh=True)
             verify_workspace()
-            open_chrome(fresh=True, repository=True)
+            open_chrome(fresh=True, factory_name="repository")
             verify_repository()
+            open_chrome(fresh=True, factory_name="development")
+            verify_development()
         finally:
             try:
                 close_chrome()

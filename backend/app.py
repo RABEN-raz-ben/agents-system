@@ -202,7 +202,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             "models": gateway.describe(),
             "limits": asdict(limits),
             "features": {"conversations": True, "engineering": broker is not None,
-                         "repository": broker is not None, "integrations": True,
+                         "repository": broker is not None, "development": broker is not None, "integrations": True,
                          "memory": True, "automations": True, "workspace": True,
                          "lab_reviews": request.state.role == "admin"},
         }

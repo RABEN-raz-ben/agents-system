@@ -17,6 +17,7 @@ import uuid
 from pydantic import Field, ValidationError
 
 from .dependencies import ApprovedDependencies
+from .development_cache import DevelopmentCache
 from .source_index import dependencies as inspect_dependencies, search
 from .protocol import (
     Candidate, Envelope, ExecutionError, FRAME_LIMIT, MAX_PROJECT_BYTES, Strict, VERSION,
@@ -54,7 +55,8 @@ class BrowserSnapshot(Strict):
 
 
 class Broker:
-    def __init__(self, root, sandbox, delivery, *, workspace_factory=None, browser=None, dependencies=ApprovedDependencies):
+    def __init__(self, root, sandbox, delivery, *, workspace_factory=None, browser=None, dependencies=ApprovedDependencies,
+                 development_cache=DevelopmentCache):
         if workspace_factory is None:
             from .workspace import ProjectWorkspace
             workspace_factory = ProjectWorkspace
@@ -70,6 +72,7 @@ class Broker:
         self.workspace_factory = workspace_factory
         self.browser = browser
         self.dependencies = dependencies
+        self.development_cache = development_cache
         self._locks = tuple(threading.Lock() for _ in range(16))
         self._tickets_lock = threading.Lock()
         self._tickets = {}
@@ -99,10 +102,24 @@ class Broker:
                 raise ExecutionError("invalid_arguments", "Provide the approved URL, digest and confirmation")
             return deps.fetch(**args)
         workspace = self.workspace_factory(self.root / "projects" / key)
+        from . import development
+        cache = self.development_cache(self.root / "development-dependencies" / key)
+        if operation.startswith("environment."):
+            return development.dispatch(self, project, workspace, cache, operation, args, cancel)
+        if operation == "repository.inspect":
+            # Inspection must remain possible before an administrator grants acquisition.
+            # A grant changing the verified wheel set produces a new source-and-wheel base.
+            original = workspace.snapshot()
+            plan = development.inspect(original, cache, self.sandbox)
+            from .repository_checks import inspect as inspect_repository
+            wheels = development.selected_wheels(original, cache, self.sandbox, deps, inspection=plan)
+            return dict(inspect_repository(original, source_revision(original, wheels), args),
+                        development=development.agent_summary(plan))
         if operation.startswith("repository."):
             from .repository_checks import dispatch_repository
 
-            return dispatch_repository(operation, workspace, deps, self.sandbox, args, cancel)
+            dependency_view = development.LockedDependencies(workspace, cache, self.sandbox, deps)
+            return dispatch_repository(operation, workspace, dependency_view, self.sandbox, args, cancel)
         if operation == "knowledge.scan":
             from .knowledge import scan_repository
 
@@ -114,9 +131,10 @@ class Broker:
 
             value = BrowserCommand.model_validate(args)
             check = BrowserCheck.model_validate(value.check)
-            wheels = (deps.wheels() or None) if check.server == "python" else None
-            receipt, screenshot = self.browser(self.sandbox, workspace.snapshot(worktree=value.worktree), check,
-                                               wheels=wheels, cancel=cancel)
+            files = workspace.snapshot(worktree=value.worktree)
+            wheels = development.selected_wheels(files, cache, self.sandbox, deps) if check.server == "python" else {}
+            receipt, screenshot = self.browser(self.sandbox, files, check,
+                                               wheels=wheels or None, cancel=cancel)
             if screenshot:
                 receipt["screenshot"] = self.delivery.publish_screenshot(project, screenshot)
             return receipt
@@ -132,9 +150,10 @@ class Broker:
                 raise ExecutionError("capability_denied", "Document extraction requires a dedicated typed broker operation")
             for path in value.artifacts:
                 source_path(path)
-            wheels = (deps.wheels() or None) if value.argv[0] == "python" else None
-            result = self.sandbox.run(workspace.snapshot(worktree=value.worktree), tuple(value.argv),
-                                      artifacts=tuple(value.artifacts), timeout=22, cancel=cancel, wheels=wheels)
+            files = workspace.snapshot(worktree=value.worktree)
+            wheels = development.selected_wheels(files, cache, self.sandbox, deps) if value.argv[0] == "python" else {}
+            result = self.sandbox.run(files, tuple(value.argv), artifacts=tuple(value.artifacts),
+                                      timeout=22, cancel=cancel, wheels=wheels or None)
             receipt = self._command_receipt(value.argv, result)
             if result.artifacts and result.exit_code == 0:
                 receipt["delivery"] = self.delivery.publish(project, result.artifacts)
@@ -142,14 +161,20 @@ class Broker:
         if operation == "engineering.inspect":
             if set(args) - {"worktree"}:
                 raise ExecutionError("invalid_arguments", "Invalid workspace inspection request")
-            return self._inspect(workspace.snapshot(worktree=args.get("worktree")), deps)
+            files = workspace.snapshot(worktree=args.get("worktree"))
+            plan = development.inspect(files, cache, self.sandbox)
+            wheels = development.selected_wheels(files, cache, self.sandbox, deps, inspection=plan)
+            return dict(self._inspect(files, wheels), development=development.agent_summary(plan))
         if operation == "engineering.verify":
             value = Verify.model_validate(args)
             files = workspace.snapshot(worktree=value.worktree)
-            wheels = deps.wheels()
+            wheels = development.selected_wheels(files, cache, self.sandbox, deps)
             if self._base(files, wheels) != value.base:
                 raise ExecutionError("conflict", "Source files or approved dependencies changed during the run")
-            return self._verify(project, apply_edits(files, value.edits), value.browser, value.build_outputs, wheels, cancel)
+            candidate = apply_edits(files, value.edits)
+            if "requirements.lock" in candidate:
+                wheels = development.selected_wheels(candidate, cache, self.sandbox, deps)
+            return self._verify(project, candidate, value.browser, value.build_outputs, wheels, cancel)
         raise ExecutionError("capability_denied", "The execution capability is unavailable")
 
     def _inspect_snapshot(self, project, args, cancel):
@@ -171,8 +196,7 @@ class Broker:
     def _base(files, wheels):
         return source_revision(files, wheels)
 
-    def _inspect(self, files, deps):
-        wheels = deps.wheels()
+    def _inspect(self, files, wheels):
         manifest = []
         remaining = 6000
         for name, data in sorted(files.items()):
@@ -400,12 +424,18 @@ def main():
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--image", required=True)
     parser.add_argument("--engine", choices=("docker", "podman"), default="docker")
+    parser.add_argument("--registry-proxy", help="Explicit credential-free proxy for approved development wheel downloads")
     args = parser.parse_args()
     os.umask(0o077)
     delivery = DeliveryService()
     try:
         sandbox = ContainerSandbox(engine=args.engine, image=args.image)
-        asyncio.run(serve(Broker(args.root, sandbox, delivery), args.socket))
+        cache_factory = DevelopmentCache
+        if args.registry_proxy:
+            from functools import partial
+            from .development_cache import registry_transport
+            cache_factory = partial(DevelopmentCache, transport_factory=partial(registry_transport, args.registry_proxy))
+        asyncio.run(serve(Broker(args.root, sandbox, delivery, development_cache=cache_factory), args.socket))
     finally:
         delivery.close()
 

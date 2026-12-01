@@ -11,7 +11,8 @@
 | 7 · Integration and independent audit | Unify the bilingual workspace, rerun realistic application, repository, research, recovery and policy scenarios, and publish the matrix. Qualify the exact private Ubuntu/NVIDIA deployment using target receipts. |
 | 8 · Engineering foundation | Preserve the original baseline, separate validation tiers, automate PR and push checks, and hand off reproducible receipts with explicit blockers. [Cloud checkpoint](docs/NEXT_ITERATION_STATUS.md) |
 | 9 · Iterative repository engineering | Repair a real defect, implement a coordinated change, recover interrupted work, detect stale edits, continue from an approved revision and deny hostile source instructions. Qualify inference and independent execution separately. [Engineering gate](docs/REPOSITORY_ENGINEERING.md) |
-| 10–14 · Subsequent iterations | Record the operator's scope at the start of each phase. Define an observable capability gate, test the change on its feature branch and carry unresolved gates into the next checkpoint. [Development contract](docs/NEXT_ITERATION_CONTRACT.md) |
+| 10 · Development environments | Detect project profiles, review exact package locks, cache approved bytes per project and compare repeated isolated builds. Qualify the Bottle full stack on an enforcing Cloud engine. [Development guide](docs/DEVELOPMENT_ENVIRONMENTS.md) |
+| 11–14 · Subsequent iterations | Record the operator's scope at the start of each phase. Define an observable capability gate, test the change on its feature branch and carry unresolved gates into the next checkpoint. [Development contract](docs/NEXT_ITERATION_CONTRACT.md) |
 
 Prioritize the target host and recovery gates before enabling unattended workloads. Measure model quality and capacity with tasks that reflect the owner's work. Keep candidate adoption review-bound. [Platform acceptance](docs/PLATFORM_ACCEPTANCE.md) · [Server runbook](docs/SERVER_ACCEPTANCE.md)
 

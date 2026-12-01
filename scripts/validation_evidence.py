@@ -38,7 +38,7 @@ EVIDENCE_CLASS = {
     "integration": "offline integration and fixture transport",
     "repository-fixture": "repository message API, durable controller and broker with scripted model and command results",
     "container": "Compose persistence and restore with Mock generation",
-    "browser": "actual browser and loopback API with Mock or scripted model generation, fixture egress and simulated repository checks",
+    "browser": "actual browser and loopback API with Mock or scripted model generation, fixture egress, synthetic wheel acquisition and simulated repository and development commands",
     "real-model": "Relay local task engine on four public exact-answer cases",
 }
 
