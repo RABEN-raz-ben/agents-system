@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "suite": "lexical-retrieval",
+  "commit_sha": "dc4030bf1096e1937d38265b3459c8677d877716",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T09:05:43+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14",
+    "httpx": "0.28.1"
+  },
+  "actor": "Codex ran a repository harness in remote Codex Cloud",
+  "command": [
+    "python",
+    "-m",
+    "scripts.benchmark_memory"
+  ],
+  "model": {
+    "provider": "none",
+    "live_inference": false
+  },
+  "evidence_class": "public synthetic knowledge retrieval, lexical and lexical reranked",
+  "fixture_sha256": "4e00d3d6197490974008a8e6dba85eb5bd5960e89c60e57bc218c5dd6d1adab6",
+  "criteria": {
+    "same_language": "expected document ranks first in every same-language query",
+    "cross_language": "at least one cross-language expected document ranks in the top three"
+  },
+  "observed": {
+    "lexical": {
+      "cross": {
+        "cases": 4,
+        "top1": 0,
+        "recall_at_3": 0,
+        "mrr_at_3": 0.0
+      },
+      "en": {
+        "cases": 6,
+        "top1": 6,
+        "recall_at_3": 6,
+        "mrr_at_3": 1.0
+      },
+      "he": {
+        "cases": 6,
+        "top1": 6,
+        "recall_at_3": 6,
+        "mrr_at_3": 1.0
+      }
+    },
+    "lexical_reranked": {
+      "cross": {
+        "cases": 4,
+        "top1": 0,
+        "recall_at_3": 0,
+        "mrr_at_3": 0.0
+      },
+      "en": {
+        "cases": 6,
+        "top1": 6,
+        "recall_at_3": 6,
+        "mrr_at_3": 1.0
+      },
+      "he": {
+        "cases": 6,
+        "top1": 6,
+        "recall_at_3": 6,
+        "mrr_at_3": 1.0
+      }
+    }
+  },
+  "capability_status": {
+    "lexical": {
+      "same_language": "VERIFIED",
+      "cross_language": "FAILED"
+    },
+    "lexical_reranked": {
+      "same_language": "VERIFIED",
+      "cross_language": "FAILED"
+    }
+  },
+  "exit_code": 0,
+  "duration_seconds": 0.13,
+  "dirty_after": false
+}

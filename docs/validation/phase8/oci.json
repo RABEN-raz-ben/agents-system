@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "suite": "oci",
+  "commit_sha": "48c6356f10679b294534100c5321244f0cb555a6",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T09:10:50+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "evidence_class": "isolated OCI parser and candidate retrieval with an immutable image",
+  "command": [
+    "python",
+    "-m",
+    "scripts.test_offline",
+    "container"
+  ],
+  "reproduce": [
+    "python",
+    "-m",
+    "scripts.validation_evidence",
+    "oci",
+    "--output",
+    "output/validation/oci.json",
+    "--image",
+    "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115"
+  ],
+  "executed": false,
+  "exit_code": null,
+  "model": {
+    "provider": "mock/fixtures",
+    "live_inference": false
+  },
+  "image_id": "sha256:4af0f8677aa3ef2d94a88645aae7beff70ea607ebb82a00a016087f21d3b5115",
+  "reason": "required_oci_isolation_or_cgroups_unavailable",
+  "dirty_after": false,
+  "status": "BLOCKED",
+  "duration_seconds": 0.273
+}

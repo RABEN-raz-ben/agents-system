@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "commit": "dc4030bf1096e1937d38265b3459c8677d877716",
+  "worktree": "clean detached base",
+  "performed_by": "Codex",
+  "date_utc": "2026-12-01",
+  "environment": {
+    "executor": "Codex Cloud",
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "architecture": "x86_64",
+    "python": "3.12.14",
+    "compose": "2.40.3"
+  },
+  "reproduction": "In a clean Cloud worktree at commit, use the hashed dependencies from requirements.txt with Python 3.12. Run with an empty inherited environment except PATH, temporary HOME, LC_ALL=C.UTF-8 and PYTHONDONTWRITEBYTECODE=1. $private_output is a new directory for each rehearsal.",
+  "model_configuration": "Offline tests use Mock, none, or injected transport. Native acceptance uses Mock/default synthetic settings. No local or external inference.",
+  "checks": [
+    {
+      "tier": "original discovery",
+      "status": "FAILED",
+      "command": "python -m unittest discover -s tests -v",
+      "exit_code": 1,
+      "tests": 307,
+      "passed": 303,
+      "errors": 1,
+      "skipped": 3,
+      "error": "test_compose_renders_private_profiles_parallelism_and_runtime_limits: create_host_path missing from rendered bind mapping",
+      "skipped_cases": [
+        "test_actual_isolated_retrieval",
+        "test_docx_in_real_broker_sandbox",
+        "test_pdf_in_real_broker_sandbox"
+      ]
+    },
+    {
+      "tier": "native loopback HTTP, process restart, SQLite",
+      "status": "VERIFIED",
+      "command": "python -m scripts.accept_automations --output \"$private_output\"",
+      "exit_code": 0,
+      "observations": {
+        "one_time": "completed",
+        "interval_occurrence": "completed",
+        "signed_synthetic_event": "completed",
+        "caught_up": "completed",
+        "repeated_delivery": "duplicate",
+        "manual_run_denied_after_kill": true
+      }
+    },
+    {
+      "tier": "native loopback HTTP, backup, migration and rollback",
+      "status": "VERIFIED",
+      "command": "python -m scripts.accept_restore --from-revision b2edecf079ebaea69496ccbb5760e1b3ec5a63d6 --output \"$private_output\"",
+      "exit_code": 0,
+      "observations": {
+        "live_backup_refused": true,
+        "occupied_restore_refused": true,
+        "old_role_key_refused": true,
+        "credential_files_excluded": true,
+        "pending_external_approval_invalidated": true,
+        "target_automations_held": true,
+        "rollback_schema": 5,
+        "rollback_verified_over_http": true,
+        "original_schema": 5,
+        "migrated_schema": 6
+      }
+    }
+  ]
+}

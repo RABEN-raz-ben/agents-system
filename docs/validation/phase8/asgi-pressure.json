@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "suite": "asgi-pressure",
+  "commit_sha": "dc4030bf1096e1937d38265b3459c8677d877716",
+  "dirty_before": false,
+  "started_utc": "2026-12-01T09:05:43+00:00",
+  "environment": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.14",
+    "httpx": "0.28.1"
+  },
+  "actor": "Codex ran a repository harness in remote Codex Cloud",
+  "command": [
+    "python",
+    "-c",
+    "from tempfile import TemporaryDirectory\nfrom pathlib import Path\nimport asyncio, json\nfrom scripts.accept_pressure import exercise_http\nwith TemporaryDirectory() as directory:\n    print(json.dumps(asyncio.run(exercise_http(Path(directory)))))\n"
+  ],
+  "model": {
+    "provider": "mock",
+    "live_inference": false
+  },
+  "evidence_class": "in-process ASGI and SQLite, deterministic delayed Mock generation",
+  "criteria": "24 submissions admit six and reject 18, 32 duplicate triggers share one run ID, one cancellation and five deadlines drain all slots",
+  "observed": {
+    "pressure": {
+      "202": 6,
+      "429": 18
+    },
+    "terminal": {
+      "cancelled": 1,
+      "failed": 5
+    },
+    "duplicate_requests": 32,
+    "unique_duplicate_run_ids": 1,
+    "drained": true
+  },
+  "status": "VERIFIED",
+  "exit_code": 0,
+  "duration_seconds": 3.646,
+  "dirty_after": false
+}

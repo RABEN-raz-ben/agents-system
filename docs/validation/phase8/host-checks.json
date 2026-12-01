@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "commit_sha": "48c6356f10679b294534100c5321244f0cb555a6",
+  "worktree": "clean",
+  "actor": "Codex",
+  "date_utc": "2026-12-01",
+  "environment": {
+    "executor": "Codex Cloud",
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "architecture": "x86_64",
+    "python": "3.12.14"
+  },
+  "model": "none (legacy discovery includes Mock providers and synthetic transports)",
+  "checks": [
+    {
+      "scope": "workflow lint",
+      "command": [
+        "actionlint",
+        ".github/workflows/checks.yml"
+      ],
+      "status": "VERIFIED",
+      "exit_code": 0,
+      "actionlint": "1.7.7"
+    },
+    {
+      "scope": "installer plan",
+      "command": [
+        "./scripts/server-install",
+        "--dry-run",
+        "--profile",
+        "mock"
+      ],
+      "status": "VERIFIED",
+      "exit_code": 0
+    },
+    {
+      "scope": "installer plan",
+      "command": [
+        "./scripts/server-install",
+        "--dry-run",
+        "--profile",
+        "cpu"
+      ],
+      "status": "VERIFIED",
+      "exit_code": 0
+    },
+    {
+      "scope": "installer plan",
+      "command": [
+        "./scripts/server-install",
+        "--dry-run",
+        "--profile",
+        "gpu"
+      ],
+      "status": "VERIFIED",
+      "exit_code": 0
+    },
+    {
+      "scope": "installer plan",
+      "command": [
+        "./scripts/server-install",
+        "--dry-run",
+        "--profile",
+        "vllm"
+      ],
+      "status": "VERIFIED",
+      "exit_code": 0
+    },
+    {
+      "scope": "systemd unit verification",
+      "command": [
+        "systemd-analyze",
+        "verify",
+        "infrastructure/host/relay-workbench.service"
+      ],
+      "status": "BLOCKED",
+      "exit_code": 1,
+      "reason": "Cloud has a read-only /run/systemd and no host docker.service unit"
+    },
+    {
+      "scope": "locked dependency consistency",
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "pip",
+        "check"
+      ],
+      "status": "VERIFIED",
+      "exit_code": 0
+    },
+    {
+      "scope": "tracked private input guard",
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "scripts.check_validation_inputs"
+      ],
+      "status": "VERIFIED",
+      "exit_code": 0
+    },
+    {
+      "scope": "legacy discovery",
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "status": "VERIFIED",
+      "exit_code": 0,
+      "discovered": 321,
+      "passed": 318,
+      "skipped": 3,
+      "skipped_gate": "immutable execution image; separately run via validation_evidence oci"
+    },
+    {
+      "scope": "OCI prerequisite, managed Docker daemon",
+      "command": [
+        "docker",
+        "--host=unix:///var/run/docker.sock",
+        "info",
+        "--format",
+        "{{json .}}"
+      ],
+      "exit_code": 0,
+      "status": "BLOCKED",
+      "observed": {
+        "ServerVersion": "29.9.2",
+        "CgroupDriver": "none",
+        "CgroupVersion": "2",
+        "MemoryLimit": false,
+        "SwapLimit": false,
+        "CpuCfsQuota": false,
+        "PidsLimit": false
+      }
+    }
+  ]
+}
