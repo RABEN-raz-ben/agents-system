@@ -1,5 +1,11 @@
 # Engineering checkpoint
 
+## Per-commit regression checks · 2026-12-02
+
+The Cloud checkout started clean at `543c5a5`. Development began on a feature branch from the current upstream `main`, `a84f2dc`, where all 736 offline tests passed. Codex added 36 tests across conversations, history, memory, automation, research, backup recovery and the validation mechanism. The normal setup installs local Git hooks. GitHub runs both offline lanes on intermediate branch revisions and the full matrix on the tip. [Commands and prerequisites](../TESTING.md#per-commit-checks)
+
+On `97a017cd6e4abbedf93a0262cef117760b3c8230` the clean Cloud checkout and GitHub both passed 139 unit and 633 integration tests, the browser workflows and Compose restore. Run 46849191529 verified the two-commit push, including both offline receipts for `4d60132`. Existing stored data uses the same schema. Resume by inspecting the merge-ref receipts on the next pull request. Real-model quality and resource-enforced OCI qualification retain their separate gates. [Cloud and hosted results](validation/per-commit-2026-12-02.json) · [Actions run](https://github.com/RABEN-raz-ben/agents-system/actions/runs/46849191529)
+
 גרסת המחקר הקפואה היא `dd8672f` בענף `feature/research-evidence`. בדיקות היחידה, האינטגרציה, הדפדפן ו־Compose עברו. שער איכות התשובות החיות פתוח. נקודת החידוש היא בדיקת שליפה ישירה דרך Relay וחיבור מודל מקומי מותקן, ואז חזרה על שתי סדרות השאלות. [דוח המחקר](RESEARCH_CHECKPOINT.md)
 
 ## פרופיל קבלה מקומי ליישום מנוהל

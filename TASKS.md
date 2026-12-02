@@ -69,7 +69,8 @@ Open research acceptance work includes grading fresh answers against contemporan
 
 - [x] Compare the Cloud checkout with upstream, capture the original discovery result and preserve the Compose regression evidence.
 - [x] Add separate test commands, receipt generation, CI triggers and a persistent development contract.
-- [ ] Observe the jobs and download their receipts on an authorized push and pull request.
+- [x] Exercise a two-commit push to `main` and inspect the hosted receipts for both revisions. [Push verification](docs/validation/per-commit-2026-12-02.json)
+- [ ] Observe a pull request using this workflow revision and inspect the merge-ref receipts.
 - [ ] Run the three execution-image cases with enforced cgroup limits and qualify the installed local model. The backlog gives the exact environment and acceptance criteria for each gate. [Validation backlog](docs/VALIDATION_BACKLOG.md) · [Cloud checkpoint](docs/NEXT_ITERATION_STATUS.md)
 
 ## Phase 7 · Integrated workbench and private server readiness

@@ -1,0 +1,229 @@
+{
+  "date": "2026-12-02",
+  "starting_cloud_head": "543c5a5a175ae084d6fd3b587d4ad7c35306000d",
+  "base_main": "a84f2dcb4781fe59ba4a5ecd7d0f975c6d8ce695",
+  "tested_main": "97a017cd6e4abbedf93a0262cef117760b3c8230",
+  "authors_and_execution": "Codex authored the regressions and ran the Cloud checks. GitHub Actions independently ran the committed suites.",
+  "offline_baseline": {
+    "unit": 132,
+    "integration": 604,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "cloud": {
+    "environment": "Linux x86_64, Python 3.12.14, disposable fixtures",
+    "receipts": {
+      "browser": {
+        "status": "VERIFIED",
+        "command": [
+          "python",
+          "tests/browser/run.py"
+        ],
+        "duration_seconds": 429.072,
+        "runtime": {
+          "browser": "Chromium",
+          "browser_version": "156.0.8078.79",
+          "playwright_cli": "0.1.25"
+        }
+      },
+      "container": {
+        "status": "VERIFIED",
+        "command": [
+          "python",
+          "-m",
+          "scripts.validate_container"
+        ],
+        "duration_seconds": 127.159,
+        "runtime": {
+          "docker": "29.9.2",
+          "compose": "2.40.3",
+          "image_id": "sha256:ea906ee163321929e2fc7275f80a38f2107889d435f46c188b025b7f4bc4402c"
+        }
+      },
+      "integration": {
+        "status": "VERIFIED",
+        "command": [
+          "python",
+          "-m",
+          "scripts.test_offline",
+          "integration"
+        ],
+        "duration_seconds": 158.217,
+        "counts": {
+          "run": 633,
+          "skipped": 0,
+          "errors": 0,
+          "failures": 0
+        }
+      },
+      "unit": {
+        "status": "VERIFIED",
+        "command": [
+          "python",
+          "-m",
+          "scripts.test_offline",
+          "unit"
+        ],
+        "duration_seconds": 4.233,
+        "counts": {
+          "run": 139,
+          "skipped": 0,
+          "errors": 0,
+          "failures": 0
+        }
+      }
+    }
+  },
+  "github_push": {
+    "url": "https://github.com/RABEN-raz-ben/agents-system/actions/runs/46849191529",
+    "run_id": 46849191529,
+    "event": "push",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "Repository inputs and host installer",
+        "id": 143349164751,
+        "conclusion": "success"
+      },
+      {
+        "name": "container",
+        "id": 143349164904,
+        "conclusion": "success"
+      },
+      {
+        "name": "unit",
+        "id": 143349165034,
+        "conclusion": "success"
+      },
+      {
+        "name": "browser",
+        "id": 143349165244,
+        "conclusion": "success"
+      },
+      {
+        "name": "integration",
+        "id": 143349165258,
+        "conclusion": "success"
+      },
+      {
+        "name": "Offline checks for push group 0",
+        "id": 143349260053,
+        "conclusion": "success"
+      }
+    ],
+    "receipts_by_commit": {
+      "4d601328b70a2e6eb84ea4a1dc300d4ca4f06c58": {
+        "integration": {
+          "status": "VERIFIED",
+          "command": [
+            "python",
+            "-m",
+            "scripts.test_offline",
+            "integration"
+          ],
+          "duration_seconds": 95.154,
+          "counts": {
+            "run": 633,
+            "skipped": 0,
+            "errors": 0,
+            "failures": 0
+          }
+        },
+        "unit": {
+          "status": "VERIFIED",
+          "command": [
+            "python",
+            "-m",
+            "scripts.test_offline",
+            "unit"
+          ],
+          "duration_seconds": 2.326,
+          "counts": {
+            "run": 139,
+            "skipped": 0,
+            "errors": 0,
+            "failures": 0
+          }
+        }
+      },
+      "97a017cd6e4abbedf93a0262cef117760b3c8230": {
+        "browser": {
+          "status": "VERIFIED",
+          "command": [
+            "python",
+            "tests/browser/run.py"
+          ],
+          "duration_seconds": 313.727,
+          "runtime": {
+            "browser": "Chrome",
+            "browser_version": "158.0.8127.36",
+            "playwright_cli": "0.1.25"
+          }
+        },
+        "container": {
+          "status": "VERIFIED",
+          "command": [
+            "python",
+            "-m",
+            "scripts.validate_container"
+          ],
+          "duration_seconds": 89.316,
+          "runtime": {
+            "docker": "28.0.4",
+            "compose": "2.38.2",
+            "image_id": "sha256:4ae28010e71af2e888aef65d27e996b8e13567df9fe5ed4c1c58bc6e6ec0313e"
+          }
+        },
+        "integration": {
+          "status": "VERIFIED",
+          "command": [
+            "python",
+            "-m",
+            "scripts.test_offline",
+            "integration"
+          ],
+          "duration_seconds": 91.988,
+          "counts": {
+            "run": 633,
+            "skipped": 0,
+            "errors": 0,
+            "failures": 0
+          }
+        },
+        "unit": {
+          "status": "VERIFIED",
+          "command": [
+            "python",
+            "-m",
+            "scripts.test_offline",
+            "unit"
+          ],
+          "duration_seconds": 2.376,
+          "counts": {
+            "run": 139,
+            "skipped": 0,
+            "errors": 0,
+            "failures": 0
+          }
+        }
+      }
+    }
+  },
+  "scope": {
+    "simulation": "Mock inference and synthetic external services.",
+    "transport": "ASGI, SQLite, loopback HTTP and process integrations; public research responses use a fixture transport.",
+    "browser": "18 distinct workflow scripts, 19 invocations covering both managed application versions. Separate quick-login fixture also passed in Cloud.",
+    "container": "Mock application, Compose replacement and fresh-volume restore.",
+    "real_model": "Not run. No live model or provider-quality claim.",
+    "opt_in_oci": "The three immutable-image checks are a separate qualification gate."
+  },
+  "regressions_found": [
+    "A returning repository file could regain an obsolete model-context permission.",
+    "A scheduled retry waiting in backoff could survive a restart with the clock before its original start.",
+    "Plural price queries about a manual could reuse a cached source.",
+    "The chat browser test could read a streaming preview as a saved reply or receive a snapshot before the reader had scrolled. The test now controls that ordering.",
+    "The initial local hook failed when hard-linking Git objects to a temporary directory on a different device. The corrected hook ran both lanes on the tested main commit."
+  ],
+  "discarded_evidence": "A browser run spanning a change to HEAD exited zero but failed revision verification. The clean detached checkout above supplied the browser result."
+}

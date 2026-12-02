@@ -1,5 +1,9 @@
 # Status
 
+## Per-commit regression checks · 2026-12-02
+
+On `97a017c`, all 139 unit and 633 integration tests passed in Cloud and on GitHub, with zero skips. The previous suite had 736 tests. The two-commit push also ran both offline lanes on the intermediate revision. Hosted Chrome, Compose restore and host installation checks passed on the tip. In Cloud, Chromium checked a role switch in a saved chat with a private unsent draft. Research and model responses used fixtures. [Verified revisions and receipts](docs/validation/per-commit-2026-12-02.json) · [Reproduction](TESTING.md#per-commit-checks)
+
 ## Cloud system verification · 2026-12-02
 
 The local Relay server passed authenticated HTTP, delegated task execution with Mock and content verification after restart. On `dd0bee0`, all 132 unit tests, 604 integration tests, 18 Chromium journeys and the Compose restore passed. The verification repairs cover the citation-limit control and the documented schema-v5 migration. Local model inference, live public research and resource-enforced OCI execution remain open. [Test results and remaining gates](docs/validation/system-qa-2026-12-02.json)

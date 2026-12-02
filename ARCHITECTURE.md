@@ -173,6 +173,8 @@ The FastAPI lifespan owns the scheduler under the existing single-instance lock.
 
 The reviewed definition is immutable. The app maps its sequential steps to a host-owned capability registry and persists the exact scope digest. Conditions compare one top-level field from a prior receipt. Each step starts durably before external work and commits its bounded receipt before a dependent step. Replays and automatic retries apply only to eligible local operations. An unknown outcome pauses the schedule and records an actionable alert. A saved conversation step is pinned to the plan and attempt count and receives a reduced token and time envelope.
 
+At startup, queued retries whose original start lies ahead of the recovered clock expire. A queued first attempt retains its scheduled eligibility.
+
 The out-of-process broker and model gateway retain their own boundaries. The global kill switch persists in SQLite and cancels active work. It can also be forced off on a restore target. Notifications live in the same database and work independently of an open browser. [Operator guide](docs/AUTOMATIONS.md)
 
 ## General improvement cycle
