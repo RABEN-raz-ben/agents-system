@@ -112,9 +112,14 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
     async def test_manager_and_parent_assign_roles_to_reserved_task_nodes(self):
         root_role = "Manuscript provenance examiner"
         child_role = "Historical watermark specialist"
+        child_objective = "Identify the maker using the double-ring impression found on the paper."
+        parent_finding = "The paper carries a double-ring impression."
+        child_finding = "The double ring matches catalogue entry M-207."
         requests = []
+        parent_attempts = 0
 
         def handler(request):
+            nonlocal parent_attempts
             messages = json.loads(request.content)["messages"]
             system = messages[0]["content"]
             payload = json.loads(messages[-1]["content"])
@@ -123,21 +128,37 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
                 answer = {"mode": "workflow", "rationale": "Trace the manuscript",
                           "work": [{"role": root_role, "objective": "Trace the manuscript."}],
                           "acceptance_criteria": []}
+            elif "worker_reports" in payload:
+                child_reports = [item for item in payload["worker_reports"] if item["depth"] == 2]
+                self.assertEqual(len(child_reports), 1)
+                finding, = child_reports[0]["report"]["findings"]
+                answer = {"summary": f"The follow-up established this: {finding}",
+                          "findings": [], "limitations": []}
+            elif "parent_report" in payload:
+                self.assertEqual(payload["parent_report"]["report"]["findings"], [parent_finding])
+                self.assertEqual((payload["assigned_role"], payload["objective"]),
+                                 (child_role, child_objective))
+                self.assertNotIn(child_role, system)
+                self.assertNotIn(child_objective, system)
+                answer = {"summary": child_finding, "findings": [child_finding], "limitations": []}
             else:
-                answer = {"summary": "Inspected the paper.", "findings": [], "limitations": []}
-                if payload.get("assigned_role") == root_role:
-                    answer["delegate_role"] = child_role
-                if "parent_report" in payload:
-                    self.assertNotIn(child_role, system)
+                parent_attempts += 1
+                self.assertEqual(payload["assigned_role"], root_role)
+                answer = {"summary": parent_finding, "findings": [parent_finding], "limitations": [],
+                          "delegate_role": child_role}
+                if parent_attempts > 1:
+                    answer["delegate_objective"] = child_objective
             return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer)}}]})
 
         gateway = Gateway.from_env({"MODEL_PROVIDER": "local"}, transport=httpx.MockTransport(handler))
-        engine = await self.boot(gateway)
-        key = await engine.submit("Investigate the manuscript and examine its watermark.")
+        engine = await self.boot(gateway, max_workers=1, max_nodes=3)
+        key = await engine.submit("Investigate the manuscript and determine where it originated.")
         record = await self.result(key)
         self.assertEqual(record["status"], "completed", record["error"])
-        children = [payload for payload in requests if "parent_report" in payload]
-        self.assertEqual([payload["assigned_role"] for payload in children], [child_role])
+        self.assertEqual(parent_attempts, 2)
+        self.assertEqual(sum("parent_report" in payload for payload in requests), 1)
+        manager_section = record["result"].split("\n\n", 1)[0]
+        self.assertIn(child_finding, manager_section)
         started = [event["detail"] for event in self.store.events(key) if event["kind"] == "node.started"]
         child = next(node for node in started if node.get("assigned_role") == child_role)
         parent = next(node for node in started if node["node_id"] == child["parent_id"])
@@ -382,6 +403,21 @@ class ProfileTest(unittest.TestCase):
             file.write_text(json.dumps([{"id": "user", "label": "User", "role": "human"}]))
             with self.assertRaises(ValueError):
                 AgentRegistry.load(file)
+
+    def test_parent_handoff_requires_evidence_role_and_bounded_objective(self):
+        report = {"summary": "Inspected", "findings": ["Two ink types."], "limitations": [],
+                  "delegate_role": "Ink analyst", "delegate_objective": "Compare the two inks."}
+        for changed in ({"delegate_role": ""}, {"delegate_objective": " "},
+                        {"delegate_objective": {"command": "exec"}},
+                        {"delegate_objective": "x" * 401}, {"findings": []},
+                        {"tools": ["files.create"]}):
+            with self.subTest(changed=changed), self.assertRaises(InvalidReport):
+                Report.parse(json.dumps(report | changed), require_handoff=True)
+        for key in ("delegate_role", "delegate_objective"):
+            with self.subTest(missing=key), self.assertRaises(InvalidReport):
+                Report.parse(json.dumps({k: v for k, v in report.items() if k != key}), require_handoff=True)
+        with self.assertRaises(InvalidReport):
+            Report.parse(json.dumps(report))
 
     def test_report_accepts_json_fence_and_rejects_non_schema(self):
         text = '{"summary":"ok","findings":[],"limitations":[]}'

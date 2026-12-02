@@ -1,6 +1,6 @@
 # Status
 
-A local Relay run with `qwen2.5:7b` assigned “Tactile Description Writer” and “Audio Cue Creator” for a fictional museum exhibit. Both workers returned contributions and the manager synthesized them. The run ended with `needs_review`. The description added details beyond the brief. A scripted task-engine test separately exercised a worker assigning its child a role.
+A local Relay run with `qwen2.5:7b` assigned “Tactile Description Writer” and “Audio Cue Creator” for a fictional museum exhibit. Both workers returned contributions and the manager synthesized them. The run ended with `needs_review`. The description added details beyond the brief. In a separate task-engine run on the local 7B model, the investigator found a Fahrenheit reading and a Celsius conservation limit. It assigned the child the conversion and margin calculation. The child computed a 2°C exceedance and coined `TempConv-68F20C-2Cmrg`. The manager repeated both in its own synthesis. The final 14B trial also propagated the child’s result, but the child calculated 0.89°C and the manager repeated the error. [Local delegation runs](docs/validation/child-delegation.json)
 
 A December 2 Hebrew rain query for Gan Yavne received a DuckDuckGo challenge and cited three Wikipedia articles. After correcting weather routing, the same question through the research executor used live DuckDuckGo and Open-Meteo, returning a cited model estimate for completed local hours. The verification used no inference gateway and returned an excerpt with a partial-evidence notice.
 

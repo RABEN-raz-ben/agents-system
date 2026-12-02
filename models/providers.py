@@ -53,11 +53,15 @@ async def mock_reply(agent, system, prompt, max_output, input_estimate, delay):
     excerpt = " ".join(prompt_sample.split())[:120]
     digest = hashlib.sha256(prompt.encode()).hexdigest()[:12]
     if "Response schema: agent-report-v1" in system:
-        text = json.dumps({
+        report = {
             "summary": f"Simulated {agent} report.",
             "findings": [f"Input sample: {excerpt}", f"Input fingerprint: {digest}"],
             "limitations": ["Deterministic offline fixture; no inference performed."],
-        }, ensure_ascii=False)
+        }
+        if "delegate_objective" in system:
+            report.update(delegate_role="Fixture evidence reviewer",
+                          delegate_objective="Check the input fingerprint in the parent findings.")
+        text = json.dumps(report, ensure_ascii=False)
     else:
         text = f"[Mock · {agent}] {excerpt} ({digest})"
     # Mock tokenizer defines one unit per four bytes, rounded up, reproducibly.

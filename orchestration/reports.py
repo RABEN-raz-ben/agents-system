@@ -36,9 +36,10 @@ class Report:
     findings: list[str]
     limitations: list[str]
     delegate_role: str | None = None
+    delegate_objective: str | None = None
 
     @classmethod
-    def parse(cls, text: str, *, allow_delegate_role: bool = False) -> Report:
+    def parse(cls, text: str, *, require_handoff: bool = False) -> Report:
         if not isinstance(text, str) or len(text) > 24_000:
             raise InvalidReport("Response exceeds the report limit")
         body = text.strip()
@@ -51,12 +52,16 @@ class Report:
             raise
         except (ValueError, RecursionError):
             raise InvalidReport("Expected one JSON report") from None
-        delegate_role = None
-        if isinstance(fields, dict) and allow_delegate_role and "delegate_role" in fields:
-            delegate_role = fields.pop("delegate_role")
-            if not valid_role(delegate_role):
-                raise InvalidReport("Invalid child role")
+        delegate_role = delegate_objective = None
+        if require_handoff:
+            if not isinstance(fields, dict):
+                raise InvalidReport("Expected a parent report with a child assignment")
+            delegate_role = fields.pop("delegate_role", None)
+            delegate_objective = fields.pop("delegate_objective", None)
+            if not valid_role(delegate_role) or not _valid_text(delegate_objective, 400):
+                raise InvalidReport("Supply delegate_role (short title) and delegate_objective (follow-up task, at most 400 characters)")
             delegate_role = delegate_role.strip()
+            delegate_objective = delegate_objective.strip()
         if not isinstance(fields, dict) or set(fields) != {"summary", "findings", "limitations"}:
             raise InvalidReport("Expected summary, findings and limitations")
         summary = fields["summary"]
@@ -67,7 +72,9 @@ class Report:
             if (not isinstance(values, list) or len(values) > 8
                     or any(not _valid_text(item, 1000) for item in values)):
                 raise InvalidReport(f"Invalid report {key}")
-        return cls(summary.strip(), fields["findings"], fields["limitations"], delegate_role)
+        if require_handoff and not fields["findings"]:
+            raise InvalidReport("Include the finding that motivates the child assignment")
+        return cls(summary.strip(), fields["findings"], fields["limitations"], delegate_role, delegate_objective)
 
     def as_data(self) -> dict:
         return {"summary": self.summary, "findings": self.findings, "limitations": self.limitations}
@@ -84,7 +91,10 @@ class Contribution:
     report: Report
 
     def context(self) -> dict:
-        return {**self.node.metadata(), "report": self.report.as_data()}
+        context = {**self.node.metadata(), "report": self.report.as_data()}
+        if self.node.objective:
+            context["objective"] = self.node.objective
+        return context
 
 
 def consolidated(manager: Report, contributions: list[Contribution]) -> str:
