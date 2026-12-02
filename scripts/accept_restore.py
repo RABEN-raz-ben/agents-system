@@ -2,6 +2,7 @@
 
 from argparse import ArgumentParser
 from contextlib import closing, contextmanager
+from copy import deepcopy
 from hashlib import sha256
 import json
 import os
@@ -33,6 +34,7 @@ PROMPT = "Summarize the synthetic decision about an independent backup. גיבו
 FILE = "Restore acceptance\nגיבוי עצמאי\n"
 CONFIG = {"MODEL_PROVIDER": "mock", "MODEL_ROUTES": '{"general":"mock"}',
           "MODEL_LOCAL_NAME": "rehearsal-model:1", "TASK_ACTIVE": "1", "TASK_QUEUED": "3"}
+REVIEWED_V5_RELEASE = "b2edecf079ebaea69496ccbb5760e1b3ec5a63d6"
 
 
 def check(condition, message):
@@ -123,7 +125,7 @@ def populate(client, *, scheduled):
     return ids
 
 
-def evidence(client, ids):
+def read_records(client, ids):
     session = require(client.get("/api/session"))
     chat = f"{SCOPE}/conversations/{ids['chat']}"
     state = {
@@ -139,8 +141,31 @@ def evidence(client, ids):
         automation = require(client.get(AUTOMATIONS))
         state["schedule"] = next(row for row in automation["items"] if row["id"] == ids["schedule"])
         state["automation_run"] = require(client.get(f"{AUTOMATIONS}/runs/{ids['automation_run']}"))
+    return state
+
+
+def record_hashes(records):
     return {name: sha256(json.dumps(item, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-            for name, item in state.items()}
+            for name, item in records.items()}
+
+
+def evidence(client, ids):
+    return record_hashes(read_records(client, ids))
+
+
+def expected_upgrade(records, revision):
+    if revision != REVIEWED_V5_RELEASE:
+        return records
+    # Project the source forward. Keep the actual migrated read untouched so every
+    # old field and the reviewed values of the two new API defaults are compared.
+    expected = deepcopy(records)
+    for run in [expected["run"], *expected["conversation"]["runs"]]:
+        check("strength" not in run, "Unexpected strength field in the v5 API")
+        run["strength"] = None
+    limits = expected["host_configuration"]["limits"]
+    check(limits["max_workers"] == 3, "Unexpected v5 worker limit")
+    limits["max_workers"] = 4  # Public strong-mode ceiling in the current application.
+    return expected
 
 
 def export_verified(data, archive, version):
@@ -211,11 +236,13 @@ def migration_and_rollback(root, revision):
         ("legacy-source", "legacy-archive", "migration-stage", "stage-archive", "rollback"))
     with serving(legacy, root, source, settings, held=True) as client:
         ids = populate(client, scheduled=False)
-        before = evidence(client, ids)
+        records = read_records(client, ids)
+        before = record_hashes(records)
+        expected = record_hashes(expected_upgrade(records, revision))
     previous = export_verified(source, archive, 5)
     restore(archive, stage)
     with serving(ROOT, root, stage, settings, held=True) as client:
-        check(evidence(client, ids) == before, "Migration changed a persisted record")
+        check(evidence(client, ids) == expected, "Migration changed a persisted record")
     migrated = export_verified(stage, staged_archive, SCHEMA_VERSION)
     restore(archive, rollback)
     with serving(legacy, root, rollback, settings, held=True) as client:

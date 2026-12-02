@@ -113,8 +113,13 @@ async (page) => {
   await shell.details(/^Start research$/);
   await input("Research question").fill("What did the brown bird census count?");
   await shell.details(/^Source settings$/);
-  await page.getByRole("combobox", { name: "Maximum sources", exact: true }).selectOption("1");
+  await page.getByRole("combobox", { name: "Maximum cited sources", exact: true }).selectOption("1");
+  const requestSent = page.waitForResponse(response =>
+    response.url().endsWith("/research") && response.request().method() === "POST");
   await button("Request research").click();
+  const submitted = await requestSent;
+  ensure(submitted.ok() && submitted.request().postDataJSON().limit === 1,
+    "The selected citation limit did not reach the research API");
   await page.getByText("An administrator must review this request.").waitFor();
   ensure((await button("Approve and run").count()) === 0, "Operator saw approval control");
   await narrow("ltr");

@@ -4,14 +4,42 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
 from backend.runtime import InstanceLock
 from memory.store import Store
 from scripts import archive
+from scripts.accept_restore import REVIEWED_V5_RELEASE, expected_upgrade, record_hashes
 from scripts.archive import DATABASE, MANIFEST, backup, restore, verify
 from tools.registry import ToolRegistry
+
+
+class MigrationComparisonTests(unittest.TestCase):
+    def test_exact_migration_preserves_fields_and_enforces_both_defaults(self):
+        source = {"run": {"result": "original"}, "conversation": {"runs": [{"result": "original"}]},
+                  "host_configuration": {"limits": {"max_workers": 3}}, "workspace_file": "מקור"}
+        target = {"run": {"result": "original", "strength": None},
+                  "conversation": {"runs": [{"result": "original", "strength": None}]},
+                  "host_configuration": {"limits": {"max_workers": 4}}, "workspace_file": "מקור"}
+        original_hashes = record_hashes(source)
+        expected = record_hashes(expected_upgrade(source, REVIEWED_V5_RELEASE))
+        self.assertEqual(expected, record_hashes(target))
+        self.assertEqual(record_hashes(source), original_hashes)
+        self.assertEqual(record_hashes(expected_upgrade(source, "other")), original_hashes)
+        for path, value in [
+            (("run", "strength"), "weak"), (("conversation", "runs", 0, "strength"), "strong"),
+            (("host_configuration", "limits", "max_workers"), 8), (("workspace_file",), ""),
+            (("run", "result"), "lost"), (("run", "unexpected_new_field"), None),
+        ]:
+            with self.subTest(path=path):
+                altered = deepcopy(target)
+                parent = altered
+                for key in path[:-1]:
+                    parent = parent[key]
+                parent[path[-1]] = value
+                self.assertNotEqual(expected, record_hashes(altered))
 
 
 class ArchiveTests(unittest.TestCase):
