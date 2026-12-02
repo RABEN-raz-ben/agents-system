@@ -453,6 +453,26 @@ class KeylessDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(options["allowed_hosts"], (urlsplit(url).hostname,))
                 self.assertNotIn("Authorization", options["headers"])
 
+    async def test_hebrew_rain_question_reads_completed_local_hours_after_challenge(self):
+        from integrations import research
+
+        provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True})
+        geo = {"results": [{"name": "גן יבנה", "country_code": "IL", "latitude": 31.8, "longitude": 34.7}]}
+        day = "2026-12-02"
+        forecast = {"current": {"time": day + "T02:15", "temperature_2m": 21}, "current_units": {"temperature_2m": "°C"},
+                    "daily": {"time": [day], "temperature_2m_min": [15], "temperature_2m_max": [22]},
+                    "daily_units": {"temperature_2m_min": "°C", "temperature_2m_max": "°C"},
+                    "hourly": {"time": [f"{day}T{h:02}:00" for h in range(4)], "rain": [8, 1, 0.5, 9]},
+                    "hourly_units": {"rain": "mm"}}
+        transport = _ProviderTransport((202, "text/html", b"challenge"), (200, "application/json", geo),
+                                       (200, "application/json", forecast))
+        report, _ = await research.run(provider, {"query": "ירד היום גשם בגן יבנה?"}, credential=None,
+                                       transport=transport, private=(), gateway=None)
+        source, = report["sources"]
+        self.assertIn("1.5 מ״מ", source["excerpt"])
+        self.assertEqual(urlsplit(source["url"]).hostname, "api.open-meteo.com")
+        self.assertEqual(parse_qs(urlsplit(source["url"]).query)["hourly"], ["rain"])
+
     async def test_weather_fallback_enforces_policy_location_and_coordinates(self):
         from integrations import research
 

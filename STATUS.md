@@ -1,5 +1,8 @@
 # Status
 
+A December 2 Hebrew rain query for Gan Yavne received a DuckDuckGo challenge and cited three Wikipedia articles. After correcting weather routing, the same question through the research executor used live DuckDuckGo and Open-Meteo, returning a cited model estimate for completed local hours. The verification used no inference gateway and returned an excerpt with a partial-evidence notice.
+
+
 ## Coding qualification candidate · 2026-12-02
 
 The Cloud baseline was upstream main at `de87cab3fdb224621c66b174c0fb78b73ec73be8`. Its 772 offline tests, Chromium workflows and Compose restore passed. Qualification development adds pinned checkout and scoped editing, reviewable GitHub delivery, research corrections and a paired evaluator. The Cloud did not confirm a local Ollama model or delegated cgroup enforcement. The signed-in Codex CLI's public synthetic connectivity probe received HTTP 403 from the Cloud egress policy. Real delivery and comparative acceptance remain open. [Model gates](docs/MODEL_EVALUATION.md) · [Comparison protocol](docs/CODEX_COMPARISON.md)

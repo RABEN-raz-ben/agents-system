@@ -12,6 +12,8 @@ from .sdk import IntegrationError
 GEOCODING = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 _CITY = r"([^\W\d_]+(?:[ '\-׳’][^\W\d_]+){0,4}?)"
+_RAIN = re.compile(r"(?:האם )?(?:ירד|יורד) (?:היום גשם ב" + _CITY + r"|גשם היום ב" + _CITY
+                   + r"|גשם ב" + _CITY + r" היום)[?.!]?")
 _PATTERNS = {
     "he": re.compile(r"(?:מה |איך )?(?:תחזית )?(?:ה)?מזג (?:ה)?אוו?יר (?:היום |עכשיו )?ב" + _CITY
                      + r"(?: (?:היום|עכשיו|כרגע))?[?.!]?"),
@@ -22,6 +24,11 @@ _PATTERNS = {
 
 def location(provider, query):
     if getattr(provider, "search_provider", None) == "duckduckgo" and provider.discover_sources:
+        rain = _RAIN.fullmatch(query.strip())
+        if rain:
+            city = next(value for value in rain.groups() if value)
+            if 2 <= len(city) <= 80:
+                return city, "he"
         for language, pattern in _PATTERNS.items():
             match = pattern.fullmatch(query.strip())
             if match and 2 <= len(match[1]) <= 80:
@@ -39,7 +46,7 @@ def _number(value, low, high):
     return value
 
 
-async def read(place, capability, transport, activity):
+async def read(place, capability, transport, activity, *, query=""):
     city, language = place
 
     async def get(url, host, stage):
@@ -60,9 +67,11 @@ async def read(place, capability, transport, activity):
         country = row["country_code"]
         if not re.fullmatch("[A-Z]{2}", country):
             raise ValueError
+        rain = bool(_RAIN.fullmatch(query.strip()))
         url = FORECAST + "?" + urlencode({
             "latitude": _number(row["latitude"], -90, 90), "longitude": _number(row["longitude"], -180, 180),
             "current": "temperature_2m", "daily": "temperature_2m_min,temperature_2m_max",
+            **({"hourly": "rain"} if rain else {}),
             "timezone": "auto", "forecast_days": 1,
         })
         data, raw = await get(url, "api.open-meteo.com", "fetch")
@@ -74,11 +83,27 @@ async def read(place, capability, transport, activity):
         temperature = _number(current["temperature_2m"], -110, 80)
         low = _number(daily["temperature_2m_min"][0], -110, 80)
         high = _number(daily["temperature_2m_max"][0], low, 80)
+        if rain:
+            hourly = data["hourly"]
+            times = hourly["time"]
+            amounts = hourly["rain"]
+            if data["hourly_units"]["rain"] != "mm" or len(times) != len(amounts):
+                raise ValueError
+            # Each timestamp covers the preceding hour. Midnight belongs to yesterday.
+            completed = [when.replace(hour=h, minute=0, second=0, microsecond=0).isoformat(timespec="minutes")
+                         for h in range(1, when.hour + 1)]
+            if times[1:1 + len(completed)] != completed:
+                raise ValueError
+            rain_mm = sum(_number(value, 0, 2000) for value in amounts[1:1 + len(completed)])
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         raise IntegrationError("weather_unavailable", "Open-Meteo could not resolve the city or return its forecast.") from None
     label = f"{city} ({country})"
     stamp = when.isoformat(sep=" ", timespec="minutes")
-    if language == "he":
+    if rain:
+        text = (f"לפי מודל Open-Meteo, ב{label} הצטברו {rain_mm:g} מ״מ גשם מחצות עד "
+                f"{when.hour:02}:00 בתאריך {when.date()}. הנתון הוא אומדן לשעות שהסתיימו."
+                if when.hour else f"ב{label} טרם הסתיימה שעה מלאה בתאריך {when.date()}.")
+    elif language == "he":
         text = f"ב{label}, בשעה {stamp} לפי הזמן המקומי, הטמפרטורה היא {temperature:g}°C. התחזית להיום היא מינימום {low:g}°C ומקסימום {high:g}°C."
     else:
         text = f"In {label} at {stamp} local time, the temperature is {temperature:g}°C. Today's forecast low is {low:g}°C and high is {high:g}°C."

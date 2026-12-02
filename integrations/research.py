@@ -405,7 +405,7 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
                 if error.code not in recoverable or not (place or club or wiki_allowed or attempted):
                     raise
         if not evidence and place:
-            forecast = redact(await weather.read(place, provider.capabilities["fetch"], transport, activity), private)
+            forecast = redact(await weather.read(place, provider.capabilities["fetch"], transport, activity, query=query), private)
             evidence.append(_source_evidence(forecast, query))
         elif not evidence and wiki_allowed:
             wiki = WebProvider({"search_provider": "wikimedia", "allowed_hosts": [f"{wiki_language}.wikipedia.org"],
