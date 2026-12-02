@@ -1,4 +1,4 @@
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS execution-base
 
 # Operator-provisioned once. The execution broker runs the installed image by ID
 # with pulls disabled and a clean, networkless workspace for every command.
@@ -34,3 +34,18 @@ RUN --mount=type=secret,id=build_ca,target=/etc/ssl/certs/ca-certificates.crt \
 
 ENV HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin PYTHONUNBUFFERED=1
 USER 65532:65532
+
+# The registered full-checkout lanes for Relay itself require Git and the locked
+# Python dependencies before the networkless job starts.
+FROM execution-base AS relay-checks
+USER root
+RUN apt-get -o Acquire::Retries=3 update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt /tmp/relay-checks-requirements.txt
+RUN --mount=type=secret,id=build_ca,target=/etc/ssl/certs/ca-certificates.crt \
+    PIP_CERT=/etc/ssl/certs/ca-certificates.crt python -m pip install --no-cache-dir -r /tmp/relay-checks-requirements.txt \
+    && python -m pip check && rm /tmp/relay-checks-requirements.txt
+USER 65532:65532
+
+FROM execution-base AS execution

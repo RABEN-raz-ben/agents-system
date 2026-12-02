@@ -111,6 +111,31 @@ for name, payload in source.items():
     with target.open("xb") as output:
         output.write(value)
 """
+# This second seed runs only before project code. The broker streams checked Git
+# objects into the same private tmpfs while the container limits still apply.
+_STAGE_CHECKOUT = r"""
+import base64, json, os, sys
+from pathlib import Path, PurePosixPath
+
+os.umask(0o077)
+data = sys.stdin.buffer.read(2 * 1024 * 1024 + 1)
+if len(data) > 2 * 1024 * 1024:
+    raise SystemExit("oversized checkout batch")
+files, executables = json.loads(data)
+if not isinstance(files, dict) or len(files) > 160 or not isinstance(executables, list):
+    raise SystemExit("invalid checkout batch")
+for name, encoded in files.items():
+    path = PurePosixPath(name)
+    if (path.is_absolute() or name != str(path) or not path.parts
+            or any(part in (".", "..", ".git", ".env", ".relay-wheels") for part in path.parts)):
+        raise SystemExit("invalid checkout path")
+    target = Path("/workspace", path)
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with target.open("xb") as output:
+        output.write(base64.b64decode(encoded, validate=True))
+        if name in executables:
+            os.fchmod(output.fileno(), 0o700)
+"""
 _FINISH_INSTALL = r"""
 import os, shutil, stat, sys
 from pathlib import Path
@@ -333,6 +358,32 @@ class ContainerSandbox:
             if discovery or argv == ("dev-lint-py",):
                 return self._development_driver("unittest", *argv[4:]) if discovery else self._development_driver("lint")
         if self.profile in {"web", "node"}:
+            if argv[0] in {"framework-node-policy", "framework-node-new-test"}:
+                add_test = argv[0] == "framework-node-new-test"
+                if (len(argv) != (4 if add_test else 3)
+                        or not all(_code_path(name, (".js", ".mjs", ".ts")) for name in argv[1:-1])
+                        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", argv[-1]) or "__" in argv[-1]):
+                    raise _fail("invalid_command", "Invalid enrolled ES module")
+                code = Path(__file__).with_name("repository_node_driver.cjs").read_text(encoding="utf-8")
+                return ("node", "-e", code + "\nrunEnrollment(process.argv.slice(1));", *argv)
+            if len(argv) == 2 and argv[0] == "repository-node-test":
+                try:
+                    inventory = json.loads(argv[1])
+                    if (not isinstance(inventory, dict) or set(inventory) != {"source", "tests"}
+                            or any(not isinstance(items, list) or not 0 < len(items) <= limit or
+                                   any(not isinstance(name, str) or _path(name) != name or
+                                       not name.endswith((".js", ".mjs", ".ts")) for name in items)
+                                   for items, limit in ((inventory["source"], 64), (inventory["tests"], 24)))):
+                        raise ValueError
+                except (KeyError, ValueError, RecursionError):
+                    raise _fail("invalid_command", "Invalid repository test inventory") from None
+                driver = Path(__file__).with_name("repository_node_driver.cjs").read_text(encoding="utf-8")
+                invoke = (
+                    "try { const result = run(require('/usr/share/nodejs/typescript/lib/typescript.js'), "
+                    "'/workspace', JSON.parse(process.argv[1])); console.log(JSON.stringify(result)); "
+                    "process.exitCode = result.failures ? 1 : 0; } catch { process.exitCode = 2; }"
+                )
+                return ("node", "-e", driver + "\n" + invoke, argv[1])
             if argv == ("tsc", "--noEmit"):
                 return self._command(argv)
             path = argv[-1]
@@ -536,8 +587,68 @@ class ContainerSandbox:
         return self._run(files, argv, self._development_command(argv), artifacts=artifacts, timeout=timeout,
                          cancel=cancel, wheels=wheels)
 
-    def _run(self, files, argv, command, *, artifacts, timeout, cancel, wheels):
-        if type(timeout) not in {int, float} or not 1 <= timeout <= 90:
+    def run_checkout(self, files, argv, *, batches, development, artifacts=(), timeout=25, cancel=None, wheels=None):
+        command = self._development_command(argv) if development else self._command(argv)
+        return self._run(files, argv, command, artifacts=artifacts, timeout=timeout,
+                         cancel=cancel, wheels=wheels, checkout_batches=batches)
+
+    def run_registered_checkout(self, overlay, profile, *, batches, executables, tree, cancel):
+        lanes = {"python-unittest": "discover", "relay-unit": "unit", "relay-integration": "integration",
+                 "node-test": "registered-node"}
+        if (self.profile not in ({"node", "web"} if profile == "node-test" else {"python", "web"})
+                or profile not in lanes or not re.fullmatch("[0-9a-f]{40}", tree)):
+            raise _fail("invalid_command", "The registered check is outside the configured OCI profile")
+
+        def source_batches():
+            # Candidate overlay is capped by the broker's edit policy and each original
+            # file is independently checked against its pinned blob before yielding it.
+            for name, content in overlay.items():
+                yield {name: content}
+            yield from batches
+
+        driver = Path(__file__).with_name("checkout_check_driver.py").read_text(encoding="utf-8")
+        command = ("python3", "-I", "-B", "-c", driver, lanes[profile], tree)
+        if profile == "node-test":
+            command += (self._registered_node_program(), "test")
+        timeout = 300 if profile == "relay-integration" else 120
+        return self._run({}, command, command, artifacts=(), timeout=timeout, cancel=cancel,
+                         wheels=None, checkout_batches=source_batches(), checkout_executables=executables,
+                         registered=True)
+
+    @staticmethod
+    def _registered_node_program():
+        code = Path(__file__).with_name("framework_node_driver.cjs").read_text(encoding="utf-8")
+        return code + (
+            "\nrunFull(require('/usr/share/nodejs/typescript/lib/typescript.js'), '/workspace', "
+            "process.argv[1], process.argv[2] && JSON.parse(process.argv[2]))"
+            ".then(r => { console.log(r.report); process.exitCode = r.status; }, () => { process.exitCode = 2; });"
+        )
+
+    def run_behavior_probe(self, overlay, *, batches, executables, tree, path, symbol, inputs, cancel):
+        """Only the application-selected function and public case inputs enter a fresh OCI job."""
+        data = json.dumps(inputs, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+        node = path.endswith((".js", ".mjs", ".ts"))
+        if (self.profile not in ({"node", "web"} if node else {"python", "web"}) or not re.fullmatch("[0-9a-f]{40}", tree)
+                or not _code_path(path, (".py", ".js", ".mjs", ".ts")) or not re.fullmatch("[A-Za-z_][A-Za-z0-9_]{0,63}", symbol)
+                or "__" in symbol or type(inputs) is not list or not 2 <= len(inputs) <= 12 or len(data) > 8192):
+            raise _fail("invalid_command", "Invalid registered Python probe")
+        def source_batches():
+            for name, content in overlay.items():
+                yield {name: content}
+            yield from batches
+        driver = Path(__file__).with_name("checkout_check_driver.py").read_text(encoding="utf-8")
+        if node:
+            request = json.dumps({"path": path, "symbol": symbol, "inputs": inputs}, allow_nan=False)
+            command = ("python3", "-I", "-B", "-c", driver, "registered-node", tree,
+                       self._registered_node_program(), "protected", request)
+        else:
+            command = ("python3", "-I", "-B", "-c", driver, "protected-function", tree, path, symbol, data)
+        return self._run({}, command, command, artifacts=(), timeout=60, cancel=cancel, wheels=None,
+                         checkout_batches=source_batches(), checkout_executables=executables, registered=True)
+
+    def _run(self, files, argv, command, *, artifacts, timeout, cancel, wheels, checkout_batches=None,
+             checkout_executables=frozenset(), registered=False):
+        if type(timeout) not in {int, float} or not 1 <= timeout <= (300 if registered else 90):
             raise _fail("invalid_command", "Invalid sandbox timeout")
         if not isinstance(artifacts, tuple) or len(artifacts) > _MAX_ARTIFACTS:
             raise _fail("invalid_snapshot", "Invalid artifact selection")
@@ -574,6 +685,20 @@ class ContainerSandbox:
                                        str(_WORKSPACE_MIB * _MIB), str(_TMP_MIB * _MIB),
                                        str(int(isolated_backend))), interactive=True)
                 self._checked(self._cli(env, seed, deadline, cancel, data=data), "Sandbox isolation check or staging failed")
+                if checkout_batches is not None:
+                    count, size = len(files), sum(map(len, files.values()))
+                    stage = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", _STAGE_CHECKOUT),
+                                            interactive=True)
+                    for batch in checkout_batches:
+                        if not isinstance(batch, dict) or not 1 <= len(batch) <= 160:
+                            raise _fail("invalid_snapshot", "Invalid checkout batch")
+                        count += len(batch)
+                        size += sum(map(len, batch.values()))
+                        if count > 4096 or size > 16 * _MIB or sum(map(len, batch.values())) > _MIB:
+                            raise _fail("invalid_snapshot", "Complete checkout exceeds staging limits")
+                        payload = b"[" + self._snapshot(batch, None) + b"," + json.dumps(
+                            sorted(checkout_executables.intersection(batch)), separators=(",", ":")).encode() + b"]"
+                        self._checked(self._cli(env, stage, deadline, cancel, data=payload), "Checkout staging failed")
                 stdout, stderr = b"", b""
                 if wheels:
                     install = self._exec_args(

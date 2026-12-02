@@ -3,7 +3,9 @@ from dataclasses import FrozenInstanceError
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
+from pathlib import Path
 import socket
+from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
@@ -46,6 +48,73 @@ def inventory_server():
 
 
 class AcceptanceProfileTests(unittest.TestCase):
+    def test_combined_delivery_readiness_is_bound_to_the_same_model_and_clean_revision(self):
+        from scripts import qualify_delivery as gate
+
+        pin = "sha256:" + "a" * 64
+        profile = AcceptanceProfile("selected:7b", expected_digest=pin)
+        with (TemporaryDirectory() as temp,
+              patch.object(gate, "revision", return_value=("b" * 40, False)),
+              patch.object(AcceptanceProfile, "inventory", return_value=(pin, "installed")) as inventory,
+              patch.object(gate.accept_repository_model, "measure", return_value={
+                  "status": "BLOCKED", "blockers": ["local_model_run_requires_opt_in"]}) as repository,
+              patch.object(gate.accept_website, "measure", return_value={
+                  "status": "BLOCKED", "blockers": ["inference_not_requested"]}) as website,
+              patch.object(gate.accept_managed_crm, "measure", return_value={"status": "READY"}) as crm):
+            out = Path(temp) / "first"
+            result = gate.qualify(out, profile, image=pin, cli="fixture", run=False)
+            self.assertEqual(result["status"], "READY")
+            self.assertEqual(set(result["lanes"].values()), {"READY"})
+            repository.assert_called_once_with(pin, False, profile)
+            website.assert_called_once_with(pin, False, 1, profile)
+            self.assertFalse(crm.call_args.kwargs["enabled"])
+            self.assertEqual(inventory.call_count, 2)
+            with self.assertRaises(FileExistsError):
+                gate.qualify(out, profile, image=pin, cli="fixture", run=False)
+            model = {"name": profile.model, "provider": "local", "endpoint": profile.endpoint,
+                     "digest": pin, "inventory": "installed"}
+            good = {"status": "VERIFIED", "commit_sha": "b" * 40, "end_commit_sha": "b" * 40,
+                    "dirty_before": False, "dirty_after": False, "model": model, "image_id": pin}
+            for lane in (repository, website, crm):
+                lane.return_value = good
+            self.assertEqual(gate.qualify(Path(temp) / "qualified", profile, image=pin,
+                                          cli="fixture", run=True)["status"], "VERIFIED")
+            for i, change in enumerate(({"dirty_before": True}, {"end_commit_sha": "a" * 40},
+                                        {"model": {**model, "digest": "sha256:" + "1" * 64}},
+                                        {"image_id": "sha256:" + "3" * 64})):
+                repository.return_value = {**good, **change}
+                result = gate.qualify(Path(temp) / f"mismatch-{i}", profile, image=pin, cli="fixture", run=True)
+                self.assertEqual(result["lanes"]["repository"], "FAILED")
+            repository.return_value = good
+            inventory.side_effect = [(pin, "installed"), (None, "endpoint_unavailable")]
+            result = gate.qualify(Path(temp) / "second", profile, image=pin, cli="fixture", run=True)
+            self.assertEqual(result["status"], "FAILED")
+            with self.assertRaisesRegex(ValueError, "expected-digest"):
+                gate.qualify(Path(temp) / "unreviewed", AcceptanceProfile(), image=pin, cli="fixture", run=True)
+
+    def test_delivery_gates_do_not_dispatch_under_a_different_digest(self):
+        from scripts import accept_repository_model, accept_website
+
+        actual = "1" * 64
+        expected = "sha256:" + "2" * 64
+        with inventory_server() as (endpoint, reply, requests):
+            reply["body"] = json.dumps({"models": [{"name": "selected:7b", "digest": actual}]}).encode()
+            profile = AcceptanceProfile("selected:7b", endpoint, expected)
+            with (patch.object(accept_repository_model.ContainerSandbox, "check_available"),
+                  patch.object(accept_repository_model, "exercise") as repair,
+                  patch.object(accept_website, "attempt") as build):
+                repo = accept_repository_model.measure("sha256:" + "3" * 64, True, profile)
+                site = accept_website.measure(enabled=True, profile=profile)
+                repair.assert_not_called()
+                build.assert_not_called()
+            for result in (repo, site):
+                self.assertEqual(result["status"], "BLOCKED")
+                self.assertIn("digest_mismatch", result["blockers"])
+                self.assertEqual(result["model"]["name"], "selected:7b")
+                self.assertEqual(result["model"]["digest"], "sha256:" + actual)
+                self.assertEqual(result["model"]["expected_digest"], expected)
+            self.assertEqual(requests, [("GET", "/api/tags", None)] * 2)
+
     def test_default_and_explicit_settings_pin_one_local_route(self):
         self.assertEqual(AcceptanceProfile(), AcceptanceProfile("qwen2.5:7b", "http://127.0.0.1:11434/v1"))
         profile = AcceptanceProfile("alternative:8b", "http://[::1]:65535/v1", "sha256:" + "1" * 64)

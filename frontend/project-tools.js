@@ -3,6 +3,7 @@ import { actions, brokerLink, button, el, facts, field, panel } from "./dom.js";
 import { engineeringRequest } from "./engineering.js";
 import { developmentEnvironment } from "./development.js";
 import { managedApplication } from "./application.js";
+import { pinnedCheckout } from "./checkout.js";
 
 function sourceBrowser(call) {
   const files = el("select", { dir: "ltr" });
@@ -74,7 +75,8 @@ export function projectTools(view, { project, session, sectionTarget }) {
   const rows = {};
   if (session.role !== "viewer") {
     if (session.features.engineering) Object.assign(rows, {
-      source: sourceBrowser(call), terminal: terminal(call), artifacts: exportsPanel(call),
+      source: sourceBrowser(call), checkout: pinnedCheckout(project, admin, lifecycle.signal),
+      terminal: terminal(call), artifacts: exportsPanel(call),
     });
     if (session.features.development) rows.environment = developmentEnvironment(project, admin, lifecycle.signal);
     if (session.features.application) rows.preview = managedApplication(project, admin, lifecycle.signal);

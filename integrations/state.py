@@ -208,6 +208,15 @@ class IntegrationState:
                 "SELECT * FROM integration_approvals WHERE project=? AND id=?", (project, key),
             ).fetchone())
 
+    def bound_receipt(self, profile, key):
+        with self.store._lock:
+            row = self.db.execute("""
+                SELECT * FROM integration_approvals WHERE project=? AND integration=? AND revision=? AND epoch=? AND id=?
+            """, (profile["project"], profile["id"], profile["revision"], profile["epoch"], key)).fetchone()
+            if row is None:
+                raise IntegrationError("invalidated", "Review a receipt from this enabled integration revision")
+            return self._approval(row)
+
     def completed_read(self, profile, key, capability):
         with self.store._lock:
             row = self.db.execute("""
@@ -297,6 +306,16 @@ class IntegrationState:
                     self.db.execute("INSERT INTO integration_action_keys VALUES(?,?,?,?,?)",
                                     (project, key, key_hash, scope_hash, prior["id"]))
                 return self.approval(project, prior["id"])
+            if current["kind"] == "github" and capability.name in {"delivery.publish", "branch.create"}:
+                branch = arguments["branch"] if capability.name == "delivery.publish" else arguments["name"]
+                ref_target = f"POST https://api.github.com/repos/{current['config']['repository']}/git/refs"
+                unresolved = self.db.execute("""SELECT 1 FROM integration_approvals a, json_each(a.destinations) d
+                    WHERE a.project=? AND a.capability IN ('delivery.publish','branch.create') AND lower(d.value)=lower(?)
+                    AND coalesce(json_extract(a.arguments,'$.branch'), json_extract(a.arguments,'$.name'))=?
+                    AND ((a.status='pending' AND a.expires_at>?) OR a.status IN ('executing','uncertain','interrupted'))
+                    LIMIT 1""", (project, ref_target, branch, timestamp)).fetchone()
+                if unresolved:
+                    raise IntegrationError("conflict", "Review the unresolved branch creation before another write")
             if (current["kind"] == "github" and capability.name in {"pull.create", "pull.create_pinned"}
                     and self._unresolved_draft(project, arguments["branch"], capability.destinations[-1], timestamp)):
                 raise IntegrationError("conflict", "Review the unresolved draft request for this branch and repository")

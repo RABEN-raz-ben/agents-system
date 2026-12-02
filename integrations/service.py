@@ -6,7 +6,7 @@ from dataclasses import replace
 from execution.protocol import ExecutionError
 from security.integration_vault import redact, variants
 
-from . import browsing, research, sports, weather
+from . import browsing, github_delivery, research, sports, weather
 from .research_destinations import LINKED_SOURCE_SCOPE, fallback_routes, wiki_endpoint
 from .net import NetworkDenied, host_of, public_resource_host
 from .providers import ProviderRegistry
@@ -228,8 +228,53 @@ class IntegrationService:
         reviewed = self._review_action(provider, capability, args)
         return self.state.request(profile, reviewed, args, actor)
 
+    def _delivery_profile(self, project, integration):
+        profile = self.state.get(project, integration)
+        if not profile["enabled"] or profile["kind"] != "github" or not profile["config"].get("checkout_source"):
+            raise IntegrationError("capability_denied", "Choose an enabled GitHub profile bound to the checkout source")
+        return profile, self.providers.build("github", profile["config"])
+
+    async def _delivery_export(self, project, provider, pins, branch):
+        if self.broker is None:
+            raise IntegrationError("capability_denied", "Verified delivery requires the project's checkout broker")
+        export = await self.broker.call(project, "checkout.export_adopted", pins)
+        return github_delivery.manifest(provider, pins, branch, export)
+
+    def _prepared(self, profile, provider, name, args, actor):
+        capability = provider.capabilities[name]
+        validate_value(capability.input_schema, args)
+        return self.state.request(profile, self._review_action(provider, capability, args), args, actor)
+
+    async def prepare_delivery(self, project, integration, branch, pins, actor):
+        profile, provider = self._delivery_profile(project, integration)
+        args, files = await self._delivery_export(project, provider, pins, branch)
+        self._scoped_credential(profile, files)
+        return self._prepared(profile, provider, github_delivery.PUBLISH, args, actor)
+
+    def prepare_delivery_draft(self, project, integration, receipt, title, body, actor):
+        profile, provider = self._delivery_profile(project, integration)
+        item = self.state.bound_receipt(profile, receipt)
+        if item["capability"] not in {github_delivery.PUBLISH, github_delivery.INSPECT_BRANCH} or item["status"] != "completed":
+            raise IntegrationError("conflict", "A confirmed GitHub delivery or branch observation is required")
+        result = item["result"]
+        args = {k: result[k] for k in ("branch", "head_sha", "base_sha")}
+        return self._prepared(profile, provider, "pull.create_pinned", {**args, "title": title, "body": body,
+                               "delivery_receipt": receipt}, actor)
+
+    def reconcile_delivery(self, project, integration, receipt, actor):
+        profile, provider = self._delivery_profile(project, integration)
+        item = self.state.bound_receipt(profile, receipt)
+        names = {github_delivery.PUBLISH: github_delivery.INSPECT_BRANCH, "pull.create_pinned": github_delivery.INSPECT_PULL}
+        if item["capability"] not in names or item["status"] not in {"uncertain", "interrupted", "completed"}:
+            raise IntegrationError("conflict", "Choose an interrupted, uncertain or completed delivery or pinned draft")
+        args = {k: v for k, v in item["arguments"].items() if k != "delivery_receipt"}
+        return self._prepared(profile, provider, names[item["capability"]], {**args, "receipt": receipt}, actor)
+
     def _configured_action(self, project, integration, name, arguments):
         profile = self.state.get(project, integration)
+        if profile["kind"] == "github" and (name in github_delivery.PREPARED or
+                (name == "pull.create_pinned" and "delivery_receipt" in arguments)):
+            raise IntegrationError("capability_denied", "Prepare this action from verified broker pins or a stored receipt")
         if not profile["enabled"]:
             raise IntegrationError("disabled", "The integration is disabled")
         provider = self.providers.build(profile["kind"], profile["config"])
@@ -359,6 +404,15 @@ class IntegrationService:
                             source_cache=self.source_cache, expires_at=deadline.when(),
                             cache_scope=(project, profile["id"], profile["epoch"], profile["revision"]),
                         )
+                elif profile["kind"] == "github" and capability.name == github_delivery.PUBLISH:
+                    args = item["arguments"]
+                    pins = {k: args[k] for k in github_delivery.PINS}
+                    reviewed, files = await self._delivery_export(project, provider, pins, args["branch"])
+                    if reviewed != args:
+                        raise IntegrationError("conflict", "The adopted tree changed after approval was prepared")
+                    self._scoped_credential(profile, files)
+                    issued = True
+                    result = await github_delivery.publish(provider, args, files, credential=secret, transport=self.transport)
                 elif capability.name == "browser.snapshot":
                     result = await browsing.run(provider, item["arguments"], transport=self.transport,
                                                 broker=self.broker, project=project)

@@ -84,7 +84,7 @@ def _outside_control_roots(path):
     for parent in path.parents:
         if any(os.path.lexists(parent / marker) for marker in
                ("workbench.sqlite3", "lab.sqlite3", "catalog.sqlite", HEADER, "evaluator-manifest.json",
-                "repository-adoption.sqlite3", ".source.lock", "applications/catalog.sqlite",
+                "repository-adoption.sqlite3", "checkout.sqlite3", ".source.lock", "applications/catalog.sqlite",
                 "development-dependencies", "integration-credentials",
                 "automation-webhooks")):
             raise ValueError("Select a recovery location outside all live service roots and archives")
@@ -216,10 +216,20 @@ def _clear_pending_candidates(projects):
         with closing(_db(path, "rw")) as db, db:
             if db.execute("SELECT 1 FROM adoption WHERE status NOT IN ('adopted','rolled_back') LIMIT 1").fetchone():
                 raise RuntimeError("Reconcile interrupted repository adoption before backup")
+            retained = [row[0] for row in db.execute("SELECT id FROM adoption WHERE status IN ('adopted','rolled_back')")]
             if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='verification'").fetchone():
                 db.execute("PRAGMA secure_delete=ON")
                 db.execute("DELETE FROM verification")
         _sync(path)
+        index = path.with_name("checkout.sqlite3")
+        if index.exists():
+            _private_db(index)
+            with closing(_db(index, "rw")) as db, db:
+                db.execute("PRAGMA secure_delete=ON")
+                db.execute("CREATE TEMP TABLE retained_checkout_proofs(id TEXT PRIMARY KEY)")
+                db.executemany("INSERT INTO retained_checkout_proofs VALUES(?)", [(value,) for value in retained])
+                db.execute("DELETE FROM full_checks WHERE candidate_id NOT IN (SELECT id FROM retained_checkout_proofs)")
+            _sync(index)
 
 
 def _broker_copy(source, target):

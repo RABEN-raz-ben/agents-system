@@ -1,5 +1,9 @@
 # Implementation roadmap
 
+## Personal coding workflow qualification
+
+Qualify the whole-repository editing and delivery path on a frozen revision with an identified local model, a resource-enforcing worker and independent artifact checks. Next run the separate 24-task pilot, then the sealed 240-task bilingual comparison against Codex. Release to main follows a qualifying real result and CI on the exact publication revision. [Release protocol](docs/CODEX_COMPARISON.md) · [Prerequisites](docs/MODEL_EVALUATION.md)
+
 The open public-research quality gate pairs an installed local model with public sources reachable by Relay’s pinned HTTPS transport. Qualification requires 16/20 development questions and 5/6 transfer questions under the frozen evidence rubric. [Research checkpoint](docs/RESEARCH_CHECKPOINT.md)
 
 ## Exit gate for autonomous coding

@@ -146,7 +146,7 @@ function integrationCard(entry, admin, change) {
 
 function invokeForm(entries, invoke, browser) {
   const options = entries.flatMap((integration) => integration.enabled
-    ? integration.capabilities.map((capability) => ({ integration, capability }))
+    ? integration.capabilities.filter((cap) => integration.kind !== "github" || !cap.name.startsWith("delivery.")).map((capability) => ({ integration, capability }))
     : []);
   if (!options.length) return muted("No enabled capabilities in this project.", "אין יכולות פעילות בפרויקט.");
   const select = el("select", { required: true },
@@ -224,6 +224,43 @@ function pullRequestForm(profile, approvals, prepare) {
     field(t("Feature branch", "ענף פיתוח"), head), field(t("Commit comparison", "השוואת גרסאות"), comparison), submitDraft));
 }
 
+function deliveryForm(profile, approvals, prepare) {
+  const fields = [
+    ["commit", "Checkout commit", "גרסת Git של המקור", 40],
+    ["candidate_id", "Adopted candidate ID", "מזהה המועמד שאומץ", 32],
+    ["base_revision", "Verified base revision", "גרסת הבסיס של הבדיקה", 64],
+    ["candidate_revision", "Verified candidate revision", "גרסת המועמד שנבדק", 64],
+  ].map(([name, en, he, length]) => {
+    const input = el("input", { required: true, dir: "ltr", minlength: length, maxlength: length, pattern: "[0-9a-f]{" + length + "}" });
+    return { name, input, field: field(t(en, he), input) };
+  });
+  const branch = el("input", { required: true, dir: "ltr", maxlength: 48, pattern: "[A-Za-z0-9][A-Za-z0-9_\\-]{0,47}" });
+  const request = submit("Review branch delivery", "בדיקת מסירה לענף");
+  const records = approvals.filter((r) => r.integration === profile.id && r.revision === profile.revision);
+  const branches = records.filter((r) => r.status === "completed" && ["delivery.publish", "delivery.inspect_branch"].includes(r.capability));
+  const selected = el("select", { required: true }, branches.map((r) =>
+    el("option", { value: r.id }, "relay/" + r.result.branch + " · " + r.result.head_sha.slice(0, 12))));
+  const title = el("input", { required: true, maxlength: 240 });
+  const body = el("textarea", { maxlength: 3000 });
+  const draft = submit("Review draft PR", "בדיקת טיוטת PR");
+  const uncertain = records.filter((r) => ["uncertain", "interrupted"].includes(r.status)
+    && ["delivery.publish", "pull.create_pinned"].includes(r.capability));
+  return el("details", { class: "integration-details" },
+    el("summary", {}, t("Deliver adopted code to GitHub", "מסירת קוד שאומץ ל־GitHub") + " · " + profile.config.repository),
+    el("form", { class: "form", onsubmit: guarded(request, () => prepare("/prepare-delivery", {
+      integration: profile.id, branch: branch.value, ...Object.fromEntries(fields.map((f) => [f.name, f.input.value])),
+    })) }, ...fields.map((f) => f.field), field(t("New branch under relay/", "שם ענף חדש תחת relay/"), branch), request),
+    branches.length ? el("form", { class: "form", onsubmit: guarded(draft, () => prepare("/prepare-delivery-draft", {
+      integration: profile.id, receipt: selected.value, title: title.value, body: body.value,
+    })) }, field(t("Confirmed branch", "ענף מאומת"), selected), field(t("Draft title", "כותרת הטיוטה"), title),
+    field(t("Draft body", "תוכן הטיוטה"), body), draft) : null,
+    ...uncertain.map((r) => {
+      const check = button(t("Check remote state", "בדיקת המצב ב־GitHub") + " · " + r.capability + " · relay/" + r.arguments.branch, null);
+      check.onclick = guarded(check, () => prepare("/reconcile-delivery", { integration: profile.id, receipt: r.id }));
+      return check;
+    }));
+}
+
 export function integrationsPage(view, { project, session, openConversations }) {
   if (session.role === "viewer") {
     view.append(muted("Integrations require an operator or administrator key.", "לאינטגרציות נדרש מפתח מפעיל או מנהל."));
@@ -263,10 +300,14 @@ export function integrationsPage(view, { project, session, openConversations }) 
   }
   function renderApprovals(approvals, current) {
     if (signal.aborted) return;
-    drafts.replaceChildren(...profiles.map((profile) => pullRequestForm(profile, approvals, async (args) => {
-      const entry = await request("/prepare-pull-request", "POST", args);
+    async function prepare(path, args) {
+      const entry = await request(path, "POST", args);
       renderApprovals((await request()).approvals, entry.id);
-    })));
+    }
+    drafts.replaceChildren(...profiles.flatMap((profile) => {
+      const existing = pullRequestForm(profile, approvals, (args) => prepare("/prepare-pull-request", args));
+      return profile.config.checkout_source ? [deliveryForm(profile, approvals, prepare), existing] : [existing];
+    }));
     const opened = new Set([...inbox.querySelectorAll("details[open]")].map((entry) => entry.dataset.approval));
     if (current) opened.add(current);
     inbox.replaceChildren(...approvals.map((entry) => approvalCard(

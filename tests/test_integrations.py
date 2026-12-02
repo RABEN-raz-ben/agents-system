@@ -7,11 +7,15 @@ import json
 import os
 from pathlib import Path
 import secrets
+import socket
 import sqlite3
 import stat
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
-from urllib.parse import urlsplit
+from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -100,6 +104,94 @@ class GitHubFixture:
         return HTTPResponse(201 if method == "POST" else 200, {"content-type": "application/json"}, json.dumps(data).encode(), url)
 
 
+class DeliveryFixture(GitHubFixture):
+    """Synthetic remote Git data and isolated broker export for approved HTTP workflows."""
+
+    pins = {"commit": "b" * 40, "candidate_id": "d" * 32, "base_revision": "0" * 64, "candidate_revision": "1" * 64}
+    files = [{"path": "price.py", "before_blob": "9" * 40, "content": "value = 17\n", "mode": "100644"}]
+    tree = "3" * 40
+    source = "invoice"
+    repository = "owner/example"
+    suffix = "feature"
+
+    def __init__(self):
+        super().__init__()
+        self.exists = False
+        self.lose_ref = False
+        self.pr = None
+        self.remote_tree = self.tree
+        self.exported_files = [dict(item) for item in self.files]
+        self.draft_title_override = None
+
+    async def call(self, project, operation, args):
+        assert project == "one" and operation == "checkout.export_adopted" and args == self.pins
+        return {**args, "tree": self.tree, "source": self.source, "files": self.exported_files}
+
+    async def request(self, method, url, *, allowed_hosts, headers, body=None, **limits):
+        assert tuple(allowed_hosts) == ("api.github.com",) and headers["Authorization"] == "Bearer " + TOKEN
+        branch = "relay/" + self.suffix
+        if url in ("https://api.github.com/user", self.endpoint) and method == "GET":
+            actor = {"id": 10} if url.endswith("/user") else {
+                "id": 20, "full_name": self.repository, "default_branch": "main", "permissions": {"push": True}}
+            return HTTPResponse(200, {}, json.dumps(actor).encode(), url)
+        assert url.startswith(self.endpoint + "/")
+        path = url.removeprefix(self.endpoint)
+        if path.startswith("/branches/main"):
+            return await super().request(method, url, allowed_hosts=allowed_hosts, headers=headers, body=body, **limits)
+        self.calls.append((method, url))
+        status, record = 200, {}
+        if method == "POST":
+            status = 201
+            payload = json.loads(body)
+            self.writes.append((path, payload))
+            if path == "/git/trees":
+                assert payload["tree"] == [{"path": "price.py", "mode": "100644", "type": "blob", "content": "value = 17\n"}]
+                assert payload["base_tree"] == "4" * 40
+                record = {"sha": self.remote_tree}
+            elif path == "/git/commits":
+                assert payload["parents"] == [self.base] and payload["tree"] == self.tree
+                self.commit = {"parents": [{"sha": self.base}], "tree": {"sha": self.tree}, "sha": self.head,
+                               "message": payload["message"]}
+                record = self.commit
+            elif path == "/git/refs":
+                assert payload == {"ref": "refs/heads/" + branch, "sha": self.head} and not self.exists
+                self.exists = True
+                record = {"ref": payload["ref"], "object": {"sha": self.head}}
+                if self.lose_ref:
+                    raise NetworkUnavailable("Fixture lost the response to fresh ref creation")
+            elif path == "/pulls":
+                assert self.pr is None and payload["draft"] and payload["base"] == "main" and payload["head"] == branch
+                repo = {"id": 20, "full_name": self.repository}
+                self.pr = record = {"number": 18, "state": "open", "draft": True, "merged": False, "merged_at": None,
+                                    "user": {"id": 10}, "title": self.draft_title_override or payload["title"], "body": payload["body"],
+                                    "head": {"repo": repo, "ref": branch, "sha": self.head},
+                                    "base": {"repo": repo, "ref": "main", "sha": self.base}}
+                if self.lose_response:
+                    raise NetworkUnavailable("Fixture lost the draft response")
+            else:
+                raise AssertionError(path)
+        elif method == "GET" and path == "/branches/" + quote(branch, safe=""):
+            status = 200 if self.exists else 404
+            record = {"name": branch, "commit": {"sha": self.head}} if self.exists else {}
+        elif method == "GET" and path == "/git/commits/" + self.pins["commit"]:
+            record = {"sha": self.pins["commit"], "tree": {"sha": "4" * 40}}
+        elif method == "GET" and path == "/git/commits/" + self.head:
+            record = self.commit
+        elif method == "GET" and path.startswith("/pulls?"):
+            assert "state=open" in path and "head=" + quote(self.repository.split("/")[0] + ":" + branch, safe="") in path
+            record = [self.pr] if self.pr and self.pr["state"] == "open" else []
+        elif path == "/pulls/18" and method in {"GET", "PATCH"}:
+            assert self.pr and self.pr["number"] == 18
+            if method == "PATCH":
+                assert json.loads(body) == {"state": "closed"}
+                self.writes.append((path, {"state": "closed"}))
+                self.pr["state"] = "closed"
+            record = self.pr
+        else:
+            raise AssertionError(path)
+        return HTTPResponse(status, {"content-type": "application/json"}, json.dumps(record).encode(), url)
+
+
 class IntegrationAPITests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = TemporaryDirectory()
@@ -185,6 +277,218 @@ class IntegrationAPITests(unittest.IsolatedAsyncioTestCase):
         self.fixture.issue.update(number=7, pull_request={})
         self.assertEqual((await self.approve(await self.pending_action(issue)))["status"], "failed")
         self.assertFalse(self.fixture.writes)
+
+    async def delivery(self):
+        self.fixture = DeliveryFixture()
+        service = self.app.state.integrations
+        service.transport = service.broker = self.fixture
+        await self.setup_profile("github", {"repository": "owner/example", "write": True,
+                                           "checkout_source": self.fixture.source}, token=TOKEN)
+        return {"integration": "provider", "branch": "feature", **self.fixture.pins}
+
+    async def test_publish_verified_change_and_prepare_exact_draft(self):
+        args = await self.delivery()
+        prepare = self.scope + "/prepare-delivery"
+        self.assertEqual((await self.call("POST", prepare, args, role="VIEWER")).status_code, 403)
+        self.assertEqual((await self.call("POST", prepare, {**args, "files": []})).status_code, 422)
+        pending = (await self.call("POST", prepare, args)).json()
+        self.assertNotIn("value = 17", json.dumps(pending))
+        forged = {"integration": "provider", "capability": "delivery.publish", "arguments": pending["arguments"]}
+        self.assertEqual((await self.call("POST", self.scope + "/actions", forged)).status_code, 403)
+        self.assertEqual(self.fixture.calls, [])
+        self.assertEqual((await self.call("POST", self.decision(pending), {"approve": True})).status_code, 403)
+        done = await self.approve(pending)
+        self.assertEqual((done["status"], done["result"]["tree"]), ("completed", self.fixture.tree))
+        self.assertEqual([path for path, _ in self.fixture.writes], ["/git/trees", "/git/commits", "/git/refs"])
+        self.assertEqual((await self.call("POST", prepare, args)).json()["id"], pending["id"])
+        request = {"integration": "provider", "receipt": done["id"], "title": "Invoice fix", "body": "Checked change"}
+        draft = (await self.call("POST", self.scope + "/prepare-delivery-draft", request)).json()
+        self.assertEqual(draft["arguments"]["head_sha"], done["result"]["head_sha"])
+        result = await self.approve(draft)
+        self.assertEqual((result["status"], result["result"]["id"]), ("completed", 18))
+        self.assertEqual((await self.call("POST", self.decision(draft), {"approve": True}, role="ADMIN")).status_code, 409)
+
+    async def test_delivery_rejects_stale_source_base_existing_branch_and_wrong_tree(self):
+        args = await self.delivery()
+        prepare = self.scope + "/prepare-delivery"
+        self.fixture.source = "unrelated"
+        self.assertEqual((await self.call("POST", prepare, args)).status_code, 403)
+        self.fixture.source = "invoice"
+        pending = (await self.call("POST", prepare, args)).json()
+        self.fixture.exported_files[0]["content"] += "unreviewed"
+        changed = await self.approve(pending)
+        self.assertEqual((changed["status"], changed["error"]["dispatch"]), ("failed", "not_sent"))
+        self.assertFalse(self.fixture.calls)
+        self.fixture.exported_files = [dict(item) for item in self.fixture.files]
+        self.fixture.base = "e" * 40
+        for already_exists in (False, True):
+            self.fixture.exists = already_exists
+            stale = await self.approve((await self.call("POST", prepare, args)).json())
+            self.assertEqual((stale["status"], stale["error"]["dispatch"]), ("failed", "not_sent"))
+            self.fixture.base = args["commit"]
+        self.assertEqual(self.fixture.writes, [])
+        self.fixture.exists = False
+        self.fixture.remote_tree = "8" * 40
+        wrong = await self.approve((await self.call("POST", prepare, args)).json())
+        self.assertEqual((wrong["status"], wrong["error"]["code"]), ("uncertain", "unconfirmed_write"))
+        self.assertEqual([path for path, _ in self.fixture.writes], ["/git/trees"])
+
+    async def test_delivery_bounds_paths_credentials_and_no_unverified_draft_provenance(self):
+        args = await self.delivery()
+        prepare = self.scope + "/prepare-delivery"
+        original = dict(self.fixture.exported_files[0])
+        for files in ([], [original, original], [{**original, "path": ".github/workflows/run.yml"}],
+                      [{**original, "path": ".env"}], [{**original, "content": "x" * 24001}],
+                      [{**original, "content": "\x01" * 24000}], [{**original, "content": TOKEN}],
+                      [{**original, "mode": "120000"}], [{**original, "content": None}]):
+            self.fixture.exported_files = files
+            result = await self.call("POST", prepare, args)
+            self.assertGreaterEqual(result.status_code, 400, result.text)
+            self.assertLess(result.status_code, 500, result.text)
+        self.assertEqual(self.fixture.calls, [])
+        self.fixture.exported_files = [original]
+        pending = (await self.call("POST", prepare, args)).json()
+        forged = {"integration": "provider", "capability": "pull.create_pinned",
+                  "arguments": {"title": "Review", "body": "", "branch": "feature", "head_sha": self.fixture.head,
+                                "base_sha": self.fixture.base, "delivery_receipt": pending["id"]}}
+        self.assertEqual((await self.call("POST", self.scope + "/actions", forged)).status_code, 403)
+        linked = {"integration": "provider", "receipt": pending["id"], "title": "Review", "body": ""}
+        self.assertEqual((await self.call("POST", self.scope + "/prepare-delivery-draft", linked)).status_code, 409)
+        await self.call("PUT", self.scope + "/provider/credential", {"secret": "another-token"}, role="ADMIN")
+        attempt = await self.call("POST", self.decision(pending), {"approve": True}, role="ADMIN")
+        self.assertEqual(attempt.status_code, 409)
+        records = (await self.call("GET", self.scope)).json()["approvals"]
+        self.assertEqual(next(item for item in records if item["id"] == pending["id"])["status"], "invalidated")
+        self.assertFalse(self.fixture.calls)
+
+    async def test_attended_delivery_qualifier_resume_and_safe_cleanup(self):
+        from scripts import accept_github_delivery as gate
+        from scripts import accept_github_delivery_remote as remote
+        from execution.client import BrokerClient
+
+        fixture = DeliveryFixture()
+        fixture.repository, fixture.endpoint = remote.REPO, remote.API
+        fixture.suffix = "accept-" + "1" * 24
+        arguments = SimpleNamespace(action="prepare", check_remote=False, confirm=None, state=self.directory / "qualification",
+                                    broker_socket=str(self.directory / "fixture.sock"), project="one", source="invoice", **fixture.pins)
+        async def broker_call(_broker, project, operation, args=None):
+            return await fixture.call(project, operation, args)
+        def delete_lease(job, token):
+            self.assertEqual((remote.branch_name(job), job["head_sha"], token), ("relay/" + fixture.suffix, fixture.head, TOKEN))
+            fixture.exists = False
+            fixture.writes.append(("leased_delete", job["head_sha"]))
+        def app_with_transport(env):
+            return create_app(env, integration_transport=fixture)
+        with closing(socket.socket(socket.AF_UNIX)) as listener, patch.dict(os.environ, {gate.CREDENTIAL: TOKEN}), \
+                patch.object(BrokerClient, "call", broker_call), patch.object(gate, "create_app", app_with_transport), \
+                patch.object(gate, "Remote", lambda t: remote.Remote(t, fixture)), patch.object(remote, "delete_with_lease", delete_lease):
+            listener.bind(arguments.broker_socket)
+            with patch("scripts.accept_github_delivery.secrets.token_hex", return_value="1" * 24):
+                prepared = await gate.run(arguments)
+            self.assertEqual((prepared["status"], prepared["stage"], fixture.writes), ("READY", "prepared", []))
+            arguments.action = "publish"
+            with self.assertRaisesRegex(IntegrationError, "exact_dispatch_confirmation_required"):
+                await gate.run(arguments)
+            arguments.confirm = prepared["confirmation"]
+            fixture.lose_ref = True
+            lost = await gate.run(arguments)
+            self.assertEqual((lost["stage"], lost["receipt_status"]), ("publish_submitted", "uncertain"))
+            arguments.action, arguments.confirm = "reconcile", None
+            branch = await gate.run(arguments)
+            self.assertEqual(branch["head_sha"], fixture.head)
+            arguments.action, arguments.confirm, fixture.lose_response = "draft", branch["confirmation"], True
+            self.assertEqual((await gate.run(arguments))["receipt_status"], "uncertain")
+            arguments.action, arguments.confirm = "reconcile", None
+            draft = await gate.run(arguments)
+            self.assertEqual(draft["draft"]["id"], 18)
+            arguments.action, arguments.confirm = "cleanup", draft["confirmation"]
+            fixture.pr["user"]["id"] = 11
+            with self.assertRaisesRegex(IntegrationError, "draft_identity_changed"):
+                await gate.run(arguments)
+            fixture.pr["user"]["id"] = 10
+            fixture.head = "d" * 40
+            with self.assertRaisesRegex(IntegrationError, "temporary_branch_moved"):
+                await gate.run(arguments)
+            fixture.head = branch["head_sha"]
+            clean = await gate.run(arguments)
+            self.assertEqual(clean["stage"], "cleaned")
+            self.assertFalse(fixture.exists)
+            self.assertEqual([p for p, _ in fixture.writes], ["/git/trees", "/git/commits", "/git/refs", "/pulls",
+                                                               "/pulls/18", "leased_delete"])
+            self.assertFalse(any(TOKEN.encode() in f.read_bytes() for f in arguments.state.rglob("*") if f.is_file()))
+
+    async def test_delivery_draft_response_must_match_exact_approved_text(self):
+        args = await self.delivery()
+        branch = await self.approve((await self.call("POST", self.scope + "/prepare-delivery", args)).json())
+        draft = (await self.call("POST", self.scope + "/prepare-delivery-draft", {
+            "integration": "provider", "receipt": branch["id"], "title": "Approved title", "body": "Approved body"})).json()
+        self.fixture.draft_title_override = "Different title"
+        result = await self.approve(draft)
+        self.assertEqual((result["status"], result["error"]["code"]), ("uncertain", "unconfirmed_write"))
+
+    def test_git_cleanup_uses_exact_sha_lease_against_moved_ref(self):
+        from scripts import accept_github_delivery_remote as remote
+
+        bare = self.directory / "fixture.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+        env = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "HOME": self.tmp.name,
+               "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+               "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
+        def git(*args, data=b""):
+            return subprocess.check_output(["git", "--git-dir", str(bare), *args], input=data, env=env).decode().strip()
+        tree = git("mktree")
+        old, new = (git("commit-tree", tree, data=label) for label in (b"old", b"new"))
+        job = {"branch": "accept-" + "1" * 24, "head_sha": old}
+        ref = "refs/heads/" + remote.branch_name(job)
+        git("update-ref", ref, new)
+        git("update-ref", "refs/heads/main", new)
+        git("update-ref", "refs/heads/codex/relay-run-inspector", new)
+        real_run = subprocess.run
+        def redirect_test_push(argv, **kw):
+            if "push" in argv:
+                self.assertEqual(argv[-3:], ["--force-with-lease=" + ref + ":" + old,
+                                              "https://github.com/" + remote.REPO + ".git", ":" + ref])
+                argv = [*argv[:-2], str(bare), argv[-1]]
+                kw["env"] = {**kw["env"], "GIT_ALLOW_PROTOCOL": "file"}
+            return real_run(argv, **kw)
+        with patch.object(remote.subprocess, "run", side_effect=redirect_test_push):
+            with self.assertRaisesRegex(IntegrationError, "leased_deletion_unconfirmed"):
+                remote.delete_with_lease(job, TOKEN)
+            git("update-ref", ref, old, new)
+            remote.delete_with_lease(job, TOKEN)
+        self.assertEqual(git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").splitlines(),
+                         ["refs/heads/codex/relay-run-inspector " + new, "refs/heads/main " + new])
+
+    async def test_lost_ref_and_draft_responses_reconcile_by_reads_across_restart(self):
+        args = await self.delivery()
+        self.fixture.lose_ref = True
+        pending = (await self.call("POST", self.scope + "/prepare-delivery", args)).json()
+        lost = await self.approve(pending)
+        self.assertEqual((lost["status"], lost["error"]["dispatch"]), ("uncertain", "unknown"))
+        await self.stop_app()
+        await self.start_app()
+        self.app.state.integrations.broker = self.fixture
+
+        async def reconcile(original):
+            record = {"integration": "provider", "receipt": original["id"]}
+            action = (await self.call("POST", self.scope + "/reconcile-delivery", record)).json()
+            before = len(self.fixture.writes)
+            observed = await self.approve(action)
+            self.assertEqual(len(self.fixture.writes), before)
+            return observed
+
+        branch = await reconcile(lost)
+        self.assertEqual(branch["result"], {"base_sha": self.fixture.base, "head_sha": self.fixture.head,
+                                           "tree": self.fixture.tree, "branch": "feature"})
+        draft = (await self.call("POST", self.scope + "/prepare-delivery-draft",
+                                 {"integration": "provider", "receipt": branch["id"], "title": "Invoice fix", "body": "Tested"})).json()
+        self.fixture.lose_response = True
+        lost_pr = await self.approve(draft)
+        self.assertEqual(lost_pr["status"], "uncertain")
+        self.assertEqual((await reconcile(lost_pr))["result"]["id"], 18)
+        self.fixture.pr["head"]["sha"] = "f" * 40
+        self.assertEqual((await reconcile(lost_pr))["status"], "failed")
+        self.assertEqual([p for p, _ in self.fixture.writes], ["/git/trees", "/git/commits", "/git/refs", "/pulls"])
 
     async def test_draft_pins_concurrent_replay_and_changed_key_scope(self):
         draft = await self.github()

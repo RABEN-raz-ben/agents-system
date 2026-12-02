@@ -287,15 +287,17 @@ def main():
             if str(ROOT) not in sys.path:
                 sys.path.insert(0, str(ROOT))
             from scripts.accept_repository_model import REPAIR, seed
+            from tests.browser.repository_fixture import seed_checkout
 
             async def seed_repository():
                 async with httpx.AsyncClient(base_url=url, headers={"Authorization": "Bearer " + key},
                                              trust_env=False) as client:
                     await seed(client)
+                    (await client.post("/api/projects", json={"id": "catalog-demo", "title": "Catalog demo"})).raise_for_status()
 
             asyncio.run(seed_repository())
             verify_flow("repository.js", "RELAY_REPOSITORY_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
-                        FIXTURE_OPERATOR_KEY=operator, FIXTURE_REPAIR=REPAIR)
+                        FIXTURE_OPERATOR_KEY=operator, FIXTURE_REPAIR=REPAIR, FIXTURE_COMMIT=seed_checkout(root))
             print("Browser E2E passed: repository instructions, scoped submission, verification receipts, "
                   "operator review, administrator adoption and rollback (fixture model and sandbox).")
 

@@ -7,6 +7,7 @@ import binascii
 import re
 from urllib.parse import quote, urlencode
 
+from . import github_delivery
 from .adapter_support import (
     clean_text, config_fields, http_request, json_response, list_schema, object_schema, request_json,
     require_config, text_schema,
@@ -91,11 +92,15 @@ def _path(value):
 
 class GitHubProvider:
     def __init__(self, config):
-        config_fields(config, ("repository",), ("write", "base_branch"))
+        config_fields(config, ("repository",), ("write", "base_branch", "checkout_source"))
         repo, write, base = config["repository"], config.get("write", False), config.get("base_branch", "main")
         require_config(isinstance(repo, str) and _REPOSITORY.fullmatch(repo) is not None
                        and repo.split("/")[1] not in {".", ".."})
         require_config(type(write) is bool and _safe_ref(base))
+        self.checkout_source = config.get("checkout_source")
+        if "checkout_source" in config:
+            require_config(write and isinstance(self.checkout_source, str)
+                           and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", self.checkout_source))
         self.repository, self.base_branch = repo, base
         self._endpoint = f"https://{_API_HOST}/repos/{repo}"
         self._web = f"https://github.com/{repo}"
@@ -147,7 +152,7 @@ class GitHubProvider:
                 "external_communication")
             pinned_fields = {**draft_fields, "head_sha": _COMMIT, "base_sha": _COMMIT}
             proof = {**_RECEIPT["properties"], "head_sha": _COMMIT, "base_sha": _COMMIT}
-            add("pull.create_pinned", "Open a revision-checked GitHub draft", object_schema(pinned_fields, tuple(pinned_fields)),
+            add("pull.create_pinned", "Open a revision-checked GitHub draft", object_schema({**pinned_fields, "delivery_receipt": text_schema(32, minimum=32)}, tuple(pinned_fields)),
                 object_schema(proof, tuple(proof)), f"Verify both branch tips before opening a draft into {self.base_branch}.",
                 "external_communication")
             add("pull.review", "Send a review comment", object_schema(
@@ -155,6 +160,9 @@ class GitHubProvider:
                 ("number", "sha", "body"),
             ), _RECEIPT, "Publish a review comment against the exact commit.",
                 "external_communication")
+
+        if self.checkout_source:
+            self.capabilities.update(github_delivery.capabilities())
 
     def _branch(self, name):
         if not isinstance(name, str) or _BRANCH.fullmatch(name) is None:
@@ -191,6 +199,8 @@ class GitHubProvider:
         return method, route, None
 
     def approval_targets(self, name, args):
+        if name in github_delivery.PREPARED:
+            return github_delivery.targets(self, name, args)
         method, route, body = self._request(name, args)
         if name == "pull.create_pinned":
             return (*self.approval_targets("branch.inspect", {"name": body["head"]}),
@@ -198,6 +208,10 @@ class GitHubProvider:
         return (f"{method} {self._endpoint}{route}",)
 
     async def invoke(self, name, args, *, credential=None, transport=None):
+        if name == github_delivery.PUBLISH:
+            raise IntegrationError("capability_denied", "Publishing requires the broker's approved adopted bytes")
+        if name in {github_delivery.INSPECT_BRANCH, github_delivery.INSPECT_PULL} and name in self.capabilities:
+            return await github_delivery.inspect(self, name, args, credential=credential, transport=transport)
         method, route, body = self._request(name, args)
         capability = self.capabilities[name]
         if method == "POST" and not credential:
@@ -286,6 +300,9 @@ class GitHubProvider:
             number = _number(data, "number")
             return {"id": number, "url": f"{self._web}/pull/{number}"}
         if name == "pull.create_pinned":
+            if "delivery_receipt" in args and (data.get("state") != "open" or data.get("title") != args["title"]
+                                                or (data.get("body") or "") != args["body"]):
+                raise IntegrationError("unconfirmed_write", "GitHub did not confirm the reviewed draft state and text")
             refs = {"head": self._branch(args["branch"]), "base": self.base_branch}
             for side, expected in refs.items():
                 ref = data.get(side)

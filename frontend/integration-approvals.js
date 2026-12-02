@@ -1,5 +1,5 @@
 import { actions, brokerLink, button, el, facts } from "./dom.js";
-import { t } from "./app.js";
+import { api, t } from "./app.js";
 import { citedLink, decisionLabel, effectLabel, guarded, jsonView } from "./integration-view.js";
 
 export function approvalCard(record, isAdmin, decide, renderResult = jsonView, opened = false) {
@@ -30,6 +30,19 @@ export function approvalCard(record, isAdmin, decide, renderResult = jsonView, o
       }
     });
   }
+  let review = null;
+  if (record.capability === "delivery.publish" && status === "pending") {
+    const diff = el("pre", { class: "report code", dir: "ltr" });
+    const show = button(t("Review adopted diff", "הצגת השינוי שאומץ"), null);
+    show.onclick = guarded(show, async () => {
+      const { candidate_id, base_revision, candidate_revision } = record.arguments;
+      const result = await api("projects/" + encodeURIComponent(record.project) + "/engineering/actions", "POST", {
+        operation: "repository.review", arguments: { candidate_id, base_revision, candidate_revision },
+      });
+      diff.textContent = result.diff;
+    });
+    review = el("div", { class: "integration-request" }, show, diff);
+  }
   const error = record.error?.message || record.error?.code || record.error;
   return el("details", { class: "note integration-approval", open: opened, "data-approval": id },
     el("summary", { class: "break" },
@@ -48,6 +61,7 @@ export function approvalCard(record, isAdmin, decide, renderResult = jsonView, o
     branchRace ? el("p", { class: "integration-request" }, t(
       "GitHub creates a draft from branch names. The tips may move during submission. A draft may already exist on different commits if confirmation fails. Check GitHub manually before any further action.",
       "GitHub יוצר טיוטה לפי שמות הענפים. ראשי הענפים עשויים להשתנות במהלך השליחה. אם האימות נכשל, ייתכן שכבר קיימת טיוטה לגרסאות אחרות. יש לבדוק זאת ב־GitHub לפני פעולה נוספת.")) : null,
+    review,
     isAdmin && status === "pending" && branchRace ? el("label", { class: "row" }, consent,
       t("I authorize one branch-based draft with this risk.", "אני מאשר שליחת טיוטה אחת לפי הענפים עם סיכון זה.")) : null,
     isAdmin && status === "pending" ? actions(approve, reject) : null,

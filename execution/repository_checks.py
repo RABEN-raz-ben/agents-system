@@ -12,6 +12,8 @@ from .protocol import ExecutionError, Strict, digest, fingerprint, source_revisi
 from .repository_edits import (
     editable_sources, eligible_source_path, is_public_test_path, prepare_repository_edits, visible_sources,
 )
+from . import repository_node
+from .repository_edits import NODE_SUFFIXES, new_test_allowed, node_test_path
 from .source_index import dependencies, search
 from .workspace import _bounded_diff
 
@@ -42,13 +44,20 @@ class RepositoryProof(Strict):
     candidate_revision: Revision
 
 
-def scope_for(files, requested):
+def scope_for(files, requested, framework=None):
+    if framework is not None:
+        allowed = {framework.path, *(name for name in framework.new_tests if name not in files)}
+        if (framework.path not in files or requested is not None and
+                (not requested or len(set(requested)) != len(requested) or not set(requested) <= allowed)):
+            raise ExecutionError("scope_denied", "The requested paths differ from the enrolled function profile")
+        return set(requested) if requested is not None else {framework.path}
     existing = editable_sources(files)
     if requested is None:
         return existing
     selected = set(requested)
     if len(selected) != len(requested) or any(
-        not eligible_source_path(path) or path in files and path not in existing for path in selected
+        not (eligible_source_path(path) or new_test_allowed(path, files)) or path in files and path not in existing
+        or path.endswith(NODE_SUFFIXES) and not any(node_test_path(name) for name in files) for path in selected
     ):
         raise ExecutionError("scope_denied", "The requested edit scope includes an ineligible repository path")
     return selected
@@ -71,7 +80,10 @@ def dependency_summary(files, visible):
     # even when the repository has no package manifest.
     local = []
     for path, content in visible.items():
-        imports = sorted({node.module for node in ast.parse(content).body if isinstance(node, ast.ImportFrom)})
+        if path.endswith(".py"):
+            imports = sorted({node.module for node in ast.parse(content).body if isinstance(node, ast.ImportFrom) and node.module})
+        else:
+            imports = sorted(set(re.findall(r"""\bfrom\s+['"](\.{1,2}/[\w./-]{1,120})['"]""", content.decode())))
         if imports:
             local.append({"path": path, "imports": imports[:16], "truncated": len(imports) > 16})
     result["local_imports"] = local[:48]
@@ -79,9 +91,10 @@ def dependency_summary(files, visible):
     return result
 
 
-def inspect(files, base, arguments):
+def inspect(files, base, arguments, *, framework=None):
     value = RepositoryScope.model_validate(arguments)
-    visible = visible_sources(files)
+    allowed = scope_for(files, value.editable_paths, framework)
+    visible = {path: files[path] for path in allowed if path in files} if framework else visible_sources(files)
     guide = files.get("AGENTS.md")
     guidance = None if guide is None else {
         "path": "AGENTS.md", "text": guide[:2000].decode("utf-8", errors="ignore"), "truncated": len(guide) > 2000,
@@ -92,17 +105,21 @@ def inspect(files, base, arguments):
         "source_sha256": fingerprint(files),
         "candidate_revision": base,
         "files": [{"path": path, "sha256": digest(content), "bytes": len(content)} for path, content in sorted(visible.items())],
-        "editable_paths": sorted(scope_for(files, value.editable_paths)),
+        "editable_paths": sorted(allowed),
         "symbols": search(visible, "*", "symbol")["matches"][:24],
         "dependencies": dependency_info["manifests"],
         "local_imports": dependency_info["local_imports"],
-        "checks": {"files": sum(is_public_test_path(name) for name in files)},
+        "checks": ({"files": 1, "registered": framework.public()} if framework else
+                   {"files": sum(is_public_test_path(name) or node_test_path(name) for name in files)}),
         "guidance": guidance,
     }
 
 
-def explore(original, candidate, value):
-    visible = visible_sources(candidate)
+def explore(original, candidate, value, *, framework=None):
+    visible = {framework.path: candidate[framework.path]} if framework else visible_sources(candidate)
+    # Only newly proposed tests are visible; the operator's original test bodies remain sealed.
+    visible.update({name: data for name, data in candidate.items() if new_test_allowed(name, original)
+                    or framework and name in framework.new_tests and name not in original})
     if value.kind == "read":
         if value.path not in visible or value.query is not None:
             raise ExecutionError("scope_denied", "Choose a file from the visible source inventory")
@@ -143,7 +160,7 @@ def test_snapshot(candidate):
         raise ExecutionError("checks_unavailable", "The project contains a test outside the supported discovery profile")
     parents = {name.partition("/")[0] if "/" in name else "" for name in tests}
     start = next(iter(parents)) if len(parents) == 1 and "" not in parents else ""
-    files = {**visible_sources(candidate), **tests}
+    files = {**{name: data for name, data in visible_sources(candidate).items() if name.endswith(".py")}, **tests}
     directories = {parent for name in tests for parent in PurePosixPath(name).parents if str(parent) != "."}
     for directory in directories:
         marker = str(directory / "__init__.py")
@@ -314,14 +331,34 @@ def check_result(result, argv, candidate, staged, public):
             "failure_tests": [item["test"] for item in details], "failure_details": details}
 
 
-def verify(sandbox, candidate, wheels, cancel):
+def _verify_python(sandbox, candidate, wheels, cancel):
     snapshot, argv = test_snapshot(candidate)
     public = declared_cases(snapshot, argv)
     result = sandbox.run(snapshot, argv, timeout=22, cancel=cancel, artifacts=(), wheels=wheels or None)
     return check_result(result, argv, candidate, snapshot, public)
 
 
-def dispatch_repository(operation, workspace, dependency_cache, sandbox, args, cancel):
+def verify(sandbox, candidate, wheels, cancel):
+    if not any(repository_node.possible_test(name) for name in candidate):
+        return _verify_python(sandbox, candidate, wheels, cancel)
+    if any(PurePosixPath(name).match("*_test.py") and not is_public_test_path(name) for name in candidate):
+        raise ExecutionError("checks_unavailable", "Unsupported Python test layout in a mixed repository")
+    python_checks = any(PurePosixPath(name).match("test*.py") for name in candidate)
+    if python_checks:
+        py = _verify_python(sandbox, candidate, wheels, cancel)
+        if not py["ok"]:
+            return py
+    node = repository_node.verify(sandbox, candidate, cancel)
+    if python_checks:
+        for key in node["tests"]:
+            node["tests"][key] += py["tests"][key]
+        node["duration_ms"] += py["duration_ms"]
+        node["declared_cases"] += py["declared_cases"]
+        node["commands"] = [py["argv"], node["argv"]]
+    return node
+
+
+def dispatch_repository(operation, workspace, dependency_cache, sandbox, args, cancel, *, framework=None):
     wheels = dependency_cache.wheels()
     if operation in {"repository.review", "repository.adopt", "repository.rollback"}:
         proof = RepositoryProof.model_validate(args).model_dump()
@@ -335,26 +372,38 @@ def dispatch_repository(operation, workspace, dependency_cache, sandbox, args, c
     original = workspace.snapshot()
     base = source_revision(original, wheels)
     if operation == "repository.inspect":
-        return inspect(original, base, args)
+        return inspect(original, base, args, framework=framework)
     schema = RepositoryQuery if operation == "repository.explore" else RepositoryCandidate
     value = schema.model_validate(args)
     if value.base != base:
         raise ExecutionError("conflict", "Source or approved dependencies changed after inspection")
-    allowed = scope_for(original, value.editable_paths)
+    allowed = scope_for(original, value.editable_paths, framework)
     try:
-        candidate = prepare_repository_edits(original, value.edits, allowed) if value.edits else original
+        candidate = prepare_repository_edits(original, value.edits, allowed, framework=framework) if value.edits else original
     except ExecutionError as error:
         if error.code == "conflict":
             raise ExecutionError("invalid_edit", "An exact edit does not match the current candidate") from None
         raise
     candidate_revision = source_revision(candidate, wheels)
     if operation == "repository.explore":
-        return dict(explore(original, candidate, value), candidate_revision=candidate_revision)
-    result = verify(sandbox, candidate, wheels, cancel)
+        return dict(explore(original, candidate, value, framework=framework), candidate_revision=candidate_revision)
+    if (not framework and any(edit["path"].endswith(".py") for edit in value.edits)
+            and not any(is_public_test_path(name) for name in original)):
+        raise ExecutionError("checks_unavailable", "Python changes require existing public Python unittest files")
+    if callable(getattr(sandbox, "select_candidate", None)):
+        sandbox.select_candidate(candidate)
+    if framework:
+        result = sandbox.verify_framework(framework, candidate)
+    else:
+        result = verify(sandbox, candidate, wheels, cancel)
     wheels = dependency_cache.wheels()
     if source_revision(workspace.snapshot(), wheels) != base:
         raise ExecutionError("conflict", "Source or approved dependencies changed during verification")
+    test_files = {name for name in candidate if is_public_test_path(name) or node_test_path(name)}
     result.update(base=base, candidate_revision=candidate_revision)
+    if not framework:
+        result["test_files"] = {"original": len(test_files.intersection(original)),
+                                "added": len(test_files.difference(original))}
     if result["ok"] and value.edits:
         if cancel is not None and cancel.is_set():
             raise ExecutionError("cancelled", "The repository check was cancelled")

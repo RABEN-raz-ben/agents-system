@@ -9,7 +9,8 @@ from models.routing import RouteRequest
 from orchestration.goals import read_object
 from orchestration.reports import InvalidReport
 from orchestration.web_intent import (
-    MAX_RESEARCH_QUESTION, individual_query_review, public_source_urls, reviewed_public_subquestion, web_intent,
+    MAX_RESEARCH_QUESTION, followup_query, individual_query_review, public_source_urls,
+    reviewed_public_subquestion, web_intent,
 )
 
 
@@ -59,9 +60,7 @@ async def select_research_query(store, gateway, capacity, project, conversation,
     if intent == "followup":
         previous = store.previous_public_search(project, conversation)
         if previous and not individual_query_review(previous) and web_intent(previous) != "local":
-            combined = f"{previous} {query}"
-            if len(combined) <= 360:
-                return combined
+            return followup_query(previous, query)
     return None
 
 
@@ -86,9 +85,10 @@ async def submit_research(store, integrations, project, conversation, prompt, ma
                    "dependencies": [], "capabilities": ["research.run"]}],
         "acceptance_criteria": [{"id": "sources", "description": "Return evidence from the approved web check."}],
     }
-    if query == reviewed_public_subquestion(prompt):
+    extracted = query == reviewed_public_subquestion(prompt)
+    if extracted:
         plan["public_subquestion"] = query
-    individual_review = individual_query_review(prompt) or web_intent(prompt) == "ambiguous"
+    individual_review = extracted or individual_query_review(prompt) or web_intent(prompt) == "ambiguous"
     if individual_review:
         plan["individual_query_review"] = True
     record = store.create_run(project, conversation, prompt, "auto", max_tokens, actor=actor, plan=plan, strength=strength)

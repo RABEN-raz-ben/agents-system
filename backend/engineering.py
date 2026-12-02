@@ -19,6 +19,7 @@ Operation = Literal[
     "code.search", "code.dependencies", "git.status", "git.diff", "git.branch", "git.commit",
     "git.worktree", "terminal.run", "browser.check", "artifact.export", "dependency.fetch",
     "repository.review", "repository.adopt", "repository.rollback",
+    "checkout.status", "checkout.attach", "checkout.list", "checkout.read", "checkout.search", "checkout.materialize", "checkout.run",
     "environment.inspect", "environment.acquire", "environment.run",
     "application.inspect", "application.review", "application.adopt", "application.start", "application.stop",
     "application.restart", "application.status", "application.logs", "application.access", "application.export",
@@ -27,7 +28,7 @@ REPOSITORY_MUTATIONS = {"repository.adopt", "repository.rollback"}
 
 
 LIFECYCLE = {"application.start", "application.stop", "application.restart", "application.access"}
-ONE_USE_APPROVALS = REPOSITORY_MUTATIONS | LIFECYCLE | {"environment.acquire", "application.adopt"}
+ONE_USE_APPROVALS = REPOSITORY_MUTATIONS | LIFECYCLE | {"checkout.attach", "checkout.materialize", "environment.acquire", "application.adopt"}
 
 
 class Action(Input):
@@ -80,7 +81,11 @@ async def prepare_approval(request: Request, project: Project, action: Action, r
     approved = challenge(project, action)
     if action.operation in ONE_USE_APPROVALS:
         guard = None
-        if action.operation == "environment.acquire":
+        if action.operation in {"checkout.attach", "checkout.materialize"}:
+            from execution.pinned_checkout import Attach, Select
+            schema = Attach if action.operation == "checkout.attach" else Select
+            review = schema.model_validate(action.arguments).model_dump()
+        elif action.operation == "environment.acquire":
             from execution.development import EnvironmentPins
             pins = EnvironmentPins.model_validate(action.arguments)
             review = await broker.call(project, "environment.inspect", {})
@@ -116,6 +121,12 @@ async def prepare_approval(request: Request, project: Project, action: Action, r
 
 @router.post("/actions")
 async def invoke(request: Request, project: Project, action: Action):
+    if action.operation == "checkout.status":
+        request.app.state.store.conversations.project(project)
+        if action.arguments:
+            raise ValueError("Checkout availability takes no arguments")
+        broker = request.app.state.execution_broker
+        return await broker.call(project, action.operation, {}) if broker else {"available": False, "checkout": None}
     broker = _broker(request, project)
     args = action.arguments
     store = request.app.state.store
@@ -138,7 +149,7 @@ async def invoke(request: Request, project: Project, action: Action):
         if set(args) != {"url", "sha256"} or not all(isinstance(value, str) for value in args.values()):
             raise ValueError("Provide a wheel URL and SHA-256")
         args = dict(args, confirmation=digest((args["url"] + "\n" + args["sha256"]).encode()))
-    if action.operation in {"files.write", "files.patch", "files.import", "repository.adopt",
+    if action.operation in {"files.write", "files.patch", "files.import", "checkout.materialize", "repository.adopt",
                             "repository.rollback"} and not args.get("worktree"):
         result = await request.app.state.memory.manage_source(project, action.operation, args, broker=broker)
     else:

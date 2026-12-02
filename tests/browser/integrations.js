@@ -162,7 +162,7 @@ async (page) => {
   const gitCard = page.locator('[data-integration="fixture-git"]');
   await provider.selectOption("github");
   await input("Integration ID").fill("fixture-git");
-  await config.fill(JSON.stringify({ repository: "relay-fixture/samples", write: true }));
+  await config.fill(JSON.stringify({ repository: "relay-fixture/samples", write: true, checkout_source: "invoice" }));
   await button("Install disabled").click();
   await gitCard.locator("summary").filter({ hasText: /^Credential$/ }).click();
   await gitCard.getByLabel("New secret").fill(FIXTURE_NEW_SECRET);
@@ -170,6 +170,20 @@ async (page) => {
   await gitCard.getByText("Stored", { exact: true }).waitFor();
   await gitCard.getByRole("button", { name: "Enable", exact: true }).click();
   await gitCard.getByText("Enabled", { exact: true }).waitFor();
+  const delivery = page.locator("details").filter({ has: page.locator("summary", { hasText: /^Deliver adopted code to GitHub/ }) }).last();
+  await delivery.locator("summary").click();
+  for (const [label, value] of [["Checkout commit", "b".repeat(40)], ["Adopted candidate ID", "d".repeat(32)],
+    ["Verified base revision", "0".repeat(64)], ["Verified candidate revision", "1".repeat(64)],
+    ["New branch under relay/", "invoice-fix"]]) {
+    await input(label).fill(value);
+  }
+  const denied = page.waitForResponse((r) => r.url().endsWith("/prepare-delivery") && r.request().method() === "POST");
+  await button("Review branch delivery").click();
+  ensure((await denied).status() === 403, "A project without a checkout broker prepared a code transfer");
+  await page.getByRole("dialog", { name: "Error report for Codex" }).getByRole("button", { name: "Close", exact: true }).click();
+  ensure((await page.locator(".integration-approval summary").filter({hasText: /delivery.publish/}).count()) === 0,
+    "Unverified work reached an approval");
+  await delivery.locator("summary").click();
   const prepare = button("Prepare draft for review");
   await page.locator("summary").filter({ hasText: /Prepare a draft pull request/ }).click();
   ensure(await prepare.isDisabled(), "Unreviewed GitHub inputs allowed draft preparation");

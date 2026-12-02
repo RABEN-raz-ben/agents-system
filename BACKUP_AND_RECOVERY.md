@@ -98,3 +98,27 @@ For an isolated native rehearsal, use the full trusted commit ID of Relay's sche
 ```
 
 Take a backup before every upgrade and at an owner-chosen interval. A daily successful copy implies up to roughly 24 hours of lost writes, plus any missed runs. Track the last **verified** copy. Measure elapsed restore and acceptance time on target for an RTO. Rotate generations only after verifying a newer independent copy. No job automatically deletes older backups. To rehearse the Compose path and return to the source using a disposable task and workspace file, run `.venv/bin/python -m scripts.rehearse_restore --run`. Provide `--image "$reviewed_image_id"` with an exact already available `sha256:…` image ID to run the disposable rehearsal without builds or pulls. [Disaster procedures](DISASTER_RECOVERY.md) · [Target server acceptance](docs/SERVER_ACCEPTANCE.md)
+
+### Restore a pinned repository
+
+The combined archive includes each project's checkout index, active source projection and adopted verification history. Pending verification grants are cleared in the archived copy. The external catalog contains the Git objects and private, operator-owned check profiles. Capture the catalog independently during the same cold recovery window. Keep private grading profiles with the trusted operator and record the checksums of both backups in independent storage.
+
+For each active pin, identify its project, source alias and exact commit from the checkout receipt. On the catalog host, retain a local reference to that commit and create a self-contained bundle. Use fresh destination paths and keep the mirror available for the duration of capture.
+
+```sh
+git --git-dir="$mirror" cat-file -e "$commit^{commit}"
+git --git-dir="$mirror" update-ref "refs/relay-recovery/$commit" "$commit"
+git --git-dir="$mirror" bundle create "$bundle" "refs/relay-recovery/$commit"
+git --git-dir="$mirror" bundle verify "$bundle"
+sha256sum "$bundle"
+```
+
+On the recovery host, verify the saved checksum, restore a fresh bare mirror under the same project and source alias, and restore the exact check profile from its independent backup. The Git catalog root may move. Configure its new path with `--repository-catalog`.
+
+```sh
+git init --bare "$new_mirror"
+git --git-dir="$new_mirror" fetch "$bundle" "refs/relay-recovery/$commit:refs/relay-recovery/$commit"
+git --git-dir="$new_mirror" cat-file -t "$commit"
+```
+
+Reissue `checkout.attach` with the same source alias and commit. It checks the retained commit and returns the existing pin. Read a known indexed blob and compare it with the saved ID. Project conversations can then resume from the restored active files. Obtain fresh verification for pending candidates. If a bundle is unavailable, the operator can repopulate the mirror from an authorized upstream containing the exact old commit. Upstream branch names may have moved and unreachable commits may have been collected. Without matching objects, keep the affected project on hold.

@@ -5,10 +5,17 @@ from unittest.mock import AsyncMock, Mock
 from backend.chat_research import select_research_query
 from orchestration.capacity import JobCapacity
 
-from orchestration.web_intent import needs_web_research, public_search_text, public_source_urls
+from orchestration.web_intent import followup_query, needs_web_research, public_search_text, public_source_urls
 
 
 class ChatWebIntentTests(unittest.TestCase):
+    def test_literal_correction_requires_a_unique_previous_term(self):
+        prompt = "ומה לגבי שבת במקום ראשון?"
+        self.assertEqual(followup_query("מהן שעות הפתיחה ביום ראשון?", prompt), "מהן שעות הפתיחה ביום שבת?")
+        self.assertIsNone(followup_query("מהן שעות הפתיחה ביום שני?", prompt))
+        self.assertIsNone(followup_query("האם יום ראשון נקרא ראשון?", prompt))
+        self.assertIsNone(followup_query("מהן שעות הפתיחה ביום ראשון?", "ומה לגבי שם במקום ראשון?"))
+
     def test_long_question_and_dated_constraints_keep_a_public_route(self):
         query = ("Which Atlas night trains can a passenger book as of 2031-06-10 in Northport? "
                  "Include only seats sold individually with a refundable ticket. "

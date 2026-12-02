@@ -39,7 +39,7 @@ def worktree_name(value):
     return value
 
 
-def _trusted_file(path, limit):
+def _trusted_file(path, limit, *, with_stat=False):
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
@@ -49,7 +49,7 @@ def _trusted_file(path, limit):
             data = handle.read(limit + 1)
         if len(data) > limit:
             raise PermissionError("Invalid broker Git metadata")
-        return data
+        return (data, info) if with_stat else data
     finally:
         os.close(fd)
 

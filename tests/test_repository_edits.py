@@ -116,3 +116,59 @@ class RepositoryEditTests(unittest.TestCase):
                      {"path": "invoice.py", "replace_all": True}):
             with self.subTest(fields=list(edit)), self.assertRaises(ExecutionError):
                 prepare_repository_edits(self.files, [edit], editable_sources(self.files))
+
+
+class ExtendedLanguageEditTests(unittest.TestCase):
+    def test_data_class_methods_and_added_regression_preserve_operator_tests(self):
+        source = ("class Price:\n    def __init__(self, amount: int):\n        self.amount = amount\n"
+                  "    def total(self, quantity: int) -> int:\n        return self.amount + quantity\n")
+        files = {"price.py": source.encode(), "test_original.py": b"# operator-owned",
+                 "billing.py": b"def charge(unit, quantity): return unit * quantity\n"}
+        added = ("import unittest\nfrom billing import charge\nclass BillingTests(unittest.TestCase):\n"
+                 "    def test_zero(self):\n        self.assertEqual(charge(12, 0), 0)\n")
+        scoped = {"price.py", "test_examples.py"}
+        edits = [{"path": "price.py", "search": "self.amount +", "replacement": "self.amount *"},
+                 {"path": "test_examples.py", "search": "", "replacement": added}]
+        result = prepare_repository_edits(files, edits, scoped)
+        self.assertEqual(result["test_original.py"], files["test_original.py"])
+        self.assertEqual(result["test_examples.py"], added.encode())
+        self.assertIn("price.py", editable_sources(result))
+        for bad in (added.replace("self.assertEqual", "self.skipTest"), added.replace("0), 0)", "0), open('answer'))"),
+                    added.replace("import unittest", "import os"), added.replace("self):", "self=unittest):")):
+            with self.subTest(bad=bad), self.assertRaises(ExecutionError):
+                prepare_repository_edits(files, [{**edits[1], "replacement": bad}], scoped)
+        with self.assertRaises(ExecutionError):
+            prepare_repository_edits(result, [{**edits[1], "search": "12", "replacement": "13"}], scoped)
+
+    def test_class_hooks_decorators_and_unreviewed_attributes_are_denied(self):
+        source = ("class Price:\n    def __init__(self, n): self.n = n\n"
+                  "    def total(self): return self.n\n")
+        for bad in (source.replace("class Price:", "class Price(dict):"),
+                    source.replace("def total", "def __getattr__"),
+                    source.replace("return self.n", "return self.__dict__"),
+                    source.replace("self.n = n", "self.n = open('file')"),
+                    source.replace("class Price", "@staticmethod\nclass Price")):
+            self.assertNotIn("price.py", editable_sources({"price.py": bad.encode()}))
+
+
+class FrameworkFunctionTests(unittest.TestCase):
+    def setUp(self):
+        from execution.framework_profile import FrameworkBehavior
+        self.profile = FrameworkBehavior(path="items/core.py", symbol="charge", cases=[
+            {"args":[2], "expected":4}, {"args":[0], "expected":0}])
+        self.original = b"import math\n\ndef untouched(x): return math.floor(x)\n\ndef charge(x: int) -> int:\n    return x + 2\n"
+
+    def test_all_surrounding_bytes_and_the_signature_stay_pinned(self):
+        valid = self.original.replace(b"x + 2", b"x * 2")
+        self.profile.validate(self.original, valid)
+        for bad in [valid.replace(b"math.floor", b"math.ceil"), valid.replace(b"x: int", b"x: str"),
+                    valid.replace(b"x * 2", b"untouched(x)"), valid.replace(b"x * 2", b"open('state')"),
+                    valid + b"print(123)\n", valid.replace(b"x * 2", b"x.encode('custom-codec')")]:
+            with self.subTest(bad=bad), self.assertRaises(ExecutionError):
+                self.profile.validate(self.original, bad)
+
+    def test_protected_grade_requires_exact_scalar_types_full_rows_and_success(self):
+        from types import SimpleNamespace
+        for stdout, status in [("[4,0]",0), ("[4,false]",0), ("[4]",0), ("[4,0]",1), ("message\n[4,0]",0)]:
+            self.assertEqual(self.profile.grade(SimpleNamespace(stdout=stdout, exit_code=status)),
+                             stdout == "[4,0]" and status == 0)

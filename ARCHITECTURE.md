@@ -1,5 +1,9 @@
 # Architecture
 
+## Repository work and comparative evaluation
+
+The private broker indexes an owner-registered Git mirror by project and immutable commit. File search and paged reads use Git object identities. A materialized subset feeds the existing revision-bound candidate and adoption workflow. Complete-tree checks and delivery provenance bind the approved edits to the original Git tree. A separate project integration prepares and authorizes GitHub writes. The paired evaluator holds the task manifests, oracles, blinded roles and individual observations outside the application and Git repository. [Broker and check profiles](docs/REPOSITORY_ENGINEERING.md) · [Delivery](docs/INTEGRATIONS.md) · [Evaluator](docs/CODEX_COMPARISON.md)
+
 Public research runs inside the existing conversation and integration workers. The approved search question supplies candidate terms. Read-only adapters return bounded source projections, a verifier links findings to offsets in the stored excerpts, and the integration receipt supplies the private project note and chat response. The source cache is scoped by project, integration revision and projection. [Flow and validation](docs/RESEARCH_CHECKPOINT.md)
 
 The browser error reporter listens for uncaught exceptions, rejected promises and asset load failures. The shared API client also reports handled request failures, and run views report terminal failures observed in the UI. The dialog and its bounded recent-error cache live in the tab.

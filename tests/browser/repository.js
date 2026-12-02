@@ -90,6 +90,38 @@ async (page) => {
   ensure(!(await page.locator(".chat-run").last().getByRole("button", {name: "Review candidate diff"}).count()),
     "Failed task exposed candidate adoption");
   ensure((await source("invoice.py")).sha256 === original.sha256, "Failed scope-limited run changed primary source");
+  await shell.savedProject("catalog-demo");
+  await shell.navigate("Project tools");
+  await shell.details(/^Pinned Git repository$/);
+  await field("Registered repository name").fill("sample");
+  await field("Git commit SHA").fill(FIXTURE_COMMIT);
+  await button("Review repository attachment").click();
+  const panel = page.locator("details").filter({ has: field("Git commit SHA") }).last();
+  await panel.getByText(/"source": "sample"/).waitFor();
+  await button("Confirm reviewed Git action").click();
+  await panel.getByText(/"files": 27/).waitFor();
+  const listing = page.waitForResponse(res => res.url().endsWith("/engineering/actions")
+    && res.request().postDataJSON()?.operation === "checkout.list");
+  await button("Browse pinned commit").click();
+  const listed = await listing;
+  ensure(listed.ok() && (await listed.json()).files.length === 24, "Unable to page through the Git catalog " + listed.status());
+  await field("Git file").locator("option").first().waitFor({state: "attached"});
+  await button("Next Git page").click();
+  await field("Git file").locator('option[value="note-25.txt"]').waitFor({state: "attached"});
+  await field("Search Git files").fill("def total");
+  await button("Browse pinned commit").click();
+  await field("Git file").locator('option[value="example.py"]').waitFor({state: "attached"});
+  await button("Read Git file").click();
+  await panel.getByText(/return 67/).waitFor();
+  await field("Working files (one path per line)").fill("example.py");
+  await button("Review working files").click();
+  await panel.getByText(/"paths":/).waitFor();
+  await button("Confirm reviewed Git action").click();
+  await panel.getByText(/"active_files": 1/).waitFor();
+  await shell.navigate("Workspace");
+  await shell.navigate("Project tools");
+  await shell.details(/^Pinned Git repository$/);
+  ensure((await field("Git commit SHA").inputValue()) === FIXTURE_COMMIT, "Pinned commit did not survive navigation");
   ensure(errors.length === 0, "Script error in repository controls: " + errors.join(" | "));
   return "RELAY_REPOSITORY_BROWSER_PASS";
 };

@@ -18,6 +18,8 @@
 !memory/skill_runs.sql
 !memory/integration_keys.sql
 !execution/*.py
+!execution/repository_node_driver.cjs
+!execution/framework_node_driver.cjs
 !models/*.py
 !monitoring/*.py
 !orchestration/*.py

@@ -68,3 +68,22 @@ The simulated task benchmark exercises admission, planning, two registered worke
 4. Rehearse replacement and rollback using existing local model identities. Record prior and new model digests and restored behavior. A download, paid provider run or production configuration change requires separate operator authorization.
 
 [Replay commands](PHASE14_ACCEPTANCE.md#reproduce) · [Model administration](../MODEL_COMPATIBILITY.md) · [Server measurement](SERVER_ACCEPTANCE.md)
+
+## Qualify delivery with one identified local model
+
+From a clean feature checkout, use the same local model identity across the website, repository and CRM challenges. Set `relay_image` to the installed immutable execution image, `relay_model` to the local model tag and `relay_endpoint` to its literal loopback URL. Keep the result directories private. For registered checks of Relay's own repository, build the optional `relay-checks` target in `infrastructure/Execution.Dockerfile`. It includes Git and the project's locked Python dependencies. Acquire the resulting image ID locally when registering the check. An image build establishes tool availability. On the unchanged upstream revision, a packaging rehearsal with the pinned tree and read-only container passed 139 unit tests. The integration lane's 633 cases produced three failures, three errors and one skip. Git hook, installer and tool-shim tests require executable files in their temporary directories, and the image lacks the Compose CLI used by one case. Keep the normal Cloud integration suite as a separate gate. The resource-enforced broker job still requires a qualifying engine.
+
+```bash
+.venv/bin/python -m scripts.qualify_delivery --model "$relay_model" --endpoint "$relay_endpoint" \
+    --image "$relay_image" --cli playwright-cli --output /tmp/relay-delivery-preflight
+```
+
+The default checks inventory, OCI and browser prerequisites without submitting model requests. Read each lane receipt and the summary. The CRM can run on its managed Linux worker even if the website and repository lanes are blocked. After a ready observation, use a fresh private directory and the reviewed digest for an authorized local attempt.
+
+```bash
+.venv/bin/python -m scripts.qualify_delivery --model "$relay_model" --endpoint "$relay_endpoint" \
+    --expected-digest "$relay_digest" --image "$relay_image" --cli playwright-cli \
+    --run-local-model --output /tmp/relay-delivery-live
+```
+
+The website and CRM get one attempt each. The repository gate runs its fixed initial repair, subsequent change and historical repair. Each lane retains its receipt. The summary requires every lane to verify on one clean revision and pins the model again before reporting success. The original standalone CLIs and their default model selection remain available.

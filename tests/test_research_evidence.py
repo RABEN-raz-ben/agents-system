@@ -54,6 +54,41 @@ class ResearchEvidenceTests(unittest.TestCase):
             self.assertNotIn("S3", [f["source"] for f in result["findings"]])
             self.assertIn("[S1] [S2]", render_answer(query, [first, other, mirror], result))
 
+    def test_stock_and_eligibility_require_the_polarity_of_the_complete_source_sentence(self):
+        for query, passage, claim, quote in (
+            ("Is Alder Paper in stock today?", "As of 2025-02-14, Alder Paper is not currently in stock.",
+             "Alder Paper is in stock.", "in stock."),
+            ("Are graduates eligible?", "Graduates are not yet eligible.", "Graduates are eligible.", "eligible."),
+            ("האם בוגרים זכאים?", "בוגרים אינם זכאים.", "בוגרים זכאים.", "זכאים."),
+            ("Are members eligible?", "Members are eligible only if the annual review is complete.",
+             "Members are eligible.", "Members are eligible"),
+            ("Are members eligible?", "It is unclear whether members are eligible.",
+             "Members are eligible.", "members are eligible."),
+            ("Are graduates eligible?", "Graduates are not ineligible.", "Graduates are ineligible.", "ineligible."),
+        ):
+            with self.subTest(claim=claim):
+                row = source(1, passage)
+                result = assess(query, [row], [model_claim(row, claim, quote)], as_of=DAY)
+                self.assertEqual(result["status"], "partial")
+                self.assertTrue(all(x["kind"] == "excerpt" for x in result["findings"]))
+                correct = model_claim(row, passage, passage)
+                self.assertEqual(assess(query, [row], [correct], as_of=DAY)["status"], "supported")
+
+    def test_agreeing_and_conflicting_negations_are_distinct_with_matching_scope(self):
+        one = source(1, "Alder graduates are not currently eligible.")
+        two = source(2, "Alder graduates are ineligible.")
+        self.assertEqual(assess("Are graduates eligible?", [one, two], [], as_of=DAY)["conflicts"], [])
+        three = source(3, "Alder graduates are eligible.")
+        check = assess("Are graduates eligible?", [one, two, three], [], as_of=DAY)
+        self.assertIn({"field": "eligibility", "sources": ["S1", "S3"]}, check["conflicts"])
+        other = source(4, "Oak graduates are eligible.")
+        self.assertEqual(assess("Are graduates eligible?", [one, other], [], as_of=DAY)["conflicts"], [])
+
+        dated = source(1, "As of 2025-02-14, Cedar is in stock. As of 2025-02-14, Alder is not in stock.")
+        quote = dated["excerpt"].split(". ")[0]
+        result = assess('Is "Cedar" in stock today?', [dated], [model_claim(dated, quote, quote)], as_of=DAY)
+        self.assertEqual(result["status"], "supported")
+
     def test_partial_scope_and_unverifiable_condition_are_visible_in_hebrew(self):
         first = source(1, "מדריך הדגם Lake-81 זמין לציבור.")
         second = source(2, "נכון ל־2025-02-14, Lake-18 קיים במלאי.")

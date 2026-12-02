@@ -8,7 +8,6 @@ import argparse
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-import http.client
 import json
 import os
 from pathlib import Path
@@ -24,7 +23,8 @@ from execution.broker import Broker, UnixBroker
 from execution.protocol import FRAME_LIMIT
 from execution.sandbox import ContainerSandbox, SandboxError
 from scripts import repository_regression
-from scripts.validation_evidence import MODEL, installed_model_digest, revision, write_receipt
+from scripts.acceptance_profile import AcceptanceProfile
+from scripts.validation_evidence import MODEL, revision, write_receipt
 
 
 FILES = {
@@ -151,14 +151,19 @@ def grade(sandbox, files, *, feature):
     return len(samples)
 
 
-def require_local_result(row):
+def require_local_result(row, model=MODEL):
     require(row["status"] == "completed", "relay_run_incomplete")
     usage = row["usage"]
-    require(usage["calls"] > 0 and usage.get("uncertain_calls", 0) == 0 and usage["cost_usd"] == 0,
+    require(type(usage.get("calls")) is int and usage["calls"] > 0
+            and type(usage.get("uncertain_calls")) is int and usage["uncertain_calls"] == 0
+            and type(usage.get("cost_usd")) in (int, float) and usage["cost_usd"] == 0
+            and row["result"].get("simulated") is False
+            and all(type(usage.get(k)) is int and usage[k] > 0 for k in ("input_tokens", "output_tokens")),
             "local_accounting_incomplete")
     repo = row["result"]["repository"]
-    require(repo["provenance"] and all(call["provider"] == "local" and call["model"] == MODEL
-            and call["simulated"] is False for call in repo["provenance"]), "real_local_provenance_missing")
+    require(repo["provenance"] and all(call["provider"] == "local" and call["model"] == model
+            and call.get("transport") == "local" and call["simulated"] is False
+            for call in repo["provenance"]), "real_local_provenance_missing")
     return repo
 
 
@@ -197,7 +202,7 @@ async def observed_original_failure(client, run, adoption, failures):
             return False
 
 
-async def exercise_report_regression(client, sandbox, observations):
+async def exercise_report_regression(client, sandbox, observations, profile, pin):
     fixture = repository_regression
     result = {"scenario": "historical_fenced_reports", "status": "FAILED", "original_commit": fixture.ORIGINAL_REVISION}
     observations.append(result)
@@ -208,9 +213,11 @@ async def exercise_report_regression(client, sandbox, observations):
     require(baseline["exit_code"] == 1 and "Ran 2 tests" in baseline["stderr"] and
             "FAILED (failures=1)" in baseline["stderr"], "historical_baseline_did_not_fail_as_expected")
     chat = (await client.post(scope + "/conversations", json={"title": "Report parser repair"})).raise_for_status().json()
+    require(profile.inventory() == (pin, "installed"), "model_revision_changed")
     job = await submit(client, f"{scope}/conversations/{chat['id']}", fixture.GOAL)
     row = await wait_finished(client, job, timeout=310)
-    repo = require_local_result(row)
+    require(profile.inventory() == (pin, "installed"), "model_revision_changed")
+    repo = require_local_result(row, profile.model)
     result["model_observed_original_failure"] = await observed_original_failure(client, job, repo["adoption"], 1)
     await action(client, "repository.adopt", repo["adoption"], approved=True, scope=scope)
     files = {name: (await action(client, "files.read", {"path": name}, scope=scope))["content"].encode()
@@ -222,11 +229,9 @@ async def exercise_report_regression(client, sandbox, observations):
                   base_revision=repo["adoption"]["base_revision"], candidate_revision=repo["adoption"]["candidate_revision"])
 
 
-async def exercise(root, sandbox, observations):
+async def exercise(root, sandbox, observations, profile, pin):
     config = {k + "_TOKEN": secrets.token_urlsafe(32) for k in ("ADMIN", "OPERATOR", "VIEWER")}
-    config.update(MODEL_PROVIDER="local", MODEL_LOCAL_NAME=MODEL, MODEL_LOCAL_URL="http://127.0.0.1:11434/v1",
-                  MODEL_LOCAL_REQUIRE_RESPONSE_MODEL="1",
-                  MODEL_FALLBACK="", MODEL_ROUTES="{}", TASK_TOKENS="56000", TASK_TIMEOUT_SECONDS="300",
+    config.update(**profile.settings(), TASK_TOKENS="56000", TASK_TIMEOUT_SECONDS="300",
                   RELAY_AUTOMATIONS_DISABLED="1")
     async with repository_api(root, sandbox, config) as client:
         chat = await seed(client)
@@ -238,11 +243,13 @@ async def exercise(root, sandbox, observations):
         for label, prompt in (("repair", REPAIR), ("follow_on_discount", FEATURE)):
             observation = {"scenario": label, "status": "FAILED"}
             observations.append(observation)
+            require(profile.inventory() == (pin, "installed"), "model_revision_changed")
             run = await submit(client, chat, prompt)
             row = await wait_finished(client, run, timeout=310)
             usage = row["usage"]
             observation.update(calls=usage["calls"], total_tokens=usage["total_tokens"])
-            repo = require_local_result(row)
+            require(profile.inventory() == (pin, "installed"), "model_revision_changed")
+            repo = require_local_result(row, profile.model)
             require(await snapshot(client) == previous, "primary_changed_before_adoption")
             adoption = repo["adoption"]
             if label == "repair":
@@ -264,14 +271,17 @@ async def exercise(root, sandbox, observations):
                                original_checks=verified["run"], actions=repo["actions"], repairs=repo["repairs"],
                                base_revision=adoption["base_revision"], candidate_revision=adoption["candidate_revision"])
             preceding_candidate, previous = adoption["candidate_revision"], current
-        await exercise_report_regression(client, sandbox, observations)
+        await exercise_report_regression(client, sandbox, observations, profile, pin)
         require(any(row.get("model_observed_original_failure") is True for row in observations),
                 "model_did_not_observe_original_failure_before_success")
 
 
-def measure(image, opt_in):
+def measure(image, opt_in, profile=AcceptanceProfile()):
     sha, dirty = revision()
-    args = ["python", "-m", "scripts.accept_repository_model", "--image", image]
+    args = ["python", "-m", "scripts.accept_repository_model", "--image", image,
+            "--model", profile.model, "--endpoint", profile.endpoint]
+    if profile.expected_digest:
+        args.extend(["--expected-digest", profile.expected_digest])
     if opt_in:
         args.append("--run-local-model")
     observation = {
@@ -279,16 +289,15 @@ def measure(image, opt_in):
         "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "commit_sha": sha, "dirty_before": dirty,
         "environment": {"system": platform.system(), "architecture": platform.machine(), "python": platform.python_version()},
         "command": [*args, "--output", "output/validation/repository-model.json"], "image_id": image,
-        "model": {"provider": "local", "name": MODEL, "digest": None, "fallback": None, "task_tokens": 56000,
+        "model": {"provider": "local", "name": profile.model, "endpoint": profile.endpoint, "digest": None,
+                  "expected_digest": profile.expected_digest, "fallback": None, "task_tokens": 56000,
                   "task_timeout_seconds": 300}, "actor": "Relay proposes changes, harness authorizes synthetic adoption",
         "status": "BLOCKED", "blockers": [], "executed": False, "scenarios": [],
     }
-    try:
-        observation["model"]["digest"] = installed_model_digest()
-    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError):
-        pass
-    if not observation["model"]["digest"]:
-        observation["blockers"].append("installed_loopback_model_unavailable")
+    pin, state = profile.inventory()
+    observation["model"].update(digest=pin, inventory=state)
+    if state != "installed":
+        observation["blockers"].append("digest_mismatch" if state == "digest_mismatch" else "installed_loopback_model_unavailable")
     sockets = (Path(f"/run/user/{os.getuid()}/docker.sock"), Path("/var/run/docker.sock"),
                Path("/run/codex-docker/docker.sock"))
     sock = next((s for s in sockets if s.is_socket()), sockets[0])
@@ -303,14 +312,15 @@ def measure(image, opt_in):
         observation.update(executed=True, status="FAILED")
         try:
             with TemporaryDirectory(prefix="relay-repo-", dir="/tmp") as tmp:
-                asyncio.run(exercise(Path(tmp), sandbox, observation["scenarios"]))
-            require(installed_model_digest() == observation["model"]["digest"], "model_revision_changed")
+                asyncio.run(exercise(Path(tmp), sandbox, observation["scenarios"], profile, pin))
+            require(profile.inventory() == (pin, "installed"), "model_revision_changed")
             observation["status"] = "VERIFIED"
         except CriterionFailed as exc:
             observation["reason"] = str(exc)
         except Exception as exc:
             observation["reason"] = type(exc).__name__  # No source, server response, model output or credentials.
     end, observation["dirty_after"] = revision()
+    observation["end_commit_sha"] = end
     if sha != end or not dirty and observation["dirty_after"]:
         observation.update(status="FAILED", reason="checkout_changed_during_gate")
     return observation
@@ -320,11 +330,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, help="Full immutable local Docker execution image ID")
     parser.add_argument("--run-local-model", action="store_true")
+    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--endpoint", default=AcceptanceProfile().endpoint)
+    parser.add_argument("--expected-digest")
     parser.add_argument("--output", type=Path, required=True, help="Fresh sanitized JSON filename")
     args = parser.parse_args()
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", args.image) or os.path.lexists(args.output):
         parser.error("Use an immutable image ID and a fresh output path")
-    result = measure(args.image, args.run_local_model)
+    try:
+        profile = AcceptanceProfile(args.model, args.endpoint, args.expected_digest)
+    except ValueError as exc:
+        parser.error(str(exc))
+    result = measure(args.image, args.run_local_model, profile)
     write_receipt(args.output, result)
     print("repository-model", result["status"])
     return {"VERIFIED": 0, "FAILED": 1, "BLOCKED": 2}[result["status"]]

@@ -1,5 +1,13 @@
 # Task ledger
 
+## Current coding qualification
+
+- [x] Add project-scoped Git indexing, bounded Python and Node/TypeScript editing, GitHub publication preparation, and an evaluator-owned paired scoring protocol.
+- [ ] Complete real-model website, repository repair plus follow-up, and two-turn CRM gates on the same clean revision and model digest. Exercise the approved temporary GitHub branch and verify the resulting draft.
+- [ ] Complete the 24-task pilot and the 720 scheduled real executions for the final comparison. Preserve unavailable metrics and failed cases. Publish only a qualifying revision, verify CI on main and clean up the task's own branches.
+
+[How to run the comparison](docs/CODEX_COMPARISON.md) · [Model qualification](docs/MODEL_EVALUATION.md)
+
 Open research acceptance work includes grading fresh answers against contemporaneous sources and exercising public PDFs on an enforcing OCI broker. [Reproduction and evidence](docs/RESEARCH_CHECKPOINT.md)
 
 ## Model evidence and next engineering gate

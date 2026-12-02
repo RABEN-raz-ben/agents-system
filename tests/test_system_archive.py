@@ -5,12 +5,16 @@ import io
 from pathlib import Path
 import os
 import sqlite3
+import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from execution.app_runtime import CATALOG
+from execution.broker import Broker
+from execution.protocol import ExecutionError, digest
 from execution.repository_adoption import _SCHEMA, _PENDING_SCHEMA
 from memory.store import Store
 from scripts import lab_archive, system_archive
@@ -149,6 +153,67 @@ class SystemRecoveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.backup()
         self.assertFalse(self.bundle.exists())
+
+    @unittest.skipUnless(shutil.which("git"), "requires local Git")
+    def test_checkout_recovery_rebinds_independent_mirror_and_removes_pending_proofs(self):
+        from types import SimpleNamespace
+
+        repo = self.root / "seed"
+        repo.mkdir()
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=fixture", "-c", "user.email=fixture@localhost",
+                                           *args], cwd=repo, stderr=subprocess.DEVNULL).decode().strip()
+        git("init", "--quiet", "--initial-branch=main")
+        (repo / "price.py").write_text("def price():\n    return 1\n")
+        (repo / "test_price.py").write_text("import unittest\nfrom price import price\n"
+            "class Price(unittest.TestCase):\n    def test_price(self):\n        self.assertEqual(price(), 2)\n")
+        git("add", "--all")
+        git("commit", "-qm", "fixture")
+        commit = git("rev-parse", "HEAD")
+        catalog = self.root / "catalog"
+        mirror = catalog / "project/code.git"
+        mirror.parent.mkdir(parents=True)
+        git("clone", "--quiet", "--bare", "--no-local", ".", str(mirror))
+        backup = self.root / "source.bundle"
+        git("--git-dir", str(mirror), "bundle", "create", str(backup), "refs/heads/main")
+        def sandbox_job(_files, _argv, *, batches, **kwargs):
+            list(batches)
+            return SimpleNamespace(stdout="", stderr="-" * 70 + "\nRan 1 test in 0.001s\n\nOK\n",
+                                   exit_code=0, duration_ms=1)
+        sandbox = SimpleNamespace(run_checkout=sandbox_job)
+        live = Broker(self.broker, sandbox, None, repository_catalog=catalog)
+        def call(op, args):
+            return live.dispatch("project", op, args)
+        source = {"commit": commit, "source": "code"}
+        call("checkout.attach", source)
+        call("checkout.materialize", {"commit": commit, "paths": ["price.py", "test_price.py"]})
+        def prepare(old, new):
+            base = call("repository.inspect", {})["base"]
+            return call("repository.verify", {"base": base, "editable_paths": ["price.py"],
+                "edits": [{"path": "price.py", "search": old, "replacement": new}]})["adoption"]
+        adopted = prepare("return 1", "return 2")
+        call("repository.adopt", adopted)
+        pending = prepare("return 2", "return 2 + 0")
+        pin = self.backup()
+        system_archive.restore(self.bundle, self.target, pin)
+        restored_catalog = self.root / "restored-catalog"
+        restored = Broker(self.target / "broker", sandbox, None, repository_catalog=restored_catalog)
+        # The broker archive contains the index and projection; its source mirror is independent.
+        with self.assertRaises(ExecutionError):
+            restored.dispatch("project", "checkout.attach", source)
+        target_mirror = restored_catalog / "project/code.git"
+        target_mirror.parent.mkdir(parents=True)
+        git("clone", "--quiet", "--bare", str(backup), str(target_mirror))
+        resumed = restored.dispatch("project", "checkout.attach", source)
+        self.assertTrue(resumed["materialized"])
+        self.assertEqual(restored.dispatch("project", "repository.inspect", {})["base"], adopted["candidate_revision"])
+        exported = restored.dispatch("project", "checkout.export_adopted", {"commit": commit, **adopted})
+        self.assertEqual(exported["files"][0]["content"], "def price():\n    return 2\n")
+        with self.assertRaises(ExecutionError):
+            restored.dispatch("project", "repository.adopt", pending)
+        index = self.target / "broker/projects" / digest(b"project") / "checkout.sqlite3"
+        with closing(sqlite3.connect(index)) as db:
+            self.assertEqual(db.execute("SELECT candidate_id FROM full_checks").fetchall(), [(adopted["candidate_id"],)])
 
     def test_independent_lab_history_and_recovery_quarantine(self):
         self.assertEqual(evaluator_rehearsal(self.root)["held_requests"], 1)

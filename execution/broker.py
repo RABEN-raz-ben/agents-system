@@ -75,7 +75,7 @@ def broker_lease(root, *, offline=False):
 
 class Broker:
     def __init__(self, root, sandbox, delivery, *, workspace_factory=None, browser=None, dependencies=ApprovedDependencies,
-                 development_cache=DevelopmentCache, managed_apps_only=False):
+                 development_cache=DevelopmentCache, managed_apps_only=False, repository_catalog=None):
         if managed_apps_only and sandbox is not None:
             raise ValueError("A managed-applications-only broker cannot attach a sandbox")
         self.managed_apps_only = managed_apps_only
@@ -94,6 +94,7 @@ class Broker:
         self.workspace_factory = workspace_factory
         self.browser = browser
         self.dependencies = dependencies
+        self.repository_catalog = repository_catalog
         self.development_cache = development_cache
         self._locks = tuple(threading.Lock() for _ in range(16))
         self._tickets_lock = threading.Lock()
@@ -113,6 +114,15 @@ class Broker:
         if operation == "probe":
             return {"version": VERSION, "profile": "managed_apps_only" if self.managed_apps_only else "full",
                     "strategies": ["application"] if self.managed_apps_only else ["engineering", "repository", "application"]}
+        if operation == "checkout.status":
+            if args:
+                raise ExecutionError("invalid_arguments", "Checkout availability takes no arguments")
+            if self.managed_apps_only or self.repository_catalog is None:
+                return {"available": False, "checkout": None}
+            from .pinned_checkout import PinnedCheckout
+            checkout = PinnedCheckout(self.repository_catalog, project, None, cancel,
+                                      project_root=self.root / "projects" / key)
+            return checkout.status()
         if self.managed_apps_only and not operation.startswith("application."):
             raise ExecutionError("capability_denied", "This broker serves only managed applications")
         if operation.startswith("application."):
@@ -147,8 +157,25 @@ class Broker:
         workspace = self.workspace_factory(self.root / "projects" / key)
         from . import development
         cache = self.development_cache(self.root / "development-dependencies" / key)
+        if operation.startswith(("checkout.", "repository.")):
+            from .pinned_checkout import PinnedCheckout, CheckoutSandbox
+            checkout = PinnedCheckout(self.repository_catalog, project, workspace, cancel,
+                                      project_root=self.root / "projects" / key)
+        if operation == "checkout.run":
+            from .pinned_checkout import Pin
+            value = Pin.model_validate(args)
+            if not checkout.database.is_file():
+                raise ExecutionError("checks_unavailable", "Attach a pinned checkout first")
+            return checkout.registered_check(self.sandbox, value.commit)
+        if operation == "checkout.export_adopted":
+            wheels = development.LockedDependencies(workspace, cache, self.sandbox, deps).wheels()
+            return checkout.export_adopted(args, wheels)
+        if operation.startswith("checkout."):
+            return checkout.dispatch(operation, args)
         if operation.startswith("environment."):
             return development.dispatch(self, project, workspace, cache, operation, args, cancel)
+        if operation == "repository.pinned_lookup":
+            return checkout.model_lookup(args)
         if operation == "repository.inspect":
             # Inspection must remain possible before an administrator grants acquisition.
             # A grant changing the verified wheel set produces a new source-and-wheel base.
@@ -156,13 +183,29 @@ class Broker:
             plan = development.inspect(original, cache, self.sandbox)
             from .repository_checks import inspect as inspect_repository
             wheels = development.selected_wheels(original, cache, self.sandbox, deps, inspection=plan)
-            return dict(inspect_repository(original, source_revision(original, wheels), args),
-                        development=development.agent_summary(plan))
+            result = dict(inspect_repository(original, source_revision(original, wheels), args, framework=checkout.framework()),
+                          development=development.agent_summary(plan))
+            if pinned := checkout.context():
+                result["checkout"] = pinned
+            return result
         if operation.startswith("repository."):
             from .repository_checks import dispatch_repository
 
             dependency_view = development.LockedDependencies(workspace, cache, self.sandbox, deps)
-            return dispatch_repository(operation, workspace, dependency_view, self.sandbox, args, cancel)
+            sandbox = self.sandbox
+            if operation == "repository.verify" and checkout.context():
+                sandbox = CheckoutSandbox(checkout, sandbox)
+            if operation in {"repository.review", "repository.adopt"}:
+                checkout.assert_current_review(args)
+            framework = checkout.framework() if operation in {"repository.verify", "repository.explore"} else None
+            result = dispatch_repository(operation, workspace, dependency_view, sandbox, args, cancel, framework=framework)
+            if operation == "repository.verify" and isinstance(sandbox, CheckoutSandbox):
+                if sandbox.receipt is None:
+                    raise ExecutionError("checks_unavailable", "The verifier did not run the complete pinned tree")
+                result["checkout"] = sandbox.receipt
+                if result.get("ok") and result.get("adoption"):
+                    checkout.remember_full_check(result["adoption"], sandbox.receipt)
+            return result
         if operation == "knowledge.scan":
             from .knowledge import scan_repository
 
@@ -478,9 +521,10 @@ def main():
                          help="Serve trusted declarative applications without an OCI engine")
     parser.add_argument("--engine", choices=("docker", "podman"))
     parser.add_argument("--registry-proxy", help="Explicit credential-free proxy for approved development wheel downloads")
+    parser.add_argument("--repository-catalog", type=Path, help="Operator-managed directory of per-project bare Git mirrors")
     args = parser.parse_args()
-    if args.managed_apps_only and (args.engine or args.registry_proxy):
-        parser.error("--engine and --registry-proxy require --image")
+    if args.managed_apps_only and (args.engine or args.registry_proxy or args.repository_catalog):
+        parser.error("The engine, package proxy and repository catalog require --image")
     if args.managed_apps_only and (os.geteuid() == 0 or not hasattr(os, "pidfd_open")):
         parser.error("--managed-apps-only requires a non-root Linux broker with pidfd support")
     os.umask(0o077)
@@ -495,7 +539,8 @@ def main():
             from functools import partial
             from .development_cache import registry_transport
             cache_factory = partial(DevelopmentCache, transport_factory=partial(registry_transport, args.registry_proxy))
-        broker = Broker(args.root, sandbox, delivery, development_cache=cache_factory, managed_apps_only=args.managed_apps_only)
+        broker = Broker(args.root, sandbox, delivery, development_cache=cache_factory, managed_apps_only=args.managed_apps_only,
+                        repository_catalog=args.repository_catalog)
         asyncio.run(serve(broker, args.socket))
     finally:
         delivery.close()

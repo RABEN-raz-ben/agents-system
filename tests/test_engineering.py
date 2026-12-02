@@ -243,6 +243,9 @@ class EngineeringApiTests(unittest.IsolatedAsyncioTestCase):
         admin = {"Authorization": "Bearer " + "a" * 40}
         with TemporaryDirectory() as tmp:
             async with self.start(tmp) as (app, client):
+                status = await client.post("/api/projects/default/engineering/actions", headers=author,
+                                           json={"operation": "checkout.status"})
+                self.assertEqual(status.json(), {"available": False, "checkout": None})
                 chat = (await client.post("/api/projects/default/conversations", headers=author,
                                           json={"title": "Denied"})).json()
                 path = f"/api/projects/default/conversations/{chat['id']}"
@@ -265,6 +268,71 @@ class EngineeringApiTests(unittest.IsolatedAsyncioTestCase):
                     response = await client.post(path + "/actions", headers=admin, json=action)
                     self.assertEqual(response.status_code, 200)
                     call.assert_awaited_once_with("default", "git.commit", {"message": "Reviewed change"})
+
+    async def test_pinned_checkout_admin_approval_crosses_real_unix_broker(self):
+        import asyncio
+        import shutil
+        import subprocess
+        from execution.broker import UnixBroker
+        from execution.client import BrokerClient
+        from execution.protocol import FRAME_LIMIT
+
+        if not shutil.which("git"):
+            self.skipTest("requires local Git")
+        admin = {"Authorization": "Bearer " + "a" * 40}
+        writer = {"Authorization": "Bearer " + "o" * 40}
+        api = "/api/projects/default/engineering"
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            source.mkdir()
+            def git(*args):
+                return subprocess.check_output(["git", "-c", "user.name=fixture", "-c",
+                    "user.email=fixture@localhost", *args], cwd=source, stderr=subprocess.DEVNULL).decode().strip()
+            git("init", "--quiet")
+            (source / "sample.py").write_text("def sample():\n    return 1\n")
+            git("add", "sample.py")
+            git("commit", "-qm", "fixture")
+            commit = git("rev-parse", "HEAD")
+            catalog = root / "catalog"
+            mirror = catalog / "default/sample.git"
+            mirror.parent.mkdir(parents=True)
+            git("clone", "--bare", "--no-local", ".", str(mirror))
+            endpoint = UnixBroker(Broker(root / "broker", None, None, repository_catalog=catalog))
+            socket = root / "b.sock"
+            server = await asyncio.start_unix_server(endpoint.handle, socket, limit=FRAME_LIMIT)
+            async with server, self.start(root / "data", broker=True) as (app, client):
+                app.state.execution_broker = BrokerClient(socket)
+                status = {"operation": "checkout.status", "arguments": {}}
+                self.assertEqual((await client.post(api + "/actions", headers=writer, json=status)).json(),
+                                 {"available": True, "checkout": None})
+                self.assertFalse((root / "broker/projects").exists())
+                action = {"operation": "checkout.attach", "arguments": {"source": "sample", "commit": commit}}
+                issued = await client.post(api + "/approval", headers=admin, json=action)
+                self.assertEqual(issued.status_code, 200, issued.text)
+                action["approval"] = issued.json()["approval"]
+                denied = await client.post(api + "/actions", headers=writer, json=action)
+                self.assertEqual(denied.status_code, 403)
+                approved = await client.post(api + "/actions", headers=admin, json=action)
+                self.assertEqual(approved.json()["commit"], commit)
+                replay = await client.post(api + "/actions", headers=admin, json=action)
+                self.assertEqual(replay.status_code, 403)
+                lookup = {"operation": "checkout.list", "arguments": {"commit": commit}}
+                listed = await client.post(api + "/actions", headers=writer, json=lookup)
+                self.assertEqual(listed.json()["files"][0]["oid"], git("rev-parse", "HEAD:sample.py"))
+                select = {"operation": "checkout.materialize", "arguments": {"commit": commit, "paths": ["sample.py"]}}
+                issued = await client.post(api + "/approval", headers=admin, json=select)
+                select["approval"] = issued.json()["approval"]
+                active = await client.post(api + "/actions", headers=admin, json=select)
+                self.assertEqual(active.json()["active_files"], 1)
+                attached = (await client.post(api + "/actions", headers=writer, json=status)).json()
+                self.assertTrue(attached["available"])
+                self.assertEqual(attached["checkout"], {"source": "sample", "commit": commit, "files": 1,
+                    "bytes": len("def sample():\n    return 1\n"), "excluded_entries": 0, "materialized": True})
+                mirror.rename(mirror.with_name("removed.git"))
+                self.assertEqual((await client.post(api + "/actions", headers=writer, json=status)).json(),
+                                 {"available": False, "checkout": None})
+            await endpoint.shutdown()
 
     def test_v2_conversation_rows_upgrade_without_reclassifying_legacy_work(self):
         with TemporaryDirectory() as tmp:

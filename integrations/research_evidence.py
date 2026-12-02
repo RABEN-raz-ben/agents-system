@@ -36,7 +36,18 @@ _HISTORICAL = re.compile(r"\b(?:historical|historically|was|were|in 20\d\d)\b|ה
 _COMPARE = re.compile(r"\b(?:compare|versus|vs|contrast)\b|השוו|השווה|לעומת", re.I)
 _SCOPE = re.compile(r'"([^"\n]{2,60})"|“([^”\n]{2,60})”|(?<!\w)([\w.-]*[a-zA-Z][\w.-]*\d[\w.-]*|\d+(?:\.\d+){1,4}|\d+\s*(?:GiB|GB|MiB|TB|GB/s|GPU)s?)(?!\w)', re.I)
 _SENTENCE = re.compile(r"[^\n]+?(?:[.!?](?=\s|$)|(?=\n|$))")
-_STATUS_VALUE = re.compile(r"\bout of stock\b|\bin stock\b|אזל מהמלאי|קיים במלאי", re.I)
+_STATUS_VALUE = re.compile(
+    r"\b(?:not (?:currently )?out of stock|לא אזל מהמלאי|"
+    r"(?P<negative>(?:not (?:currently |yet )?|no longer |never )in stock|out of stock|sold out|"
+    r"אזל מהמלאי|(?:לא|אינו|אינה) (?:קיים |קיימת |זמין |זמינה )?במלאי)|"
+    r"(?:(?:currently )?in stock|(?:קיים |קיימת |זמין |זמינה )?במלאי))\b", re.I)
+_ELIGIBILITY_VALUE = re.compile(
+    r"\b(?:not ineligible|(?P<negative>(?:not (?:currently |yet )?|no longer |never )eligible|ineligible|"
+    r"(?:לא|אינו|אינה|אינם) זכאי(?:ת|ם|ות)?)|eligible|זכאי(?:ת|ם|ות)?)\b", re.I)
+_CONDITIONAL = re.compile(r"\b(?:only if|unless|subject to|provided that|רק אם|בתנאי|בכפוף)\b", re.I)
+_UNCONFIRMED = re.compile(
+    r"\b(?:(?:unclear|unknown|unconfirmed|cannot confirm|could not confirm) (?:if|whether)|"
+    r"לא (?:ברור|ידוע) אם|לא (?:אושר|אומת) ש[א-ת]*)\b", re.I)
 _AMOUNT = re.compile(_MONEY + r"(?:[\d.,]*)", re.I)
 _POS_ORDER = re.compile(r"\b(?:can (?:order|book)|orderable|bookable|available (?:to|for) (?:order|book))\b|(?<!לא )(?<!אי )(?:ניתן|אפשר) להזמין", re.I)
 _NEG_ORDER = re.compile(r"pre[- ]?order|not (?:yet )?available|cannot (?:order|book)|out of stock|הזמנה מוקדמת|לא ניתן להזמין|אזל מהמלאי", re.I)
@@ -94,19 +105,24 @@ def source_conflicts(sources):
     for row in sources:
         for match in _SENTENCE.finditer(row["excerpt"]):
             sentence = " ".join(match[0].casefold().split())
-            for field, pattern in (("stock", _STATUS_VALUE), ("price", _AMOUNT)):
+            for field, pattern in (("stock", _STATUS_VALUE), ("eligibility", _ELIGIBILITY_VALUE), ("price", _AMOUNT)):
                 values = list(pattern.finditer(sentence))
                 if len(values) != 1:
                     continue
                 value = values[0]
-                replacement = re.sub(r"[\d.,]+", "#", value[0]) if field == "price" else "#stock"
+                if field == "price":
+                    normalized = value[0]
+                    replacement = re.sub(r"[\d.,]+", "#", normalized)
+                else:
+                    normalized = "negative" if value["negative"] else "positive"
+                    replacement = "#" + field
                 frame = sentence[:value.start()] + replacement + sentence[value.end():]
                 # 'Price: $...' alone lacks a subject. Include title for short rows.
                 if len(terms(frame)) < 3:
                     frame = row.get("title", "").casefold() + " " + frame
                 key = field, frame
-                earlier = comparisons.setdefault(key, (value[0], row["id"]))
-                if earlier[0] != value[0] and earlier[1] != row["id"]:
+                earlier = comparisons.setdefault(key, (normalized, row["id"]))
+                if earlier[0] != normalized and earlier[1] != row["id"]:
                     pair = {"field": field, "sources": [earlier[1], row["id"]]}
                     if pair not in conflicts and len(conflicts) < 8:
                         conflicts.append(pair)
@@ -154,9 +170,21 @@ def claim_context_supported(text, quote, passage):
     context = nearby_context(passage, quote)
     if _POS_ORDER.search(text) and (not _POS_ORDER.search(quote) or _NEG_ORDER.search(context)):
         return False
-    positive_stock = re.search(r"(?<!not )\bin stock\b|(?<!לא )קיים במלאי", text, re.I)
-    if positive_stock and re.search(r"not in stock|out of stock|sold out|אזל מהמלאי|לא במלאי", context, re.I):
-        return False
+    start = passage.index(quote)
+    sentences = " ".join(m[0] for m in _SENTENCE.finditer(passage)
+                         if m.end() > start and m.start() < start + len(quote))
+    for pattern in (_STATUS_VALUE, _ELIGIBILITY_VALUE):
+        claim_states = {bool(m["negative"]) for m in pattern.finditer(text)}
+        if not claim_states:
+            continue
+        # Requiring agreement in the complete sentence catches quotes cropped
+        # immediately after "not yet" or before a condition.
+        quoted_states = {bool(m["negative"]) for m in pattern.finditer(quote)}
+        context_states = {bool(m["negative"]) for m in pattern.finditer(sentences)}
+        if (claim_states != quoted_states or claim_states != context_states
+                or _CONDITIONAL.search(sentences) and not _CONDITIONAL.search(text)
+                or _UNCONFIRMED.search(sentences) and not _UNCONFIRMED.search(text)):
+            return False
     def amounts(statement):
         return {s.group().rstrip(".,").casefold() for s in _AMOUNT.finditer(statement)}
     return amounts(text).issubset(amounts(quote))

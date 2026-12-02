@@ -49,6 +49,35 @@ class SandboxPolicyTests(unittest.TestCase):
                                       wheels={"test.whl": b"wheel"})
             preflight.assert_not_called()
 
+    @unittest.skipUnless(shutil.which("git"), "requires local Git")
+    def test_complete_tree_driver_checks_git_identity_and_compact_unittest_result(self):
+        import hashlib
+        from execution.pinned_checkout import _tree_hash
+        from execution import checkout_check_driver
+        path = "test_sample.py"
+        source = b"import unittest\nclass T(unittest.TestCase):\n    def test_result(self):\n        self.assertEqual(3, 3)\n"
+        blob = hashlib.sha1(b"blob " + str(len(source)).encode() + b"\0" + source).hexdigest()
+        expected = _tree_hash({path: ("100644", blob)})
+        driver = Path(checkout_check_driver.__file__).read_text()
+        for tree, required in ((expected, "Ran 1 test"), ("0" * 40, "differs from the approved Git tree")):
+            with tempfile.TemporaryDirectory(dir=self.root) as scratch:
+                (Path(scratch) / path).write_bytes(source)
+                result = subprocess.run([sys.executable, "-I", "-B", "-c", driver, "discover", tree],
+                                        cwd=scratch, capture_output=True, text=True, timeout=10,
+                                        env={"HOME": scratch, "PATH": os.defpath})
+            self.assertIn(required, result.stderr)
+            self.assertEqual(result.returncode == 0, tree == expected)
+
+    def test_registered_full_tree_keeps_small_terminal_caps_and_rejects_unapproved_commands(self):
+        with patch.object(self.sandbox, "_run") as run:
+            self.sandbox.run_registered_checkout({}, "relay-integration", batches=[], executables=set(),
+                                                 tree="1" * 40, cancel=None)
+            self.assertEqual(run.call_args.kwargs["timeout"], 300)
+            self.assertTrue(run.call_args.kwargs["registered"])
+            self.assert_sandbox_error("invalid_command", self.sandbox.run_registered_checkout, {}, "sh",
+                                      batches=[], executables=set(), tree="1" * 40, cancel=None)
+            self.assertEqual(run.call_count, 1)
+
     def test_create_policy_has_fixed_bounds_and_never_passes_host_mounts(self):
         command = self.sandbox._container_args("relay-exec-fixture", 35)
         for flag in ("--pull=never", "--network=none", "--read-only", "--cap-drop=ALL",

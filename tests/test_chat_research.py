@@ -608,6 +608,39 @@ class ChatResearchTests(unittest.TestCase):
         self.assertNotIn("אלון", repr(self.web.calls))
 
 
+    def test_changed_public_condition_is_pinned_to_this_conversation_and_reviewed(self):
+        self.profile()
+        question = "What are the current opening hours of Cedar Observatory on Sundays?"
+        correction = "What about Saturdays instead of Sundays?"
+        original = self.send(question)
+        self.call("POST", "/integrations/approvals/" + original.rsplit("/", 1)[1] + "/decision",
+                  {"approve": True}, role="ADMIN")
+        self.assertEqual(self.finished(original)["status"], "completed")
+        count = len(self.web.calls)
+
+        # A different project starts with the same operator and an enabled web
+        # profile, but never receives the first project's query or source name.
+        other = self.call("POST", "/projects", {"id": "schedule", "title": "Schedule"}, project="/api", status=201)
+        other_path = "/api/projects/" + other["id"]
+        self.profile(project=other_path)
+        foreign_chat = self.call("POST", "/conversations", {"title": "Times"}, project=other_path, status=201)
+        foreign_run = self.call("POST", "/conversations/" + foreign_chat["id"] + "/messages",
+                                {"prompt": correction}, project=other_path, status=202)
+        self.assertNotEqual((foreign_run.get("plan") or {}).get("strategy"), "research")
+        self.assertEqual(self.call("GET", "/integrations", project=other_path)["approvals"], [])
+        self.assertEqual(len(self.web.calls), count)
+
+        # Enable standing project approval. Replacing one condition still
+        # requires the operator to review the new query.
+        self.call("POST", "/integrations/chat-search/policy", {"enabled": True, "expanded_discovery": True},
+                  role="ADMIN")
+        updated = self.call("GET", self.send(correction))
+        self.assertTrue(updated["plan"]["individual_query_review"])
+        review = updated["plan"]["approval"]
+        self.assertEqual(review["status"], "pending")
+        self.assertEqual(review["arguments"]["query"], question.replace("Sundays", "Saturdays"))
+        self.assertEqual(len(self.web.calls), count)
+
     def test_approved_schedule_is_cited_when_search_cannot_answer(self):
         question = "כמה גולים ברצלונה קיבלה במשחק האחרון?"
         self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")

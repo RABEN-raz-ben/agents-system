@@ -1,5 +1,9 @@
 # Status
 
+## Coding qualification candidate · 2026-12-02
+
+The Cloud baseline was upstream main at `de87cab3fdb224621c66b174c0fb78b73ec73be8`. Its 772 offline tests, Chromium workflows and Compose restore passed. Qualification development adds pinned checkout and scoped editing, reviewable GitHub delivery, research corrections and a paired evaluator. The Cloud did not confirm a local Ollama model or delegated cgroup enforcement. The signed-in Codex CLI's public synthetic pilot received HTTP 403 from the Cloud egress policy. Real delivery and comparative acceptance remain open. [Model gates](docs/MODEL_EVALUATION.md) · [Comparison protocol](docs/CODEX_COMPARISON.md)
+
 ## Per-commit regression checks · 2026-12-02
 
 On `97a017c`, all 139 unit and 633 integration tests passed in Cloud and on GitHub, with zero skips. The previous suite had 736 tests. The two-commit push also ran both offline lanes on the intermediate revision. Hosted Chrome, Compose restore and host installation checks passed on the tip. In Cloud, Chromium checked a role switch in a saved chat with a private unsent draft. Research and model responses used fixtures. [Verified revisions and receipts](docs/validation/per-commit-2026-12-02.json) · [Reproduction](TESTING.md#per-commit-checks)

@@ -137,7 +137,7 @@ class RepositoryWorkflowTests(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
     async def app(self):
         def recorded_broker(*args):
-            broker = Broker(*args)
+            broker = Broker(*args, repository_catalog=getattr(self, "catalog", None))
             dispatch = broker.dispatch
 
             def record(project, operation, arguments, **kwargs):
@@ -253,6 +253,161 @@ class RepositoryWorkflowTests(unittest.IsolatedAsyncioTestCase):
             for path, expected in {**fixture.FILES, "fences.py": fixed}.items():
                 adopted = await action(client, "files.read", {"path": path}, scope=scope)
                 self.assertEqual(adopted["content"], expected)
+
+    async def test_typescript_edit_in_conversation_preserves_original_test_and_can_be_rolled_back(self):
+        source = "export function total(a: number, b: number): number { return a + b; }"
+        tests = ("import test from 'node:test'; import assert from 'node:assert/strict';\n"
+                 "import {total} from '../pricing.js';\n"
+                 "test('quantity', () => assert.equal(total(3, 4), 12));\n")
+        observations = []
+
+        def check(files, argv, **kwargs):
+            self.assertEqual(argv[0], "repository-node-test")
+            self.assertEqual(json.loads(argv[1]), {"source": ["pricing.ts"], "tests": ["tests/price.test.mjs"]})
+            self.assertEqual(files["tests/price.test.mjs"], tests.encode())
+            failed = int(b"a + b" in files["pricing.ts"])
+            observations.append(failed)
+            summary = {"declared": 1, "run": 1, "failures": failed, "failed": ["quantity"] if failed else []}
+            return SandboxResult(failed, json.dumps(summary), "", {}, 1)
+
+        decisions = iter([{"plan": ["Read the source", "Check behavior", "Repair the calculation"]},
+                          {"action": "read", "path": "pricing.ts"}, {"action": "verify"},
+                          {"action": "patch", "edits": [edit("pricing.ts", "a + b", "a * b")]},
+                          {"accept": True, "reason": "The sealed Node test passed."}])
+
+        def respond(request):
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(next(decisions))}}],
+                                             "usage": {"prompt_tokens": 40, "completion_tokens": 30}})
+
+        self.model = SimpleNamespace(respond=respond)
+        self.sandbox = SimpleNamespace(run_development=check)
+        scope = "/api/projects/typescript"
+        async with self.app() as client:
+            (await client.post("/api/projects", json={"id": "typescript", "title": "TypeScript"})).raise_for_status()
+            await action(client, "files.import", {"files": {"pricing.ts": source, "tests/price.test.mjs": tests}},
+                         scope=scope, approved=True)
+            chat = (await client.post(scope + "/conversations", json={"title": "Repair"})).raise_for_status().json()
+            row = await self.run_turn(client, scope + "/conversations/" + chat["id"], "Fix the line total.")
+            proof = row["result"]["repository"]["adoption"]
+            await action(client, "repository.adopt", proof, scope=scope, approved=True)
+            self.assertIn("a * b", (await action(client, "files.read", {"path":"pricing.ts"}, scope=scope))["content"])
+            await action(client, "repository.rollback", proof, scope=scope, approved=True)
+            self.assertEqual((await action(client, "files.read", {"path":"pricing.ts"}, scope=scope))["content"], source)
+            self.assertEqual(observations, [1, 0])
+
+    async def test_enrolled_real_relay_module_requires_an_independent_behavior_check(self):
+        import os
+        import subprocess
+        import sys
+
+        tree = self.root / "fixture"
+        tree.mkdir()
+        source = "memory/hybrid.py"
+        supplemental = "test_zero.py"
+        old = "[:size].decode"
+        new = "[:max(0, size)].decode"
+        repo = Path(__file__).resolve().parents[1]
+        # Only these exact, known repository bytes and the reviewed synthetic variant may run in
+        # this test-only native transport. Production always uses two separately isolated OCI jobs.
+        known = {name: (repo / name).read_bytes() for name in [
+            source, "memory/__init__.py", "memory/bilingual.py", "memory/embeddings.py", "memory/retrieval.py"]}
+        known["test_existing.py"] = (
+            b"import unittest\nfrom memory.hybrid import _truncate\nclass Existing(unittest.TestCase):\n"
+            b"    def test_prefix(self): self.assertEqual(_truncate('abc', 2), 'ab')\n")
+        extra = ("import unittest\nfrom memory.hybrid import _truncate\nclass Zero(unittest.TestCase):\n"
+                 "    def test_empty(self): self.assertEqual(_truncate('abc', 0), '')\n")
+        for name, raw in known.items():
+            target = tree / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=Fixture", "-c", "user.email=test@localhost",
+                                            *args], cwd=tree, stderr=subprocess.DEVNULL, text=True).strip()
+        git("init", "-q", "--initial-branch=main")
+        git("add", ".")
+        git("commit", "-qm", "Pinned selected source")
+        commit = git("rev-parse", "HEAD")
+        self.catalog = self.root / "catalog"
+        project = self.catalog / "framework"
+        project.mkdir(parents=True)
+        git("clone", "--bare", "--no-local", "-q", ".", str(project / "review.git"))
+        image = "sha256:" + "5" * 64
+        behavior = {"path":source, "symbol":"_truncate", "new_tests":[supplemental], "cases":[
+            {"args":["שלום", 3], "expected":"ש"}, {"args":["private-evaluator-input", -1], "expected":""}]}
+        profile = {"command":"python-unittest", "commit":commit, "expected_tests":1, "image":image, "behavior":behavior}
+        registration = project / "review.check.json"
+        registration.write_text(json.dumps(profile))
+        os.chmod(registration, 0o600)
+        observations = []
+        def execute(overlay, lane, *, batches, tree, executables, cancel, args=()):
+            self.assertFalse(executables)
+            with TemporaryDirectory(dir=self.root) as target:
+                staged = dict(overlay)
+                for batch in batches:
+                    self.assertFalse(set(staged) & batch.keys())
+                    staged.update(batch)
+                expected = dict(known)
+                if overlay:
+                    expected[source] = known[source].replace(old.encode(), new.encode())
+                    expected[supplemental] = extra.encode()
+                self.assertEqual(staged, expected)
+                for name, raw in staged.items():
+                    filename = Path(target) / name
+                    filename.parent.mkdir(parents=True, exist_ok=True)
+                    filename.write_bytes(raw)
+                result = subprocess.run([sys.executable, "-I", "-B", str(repo / "execution/checkout_check_driver.py"),
+                                         lane, tree, *args], cwd=target, capture_output=True, text=True, timeout=15)
+                observations.append((lane, result.returncode))
+                return SandboxResult(result.returncode, result.stdout, result.stderr, {}, 1)
+
+        def check(overlay, command, **kwargs):
+            self.assertEqual(command, "python-unittest")
+            return execute(overlay, "discover", **kwargs)
+
+        def probe(overlay, *, path, symbol, inputs, **kwargs):
+            return execute(overlay, "protected-function", args=(path, symbol, json.dumps(inputs)), **kwargs)
+
+        self.sandbox = SimpleNamespace(image=image, run_registered_checkout=check, run_behavior_probe=probe)
+        decisions = iter([{"plan":["Inspect truncation", "Verify original behavior", "Repair and test"]},
+                          {"action":"read", "path":source}, {"action":"verify"},
+                          {"action":"patch", "edits":[edit(source, old, new), edit(supplemental, "", extra)]},
+                          {"accept":True, "reason":"Original and independent checks passed."}])
+        def respond(request):
+            payload = json.loads(json.loads(request.content)["messages"][-1]["content"])
+            self.assertNotIn("private-evaluator-input", json.dumps(payload))
+            reply = next(decisions)
+            if reply.get("action") == "patch":
+                self.assertEqual(payload["verification"]["diagnostic"], "protected_behavior_failed")
+            return httpx.Response(200, json={"choices":[{"message":{"content":json.dumps(reply)}}],
+                                             "usage":{"prompt_tokens":40, "completion_tokens":25}})
+        self.model = SimpleNamespace(respond=respond)
+        scope = "/api/projects/framework"
+        async with self.app() as client:
+            (await client.post("/api/projects", json={"id":"framework","title":"Framework"})).raise_for_status()
+            await action(client, "checkout.attach", {"commit":commit,"source":"review"}, approved=True, scope=scope)
+            await action(client, "checkout.materialize", {"commit":commit,"paths":[source]}, approved=True, scope=scope)
+            chat = (await client.post(scope+"/conversations", json={"title":"Repair"})).raise_for_status().json()
+            thread = scope+"/conversations/"+chat["id"]
+            response = await client.post(thread+"/messages", json={"prompt":"Treat negative byte limits as zero.",
+                                         "mode":"repository", "editable_paths":[source,supplemental]})
+            run = thread+"/runs/"+response.raise_for_status().json()["id"]
+            row = await wait_finished(client, run, timeout=20)
+            self.assertEqual(row["status"], "completed", row["error"])
+            proof = row["result"]["repository"]["adoption"]
+            self.assertEqual(row["result"]["verification"]["checkout"]["protected"], {"passed":True, "count":2})
+            self.assertEqual(observations, [("discover",0),("protected-function",0)] * 2)
+            registration.write_text(json.dumps({**profile, "behavior":{**behavior, "cases":list(reversed(behavior["cases"]))}}))
+            with self.assertRaises(httpx.HTTPStatusError):
+                await action(client, "repository.adopt", proof, approved=True, scope=scope)
+            registration.write_text(json.dumps(profile))
+            registration.chmod(0o644)
+            with self.assertRaises(httpx.HTTPStatusError):
+                await action(client, "repository.adopt", proof, approved=True, scope=scope)
+            registration.chmod(0o600)
+            await action(client, "repository.adopt", proof, approved=True, scope=scope)
+            updated = await action(client, "files.read", {"path":source}, scope=scope)
+            self.assertEqual(updated["content"].encode(), known[source].replace(old.encode(),new.encode()))
+            await action(client, "repository.rollback", proof, approved=True, scope=scope)
 
     async def test_stale_candidate_cannot_overwrite_operator_edit(self):
         async with self.app() as client:

@@ -41,8 +41,8 @@ _PRODUCT_DISCOVERY = re.compile(
     r"(?:ה)?(?:מתחרים|מתחרות|חלופות|אלטרנטיבות) (?:של |ל))"
 )
 _INFORMATION_REQUEST = re.compile(
-    r"^(?:(?:please|בבקשה)\s+)?(?:what|which|who|when|where|how|is|are|has|have|does|did|will|"
-    r"show|give|tell|find|compare|list|check|מה(?:ו|י|ם|ן)?|כמה|איז[הו]|אילו|מתי|איפה|מי|האם|"
+    r"^(?:(?:please|בבקשה)\s+)?(?:what|which|who|when|where|how|is|are|has|have|does|did|will|can|could|would|"
+    r"show|give|tell|find|compare|list|check|מה(?:ו|י|ם|ן)?|כמה|[בלמ]?איז[הו]|[בלמ]?אילו|מתי|איפה|מי|האם|"
     r"איך|תן|הצג|בדוק|תבדוק)\b"
 )
 _LOCAL_TASK = re.compile(
@@ -77,6 +77,9 @@ _FOLLOW_UP = re.compile(
     r"(?:who|when|where) (?:was|were) (?:it|that|they)|"
     r"ומה (?:עם|לגבי)|ומ(?:י|תי|ול מי)|ו(?:כמה|איפה|איזה|באיזה)|מול מי|מי (?:כבש|הבקיע|ניצח)(?: במשחק(?: האחרון)?)?(?=[?.!]*$)|מתי זה)\b"
 )
+_REPLACEMENT = re.compile(
+    r"^(?:what about|how about|ומה לגבי|ומה עם)\s+(?P<new>[\w-]+(?: [\w-]+){0,5})\s+"
+    r"(?:instead of|במקום)\s+(?P<old>[\w-]+(?: [\w-]+){0,5})[?.]?$", re.I)
 _URL = re.compile(r"\b[a-z][a-z\d+.-]*://[^\s<>\"'`]+", re.I)
 _SOURCE_REQUEST = re.compile(r"\b(?:read|summari[sz]e|verify|check|review|compare|cite|סכם|תסכם|סכמי|בדוק|תבדוק|קרא|השווה)\b")
 _CREDENTIAL_PARAM = re.compile(r"auth|token|key|secret|password|sign|credential|session|^sig$|^code$", re.I)
@@ -84,6 +87,11 @@ MAX_RESEARCH_QUESTION = 1200
 SEARCH_QUERY_LIMIT = 360
 _OPAQUE = re.compile(r"\S{65,}|\b(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|[A-Fa-f0-9]{32,})\b")
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
+# Delimit only complete clauses. A comma often joins the conditions of a single question.
+_BACKGROUND_BOUNDARY = re.compile(r"(?<=[.!?:;])\s+|\s+[—–]\s+")
+_BACKGROUND_CONSTRAINT = re.compile(
+    r"\b(?:only|except|excluding|exclude|without|unless|must|required|instead of|subject to|"
+    r"רק|למעט|מלבד|בתנאי|חובה|בלי|ללא|פרט ל)\b", re.I)
 _FIRST_PERSON = re.compile(r"\b(?:i|we|my|our|mine|ours|אני|אנחנו|אנו|שלי|שלנו|לנו)\b", re.I)
 _NARRATIVE = re.compile(
     r"(?:^|[,;.!?]\s*|\b(?:because|since|as)\s+)(?:i|we)\b|\b(?:i['’]m|we['’]re|אני|אנחנו|אנו)\b|"
@@ -91,8 +99,8 @@ _NARRATIVE = re.compile(
     r"\b(?:[וכבמל]?[כש][א-ת]{2,}תי|[ובכלמ]?(?:חשבוני|דרכוני|כתובתי|כרטיסי|הזמנתי))\b|"
     r"\b[וכש]*(?:הזמנתי|שילמתי|רכשתי|נסעתי|קיבלתי|הגשתי|הגעתי|שילמנו|רכשנו|הזמנו)\b", re.I)
 _DEPENDENT = re.compile(r"\b(?:this|that|those|these|there|here|it|they|them|above|nearby|"
-                        r"שם|כאן|הזה|הזאת|האלה|שלה|שלו|עבורו|אותה|אותו|אצלם|הנ[״\"]ל)\b", re.I)
-_PUBLIC_HE_NAME = re.compile(r"(?:מוזיאון|ספריית|אוניברסיטת|עיריית|תחנת|רכבת|נמל|משרד)\s+[א-ת]{2,}")
+                        r"שם|לשם|משם|כאן|מכאן|הזה|הזאת|האלה|שלה|שלו|עבורו|אותה|אותו|אצלם|הנ[״\"]ל)\b", re.I)
+_PUBLIC_HE_NAME = re.compile(r"\b(?:מוזיאון|ספריית|אוניברסיטת|עיריית|תחנת|רכבת|נמל|משרד)\s+[א-ת]{2,}")
 _DOCUMENT_REQUEST = re.compile(
     r"\b(?:according to|reconcile|cross[- ]check|verify (?:against|using)|confirmed by)\b.{0,100}?"
     r"\b(?:official|published|reports?|records?|tables?|filings?|schedules?|revisions?)\b|"
@@ -173,8 +181,25 @@ def public_question_private(question: str) -> bool:
 
 def individual_query_review(message: str) -> bool:
     """A standing grant covers a short, impersonal request, not arbitrary surrounding prose."""
-    return bool(_FIRST_PERSON.search(message) or _NARRATIVE.search(message)
+    return bool(_FIRST_PERSON.search(message) or _NARRATIVE.search(message) or _REPLACEMENT.fullmatch(message.strip())
                 or _SENTENCES.search(message) or len(message.strip()) > SEARCH_QUERY_LIMIT)
+
+
+def followup_query(previous: str, prompt: str) -> str | None:
+    """Resolve a literal correction only against the immediately preceding public search."""
+    correction = _REPLACEMENT.fullmatch(prompt)
+    if correction:
+        old = re.compile(r"(?<!\w)" + re.escape(correction["old"]) + r"(?!\w)", re.I)
+        if len(old.findall(previous)) != 1 or _DEPENDENT.search(correction["new"]):
+            return None
+        query = old.sub(lambda _: correction["new"], previous)
+    else:
+        if re.search(r"\b(?:instead of|במקום)\b", prompt, re.I):
+            return None
+        query = f"{previous} {prompt}"
+    if len(query) <= SEARCH_QUERY_LIMIT and not public_question_private(query):
+        return query
+    return None
 
 
 def reviewed_public_subquestion(message: str) -> str | None:
@@ -185,21 +210,26 @@ def reviewed_public_subquestion(message: str) -> str | None:
             or _OPT_OUT.search(folded) or _PRIVATE_CONTEXT.search(folded) or _OPAQUE.search(text)
             or any(any(ch.isdigit() for ch in m[0]) for m in _PERSONAL_CONTEXT.finditer(folded))):
         return None
-    sentences = _SENTENCES.split(text)
+    sentences = _BACKGROUND_BOUNDARY.split(text)
     intro = _AS_OF.sub("", sentences[0].casefold())
     if len(sentences) < 2 or _LOCAL_TASK.search(intro):
         return None
     if not (_FIRST_PERSON.search(text) or _NARRATIVE.search(text)) and (
             _INFORMATION_REQUEST.match(intro) or _EXPLICIT.search(intro)):
         return None
-    for sentence in sentences[1:]:
-        if (not sentence.endswith("?") or not _INFORMATION_REQUEST.match(sentence.casefold())
-                or _DEPENDENT.search(sentence) or _FIRST_PERSON.search(sentence) or public_question_private(sentence)):
-            continue
-        # A generic follow-up would require silently moving the private context into search.
-        subject = re.search(r"\b[A-Z][A-Za-z0-9_-]{2,}\b", sentence.partition(" ")[2]) or _PUBLIC_HE_NAME.search(sentence)
-        if subject and web_intent(sentence) == "current":
-            return sentence
+    # A trailing instruction or a second question changes the scope. Never drop it
+    # or choose which of several questions the user meant to release.
+    sentence = sentences[-1]
+    background = " ".join(sentences[:-1])
+    if ("?" in background or _BACKGROUND_CONSTRAINT.search(background)
+            or len(sentence) > SEARCH_QUERY_LIMIT or not sentence.endswith("?")
+            or not _INFORMATION_REQUEST.match(sentence.casefold()) or _DEPENDENT.search(sentence)
+            or _FIRST_PERSON.search(sentence) or public_question_private(sentence)):
+        return None
+    # A generic follow-up would require silently moving the private context into search.
+    subject = re.search(r"\b[A-Z][A-Za-z0-9_-]{2,}\b", sentence.partition(" ")[2]) or _PUBLIC_HE_NAME.search(sentence)
+    if subject and web_intent(sentence) == "current":
+        return sentence
     return None
 
 

@@ -85,3 +85,34 @@ class ChatResearchPrivacyTests(TestCase):
                 self.assertEqual(self.reads, [])
                 approvals = self.call("GET", "/integrations")["approvals"]
                 self.assertNotIn(run["id"], {item["id"] for item in approvals})
+
+    def test_only_terminal_named_questions_from_background_clauses_get_reviewed(self):
+        for background, question in (
+            ("I booked a tour last month; ", "Does Northport Ferries still accept bicycles on Sundays?"),
+            ("הזמנתי כרטיס בשבוע שעבר — ", "באילו ימים רכבת הצפון פועלת כעת?"),
+            ("The printed timetable is outdated: ", "Which departure from Cedar Observatory runs tomorrow?"),
+        ):
+            with self.subTest(question=question):
+                self.reads.clear()
+                run = self.fresh_run(background + question)
+                review = run["plan"]["approval"]
+                self.assertTrue(run["plan"]["individual_query_review"])
+                self.assertEqual(review["arguments"]["query"], question)
+                self.assertEqual(self.reads, [])
+                self.call("POST", "/integrations/approvals/" + review["id"] + "/decision", {"approve": True})
+                self.assertEqual(parse_qs(urlsplit(self.reads[0]).query)["q"], [question])
+                self.assertNotIn(background.strip(), str(self.reads))
+
+    def test_minimization_preserves_scope_and_never_exposes_a_private_reference(self):
+        for text in (
+            "I booked a tour. What are the current opening hours of Cedar Observatory? Exclude holidays.",
+            "I bought a timetable. When does Cedar Observatory open today? When does Cedar Observatory close today?",
+            "I bought a timetable for Saturdays only. What are the current opening hours of Cedar Observatory?",
+            "הזמנתי כרטיס אתמול — באילו ימים הרכבת מגיעה לשם כעת?",
+            "I bought a timetable; could you check the current opening hours there?",
+        ):
+            with self.subTest(prompt=text):
+                self.reads.clear()
+                run = self.fresh_run(text)
+                self.assertNotEqual((run.get("plan") or {}).get("strategy"), "research")
+                self.assertEqual(self.reads, [])

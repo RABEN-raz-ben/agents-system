@@ -62,10 +62,10 @@ def _name(value):
     return isinstance(value, str) and IDENT.fullmatch(value) and not keyword.iskeyword(value) and "__" not in value
 
 
-def _path_parts(path):
+def _path_parts(path, suffixes=(".py",)):
     source_path(path)
     p = PurePosixPath(path)
-    return (*p.parts[:-1], p.stem) if p.suffix == ".py" else ()
+    return (*p.parts[:-1], p.stem) if p.suffix in suffixes else ()
 
 
 def _public_components(parts):
@@ -81,7 +81,7 @@ def _public_components(parts):
 def eligible_source_path(path):
     """Structural path check. Trusted caller scope and validated source are also required."""
     try:
-        parts = _path_parts(path)
+        parts = _path_parts(path, (".py", ".js", ".mjs", ".ts"))
     except ExecutionError:
         return False
     return _public_components(parts) and not parts[-1].casefold().startswith("test")
@@ -101,6 +101,103 @@ def is_public_test_path(path):
         parts = parts[1:]
     parts[-1] = parts[-1][5:]
     return _public_components(parts)
+
+
+NODE_SUFFIXES = (".js", ".mjs", ".ts")
+
+
+def node_test_path(path):
+    """The operator's sealed, conventionally named ES module tests."""
+    name = PurePosixPath(path)
+    if name.suffix not in {".js", ".mjs"} or not name.stem.endswith(".test"):
+        return False
+    parent = list(name.parts[:-1])
+    if parent[:1] in (["test"], ["tests"]):
+        parent.pop(0)
+    return _public_components([*parent, name.stem[:-5]])
+
+
+def node_source_paths(files):
+    if not any(node_test_path(name) for name in files):
+        return set()
+    result = set()
+    for path, data in files.items():
+        if path.endswith(NODE_SUFFIXES) and eligible_source_path(path) and len(data) <= MAX_MODULE_BYTES:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeError:
+                continue
+            if "\x00" not in text:
+                result.add(path)
+    return result
+
+
+def new_test_allowed(path, original):
+    if path in original:
+        return False
+    if node_test_path(path):
+        return any(node_test_path(name) for name in original)
+    if is_public_test_path(path):
+        return any(is_public_test_path(name) for name in original)
+    return False
+
+
+def validate_added_python_test(data, candidate, *, enrolled=None):
+    """Supplemental source may only call public functions with data and assert literal outputs."""
+    try:
+        tree = ast.parse(data.decode("utf-8"))
+        if len(list(ast.walk(tree))) > 512:
+            _reject()
+        imported = set()
+        test_module = False
+        seen_class = False
+        for node in tree.body:
+            if isinstance(node, ast.Import) and not seen_class:
+                if len(node.names) != 1 or node.names[0].name != "unittest" or node.names[0].asname or test_module:
+                    _reject()
+                test_module = True
+            elif isinstance(node, ast.ImportFrom) and not seen_class:
+                mod = (node.module or "").replace(".", "/") + ".py"
+                if node.level:
+                    _reject()
+                if enrolled and mod == enrolled.path:
+                    funcs = {enrolled.symbol}
+                elif mod in visible_sources(candidate):
+                    funcs = {fn.name for fn in ast.parse(candidate[mod]).body if isinstance(fn, ast.FunctionDef)}
+                else:
+                    _reject()
+                for alias in node.names:
+                    if alias.name not in funcs or alias.asname or alias.name in imported | {"unittest", "self"}:
+                        _reject()
+                    imported.add(alias.name)
+            elif isinstance(node, ast.ClassDef):
+                if (not test_module or seen_class or not _name(node.name) or node.name in imported | {"unittest"}
+                        or node.decorator_list or node.keywords or node.type_params or len(node.bases) != 1
+                        or ast.unparse(node.bases[0]) != "unittest.TestCase"):
+                    _reject()
+                seen_class = True
+                for fn in node.body:
+                    if (not isinstance(fn, ast.FunctionDef) or not _name(fn.name) or not fn.name.startswith("test_")
+                            or fn.decorator_list or fn.type_params or fn.returns or ast.unparse(fn.args) != "self"):
+                        _reject()
+                    for statement in fn.body:
+                        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+                            _reject()
+                        assertion = statement.value
+                        if (not isinstance(assertion.func, ast.Attribute) or ast.unparse(assertion.func) != "self.assertEqual"
+                                or assertion.keywords or len(assertion.args) != 2):
+                            _reject()
+                        actual, expected = assertion.args
+                        if (not isinstance(actual, ast.Call) or not isinstance(actual.func, ast.Name)
+                                or actual.func.id not in imported or actual.keywords
+                                or not all(_literal(item) for item in [expected, *actual.args])):
+                            _reject()
+            else:
+                _reject()
+        if not seen_class:
+            _reject()
+    except (ValueError, SyntaxError, RecursionError, OverflowError):
+        raise ExecutionError("policy_denied", "New regression tests require static assertions on reviewed functions") from None
 
 
 def _constant(node):
@@ -146,7 +243,7 @@ class Module:
     constants: set[str]
 
 
-def _inspect_function(fn, module):
+def _inspect_function(fn, module, instance_fields=frozenset(), *, utf8_methods=False):
     args = fn.args
     params = [*args.posonlyargs, *args.args, *args.kwonlyargs]
     if (fn.decorator_list or getattr(fn, "type_params", ()) or args.vararg or args.kwarg
@@ -160,6 +257,7 @@ def _inspect_function(fn, module):
         _reject()
     direct = {node.func for node in nodes if isinstance(node, ast.Call)}
     calls = set()
+    allowed_methods = METHODS | {"encode", "decode"} if utf8_methods else METHODS
     for node in nodes:
         if not isinstance(node, NODES):
             _reject()
@@ -169,8 +267,11 @@ def _inspect_function(fn, module):
             _reject()
         if isinstance(node, ast.Name) and node not in direct and node.id not in locals_ | module.constants:
             _reject()
-        if isinstance(node, ast.Attribute) and (node not in direct or node.attr not in METHODS):
-            _reject()
+        if isinstance(node, ast.Attribute):
+            field_read = (node not in direct and isinstance(node.ctx, ast.Load)
+                          and isinstance(node.value, ast.Name) and node.value.id == "self" and node.attr in instance_fields)
+            if not field_read and (node not in direct or node.attr not in allowed_methods):
+                _reject()
         if isinstance(node, (ast.Subscript, ast.Attribute)) and isinstance(node.ctx, ast.Store):
             _reject()
         if ((isinstance(node, ast.comprehension) and node.is_async)
@@ -186,8 +287,51 @@ def _inspect_function(fn, module):
                 )):
                     _reject()
                 calls.add(target)
-            elif not isinstance(node.func, ast.Attribute) or node.func.attr not in METHODS:
+            elif not isinstance(node.func, ast.Attribute) or node.func.attr not in allowed_methods:
                 _reject()
+            elif node.func.attr in {"encode", "decode"}:
+                if (len(node.args) != 1 or not isinstance(node.args[0], ast.Constant) or node.args[0].value != "utf-8"
+                        or any(k.arg != "errors" or not isinstance(k.value, ast.Constant)
+                               or k.value.value not in ("strict", "ignore", "replace") for k in node.keywords)):
+                    _reject()
+    return calls
+
+
+def _inspect_class(definition, module):
+    """Plain data classes have literal structure and may read only their own initialized fields."""
+    if definition.bases or definition.keywords or definition.decorator_list or definition.type_params:
+        _reject()
+    methods = {}
+    for method in definition.body:
+        if isinstance(method, ast.Expr) and isinstance(method.value, ast.Constant) and isinstance(method.value.value, str):
+            continue
+        if (not isinstance(method, ast.FunctionDef) or method.name in methods
+                or method.name != "__init__" and (not _name(method.name) or method.name in METHODS)
+                or not method.args.args or method.args.args[0].arg != "self"):
+            _reject()
+        methods[method.name] = method
+    constructor = methods.pop("__init__", None)
+    if not constructor or not methods:
+        _reject()
+    params = {arg.arg for arg in constructor.args.args[1:]}
+    if (constructor.decorator_list or constructor.type_params or constructor.args.vararg or constructor.args.kwarg
+            or constructor.args.posonlyargs or constructor.args.kwonlyargs or not _annotation(constructor.returns)
+            or not all(_name(arg.arg) and _annotation(arg.annotation) for arg in constructor.args.args)
+            or not all(_literal(item) for item in constructor.args.defaults)):
+        _reject()
+    fields = set()
+    for statement in constructor.body:
+        if not isinstance(statement, ast.Assign) or len(statement.targets) != 1:
+            _reject()
+        target = statement.targets[0]
+        if (not isinstance(target, ast.Attribute) or not isinstance(target.value, ast.Name)
+                or target.value.id != "self" or not _name(target.attr) or target.attr in fields | methods.keys()
+                or not (_literal(statement.value) or isinstance(statement.value, ast.Name) and statement.value.id in params)):
+            _reject()
+        fields.add(target.attr)
+    calls = set()
+    for method in methods.values():
+        calls.update(_inspect_function(method, module, fields))
     return calls
 
 
@@ -215,10 +359,14 @@ def _inspect(path, data):
     compile(tree, "<candidate>", "exec", dont_inherit=True)
     module = Module({}, {}, set())
     functions = []
+    classes = []
     for node in tree.body:
         if isinstance(node, ast.FunctionDef):
             names = [node.name]
             functions.append(node)
+        elif isinstance(node, ast.ClassDef):
+            names = [node.name]
+            classes.append(node)
         elif isinstance(node, ast.ImportFrom):
             destination = _import_path(path, node)
             names = [alias.asname or alias.name for alias in node.names]
@@ -232,7 +380,7 @@ def _inspect(path, data):
         if (not all(_name(name) for name in names) or len(set(names)) != len(names)
                 or set(names) & (BUILTINS | module.functions.keys() | module.imports.keys() | module.constants)):
             _reject()
-        if isinstance(node, ast.FunctionDef):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
             module.functions[node.name] = set()
         elif isinstance(node, ast.ImportFrom):
             for alias, name in zip(node.names, names):
@@ -243,6 +391,8 @@ def _inspect(path, data):
             module.constants.update(names)
     for fn in functions:
         module.functions[fn.name] = _inspect_function(fn, module)
+    for definition in classes:
+        module.functions[definition.name] = _inspect_class(definition, module)
     graph = {name: calls & module.functions.keys() for name, calls in module.functions.items()}
     tuple(TopologicalSorter(graph).static_order())
     return module
@@ -259,7 +409,7 @@ def visible_sources(files: dict[str, bytes]) -> dict[str, bytes]:
     modules = {}
     for path, data in files.items():
         try:
-            if eligible_source_path(path) and not active_packages.intersection(PurePosixPath(path).parents):
+            if path.endswith(".py") and eligible_source_path(path) and not active_packages.intersection(PurePosixPath(path).parents):
                 modules[path] = _inspect(path, data)
         except (ValueError, SyntaxError, RecursionError, OverflowError, ExecutionError):
             continue
@@ -271,7 +421,7 @@ def visible_sources(files: dict[str, bytes]) -> dict[str, bytes]:
             target in approved and name in modules[target].functions for target, name in module.imports.values()
         )}
         if not ready:
-            return {path: files[path] for path in sorted(approved)}
+            return {path: files[path] for path in sorted(approved | node_source_paths(files))}
         approved.update(ready)
 
 
@@ -280,13 +430,15 @@ def editable_sources(files: dict[str, bytes]) -> set[str]:
 
 
 def prepare_repository_edits(snapshot: dict[str, bytes], edits: list[dict],
-                             editable_paths: set[str] | frozenset[str]) -> dict[str, bytes]:
+                             editable_paths: set[str] | frozenset[str], *, framework=None) -> dict[str, bytes]:
     """Apply ordered exact hunks in memory. The caller binds the base fingerprint and scope."""
     if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_EDITS:
         raise ExecutionError("invalid_source", "A bounded nonempty list of repository edits is required")
     if not isinstance(editable_paths, (set, frozenset)):
         raise ExecutionError("scope_denied", "An explicit set of permitted paths is required")
     original = editable_sources(snapshot)
+    if framework and framework.path in snapshot:
+        original.add(framework.path)
     candidate = dict(snapshot)
     touched = set()
     total = 0
@@ -294,7 +446,9 @@ def prepare_repository_edits(snapshot: dict[str, bytes], edits: list[dict],
         if not isinstance(edit, dict) or set(edit) != {"path", "search", "replacement"}:
             raise ExecutionError("invalid_source", "Expected an exact path, search and replacement")
         path, search, replacement = edit["path"], edit["search"], edit["replacement"]
-        if (not eligible_source_path(path) or path not in editable_paths or path in snapshot and path not in original):
+        if (not isinstance(path, str) or path not in editable_paths or path in snapshot and path not in original
+                or not (eligible_source_path(path) or new_test_allowed(path, snapshot)
+                        or framework and path in framework.new_tests and path not in snapshot)):
             raise ExecutionError("policy_denied", "Path is outside the approved repository edit scope")
         if not isinstance(search, str) or not isinstance(replacement, str):
             raise ExecutionError("invalid_source", "Expected UTF-8 text for the edit")
@@ -322,7 +476,17 @@ def prepare_repository_edits(snapshot: dict[str, bytes], edits: list[dict],
         touched.add(path)
         candidate[path] = updated
     validate_tree_paths(candidate)
+    supplemental = {path for path in touched if new_test_allowed(path, snapshot)
+                    or framework and path in framework.new_tests and path not in snapshot}
+    for path in supplemental:
+        if is_public_test_path(path):
+            validate_added_python_test(candidate[path], candidate, enrolled=framework)
+    approved = editable_sources(candidate)
+    if framework and framework.path in original:
+        if framework.path in touched:
+            framework.validate(snapshot[framework.path], candidate[framework.path])
+        approved.add(framework.path)
     if (any(candidate[path] == snapshot.get(path) for path in touched)
-            or not (original | touched) <= editable_sources(candidate)):
+            or not (original | (touched - supplemental)) <= approved):
         raise ExecutionError("policy_denied", "Edits must produce valid, bounded application source")
     return candidate

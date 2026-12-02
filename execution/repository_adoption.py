@@ -205,6 +205,10 @@ class AdoptionHistory:
                 _conflict()
             if current_revision != (candidate if status == "adopted" else base):
                 _conflict()
+            if action == "export":
+                if status != "adopted":
+                    _conflict()
+                return {"source_before": row["source_before"], "changes": json.loads(row["changes"])}
             if action == "review":
                 diff, truncated = _review_diff(json.loads(row["changes"]))
                 return {**request, "status": status, "diff": diff, "truncated": truncated}

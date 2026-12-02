@@ -17,7 +17,8 @@ from tests.website_fixture import SOURCE, fixture_bytes
 def real_result():
     row = {"status": "completed", "usage": {"calls": 2, "uncertain_calls": 0, "input_tokens": 100, "output_tokens": 100, "cost_usd": 0},
            "result": {"simulated": False}}
-    calls = [{"kind": "model.call", "detail": {"provider": "local", "simulated": False, "cost_usd": 0, "model": gate.MODEL, "node_id": s}}
+    calls = [{"kind": "model.call", "detail": {"provider": "local", "transport": "local", "simulated": False,
+              "input_tokens": 50, "output_tokens": 50, "cost_usd": 0, "model": gate.MODEL, "node_id": s}}
              for s in ("design", "implementation")]
     return row, calls
 
@@ -35,7 +36,9 @@ class WebsiteAcceptanceTests(unittest.TestCase):
         for mutate in (lambda r, e:e.pop(), lambda r, e:e[1]["detail"].update(node_id="design"),
                        lambda r, e:e[1]["detail"].update(model="other"), lambda r, e:e[0]["detail"].update(simulated=True),
                        lambda r, e:r["usage"].update(uncertain_calls=1), lambda r, e:r["usage"].update(cost_usd=1),
-                       lambda r, e:e[1]["detail"].update(provider="external")):
+                       lambda r, e:e[1]["detail"].update(provider="external"), lambda r, e:e[0]["detail"].update(transport="injected"),
+                       lambda r, e:e[1]["detail"].update(input_tokens=0), lambda r, e:r["usage"].update(output_tokens=99),
+                       lambda r, e:e[0]["detail"].update(cost_usd=False)):
             changed, calls = real_result()
             mutate(changed, calls)
             with self.assertRaises(gate.Failed):
@@ -89,7 +92,7 @@ class WebsiteAcceptanceTests(unittest.TestCase):
                 gate.grade_export(object(), files, exam, headers)
 
     def test_blocked_preflight_never_submits_and_refuses_unpinned_images(self):
-        with patch.object(gate, "installed_identities", return_value={}), patch.object(gate, "attempt") as submit:
+        with patch.object(gate.AcceptanceProfile, "inventory", return_value=(None, "model_missing")), patch.object(gate, "attempt") as submit:
             receipt = gate.measure(enabled=True)
             self.assertEqual(receipt["status"], "BLOCKED")
             self.assertEqual(receipt["attempts"], [])

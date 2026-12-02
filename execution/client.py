@@ -32,7 +32,10 @@ class BrokerClient:
         request = Envelope(version=VERSION, project=project, operation=operation, arguments=arguments or {})
         writer = None
         try:
-            async with asyncio.timeout(75):
+            # Registered whole-project integration checks can spend up to 300s in OCI
+            # in addition to source staging and the focused language checks.
+            timeout = 420 if operation in {"checkout.run", "repository.verify"} else 75
+            async with asyncio.timeout(timeout):
                 reader, writer = await asyncio.open_unix_connection(self.socket, limit=FRAME_LIMIT)
                 writer.write(encode(request.model_dump()))
                 await writer.drain()

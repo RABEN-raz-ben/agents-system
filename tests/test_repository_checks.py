@@ -217,3 +217,155 @@ class RepositoryChecks(unittest.TestCase):
                         self.broker.dispatch(project, "repository.verify", args)
                     self.assertEqual(error.exception.code, "checks_unavailable")
         self.assertEqual(len(self.calls), 3)
+
+
+class NodeRepositoryChecks(unittest.TestCase):
+    files = {"pricing.ts": b"export function total(x: number): number { return x; }",
+             "tests/billing.test.mjs": b"// sealed operator test"}
+
+    def test_disallows_unreviewed_commands_config_and_filtered_test_layouts(self):
+        from execution.repository_node import inventory
+        for name, data in (("tests/extra.spec.ts", b""), ("nested/package.json", b"{}"),
+                           ("test.js", b""), ("test-price.js", b""), ("price-test.mjs", b""), ("price_test.cjs", b""),
+                           ("package.json", b'{"scripts":{"pretest":"custom"}}'),
+                           ("tsconfig.json", b'{"extends":"outside"}')):
+            with self.subTest(name=name), self.assertRaises(ExecutionError):
+                inventory({**self.files, name: data})
+
+    def test_empty_invalid_or_failed_receipts_cannot_authorize_a_change(self):
+        from execution.repository_node import verify
+        import json
+        for report, status in (({}, 0), ({"run": 0, "declared": 0, "failures": 0, "failed": []}, 0),
+                               ({"run": 1, "declared": 2, "failures": 0, "failed": []}, 0),
+                               ({"run": 1, "declared": 1, "failures": 1, "failed": ["price"]}, 1),
+                               ({"run": 1, "declared": 1, "failures": 0, "failed": []}, 2)):
+            transport = SimpleNamespace(run_development=lambda *a, **k: SimpleNamespace(
+                stdout=json.dumps(report), exit_code=status, duration_ms=1))
+            self.assertFalse(verify(transport, self.files, None)["ok"])
+
+    def test_mixed_project_with_only_unsupported_python_cases_fails_closed(self):
+        from execution.repository_checks import verify
+        with self.assertRaisesRegex(ExecutionError, "existing public Python unittest"):
+            verify(None, {**self.files, "testOther.py": b"import unittest"}, {}, None)
+
+    def test_mixed_project_cannot_pass_with_an_omitted_node_suite(self):
+        from execution.repository_checks import verify
+        files = {"arithmetic.py": SOURCE.encode(), "tests/test_arithmetic.py": TEST.encode(),
+                 "test.js": b"// native Node test name"}
+        transport = SimpleNamespace(run=lambda *a, **k: SimpleNamespace(
+            stdout="", stderr=OK, exit_code=0, duration_ms=1))
+        with self.assertRaisesRegex(ExecutionError, "sealed"):
+            verify(transport, files, {}, None)
+
+
+class RegisteredNodeProjectTests(unittest.TestCase):
+    def test_operator_enrollment_binds_node_policy_full_tree_and_private_probe(self):
+        import json
+        import subprocess
+        from execution.sandbox import SandboxResult
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / "tree"
+            repo.mkdir()
+            raw = "export class Team {}\nexport function total(n: number) { return n + 2; }\n"
+            (repo / "pricing.ts").write_text(raw)
+            (repo / "pricing.test.mjs").write_text("/* synthetic original */")
+            def git(*args):
+                return subprocess.check_output(["git","-c","user.name=fixture","-c","user.email=fixture@localhost",*args],
+                                               cwd=repo, stderr=subprocess.DEVNULL, text=True).strip()
+            git("init","-q","--initial-branch=main")
+            git("add",".")
+            git("commit","-qm","fixture")
+            commit = git("rev-parse","HEAD")
+            local = root/"trusted"/"app"
+            local.mkdir(parents=True)
+            git("clone","--bare","-q","--no-local",".",str(local/"source.git"))
+            image = "sha256:"+"6"*64
+            descriptor = {"commit":commit,"image":image,"command":"node-test","expected_tests":1,
+                          "behavior":{"path":"pricing.ts","symbol":"total",
+                                      "cases":[{"args":[7],"expected":14},{"args":[3],"expected":6}]}}
+            config = local/"source.check.json"
+            config.write_text(json.dumps(descriptor))
+            config.chmod(0o600)
+            seen = []
+            def policy(files,argv,**kwargs):
+                seen.append(argv[0])
+                self.assertEqual(argv, ("framework-node-policy","pricing.ts","total"))
+                ok = files["original.txt"] == raw.encode() and files["candidate.txt"] == raw.replace("+","*").encode()
+                return SandboxResult(0 if ok else 2,"validated" if ok else "","",{},1)
+            def suite(overlay,command,**kwargs):
+                seen.append(command)
+                self.assertEqual(command,"node-test")
+                self.assertEqual(overlay["pricing.ts"],raw.replace("+","*").encode())
+                self.assertEqual({name for batch in kwargs["batches"] for name in batch},{"pricing.test.mjs"})
+                return SandboxResult(0,json.dumps({"tests":1,"pass":1,"fail":0,"skipped":0,"cancelled":0,"todo":0}),"",{},1)
+            def probe(overlay,*,path,symbol,inputs,**kwargs):
+                seen.append("probe")
+                self.assertEqual((path,symbol,inputs),("pricing.ts","total",[[7],[3]]))
+                return SandboxResult(0,"[14,6]","",{},1)
+            sandbox = SimpleNamespace(image=image,run_development=policy,run_registered_checkout=suite,run_behavior_probe=probe)
+            broker = Broker(root/"broker",sandbox,None,repository_catalog=root/"trusted")
+            def call(operation, **args):
+                return broker.dispatch("app",operation,args)
+            call("checkout.attach",source="source",commit=commit)
+            call("checkout.materialize",paths=["pricing.ts"],commit=commit)
+            base = call("repository.inspect")["base"]
+            def change(old,new):
+                return {"path":"pricing.ts","search":old,"replacement":new}
+            with self.assertRaises(ExecutionError):
+                call("repository.verify",base=base,edits=[change("Team","Other")])
+            self.assertEqual(seen,["framework-node-policy"])
+            result = call("repository.verify",base=base,edits=[change("+","*")])
+            self.assertEqual(seen[1:],["framework-node-policy","node-test","probe"])
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["checkout"]["protected"],{"passed":True,"count":2})
+            call("repository.adopt",**result["adoption"])
+            self.assertEqual(call("files.read",path="pricing.ts")["content"],raw.replace("+","*"))
+
+
+class ProtectedModuleBindingTests(unittest.TestCase):
+    def test_probe_uses_the_enrolled_declaration_and_refuses_foreign_or_rebound_exports(self):
+        import json
+        import subprocess
+        import sys
+
+        driver = Path(__file__).resolve().parents[1] / "execution/checkout_check_driver.py"
+        # Simulate an independent site installation in a clean interpreter. Adding its path after
+        # startup reproduces regular-package precedence over a checkout's implicit namespace.
+        entry = ("import runpy,sys; sys.path.append(sys.argv.pop(1)); "
+                 "sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0],run_name='__main__')")
+        with TemporaryDirectory() as tmp:
+            site = Path(tmp) / "site"
+            external = site / "orders"
+            external.mkdir(parents=True)
+            (external / "__init__.py").write_text("")
+            (external / "price.py").write_text("def total(n): return 100 + n\n")
+            baseline = "def total(n): return n * 2\n"
+            for scenario, initializer, content, ok in (
+                    ("current", True, baseline, True),
+                    ("installed_wins", False, baseline, False),
+                    ("imported_export", True, baseline + "from .other import total\n", False),
+                    ("same_module_rebind", True, baseline + "def alias(n): return 99\ntotal = alias\n", False)):
+                with self.subTest(scenario=scenario):
+                    checkout = Path(tmp) / scenario
+                    package = checkout / "orders"
+                    package.mkdir(parents=True)
+                    if initializer:
+                        (package/"__init__.py").write_text("")
+                    (package/"price.py").write_text(content)
+                    (package/"other.py").write_text("def total(n): return n * 2\n")
+                    def git(*args):
+                        return subprocess.check_output(("git", *args), cwd=checkout, text=True).strip()
+                    git("init", "-q", "--initial-branch=main")
+                    git("add", "--all")
+                    tree = git("write-tree")
+                    result = subprocess.run([sys.executable, "-I", "-B", "-c", entry, str(site), str(driver),
+                        "protected-function", tree, "orders/price.py", "total", "[[1],[3]]"],
+                        cwd=checkout, capture_output=True, text=True, timeout=10)
+                    if ok:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(json.loads(result.stdout), [2,6])
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, "")

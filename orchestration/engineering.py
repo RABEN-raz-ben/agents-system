@@ -166,8 +166,10 @@ class EngineeringRun:
             allow_external=False, max_output_tokens=maximum,
             requirements=RouteRequest("structured" if structured else "analysis"), json_object=structured,
         )
+        injected = getattr(self.gateway, "_transport", None) is not None
+        origin = "injected" if injected else reply.provider
         emit("model.call", {"node_id": step.id, "agent": step.agent, "provider": reply.provider,
-                            "model": reply.model, "simulated": reply.simulated, "attempt": attempt,
+                            "model": reply.model, "transport": origin, "simulated": bool(reply.simulated or injected), "attempt": attempt,
                             "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens,
                             "cost_usd": reply.cost_usd, "latency_ms": reply.latency_ms})
         if reply.simulated:
@@ -388,4 +390,4 @@ class EngineeringRun:
                     {"id": item.id, "description": item.description, "status": "passed", "method": "broker"}
                     for item in plan.criteria
                 ]},
-                "simulated": False, "sources": []}
+                "simulated": getattr(self.gateway, "_transport", None) is not None, "sources": []}

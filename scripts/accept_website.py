@@ -18,7 +18,7 @@ import httpx
 from execution.browser import BrowserCheck, check_browser
 from execution.protocol import MAX_FILE_BYTES, digest, fingerprint
 from execution.sandbox import ContainerSandbox, SandboxError
-from lab.local_inventory import installed_identities
+from scripts.acceptance_profile import AcceptanceProfile
 from scripts.accept_development import services
 from scripts.validation_evidence import MODEL, revision, write_receipt
 
@@ -77,12 +77,17 @@ def grade_views(report):
 def model_proof(run, events, expected_model):
     usage, result = run["usage"], run["result"]
     calls = [e["detail"] for e in events if e["kind"] == "model.call"]
-    need(run["status"] == "completed" and result["simulated"] is False and usage["cost_usd"] == 0
+    need(run["status"] == "completed" and result["simulated"] is False
+         and type(usage["cost_usd"]) in (int, float) and usage["cost_usd"] == 0
          and type(usage["calls"]) is int and usage["calls"] == len(calls) and len(calls) >= 2
-         and usage["uncertain_calls"] == 0
+         and type(usage["uncertain_calls"]) is int and usage["uncertain_calls"] == 0
          and all(type(usage.get(k)) is int and usage[k] > 0 for k in ("input_tokens", "output_tokens"))
-         and all(c["provider"] == "local" and c["model"] == expected_model
-             and c["simulated"] is False and c["cost_usd"] == 0 for c in calls), "generation_provenance")
+         and all(c["provider"] == "local" and c.get("transport") == "local" and c["model"] == expected_model
+                 and c["simulated"] is False and type(c["cost_usd"]) in (int, float) and c["cost_usd"] == 0
+                 and all(type(c.get(k)) is int and c[k] > 0 for k in ("input_tokens", "output_tokens"))
+                 for c in calls)
+         and all(sum(c[k] for c in calls) == usage[k] for k in ("input_tokens", "output_tokens")),
+         "generation_provenance")
     need({"design", "implementation"} <= {c["node_id"] for c in calls}, "plan_and_source_authorship")
     return {"model_calls": len(calls), "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"],
             "cost_usd": 0}
@@ -175,6 +180,8 @@ async def attempt(root, sandbox, *, model=MODEL, endpoint=URL, broker_factory=No
         "MODEL_LOCAL_URL": endpoint,
         "MODEL_LOCAL_NAME": model,
         "MODEL_LOCAL_REQUIRE_RESPONSE_MODEL": "1",
+        "MODEL_FALLBACK": "",
+        "MODEL_ROUTES": "{}",
         "MODEL_TIMEOUT_SECONDS": "90",
         "TASK_TIMEOUT_SECONDS": "280",
         "TASK_TOKENS": "56000",
@@ -241,7 +248,7 @@ def finish_receipt(receipt):
     return receipt
 
 
-def measure(image=None, enabled=False, attempts=2):
+def measure(image=None, enabled=False, attempts=2, profile=AcceptanceProfile()):
     if type(attempts) is not int or not 1 <= attempts <= 2:
         raise ValueError("Select one or two attempts")
     if image is not None and not PIN.fullmatch(image):
@@ -263,17 +270,18 @@ def measure(image=None, enabled=False, attempts=2):
             "source": "local model via Relay", "grader": "independent OCI Chromium",
         },
         "model": {
-            "provider": "local", "name": MODEL, "digest": None, "external_fallback": False,
+            "provider": "local", "name": profile.model, "endpoint": profile.endpoint,
+            "expected_digest": profile.expected_digest, "digest": None, "external_fallback": False,
             "max_tokens": 56000, "run_seconds": 280, "max_cost_usd": 0,
         },
         "requested_attempts": attempts,
         "attempts": [],
         "blockers": [],
     }
-    pin = installed_identities(URL, [MODEL]).get(MODEL)
-    receipt["model"]["digest"] = pin
-    if not pin:
-        receipt["blockers"].append("pinned_loopback_model_unavailable")
+    pin, state = profile.inventory()
+    receipt["model"].update(digest=pin, inventory=state)
+    if state != "installed":
+        receipt["blockers"].append("digest_mismatch" if state == "digest_mismatch" else "pinned_loopback_model_unavailable")
     if not image:
         receipt["blockers"].append("preinstalled_execution_image_unselected")
     else:
@@ -295,10 +303,11 @@ def measure(image=None, enabled=False, attempts=2):
         row = {"number": number, "status": "FAILED", "submitted": False}
         receipt["attempts"].append(row)
         try:
-            need(installed_identities(URL, [MODEL]).get(MODEL) == pin, "model_revision_changed")
+            need(profile.inventory() == (pin, "installed"), "model_revision_changed")
             with TemporaryDirectory(prefix="relay-site-", dir="/tmp") as directory:
-                result = asyncio.run(attempt(Path(directory), sandbox, observation=row))
-            need(installed_identities(URL, [MODEL]).get(MODEL) == pin, "model_revision_changed")
+                result = asyncio.run(attempt(Path(directory), sandbox, model=profile.model,
+                                            endpoint=profile.endpoint, observation=row))
+            need(profile.inventory() == (pin, "installed"), "model_revision_changed")
             row.update(**result, status="VERIFIED")
         except Exception as error:
             row["reason"] = str(error) if type(error) is Failed else type(error).__name__
@@ -310,13 +319,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image")
     parser.add_argument("--run-local-model", action="store_true")
+    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--endpoint", default=URL)
+    parser.add_argument("--expected-digest")
     parser.add_argument("--attempts", type=int, choices=(1, 2), default=2)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose an unused receipt path")
-    result = measure(args.image, args.run_local_model, args.attempts)
-    result["command"] = ["python", "-m", "scripts.accept_website", "--attempts", str(args.attempts)]
+    try:
+        profile = AcceptanceProfile(args.model, args.endpoint, args.expected_digest)
+    except ValueError as exc:
+        parser.error(str(exc))
+    result = measure(args.image, args.run_local_model, args.attempts, profile)
+    result["command"] = ["python", "-m", "scripts.accept_website", "--attempts", str(args.attempts),
+                         "--model", profile.model, "--endpoint", profile.endpoint]
+    if profile.expected_digest:
+        result["command"].extend(["--expected-digest", profile.expected_digest])
     if args.image:
         result["command"].extend(["--image", args.image])
     if args.run_local_model:

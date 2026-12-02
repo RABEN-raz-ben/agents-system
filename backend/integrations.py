@@ -68,6 +68,25 @@ class PullRequestSources(Input):
     comparison: ApprovalID
 
 
+class DeliveryPins(Input):
+    integration: ID
+    commit: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    candidate_id: ApprovalID
+    base_revision: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    candidate_revision: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    branch: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")]
+
+
+class DeliveryReceipt(Input):
+    integration: ID
+    receipt: ApprovalID
+
+
+class DeliveryDraft(DeliveryReceipt):
+    title: Annotated[str, Field(min_length=1, max_length=240)]
+    body: Annotated[str, Field(max_length=3000)]
+
+
 def service(request):
     return request.app.state.integrations
 
@@ -121,6 +140,22 @@ def action(request: Request, project: Project, value: Action):
 def research(request: Request, project: Project, value: Research):
     return service(request).request(project, value.integration, "research.run",
                                     value.model_dump(exclude={"integration"}), request.state.role)
+
+
+@router.post("/prepare-delivery", status_code=202)
+async def prepare_delivery(request: Request, project: Project, value: DeliveryPins):
+    pins = value.model_dump(exclude={"integration", "branch"})
+    return await service(request).prepare_delivery(project, value.integration, value.branch, pins, request.state.role)
+
+
+@router.post("/prepare-delivery-draft", status_code=202)
+def prepare_delivery_draft(request: Request, project: Project, value: DeliveryDraft):
+    return service(request).prepare_delivery_draft(project, **value.model_dump(), actor=request.state.role)
+
+
+@router.post("/reconcile-delivery", status_code=202)
+def reconcile_delivery(request: Request, project: Project, value: DeliveryReceipt):
+    return service(request).reconcile_delivery(project, **value.model_dump(), actor=request.state.role)
 
 
 @router.post("/prepare-pull-request", status_code=202)
