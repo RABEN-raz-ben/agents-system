@@ -48,7 +48,7 @@ export function executionTree(events, agents, t, taskStatus) {
         "div",
         { class: "agent-node" },
         el("span", { class: "dot " + node.status, "aria-hidden": "true" }),
-        el("strong", {}, agentName(node.agent, agents, t)),
+        el("strong", { dir: "auto" }, node.assigned_role || agentName(node.agent, agents, t)),
         el("small", {}, status[node.status] || node.status),
       ),
       children.length ? el("ul", {}, children.map(branch)) : null,

@@ -109,6 +109,41 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(started["quality_assurance"]["depth"], 2)
         self.assertTrue(all(e["detail"]["simulated"] for e in events if e["kind"] == "model.call"))
 
+    async def test_manager_and_parent_assign_roles_to_reserved_task_nodes(self):
+        root_role = "Manuscript provenance examiner"
+        child_role = "Historical watermark specialist"
+        requests = []
+
+        def handler(request):
+            messages = json.loads(request.content)["messages"]
+            system = messages[0]["content"]
+            payload = json.loads(messages[-1]["content"])
+            requests.append(payload)
+            if "max_workers" in payload:
+                answer = {"mode": "workflow", "rationale": "Trace the manuscript",
+                          "work": [{"role": root_role, "objective": "Trace the manuscript."}],
+                          "acceptance_criteria": []}
+            else:
+                answer = {"summary": "Inspected the paper.", "findings": [], "limitations": []}
+                if payload.get("assigned_role") == root_role:
+                    answer["delegate_role"] = child_role
+                if "parent_report" in payload:
+                    self.assertNotIn(child_role, system)
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer)}}]})
+
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local"}, transport=httpx.MockTransport(handler))
+        engine = await self.boot(gateway)
+        key = await engine.submit("Investigate the manuscript and examine its watermark.")
+        record = await self.result(key)
+        self.assertEqual(record["status"], "completed", record["error"])
+        children = [payload for payload in requests if "parent_report" in payload]
+        self.assertEqual([payload["assigned_role"] for payload in children], [child_role])
+        started = [event["detail"] for event in self.store.events(key) if event["kind"] == "node.started"]
+        child = next(node for node in started if node.get("assigned_role") == child_role)
+        parent = next(node for node in started if node["node_id"] == child["parent_id"])
+        self.assertEqual(parent["assigned_role"], root_role)
+        self.assertEqual(child["depth"], 2)
+
     async def test_strength_caps_actual_delegation_and_skips_irrelevant_roles(self):
         gateway = ObservedGateway()
         engine = await self.boot(gateway, max_workers=4)

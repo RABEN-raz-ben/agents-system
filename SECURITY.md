@@ -36,7 +36,7 @@ PR validation runs on ephemeral hosted runners with read-only repository permiss
 
 The operator and admin act for the same owner. Projects organize that owner's work and retrieval context. Use separate installations and OS accounts for different people or data owners. A viewer can read shared knowledge that appears in a task result. Private and agent-scoped notes stay out of the shared team synthesis.
 
-Execution strength bounds the number of delegated roles. The application validates saved conversation plans against their recorded ceiling. Each tool and broker action still requires its registered capability and any applicable approval.
+A task-specific role is untrusted descriptive text. Application code selects the execution profile and its tool grants. Execution strength bounds the number of delegated workers. The application validates saved conversation plans against their recorded ceiling. Each tool and broker action still requires its registered capability and any applicable approval.
 
 ## Skill and workflow permissions
 
