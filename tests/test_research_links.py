@@ -5,9 +5,13 @@ import json
 import unittest
 from urllib.parse import parse_qs, quote, urlsplit
 
+from integrations.net import public_resource_host
+from integrations.research_links import publisher_url
+from integrations.research_plan import ResearchLimits, ResearchTrace
 from integrations.public_sources import WebProvider
+from integrations.research_traversal import discovery_terms
 from integrations.sdk import IntegrationError, validate_value
-from integrations import wiki_articles
+from integrations import secondary_discovery, wiki_articles
 from tests.test_integration_providers import _ProviderTransport
 
 
@@ -25,6 +29,29 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual([(call[0], call[1]) for call in transport.calls], [("GET", self.url)])
         return result["links"]
+
+    async def test_replacement_budget_requires_observed_failures_and_explicit_recovery_mode(self):
+        self.assertEqual(ResearchLimits.from_env({}).recovery_reads, 4)
+        self.assertEqual(ResearchLimits.from_env({"RELAY_RESEARCH_PAGES": "3"}).recovery_reads, 0)
+        self.assertEqual(ResearchLimits.from_env({"RELAY_RESEARCH_PAGES": "3",
+                                                "RELAY_RESEARCH_RECOVERY_READS": "2"}).recovery_reads, 2)
+        with self.assertRaises(ValueError):
+            ResearchLimits.from_env({"RELAY_RESEARCH_RECOVERY_READS": "5"})
+        trace = ResearchTrace(ResearchLimits(pages=1), None, None)
+        trace.activity("fetch")
+        trace.recovery_limit = 2
+        trace.recovering = True
+        with self.assertRaises(IntegrationError):
+            trace.activity("fetch")
+        trace.failed_publisher_reads = 1
+        trace.recovering = False
+        with self.assertRaises(IntegrationError):
+            trace.activity("fetch")
+        trace.recovering = True
+        trace.activity("fetch")
+        with self.assertRaises(IntegrationError):
+            trace.activity("fetch")
+        self.assertEqual(trace.snapshot("page_budget")["recovery_reads"], 1)
 
     async def test_visible_relative_citations_keep_labels_deduplicate_and_respect_scope(self):
         page = """<head><base href="https://override.example/"></head>
@@ -94,14 +121,14 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
         invalid = await provider.read_research_source(self.url, transport=transport, select_text=lambda _: "made up")
         self.assertEqual(invalid["text"], default["text"])
 
-    async def wiki_read(self, fields, *, include_links=False):
+    async def wiki_read(self, fields, *, include_links=False, citation_question=None):
         page = {"pageid": 42, "ns": 0, "title": "Storks", "extract": "Storks migrate.", **fields}
         packet = json.dumps({"query": {"pages": [page]}}).encode()
         transport = _ProviderTransport((200, "application/json", packet))
         url = "https://en.wikipedia.org/wiki/Storks"
         source = await wiki_articles.read("en", {"title": "Storks", "url": url},
                                           self.provider().capabilities["fetch"], transport, None,
-                                          include_links=include_links)
+                                          include_links=include_links, citation_question=citation_question)
         self.assertEqual(len(transport.calls), 1)
         method, target, options = transport.calls[0]
         self.assertEqual((method, target.partition("?")[0], options["allowed_hosts"]),
@@ -110,6 +137,74 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((source["url"], source["text"], source["sha256"]),
                          (url, page["extract"], hashlib.sha256(packet).hexdigest()))
         return source, parse_qs(urlsplit(target).query)
+
+    def test_publisher_ranking_ignores_query_scaffolding_and_matches_action_inflections(self):
+        plain = "Which country won the summer event and whom did it beat?"
+        self.assertEqual(discovery_terms("Search the web: " + plain), discovery_terms(plain))
+        article = discovery_terms("Final report: Hilltown wins event and defeats Coastville")
+        self.assertTrue({"win", "defeat"} <= article & discovery_terms(plain))
+        self.assertIn("launch", discovery_terms("mission launched") & discovery_terms("mission launch"))
+
+    def test_general_subject_precedes_unrequested_special_editions(self):
+        candidates = [{"title": "2014 Spring Youth Games"}, {"title": "1996 Spring Games"}]
+        ranked = wiki_articles.rank_articles(candidates, "When did Mira host the Spring Games?", "Mira Spring Games")
+        self.assertEqual(ranked[0], candidates[1])
+        ranked = wiki_articles.rank_articles(candidates, "When did Mira host the Spring Youth Games?", "Spring Youth Games")
+        self.assertEqual(ranked[0], candidates[0])
+
+    def test_http_citation_upgrade_is_opt_in_and_validates_the_entire_destination(self):
+        base = "http://journal.example/report"
+        self.assertIsNone(publisher_url(base, public_resource_host))
+        self.assertEqual(publisher_url(base, public_resource_host, upgrade_http=True), "https://journal.example/report")
+        for url in (base + "?signed=x", "http://reader@journal.example/report", "http://journal.example:80/r",
+                    "http://127.0.0.1/secret", "http://node.internal/x", "http://[", "ftp://journal.example/x"):
+            self.assertIsNone(publisher_url(url, public_resource_host, upgrade_http=True))
+
+    async def test_ranked_article_citations_are_navigation_only_and_respect_source_policy(self):
+        fields = {"revisions": [{"slots": {"main": {"content": """
+The migration count was measured independently.<ref name="study"/>
+<ref name="study">{{cite journal|url=https://field.example/birds|title=Migration census}}</ref>
+{{cite news|url=https://shore.example/report?signed=denied|title=Migration}}
+{{cite web|url=http://news.example/report|title=Migration}}
+"""}}}]}
+        article, params = await self.wiki_read(fields, include_links=True, citation_question="Migration census")
+        self.assertEqual(params["rvprop"], ["content"])
+        self.assertEqual(article["text"], "Storks migrate.")
+        self.assertEqual(article["links"], [{"url": "https://field.example/birds", "title": "Migration census"}])
+        plain, params = await self.wiki_read(fields, include_links=True)
+        self.assertNotIn("rvprop", params)
+        self.assertEqual(plain["links"], [])
+
+    def test_compact_queries_preserve_work_titles_events_and_multiple_locations(self):
+        self.assertEqual(secondary_discovery.entity_query("Who wrote The River of Night?"), "The River of Night")
+        for question, required in (
+            ("In what year was the first harvest ceremony held in Meadow Point?", ("harvest", "ceremony", "Meadow Point")),
+            ("Compare ferry times between Northport and Harbor Point.", ("ferry", "Northport", "Harbor Point")),
+        ):
+            for build in (secondary_discovery.search_query, secondary_discovery.entity_query):
+                result = build(question)
+                for term in required:
+                    self.assertIn(term, result)
+                self.assertFalse(result.endswith("."))
+
+    async def test_secondary_discovery_validates_publisher_urls_and_exact_search_scope(self):
+        def item(url):
+            return {"url": url, "title": [{"value": "Ocean tides"}], "extract": [{"value": "Water levels"}]}
+        data = [item(url) for url in (
+            "https://intranet.internal/private", "https://paper.example/report?key=secret",
+            "https://mwmbl.org/?s=report", "https://paper.example/tides", "http://journal.example/old",
+            "http://127.0.0.1/secret", "http://journal.example:80/old", "http://journal.example/old?key=secret")]
+        transport = _ProviderTransport((200, "application/json", data), (200, "application/json", data))
+        provider = self.provider(discover=True)
+        for upgrade, expected in ((False, ["https://paper.example/tides"]),
+                                  (True, ["https://paper.example/tides", "https://journal.example/old"])):
+            results = await secondary_discovery.search(transport, provider.capabilities["search"], "ocean tides", 4,
+                                                        lambda url: provider._source_host(url, research=True),
+                                                        upgrade_http=upgrade)
+            self.assertEqual([row["url"] for row in results["items"]], expected)
+        method, url, args = transport.calls[0]
+        self.assertEqual((method, args["allowed_hosts"], parse_qs(urlsplit(url).query)),
+                         ("GET", ("mwmbl.org",), {"s": ["ocean tides"]}))
 
     async def test_wiki_links_require_opt_in_and_are_bounded_separately_from_evidence(self):
         fields = {"extlinks": [

@@ -22,6 +22,7 @@ INDEX = "https://archive.example.com/collections"
 GUIDE = "https://archive.example.com/census-guide"
 PAPER = "https://journal.example.org/harvest-record"
 ANNEX = "https://journal.example.org/annex"
+SECONDARY = "https://mwmbl.org/api/v1/search/?s=Ambergrove+census"
 TOPIC = "Ambergrove harvest census"
 ANSWER = "The Ambergrove census recorded a harvest count of 137 crates."
 
@@ -44,7 +45,7 @@ class Archive:
 
     @property
     def page_requests(self):
-        return [url for url in self.requests if urlsplit(url).hostname != "html.duckduckgo.com"]
+        return [url for url in self.requests if urlsplit(url).hostname != "html.duckduckgo.com" and url != SECONDARY]
 
     async def request(self, method, url, *, allowed_hosts, headers, body, **limits):
         self.requests.append(url)
@@ -56,6 +57,8 @@ class Archive:
                 raise AssertionError("Unexpected public search query")
             html = f'<a class="result__a" href="{self.seed}">Archive index</a>'
             status = 200
+        elif url == SECONDARY:
+            return HTTPResponse(200, {"content-type": "application/json"}, b"[]", url)
         elif url in self.pages:
             html = self.pages[url]
             status = 200
@@ -172,6 +175,11 @@ class ResearchTraversalTests(TestCase):
                 verdicts.append([row["text"] for row in claims])
                 supported = bool(claims) and all(row["text"] == passage and row["quote"] == passage for row in claims)
                 reply = malformed if malformed is not None else {"supported": supported}
+                if supported and malformed is None and "peer_0" in args["system"]:
+                    peer_text = "Ambergrove harvest census returns list 137 crates of fruit."
+                    for i, claim in enumerate(claims):
+                        reply[f"peer_{i}"] = next((item["candidate"] for item in claim["other_publisher_passages"]
+                                                    if item["quote"] == peer_text), -1)
             else:
                 result = []
                 candidates = [(passage, passage)]
@@ -277,6 +285,9 @@ class ResearchTraversalTests(TestCase):
                 self.assertEqual(query["q"], [QUESTION])
                 stages.append("duckduckgo")
                 return HTTPResponse(202, {"content-type": "text/html"}, b"", url)
+            if url == SECONDARY:
+                stages.append("secondary search")
+                return HTTPResponse(200, {"content-type": "application/json"}, b"[]", url)
             if url in references:
                 stages.append(url)
                 if full_text_available and url == references[0]:
@@ -316,8 +327,8 @@ class ResearchTraversalTests(TestCase):
         page, stages, references = self.wikipedia_fixture(full_text_available=True)
         verdicts = self.model_for(ANSWER)
         report, chat = self.approve()
-        self.assertEqual(stages, ["duckduckgo", "wiki search", "intro Citrus trees",
-                                  "intro Ambergrove census", "full Ambergrove census", references[0]])
+        self.assertEqual(stages, ["duckduckgo", "secondary search", "wiki search", "intro Ambergrove census",
+                                  "intro Citrus trees", "full Ambergrove census", references[0]])
         self.assertEqual(verdicts, [[ANSWER], [ANSWER]])
         self.assertEqual(report["method"], "local_model")
         cited = next(row for row in report["sources"] if row["url"] == page)
@@ -329,8 +340,8 @@ class ResearchTraversalTests(TestCase):
         page, stages, references = self.wikipedia_fixture(full_text_available=False)
         self.model_for(ANSWER)
         report, chat = self.approve()
-        self.assertEqual(stages, ["duckduckgo", "wiki search", "intro Citrus trees",
-                                  "intro Ambergrove census", "full Ambergrove census", *references[:3]])
+        self.assertEqual(stages, ["duckduckgo", "secondary search", "wiki search", "intro Ambergrove census",
+                                  "intro Citrus trees", "full Ambergrove census", *references[:3]])
         self.assertEqual(report["unavailable"], 3)
         cited = next(row for row in report["sources"] if row["url"] == PAPER)
         self.assertEqual((cited["discovered_from"], cited["depth"]), (page, 1))

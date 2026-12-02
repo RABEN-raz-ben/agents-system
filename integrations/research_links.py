@@ -1,7 +1,7 @@
 """Collect bounded, visible link labels without issuing requests."""
 
 import re
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urljoin, urlsplit
 
 from .adapter_support import clean_text
 from .net import NetworkDenied
@@ -38,6 +38,18 @@ def linked_url(page_url, href, validate_url):
         return url
     except (IntegrationError, NetworkDenied, ValueError):
         return None
+
+
+def publisher_url(value, validate_url, *, upgrade_http=False):
+    if upgrade_http and isinstance(value, str) and value.startswith("http://"):
+        try:
+            target = urlsplit(value)
+            if target.port is not None or target.username is not None or target.password is not None or target.query:
+                return None
+        except ValueError:
+            return None
+        value = "https://" + value[len("http://"):]
+    return linked_url("", value, validate_url)
 
 
 class ResearchLinks:

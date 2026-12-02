@@ -5,6 +5,7 @@ import json
 from urllib.parse import parse_qs, urlsplit
 
 from integrations.net import HTTPResponse
+from integrations.secondary_discovery import entity_query, search_query
 
 
 FERRY_QUESTION = "Check online for current ferry prices and travel times between Northport and Harbor Point."
@@ -53,6 +54,11 @@ class IntegrationTransport:
             else:
                 raise AssertionError("Unexpected search query")
             media = "text/html; charset=utf-8"
+        elif (parts.hostname, parts.path) == ("mwmbl.org", "/api/v1/search/"):
+            if query.get("s") not in (["מהן התוצאות העדכניות של מפקד הציפורים?"], ["כמה גולים ברצלונה קיבלה במשחק האחרון?"],
+                                       ["תמצא מתחרים לאפליקציה קודקס"], [search_query(FERRY_QUESTION)]):
+                raise AssertionError("Unexpected secondary discovery query")
+            body, media = "[]", "application/json"
         elif url in FERRY_PAGES:
             stop = FERRY_PAGES[url]
             body = (f"<title>{stop} ferry archive</title><p>The {stop} ferry terminal "
@@ -107,7 +113,7 @@ class IntegrationTransport:
                 raise AssertionError("Unexpected Wikipedia discovery query")
             body = json.dumps({"query": {"search": []}})
             media = "application/json"
-        elif (parts.hostname, parts.path) == ("en.wikipedia.org", "/w/api.php") and query.get("srsearch") == [FERRY_QUESTION]:
+        elif (parts.hostname, parts.path) == ("en.wikipedia.org", "/w/api.php") and query.get("srsearch") in ([FERRY_QUESTION], [entity_query(FERRY_QUESTION)]):
             body = json.dumps({"query": {"search": []}})
             media = "application/json"
         elif parts.hostname == "en.wikipedia.org" and parts.path == "/w/api.php":

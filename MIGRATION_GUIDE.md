@@ -1,5 +1,7 @@
 # Transfer to the first physical server
 
+Schema 15 adds the secondary publisher search permission. Existing projects keep their earlier grants. Administrators can enable the additional provider under Integrations.
+
 Run the source and target privately. Assign a unique Compose project, snapshot directory and acceptance port for each trial. Record the release SHA, active model names/digests, profile, role mappings and the operator who owns the cutover. Keep the source available for rollback. One data directory supports one scheduler.
 
 SQLite schema v13 adds a separate link-following permission for automatic public research. Existing search grants keep their prior scope on upgrade. Administrators can enable or revoke link following under Project integrations. To return to v12, restore a verified pre-upgrade archive.

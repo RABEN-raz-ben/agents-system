@@ -66,6 +66,7 @@
 |---|---:|---:|
 | `RELAY_RESEARCH_SEARCHES` | 3 | 1–3 |
 | `RELAY_RESEARCH_PAGES` | 8 | 1–8 |
+| `RELAY_RESEARCH_RECOVERY_READS` (החלפת קריאות שנכשלו בפרסומים אחרים שהופיעו בהפניות ואושרו) | 4, או 0 אם נקבע תקציב עמודים מפורש | 0–4 |
 | `RELAY_RESEARCH_RETRIES` (שאילתה חלופית מאושרת) | 1 | 0–1 |
 | `RELAY_RESEARCH_MODEL_CALLS` | 6 | 0–10 |
 | `RELAY_RESEARCH_MODEL_TOKENS` | 12,000 | 1–12,000 |

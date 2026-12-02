@@ -21,8 +21,12 @@ MAX_LIST = 20
 
 # The rows of the same catalog query that memory.store.check_schema compares with
 # release DDL. Pin it *before* querying data: a view, virtual table, collation,
-# generated column or missing identity constraint cannot masquerade as a v13 table.
-_CATALOG_SHA256 = "51b34576ef1fc50a395c8cc46ed280b55890ea2cd74e92ca3066996601d83369"
+# generated column or missing identity constraint cannot masquerade as a release table.
+_CATALOG_SHA256 = {
+    13: "51b34576ef1fc50a395c8cc46ed280b55890ea2cd74e92ca3066996601d83369",
+    14: "8813df2af811e0482e472e1900bd34904c892bd8f1208b6e08d2ea27b264fd3e",
+    15: "f101d0f4cd3567025a1e57c236485aa6f431d6ae8ab0bafe079bac19da1db731",
+}
 _CATALOG_ROWS = 57
 _PROJECT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}")
 _RUN_ID = re.compile(r"[0-9a-f]{32}")
@@ -69,7 +73,7 @@ def _database_bytes(path):
         manifest = parse_json(_member(directory, "manifest.json", MAX_MANIFEST))
         if not isinstance(manifest, dict) or type(manifest.get("format")) is not int or manifest["format"] != 1:
             raise InspectorError("Unsupported Relay archive format.")
-        if type(manifest.get("schema")) is not int or manifest["schema"] != 13:
+        if type(manifest.get("schema")) is not int or manifest["schema"] not in _CATALOG_SHA256:
             raise InspectorError("Unsupported Relay archive database schema.")
         workspace = manifest.get("workspace")
         if (not isinstance(workspace, dict) or not isinstance(workspace.get("files"), dict)
@@ -88,11 +92,11 @@ def _database_bytes(path):
             raise InspectorError("Archive changed during the read.")
     if not data.startswith(b"SQLite format 3\0") or data[18:20] != b"\x01\x01":
         raise InspectorError("Expected a detached SQLite archive using the release backup format.")
-    return data, digest
+    return data, digest, manifest["schema"]
 
 
-def _catalog(db):
-    if db.execute("PRAGMA user_version").fetchone()[0] != 13:
+def _catalog(db, schema):
+    if db.execute("PRAGMA user_version").fetchone()[0] != schema:
         raise InspectorError("Database version disagrees with the manifest.")
     rows = []
     size = 0
@@ -106,7 +110,7 @@ def _catalog(db):
             raise InspectorError("SQLite catalog exceeds the schema limit.")
         rows.append(tuple(row))
     encoded = json.dumps(rows, ensure_ascii=True, separators=(",", ":")).encode("ascii")
-    if len(rows) != _CATALOG_ROWS or hashlib.sha256(encoded).hexdigest() != _CATALOG_SHA256:
+    if len(rows) != _CATALOG_ROWS or hashlib.sha256(encoded).hexdigest() != _CATALOG_SHA256[schema]:
         raise InspectorError("Database schema differs from the supported Relay release.")
 
 
@@ -162,13 +166,14 @@ class Archive:
     def __init__(self, path):
         self.path = path
         self.digest = None
+        self.schema = None
         self.list_was_truncated = False
         self._db = None
 
     def __enter__(self):
         try:
             deadline = time.monotonic() + WALL_SECONDS
-            data, self.digest = _database_bytes(self.path)
+            data, self.digest, self.schema = _database_bytes(self.path)
             self._db = sqlite3.connect(":memory:")
             db = self._db
             db.deserialize(data)
@@ -179,7 +184,7 @@ class Archive:
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA temp_store=MEMORY")
             db.execute("PRAGMA query_only=ON")
-            _catalog(db)
+            _catalog(db, self.schema)
             _check_indexes(db)
             db.row_factory = sqlite3.Row
             db.set_authorizer(_authorize)

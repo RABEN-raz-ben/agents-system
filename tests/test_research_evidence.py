@@ -19,6 +19,107 @@ def model_claim(source, text, quote):
 
 
 class ResearchEvidenceTests(unittest.TestCase):
+    def test_corroboration_keeps_exact_peer_span_and_rejects_wrong_or_copied_evidence(self):
+        question = "When did the Northport bridge open?"
+        a = source(1, "Northport Bridge opened in 1984.", url="https://local.example/bridge")
+        quote = "Traffic began crossing Northport Bridge in 1984."
+        b = source(2, "Transport history. " + quote, url="https://journal.example/transport")
+        claim = model_claim(a, a["excerpt"], a["excerpt"])
+        claim["corroboration"] = {"source": "S2", "quote": quote}
+        result = assess(question, [a, b], [claim], require_corroboration=True)
+        self.assertEqual(result["status"], "supported")
+        anchor = result["findings"][0]["corroboration"]
+        self.assertEqual(b["excerpt"][anchor["start"]:anchor["end"]], quote)
+        self.assertIn("[S1] [S2]", render_answer(question, [a, b], result))
+        for blocked in (
+            dict(b, url="https://news.local.example/bridge"), dict(b, url="https://web.archive.org/web/page"),
+            dict(b, url="https://web.archive.org/web/20071202030405/https://press.local.example/report"),
+            dict(b, excerpt="Traffic began crossing Northport Bridge in 1985."), dict(b, excerpt=a["excerpt"]),
+            dict(b, excerpt="False claim: " + quote),
+        ):
+            with self.subTest(peer=blocked):
+                self.assertEqual(assess(question, [a, blocked], [claim], require_corroboration=True)["status"], "partial")
+        del claim["corroboration"]
+        self.assertEqual(assess(question, [a, b], [claim], require_corroboration=True)["status"], "partial")
+
+    def test_event_date_excerpt_retains_action_and_day_beyond_matching_title(self):
+        from integrations.research import extract_excerpt
+
+        query = "On what date did North Grove Hall open?"
+        context = "North Grove Hall has a spacious hall and exhibition gallery. " * 20
+        statement = "The building was inaugurated on 12 June 1982."
+        body = context + "The 1957 design remains in the archive. " + statement + " Interior maps. " * 40
+        excerpt, _ = extract_excerpt({"text": body}, query, limit=240)
+        self.assertIn(statement, excerpt)
+        self.assertIn(excerpt, body)
+
+    def test_requested_edition_prefers_its_result_over_an_earlier_winner(self):
+        from integrations.research import extract_excerpt
+
+        query = "Who won the 1997 Red Valley Cup final?"
+        old = "The lower valley team won the 1982 Red Valley Cup final. "
+        actual = "Bears beat Badgers on penalties - 1997"
+        page = "A catalogue of Red Valley Cup finals" + (old * 30) + "\n" + actual + "\n" + ("Gallery. " * 40)
+        excerpt, _ = extract_excerpt({"text": page}, query, limit=240)
+        self.assertIn(actual, excerpt)
+        story = "The 1997 edition featured the defending champions. " + ("Program details. " * 90)
+        result = "Badgers won the Red Valley Cup after a close final."
+        excerpt, _ = extract_excerpt({"text": story + result, "title": "1997 Red Valley Cup final"}, query, limit=240)
+        self.assertIn(result, excerpt)
+
+    def test_only_a_requested_edition_can_be_scoped_by_its_own_article_title(self):
+        from integrations.research import _anchored_claim
+
+        quote = "Alder won against Cedar in the final."
+        claim = {"text": "Alder won the 1981 Valley Cup against Cedar.", "source": "S2", "quote": quote}
+        docs = {"S2": quote}
+        title = {"S2": "1981 Valley Cup final"}
+        self.assertIsNotNone(_anchored_claim(dict(claim), "Who won the 1981 Valley Cup final?", docs, title))
+        self.assertIsNone(_anchored_claim(dict(claim), "Who won the 1981 Valley Cup final?", docs, {"S2": "1982 Valley Cup final"}))
+        self.assertIsNone(_anchored_claim(dict(claim), "In which year was the Valley Cup inaugurated, 1981 or 1982?", docs, title))
+        self.assertIsNone(_anchored_claim(dict(claim), "Who won the 1981 Valley Cup final?", docs, {"S2": "1981 weather archive"}))
+
+    def test_authorship_excerpt_preserves_byline_instead_of_a_reviewers_name(self):
+        from integrations.research import extract_excerpt
+
+        byline = "Hidden Vale is a historical novel by the writer C. M. North."
+        text = byline + " The port town. " * 100 + "Many critics wrote about the novel Hidden Vale."
+        excerpt, _ = extract_excerpt({"text": text}, "Who wrote the novel Hidden Vale?", limit=160)
+        self.assertIn(byline, excerpt)
+        self.assertIn(excerpt, text)
+
+    def test_bounded_verifier_keeps_source_context_and_can_drop_irrelevant_navigation(self):
+        import json
+        from models import RunBudget
+        from integrations.research import _fit_verification
+
+        roots = [source(1, "Cedar elected Vale. The decision is subject to review."),
+                 source(2, "Vale received the Cedar appointment."),
+                 source(3, "An earlier Cedar election was disputed and overturned."),
+                 source(4, "Navigation only. " * 180)]
+        claims = [model_claim(roots[0], "Cedar elected Vale.", "Cedar elected Vale.")]
+        peer = {"source": "S2", "start": 0, "end": len(roots[1]["excerpt"]), "quote": roots[1]["excerpt"]}
+        options = [[peer]]
+        old = {"claims": [{**claims[0], "other_publisher_passages": [{"candidate": 0, **peer}]}],
+               "source_context": roots, "as_of_utc": "2026-12-02"}
+        budget = RunBudget(max_tokens=1800)
+        _, _, system, fitted = _fit_verification("Who did Cedar elect?", claims, options, roots, budget,
+                                                  False, "X" * 3000, old)
+        encoded = json.dumps(fitted, ensure_ascii=False, separators=(",", ":"))
+        self.assertLessEqual(64 + len(system.encode()) + len(encoded.encode()) + 120, budget.max_tokens)
+        self.assertIn("subject to review", encoded)
+        self.assertIn("disputed and overturned", encoded)
+        self.assertNotIn("Navigation only", encoded)
+
+    def test_result_and_event_year_must_fit_one_literal_quote(self):
+        from integrations.research import _anchored_claim
+        query = "Who won the 1981 Valley Cup?"
+        quote = "Cedar won against Alder."
+        passage = "In the 1981 Valley Cup final, the score was tied. " + quote
+        row = {"text": "Cedar won the 1981 Valley Cup against Alder.", "source": "S1", "quote": quote}
+        self.assertEqual(_anchored_claim(dict(row), query, {"S1": passage})["quote"], passage)
+        self.assertIsNone(_anchored_claim(dict(row), query, {"S1": "Last updated 1981. " + quote}))
+
     def test_current_dated_value_beats_stale_table_without_model(self):
         first = source(1, "As of 2021-04-15, Lake-81 costs USD 18.")
         fresh = source(2, "As of 2025-02-14, Lake-81 costs USD 26.")

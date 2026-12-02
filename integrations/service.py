@@ -6,8 +6,8 @@ from dataclasses import replace
 from execution.protocol import ExecutionError
 from security.integration_vault import redact, variants
 
-from . import browsing, github_delivery, research, sports, weather
-from .research_destinations import LINKED_SOURCE_SCOPE, adaptive_scope, fallback_routes, wiki_endpoint
+from . import browsing, github_delivery, research, secondary_discovery, sports, weather
+from .research_destinations import CITATION_READ_SCOPE, LINKED_SOURCE_SCOPE, REDIRECT_SCOPE, adaptive_scope, recovery_scope, fallback_routes, wiki_endpoint
 from .net import NetworkDenied, host_of, public_resource_host
 from .providers import ProviderRegistry
 from .public_sources import research_document_reader
@@ -67,6 +67,7 @@ class IntegrationService:
     def overview(self, project):
         return {"version": SDK_VERSION, "providers": list(self.providers.kinds),
                 "features": {"browser": self.broker is not None, "automatic_chat_search": self.state.automatic_chat_search(project),
+                             "secondary_search": self.state.automatic_chat_search(project, secondary=True),
                              "adaptive_research": self.state.automatic_chat_search(project, adaptive=True),
                              "expanded_discovery": self.state.automatic_chat_search(project, expanded=True),
                              "follow_links": self.state.automatic_chat_search(project, follow_links=True)},
@@ -99,7 +100,7 @@ class IntegrationService:
                 and profile["config"].get("search_provider") == "duckduckgo")
 
     def _review_action(self, provider, capability, arguments, *, builtin=False, expanded=True,
-                       follow_links=True, one_use=True, adaptive_grant=False):
+                       follow_links=True, one_use=True, adaptive_grant=False, secondary_grant=False):
         if capability.name == "research.run" and arguments.get("sources"):
             urls = arguments["sources"]
         elif capability.name == "research.run":
@@ -141,6 +142,16 @@ class IntegrationService:
                 allowed = provider.capabilities["fetch"].destinations
                 destinations = tuple(dict.fromkeys([*search_targets, *allowed]))
                 description = "Send the query to the search provider and read results on the listed source hosts."
+            if builtin and provider.discover_sources and (one_use or secondary_grant) and adaptive:
+                query_text = secondary_discovery.search_query(primary)
+                destinations += (f"GET {secondary_discovery.SEARCH_ENDPOINT}", secondary_discovery.query_scope(query_text), REDIRECT_SCOPE)
+                if any(d.startswith("GET https://") and d.endswith(".wikipedia.org/w/api.php") for d in destinations):
+                    destinations += (secondary_discovery.wiki_query_scope(secondary_discovery.entity_query(primary)),)
+                    if follow_links:
+                        destinations += (CITATION_READ_SCOPE,)
+                        if self.research_limits.recovery_reads:
+                            destinations += (recovery_scope(self.research_limits.recovery_reads),)
+                description += " To find independent publishers, send the displayed query to Mwmbl and read results within the same budget."
             if extended:
                 destinations += (adaptive_scope(self.research_limits.pages),)
                 description += " If evidence is incomplete, continue searching within the approved total."
@@ -177,6 +188,7 @@ class IntegrationService:
         adaptive_grant = arguments.get("adaptive", False) and self.state.automatic_chat_search(project, adaptive=True)
         automatic = (not individual_review and self.state.automatic_chat_search(project) and self._builtin_chat_web(profile)
                      and not arguments["sources"] and (adaptive_grant or arguments["limit"] <= 3) and len(arguments["query"]) <= 360)
+        secondary = automatic and self.state.automatic_chat_search(project, secondary=True)
         expanded = automatic and self.state.automatic_chat_search(project, expanded=True)
         follow_links = automatic and self.state.automatic_chat_search(project, follow_links=True)
         if automatic and not expanded:
@@ -186,7 +198,7 @@ class IntegrationService:
         if not automatic:
             return self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
         capability = self._review_action(provider, base, arguments, builtin=True, expanded=expanded,
-                                         follow_links=follow_links, one_use=False, adaptive_grant=adaptive_grant)
+                                         follow_links=follow_links, one_use=False, adaptive_grant=adaptive_grant, secondary_grant=secondary)
 
         # Reserve capacity before staging. The revision check in request binds this
         # standing permission to the untouched, credential-free built-in profile.
@@ -196,7 +208,7 @@ class IntegrationService:
         try:
             self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
             item, claimed, secret = self.state.claim(project, run_id, True, "chat-search-policy",
-                                                     expanded_discovery=expanded, adaptive=adaptive_grant)
+                                                     expanded_discovery=expanded, adaptive=adaptive_grant, secondary=secondary)
             if claimed is None:
                 self.slots.release()
                 return item

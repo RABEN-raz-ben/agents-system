@@ -14,6 +14,7 @@ import httpcore
 
 from integrations.net import HTTPResponse, NetworkDenied, NetworkUnavailable, PublicHTTP, host_of
 from integrations.providers import build_provider
+from integrations.research import _call
 from integrations.sdk import IntegrationError, validate_value
 from integrations.source_routes import fallback_query
 
@@ -100,6 +101,20 @@ class PublicTransportTests(unittest.IsolatedAsyncioTestCase):
                     "GET", "https://example.com/fixtures", allowed_hosts={"example.com"}, max_bytes=ceiling,
                 )
             self.assertNotIn("secrt", str(failure.exception))
+
+    async def test_only_scoped_html_can_return_a_bounded_prefix(self):
+        for media, allowed in (("text/html", True), ("application/pdf", False)):
+            wire = f"HTTP/1.1 200 OK\r\nContent-Type: {media}\r\nContent-Length: 9\r\n\r\n123456789".encode()
+            client = PublicHTTP(resolver=_addresses, backend=_RecordingBackend(wire))
+            request = client.request("GET", "https://example.com/source", allowed_hosts={"example.com"},
+                                     max_bytes=4, html_prefix=True)
+            if allowed:
+                result = await request
+                self.assertEqual(result.body, b"1234")
+                self.assertTrue(result.truncated)
+            else:
+                with self.assertRaises(NetworkUnavailable):
+                    await request
 
     async def test_aggregate_deadline_covers_dns(self):
         async def slow(_):
@@ -269,6 +284,45 @@ class BuiltinProviderTests(unittest.IsolatedAsyncioTestCase):
             await provider.read_research_source("https://forecast.example/today", transport=redirect)
         self.assertEqual(denied.exception.code, "redirect_denied")
         self.assertEqual(len(redirect.calls), 1)
+
+    async def test_publisher_description_survives_partial_html_without_quoting_script(self):
+        provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True})
+        url = "https://press.example/edition"
+        abstract = "Northport opened the public gallery in February 1999."
+        caption = "A photograph of the 1999 opening shows the gallery entrance."
+        body = f'<html><head><meta property="og:description" content="{abstract} A newspaper archive."><script type="application/ld+json">{{"@type":"NewsArticle","description":"{abstract}","image":{{"@type":"ImageObject","caption":"{caption}"}},"articleBody":"Excluded story text"}}</script></head><body>Public gallery.</body></html>'.encode()
+        source = await provider.read_research_source(url, transport=_ProviderTransport((200, "text/html", body)),
+                                                     select_text=lambda text: text)
+        self.assertEqual(source["text"].count(abstract), 1)
+        self.assertEqual(source["locations"][0]["label"], "Publisher description")
+        self.assertIn(caption, source["text"])
+        self.assertEqual(source["locations"][1]["label"], "Publisher image caption")
+        self.assertNotIn("Excluded story text", source["text"])
+
+    async def test_scoped_publisher_redirect_counts_both_reads_and_cites_final_url(self):
+        provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True})
+        original = "https://press.example/old"
+        for destination in ("/archive/story", "https://www.press.example/story", "https://other.example/story", "/story?token=private", original):
+            with self.subTest(destination=destination):
+                visits = []
+                events = []
+                class Transport:
+                    async def request(self, method, url, **options):
+                        visits.append(url)
+                        if url == original:
+                            return HTTPResponse(301, {"location": destination}, b"", url)
+                        return HTTPResponse(200, {"content-type": "text/html"}, b"<p>Published.</p>", url)
+
+                fetch = _call(provider, "fetch", {"url": original}, None, Transport(), [],
+                              lambda stage, host: events.append(stage), publisher_read=True)
+                if destination in ("/archive/story", "https://www.press.example/story"):
+                    result = await fetch
+                    self.assertEqual(result["url"], destination if destination.startswith("https://") else "https://press.example/archive/story")
+                    self.assertEqual(events, ["fetch", "fetch"])
+                else:
+                    with self.assertRaises(IntegrationError):
+                        await fetch
+                    self.assertEqual(visits, [original])
 
     async def test_fixed_http_binds_route_query_and_limits_production(self):
         provider = build_provider("http", {"origin": "https://example.com", "operations": {

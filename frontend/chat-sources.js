@@ -52,13 +52,16 @@ export function renderChatAnswer(content, records, t) {
   for (const paragraph of body.querySelectorAll("p")) {
     paragraph.normalize();
     const tail = paragraph.lastChild;
-    const match = tail?.nodeType === Node.TEXT_NODE && / \[(S[1-8])\]$/.exec(tail.data);
-    const source = match && sources.get(match[1]);
-    if (!source) continue;
+    const match = tail?.nodeType === Node.TEXT_NODE && /(?: \[S[1-8]\])+$/.exec(tail.data);
+    if (!match) continue;
+    const cited = [...match[0].matchAll(/S[1-8]/g)].map(([id]) => sources.get(id));
+    if (cited.some(source => !source)) continue;
     tail.deleteData(match.index, match[0].length);
-    const label = [t(`Source ${source.number}`, `מקור ${source.number}`), source.title, source.url.hostname]
-      .filter(Boolean).join(" · ");
-    paragraph.append(" ", el("a", {...linkAttrs(source), class: "chat-citation", "aria-label": label, title: label}, source.number));
+    for (const source of cited) {
+      const label = [t(`Source ${source.number}`, `מקור ${source.number}`), source.title, source.url.hostname]
+        .filter(Boolean).join(" · ");
+      paragraph.append(" ", el("a", {...linkAttrs(source), class: "chat-citation", "aria-label": label, title: label}, source.number));
+    }
   }
   const result = document.createDocumentFragment();
   result.append(body, sourceDisclosure([...sources.values()], t));

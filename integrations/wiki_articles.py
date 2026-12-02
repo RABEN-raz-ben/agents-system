@@ -2,13 +2,16 @@
 
 from dataclasses import replace
 from datetime import datetime, timezone
+from collections import Counter, defaultdict
 import hashlib
+import re
 from urllib.parse import quote, urlencode
 
 from .adapter_support import clean_text, http_request, json_response
-from .net import host_of, public_resource_host
+from .net import MAX_RESPONSE_BYTES, NetworkDenied, NetworkUnavailable, PublicHTTP, host_of, public_resource_host
 from .research_destinations import wiki_endpoint
-from .research_links import linked_url
+from .research_links import MAX_LINKS, linked_url, publisher_url
+from .research_traversal import discovery_terms
 from .sdk import IntegrationError
 
 
@@ -34,7 +37,89 @@ def _references(article_url, rows):
     return links
 
 
-async def read(language, item, capability, transport, activity, *, include_links=False, full_text=False):
+# Article markup is untrusted navigation metadata. Extract only public citation URLs;
+# their labels and surrounding article text never enter the ledger as publisher evidence.
+_MARKUP_BYTES = MAX_RESPONSE_BYTES
+_CITATION = re.compile(r"\{\{\s*(?:cite [^|}\n]+|citation)\s*\|", re.I)
+_FIELD = re.compile(r"(?:^|\|)\s*(title|url)\s*=\s*([^|}\n]+)", re.I)
+_REF = re.compile(r"""<ref\b[^>]*?\bname\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s/>]+))[^>]*>""", re.I)
+_FUTURE = re.compile(r"\b(?:delay\w*|preview|upcoming|scheduled|postpon\w*|plan(?:ned|s)?)\b", re.I)
+
+
+def _context(markup, pos):
+    line = markup[max(0, pos - 400):pos].rsplit("\n", 1)[-1]
+    return re.sub(r"<[^>]{0,240}>|\{\{[^}]{0,200}\}\}", " ", line)[-320:]
+
+
+def _stems(value):
+    return {w[:6] if w.isascii() and len(w) > 6 else w for w in discovery_terms(value)}
+
+
+
+def rank_articles(items, question, subject):
+    """Prefer the edition covering the requested subject over a qualified subtopic."""
+    wanted = _stems(question + " " + subject)
+    def score(item):
+        words = _stems(item["title"])
+        # Unknown years often identify exactly the edition the question asks about.
+        extras = {w for w in words - wanted if not w.isdigit()}
+        title_score = 4 * len(words & wanted) - 3 * len(extras)
+        snippet_score = len(wanted & _stems(item.get("snippet", "")))
+        return title_score, snippet_score
+    return sorted(items, key=score, reverse=True)
+
+
+def _article_references(page, question, *, upgrade_http=False):
+    revs = page.get("revisions", [])
+    if not isinstance(revs, list) or not revs or not isinstance(revs[0], dict):
+        return []
+    slots = revs[0].get("slots")
+    main = slots.get("main") if isinstance(slots, dict) else None
+    markup = main.get("content") if isinstance(main, dict) else None
+    if not isinstance(markup, str):
+        return []
+    # A lead can cite a named reference whose URL is defined later in the article.
+    by_name = defaultdict(list)
+    for ref in _REF.finditer(markup):
+        name = next(value for value in ref.groups() if value)
+        if len(by_name[name]) < 4:
+            by_name[name].append(_context(markup, ref.start()))
+    words = _stems(question)
+    candidates = []
+    frequencies = Counter()
+    seen = set()
+    for match in _CITATION.finditer(markup):
+        end = markup.find("}}", match.end(), match.end() + 5000)
+        if end < 0:
+            continue
+        fields = {key.casefold(): value.strip() for key, value in _FIELD.findall(markup[match.end():end])}
+        url = publisher_url(fields.get("url"), public_resource_host, upgrade_http=upgrade_http)
+        title = clean_text(fields.get("title"), 200)
+        if not url or not title or url in seen:
+            continue
+        seen.add(url)
+        preceding = markup[max(0, match.start() - 128):match.start()].strip()
+        ref = _REF.search(preceding)
+        if ref and ref.end() == len(preceding):
+            name = next(value for value in ref.groups() if value)
+            context = " ".join(by_name[name])
+        else:
+            context = _context(markup, match.start())
+        title_hits = words & _stems(title)
+        context_hits = words & _stems(context)
+        path_hits = words & _stems(url.replace("-", " ").replace("_", " "))
+        frequencies.update(title_hits | context_hits | path_hits)
+        candidates.append((url, title, title_hits, context_hits, path_hits))
+    def rank(item):
+        url, title, title_hits, context_hits, path_hits = item
+        score = sum((4 * (word in title_hits) + 3 * (word in context_hits) + (word in path_hits))
+                    / frequencies[word] ** .5 for word in title_hits | context_hits | path_hits)
+        return score - 3 * bool(_FUTURE.search(title))
+    candidates.sort(key=rank, reverse=True)
+    return [{"url": url, "title": title} for url, title, *_ in candidates[:MAX_LINKS]]
+
+
+async def read(language, item, capability, transport, activity, *, include_links=False, full_text=False, citation_question=None, upgrade_http=False):
     endpoint = wiki_endpoint(language)
     host = host_of(endpoint)
     title = item["title"]
@@ -58,14 +143,33 @@ async def read(language, item, capability, transport, activity, *, include_links
     elif include_links:
         length = _RESEARCH_EXTRACT_CHARS
         params.update(prop="extracts|extlinks", exintro=1, ellimit=_EXTLINK_LIMIT, elprotocol="https")
+        if citation_question:
+            # Named citations can be defined elsewhere in the article, beyond the lead.
+            params.update(prop="extracts|extlinks|revisions", rvprop="content", rvslots="main",
+                          ellimit=MAX_LINKS)
+            max_bytes = _MARKUP_BYTES
     else:
         length = _EXTRACT_CHARS
         params["exchars"] = length
     request_url = endpoint + "?" + urlencode(params)
     if activity:
         activity("fetch", host)
-    response = await http_request(transport, replace(capability, destinations=(host,), max_bytes=max_bytes),
-                                  "GET", request_url, headers={"Accept": "application/json"})
+    if citation_question and include_links:
+        # This separately disclosed, fixed MediaWiki request can include full citation
+        # metadata. The ordinary fetch capability keeps its original byte ceiling.
+        client = transport if transport is not None else PublicHTTP()
+        try:
+            response = await client.request("GET", request_url, allowed_hosts=(host,), headers={"Accept": "application/json"},
+                                            body=None, max_bytes=max_bytes, timeout=capability.timeout)
+        except NetworkDenied:
+            raise IntegrationError("destination_denied", "The article was outside the approved source policy") from None
+        except NetworkUnavailable:
+            raise IntegrationError("provider_unavailable", "The article could not be read within the approved budget") from None
+        if response.status != 200:
+            raise IntegrationError("provider_http_error", f"The approved provider returned HTTP {response.status}")
+    else:
+        response = await http_request(transport, replace(capability, destinations=(host,), max_bytes=max_bytes),
+                                      "GET", request_url, headers={"Accept": "application/json"})
     if len(response.body) > max_bytes:
         raise IntegrationError("invalid_response", "The Wikipedia article exceeded the approved response size")
     if response.headers.get("content-type", "").partition(";")[0].lower().strip() != "application/json":
@@ -93,5 +197,10 @@ async def read(language, item, capability, transport, activity, *, include_links
         "retrieved_at": datetime.now(timezone.utc).isoformat(), "media_type": "application/json",
     }
     if include_links:
-        source["links"] = _references(url, page.get("extlinks"))
+        leads = _article_references(page, citation_question, upgrade_http=upgrade_http) if citation_question else []
+        known = {row["url"] for row in leads}
+        if leads:
+            source["citation_links"] = leads
+        source["links"] = (leads + [row for row in _references(url, page.get("extlinks"))
+                                    if row["url"] not in known])[:MAX_LINKS]
     return source

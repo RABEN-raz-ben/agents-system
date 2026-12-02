@@ -344,6 +344,10 @@ class ChatResearchTests(unittest.TestCase):
                 self.assertEqual(tuple(allowed_hosts), ("html.duckduckgo.com",))
                 searches.append(parse_qs(urlsplit(target).query)["q"][0])
                 return HTTPResponse(200, {"content-type": "text/html"}, b"<p>No additional results</p>", target)
+            if urlsplit(target).hostname == "mwmbl.org":
+                self.assertEqual(tuple(allowed_hosts), ("mwmbl.org",))
+                self.assertEqual(parse_qs(urlsplit(target).query), {"s": [question]})
+                return HTTPResponse(200, {"content-type": "application/json"}, b"[]", target)
             self.assertEqual(tuple(allowed_hosts), ("raw.githubusercontent.com",))
             self.assertIn(target, urls)
             self.assertNotIn("Authorization", headers)

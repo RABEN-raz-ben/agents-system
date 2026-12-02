@@ -56,6 +56,7 @@ class HTTPResponse:
     headers: dict[str, str]
     body: bytes
     url: str
+    truncated: bool = False
 
 
 def domain(value: str) -> str:
@@ -201,12 +202,14 @@ class PublicHTTP:
         self._ssl.minimum_version = ssl.TLSVersion.TLSv1_2
 
     async def request(self, method, url, *, allowed_hosts, headers=None, body=None,
-                      max_bytes=256 * 1024, timeout=8) -> HTTPResponse:
+                      max_bytes=256 * 1024, timeout=8, html_prefix=False, html_prefix_bytes=None) -> HTTPResponse:
         host = host_of(url)
         if (not isinstance(allowed_hosts, (set, frozenset, tuple, list)) or host not in allowed_hosts
                 or not isinstance(method, str) or method not in _METHODS
                 or (body is not None and (type(body) is not bytes or len(body) > MAX_REQUEST_BYTES))
                 or type(max_bytes) is not int or not 1 <= max_bytes <= MAX_RESPONSE_BYTES
+                or (html_prefix_bytes is not None and (not html_prefix or type(html_prefix_bytes) is not int
+                    or not max_bytes <= html_prefix_bytes <= MAX_RESPONSE_BYTES))
                 or type(timeout) not in {int, float} or not 0 < timeout <= MAX_SECONDS):
             raise NetworkDenied("The HTTP request is outside the approved limits")
         request_headers = _headers(headers)
@@ -218,13 +221,13 @@ class PublicHTTP:
                     ssl_context=self._ssl, network_backend=network, max_connections=1, max_keepalive_connections=0,
                 ) as pool:
                     async with pool.stream(method, url, headers=request_headers, content=body) as response:
-                        return await self._collect(response, method, url, max_bytes)
+                        return await self._collect(response, method, url, max_bytes, html_prefix, html_prefix_bytes)
         except (TimeoutError, OSError, httpcore.NetworkError, httpcore.TimeoutException,
                 httpcore.ProtocolError, httpcore.ConnectionNotAvailable):
             raise NetworkUnavailable("The approved HTTPS request did not complete") from None
 
     @staticmethod
-    async def _collect(response, method, url, max_bytes):
+    async def _collect(response, method, url, max_bytes, html_prefix=False, html_prefix_bytes=None):
         headers = {}
         cacheable = True
         policy_headers = {"age", "cache-control", "date", "expires", "vary", "pragma"}
@@ -247,12 +250,19 @@ class PublicHTTP:
                 headers[name] = value.decode("latin-1")
         if not cacheable:
             headers["cache-control"] = "no-store"
+        prefix = (html_prefix and method == "GET" and response.status == 200 and
+                  headers.get("content-type", "").lower().partition(";")[0].strip() in {"text/html", "application/xhtml+xml"})
+        if prefix and html_prefix_bytes is not None:
+            max_bytes = html_prefix_bytes
         length = headers.get("content-length")
-        if method != "HEAD" and length is not None and (not length.isdecimal() or int(length) > max_bytes):
+        if method != "HEAD" and length is not None and (not length.isdecimal() or (not prefix and int(length) > max_bytes)):
             raise NetworkUnavailable("The HTTP response exceeded the approved byte budget")
         data = bytearray()
         async for chunk in response.aiter_stream():
             if len(data) + len(chunk) > max_bytes:
+                if prefix:
+                    data.extend(chunk[:max_bytes - len(data)])
+                    return HTTPResponse(response.status, headers, bytes(data), url, truncated=True)
                 raise NetworkUnavailable("The HTTP response exceeded the approved byte budget")
             data.extend(chunk)
         return HTTPResponse(response.status, headers, bytes(data), url)

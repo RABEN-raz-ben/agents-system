@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
+import codecs
 import hashlib
 import html
+import json
 import re
 from html.parser import HTMLParser
 from urllib.parse import quote, urlencode
@@ -15,7 +17,7 @@ from .adapter_support import (
     require_config, text_schema,
 )
 from . import search_discovery
-from .net import NetworkDenied, domain, host_of, public_resource_host
+from .net import MAX_RESPONSE_BYTES, NetworkDenied, domain, host_of, public_resource_host
 from .research_cache import MAX_CACHE_AGE, origin_cache_seconds
 from .research_links import ResearchLinks
 from .sdk import Capability, IntegrationError, validate_value
@@ -84,9 +86,16 @@ class _PageText(HTMLParser):
         self._row_start = None
         self._cell_types = []
         self.password_field = False
+        self.descriptions = []
+        self.image_captions = []
+        self.has_article_metadata = False
+        self._article_json = False
 
     def _meta_date(self, attrs):
         props = dict(attrs)
+        description_key = (props.get("property") or props.get("name") or "").lower()
+        if description_key in {"description", "og:description"}:
+            self._description(props.get("content"))
         tag = (props.get("property") or props.get("itemprop") or "").lower()
         field = _DATE_FIELDS.get(tag)
         value = props.get("content") or ""
@@ -101,7 +110,48 @@ class _PageText(HTMLParser):
             elif self.dates[field] != value:
                 self.dates[field] = None
 
+    def _description(self, value):
+        if isinstance(value, str) and 20 <= len(value) <= 1500 and len(self.descriptions) < 3:
+            text = " ".join(value.split())
+            if text not in self.descriptions:
+                self.descriptions.append(text)
+
+    def _article_description(self, chunk):
+        if len(chunk) > 48_000:
+            return
+        try:
+            document = json.loads(chunk)
+        except (ValueError, RecursionError):
+            return
+        if not isinstance(document, dict):
+            return
+        # Nested recommendations may describe a different article.
+        if document.get("@type") in ("Article", "NewsArticle", "ReportageNewsArticle", "ScholarlyArticle"):
+            self.has_article_metadata = True
+            self._description(document.get("description"))
+            images = document.get("image")
+            images = images if isinstance(images, list) else [images]
+        elif document.get("@context") in ("https://schema.org", "http://schema.org"):
+            images = document.get("@graph")
+            if not isinstance(images, list) or not images or len(images) > 24 or not all(
+                    isinstance(image, dict) and image.get("@type") == "ImageObject" for image in images):
+                return
+        else:
+            return
+        # Standalone publisher galleries are used only on pages declaring an article.
+        for image in images[:24]:
+            if not isinstance(image, dict) or image.get("@type") != "ImageObject":
+                continue
+            caption = image.get("caption") or image.get("description")
+            if isinstance(caption, str) and 20 <= len(caption) <= 1500 and len(self.image_captions) < 8:
+                text = " ".join(re.sub(r"</?(?:p|em|strong|i|b)>", "", caption, flags=re.I).split())
+                if text not in self.image_captions:
+                    self.image_captions.append(text)
+
     def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self._article_json = (self._excluded == ["head"] and
+                                  (dict(attrs).get("type") or "").lower() == "application/ld+json")
         if tag == "meta" and self._excluded == ["head"]:
             self._meta_date(attrs)
         if tag == "input" and not self._excluded and (dict(attrs).get("type") or "").lower() == "password":
@@ -153,6 +203,8 @@ class _PageText(HTMLParser):
         self.handle_endtag(tag)
 
     def handle_endtag(self, tag):
+        if tag == "script":
+            self._article_json = False
         if tag == "title":
             self._title_depth = max(0, self._title_depth - 1)
         if self._excluded:
@@ -178,12 +230,30 @@ class _PageText(HTMLParser):
             self.body.append("\n")
 
     def handle_data(self, text):
+        if self._article_json:
+            self._article_description(text)
         if self._title_depth:
             self.title.append(text)
         elif not self._excluded:
             self.body.append(text)
             if self.links is not None:
                 self.links.text(text)
+
+
+_PUBLISHER_TYPOGRAPHY = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "\u00a0": " "})
+
+
+def _distinct_descriptions(descriptions, visible):
+    def normalized(text):
+        return " ".join(text.translate(_PUBLISHER_TYPOGRAPHY).casefold().split())
+
+    body = normalized(visible)
+    kept = []
+    for value in sorted(descriptions, key=len, reverse=True):
+        key = normalized(value)
+        if key not in body and not any(other.startswith(key) for other, _ in kept):
+            kept.append((key, value))
+    return [value for _, value in kept]
 
 
 def _lines(text):
@@ -200,7 +270,7 @@ def _excerpt(text, length):
     return clean_text(_lines(" ".join(parser.body)), length)
 
 
-def _source_text(payload, content_type, research):
+def _source_text(payload, content_type, research, *, truncated=False):
     if not research:
         return payload.decode("utf-8", errors="replace")
     charset = re.search(r'(?:^|;)\s*charset\s*=\s*"?([a-z0-9_.-]+)', content_type)
@@ -208,7 +278,7 @@ def _source_text(payload, content_type, research):
     if not encoding:
         raise IntegrationError("invalid_encoding", "The source declares an unsupported text encoding")
     try:
-        return payload.decode(encoding)
+        return codecs.getincrementaldecoder(encoding)().decode(payload, final=not truncated)
     except UnicodeError:
         raise IntegrationError("invalid_encoding", "The source could not be decoded using its declared encoding") from None
 
@@ -370,15 +440,15 @@ class WebProvider:
             items.append({"url": result_url, "title": title, "snippet": snippet})
         return {"items": items}
 
-    async def read_research_source(self, url, *, transport=None, include_links=False, select_text=None):
+    async def read_research_source(self, url, *, transport=None, include_links=False, select_text=None, publisher_read=False):
         """Credential-free GET of one selected URL within an approved research run."""
         links = ResearchLinks(url, lambda candidate: self._source_host(candidate, research=True)) if include_links else None
-        source, _ = await self._read(url, transport, research=True, links=links, select_text=select_text)
+        source, _ = await self._read(url, transport, research=True, links=links, select_text=select_text, publisher_read=publisher_read)
         if links is not None:
             source["links"] = links.items
         return source
 
-    async def _read(self, url, transport, *, research=False, links=None, select_text=None):
+    async def _read(self, url, transport, *, research=False, links=None, select_text=None, publisher_read=False):
         host = self._source_host(url, research=research)
         capability = replace(self.capabilities["fetch"], destinations=(host,))
         accept = "text/html,application/xhtml+xml,text/plain,text/markdown"
@@ -388,11 +458,19 @@ class WebProvider:
                 accept += ",application/pdf"
         response = await http_request(transport, capability, "GET", url, headers={"Accept": accept},
                                       status_errors=_SOURCE_ERRORS if research else None)
-        if type(response.body) is not bytes or len(response.body) > capability.max_bytes:
-            raise IntegrationError("limit", "The public source exceeded its input byte limit")
+        if research and response.url != url:
+            final_host = self._source_host(response.url, research=True)
+            if final_host != host and not (publisher_read and final_host.removeprefix("www.") == host.removeprefix("www.")):
+                raise IntegrationError("destination_denied", "Publisher destination changed host")
+            url = response.url
+            if links is not None:
+                links.page_url = url
         content_type = response.headers.get("content-type", "").lower()
         media = content_type.partition(";")[0].strip()
-        truncated = False
+        input_limit = MAX_RESPONSE_BYTES if publisher_read and media in _HTML else capability.max_bytes
+        if type(response.body) is not bytes or len(response.body) > input_limit:
+            raise IntegrationError("limit", "The public source exceeded its input byte limit")
+        truncated = response.truncated
         dates = {}
         locations = []
         text = ""
@@ -415,7 +493,7 @@ class WebProvider:
             visible, locations = _document_passages(document, capability.max_bytes)
             truncated = document["truncated"]
         elif media in _TEXT | _HTML:
-            text = _source_text(response.body, content_type, research)
+            text = _source_text(response.body, content_type, research, truncated=truncated)
             try:
                 if media in _HTML:
                     parser = _PageText(links)
@@ -428,6 +506,19 @@ class WebProvider:
                                      or (len(visible) < 2000 and any(_PAYWALL.fullmatch(line) for line in visible.splitlines()))):
                         raise IntegrationError("blocked_source", "The source returned an access or verification page")
                     dates = {key: value for key, value in parser.dates.items() if value is not None}
+                    if research and select_text is not None and (response.truncated or parser.descriptions or parser.image_captions):
+                        summaries = _distinct_descriptions(parser.descriptions, visible)
+                        prefix = []
+                        for label, value in [("Publisher headline", clean_text(title, _TITLE_LIMIT)),
+                                             *[("Publisher description", value) for value in summaries],
+                                             *[("Publisher image caption", value) for value in parser.image_captions if parser.has_article_metadata and value not in visible]]:
+                            if value:
+                                start = sum(len(line) + 1 for line in prefix)
+                                line = f"{label}: {value}"
+                                prefix.append(line)
+                                locations.append((start, start + len(line), label))
+                        if prefix:
+                            visible = "\n".join([*prefix, visible])
                 else:
                     visible = _lines(text)
                     title = visible.split("\n", 1)[0]
@@ -435,7 +526,7 @@ class WebProvider:
                 raise IntegrationError("invalid_response", "The document could not be extracted safely") from None
         else:
             raise IntegrationError("unsupported_content", "The approved URL did not return a supported document")
-        visible = clean_text(visible, capability.max_bytes if select_text is not None else _TEXT_LIMIT + 1)
+        visible = clean_text(visible, input_limit if select_text is not None else _TEXT_LIMIT + 1)
         if not visible:
             raise IntegrationError("empty_source", "The approved page had no extractable text")
         truncated |= len(visible) > _TEXT_LIMIT

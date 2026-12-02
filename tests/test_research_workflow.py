@@ -31,6 +31,9 @@ class ApprovedResearchTests(TestCase):
             if urlsplit(url).hostname == "html.duckduckgo.com":
                 question, = parse_qs(urlsplit(url).query)["q"]
                 html = results(original, "Tour index") if question == self.question else results(official, "Museum admission")
+            elif urlsplit(url).hostname == "mwmbl.org":
+                self.assertEqual(parse_qs(urlsplit(url).query), {"s": ["Fen Hall museum today"]})
+                return HTTPResponse(200, {"content-type": "application/json"}, b"[]", url)
             elif url == original:
                 html = "<p>Travel listing. See the official venue.</p>"
             elif url == official:
@@ -58,7 +61,7 @@ class ApprovedResearchTests(TestCase):
         self.assertIn(official, result["answer"])
         self.assertIn("GBP 6", result["answer"])
         trace = result["research"]["trace"]
-        self.assertEqual((trace["searches"], trace["page_reads"], trace["refinements"]), (2, 2, 1))
+        self.assertEqual((trace["searches"], trace["page_reads"], trace["refinements"]), (3, 2, 1))
         self.assertEqual(trace["model_usage"]["calls"], 0)
 
     def test_review_rejection_and_limited_standing_consent_cannot_send_a_variant(self):

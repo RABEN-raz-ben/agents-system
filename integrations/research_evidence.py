@@ -265,53 +265,152 @@ def _interpretation(question, row, source, checks, conflicts, volatile, today):
 
 
 def _publisher(url):
-    labels = (urlsplit(url).hostname or "").rstrip(".").lower().split(".")
+    parts = urlsplit(url)
+    if parts.hostname == "web.archive.org":
+        # A dated snapshot republishes its origin; a calendar or archive search has no publisher identity.
+        snapshot = re.fullmatch(r"/web/\d{14}(?:id_)?/(https?://[^/]+(?:/.*)?)", parts.path)
+        if not snapshot:
+            return None
+        try:
+            parts = urlsplit(snapshot[1])
+        except ValueError:
+            return None
+        if not parts.hostname or parts.hostname == "web.archive.org" or parts.username or parts.password:
+            return None
+    labels = (parts.hostname or "").rstrip(".").lower().split(".")
     # Country-code domains often group publishers under a category like co.uk.
     category = len(labels) >= 3 and labels[-2] in {"ac", "co", "com", "edu", "gov", "net", "org"}
     count = 3 if len(labels[-1]) == 2 and category else 2
     return ".".join(labels[-count:])
 
 
+def _independent(origin, peer, primary_quote):
+    if not peer:
+        return False
+    publisher, other_publisher = _publisher(origin["url"]), _publisher(peer["url"])
+    if not publisher or not other_publisher or publisher == other_publisher:
+        return False
+    original = " ".join(origin["excerpt"].casefold().split())
+    other = " ".join(peer["excerpt"].casefold().split())
+    quote = " ".join(primary_quote.casefold().split())
+    return not (original in other or other in original or len(quote.split()) >= 6 and quote in other
+                or origin.get("sha256") and origin["sha256"] == peer.get("sha256"))
+
+
 _NEGATION = re.compile(r"\b(?:not|no|never|without|false|לא|אין|אינו|אינה|ללא)\b|n[’']t\b", re.I)
 
 
-def corroborated(question, sources, findings):
-    """Require separate, non-copied evidence for each answer-bearing finding."""
-    by_id = {row["id"]: row for row in sources}
-    topic = terms(question)
-    for finding in findings:
-        origin = by_id[finding["source"]]
-        claim = finding.get("text") or finding["quote"]
-        words = terms(claim)
-        answer = words - topic - {"is", "was", "has", "will", "can", "that", "הוא", "היא"}
-        numbers = set(re.findall(r"\d+(?:[.,:/-]\d+)*", claim))
-        if not answer:
-            return False
-        confirmed = False
-        for peer in sources:
-            if _publisher(origin["url"]) == _publisher(peer["url"]):
-                continue
-            passage = peer["excerpt"]
-            body = " ".join(passage.casefold().split())
-            original = " ".join(origin["excerpt"].casefold().split())
-            quote = " ".join(finding["quote"].casefold().split())
-            if (body in original or original in body or len(quote.split()) >= 6 and quote in body
-                    or origin.get("sha256") and origin["sha256"] == peer.get("sha256")):
-                continue
-            for match in _SENTENCE.finditer(passage):
-                sentence = match[0]
-                tokens = terms(sentence)
-                if (tokens & topic and len(tokens & answer) >= max(1, (2 * len(answer) + 2) // 3)
-                        and numbers <= set(re.findall(r"\d+(?:[.,:/-]\d+)*", sentence))
-                        and bool(_NEGATION.search(claim)) == bool(_NEGATION.search(sentence))
-                        and claim_context_supported(claim, sentence, passage)):
-                    confirmed = True
+def edition_years(question, title):
+    """Numbers requested as answers must occur in the quote; only allow an event's given edition."""
+    if re.search(r"\b(?:when|what (?:date|year)|which (?:date|year)|מתי|באיזו שנה|באיזה תאריך)\b", question, re.I):
+        return set()
+    years = set(re.findall(r"\b(?:1\d{3}|20\d{2})\b", question)) & set(re.findall(r"\b(?:1\d{3}|20\d{2})\b", title))
+    overlap = terms(question) & terms(title) - years - {"web", "year", "date", "was", "were", "this"}
+    return years if len(overlap) >= 2 else set()
+
+
+def peer_anchor(origin, peer, claim, primary_quote, peer_quote, *, question=""):
+    """Bind a verifier-selected passage to a separate publication and stored excerpt."""
+    if not _independent(origin, peer, primary_quote) or not isinstance(peer_quote, str) or not 8 <= len(peer_quote) <= 450:
+        return None
+    passage = peer["excerpt"]
+    matches = list(re.finditer(r"\s+".join(map(re.escape, peer_quote.split())), passage)) if peer_quote.strip() else []
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    quote = match[0]
+    sentence_context = " ".join(item[0] for item in _SENTENCE.finditer(passage)
+                                if item.end() > match.start() and item.start() < match.end())
+    normalized = " ".join(quote.casefold().split())
+    # For an English answer naming previously unknown parties, a passage about only one of
+    # them cannot establish their relationship. A surrounding headline can identify the subject
+    # but a coincidental lead/score does not establish the other participant.
+    new_names = set(re.findall(r"\b[A-Z][a-z]{2,}\b", claim)) - {
+        "The", "This", "That", "They", "According", "During", "After", "Before", "January", "February", "March",
+        "April", "May", "June", "July", "August", "September", "October", "November", "December",
+    }
+    if any(name.casefold() not in question.casefold() and _includes(primary_quote, name)
+           and not _includes(quote, name) for name in new_names):
+        return None
+    outcome = re.match(r"(?:The )?([A-Z][a-z]+) (?:won|defeated|beat|secured)\b", claim)
+    if outcome and re.search(r"\b(?:won|winner|beat|defeated)\b", question, re.I):
+        # Being mentioned at a final, leading it or winning an earlier round doesn't
+        # establish the winner. Check the identified party actually owns a victory predicate.
+        winner = re.escape(outcome[1])
+        active = rf"\b{winner}(?:['’]s)? (?:team |finally |ultimately |also |then |went on to |had |has )*(?:won|wins?|victory|beat|defeated|secured|triumphed)\b"
+        passive = rf"\b(?:defeated|beaten|won) by (?:the )?{winner}\b|\blost to {winner}\b"
+        if not re.search(active + "|" + passive, quote, re.I):
+            return None
+    scope_years = edition_years(question, peer.get("title", ""))
+    if (len(quote) > 450 or len(normalized.split()) >= 6 and normalized in " ".join(origin["excerpt"].casefold().split())
+            or bool(_NEGATION.search(claim)) != bool(_NEGATION.search(sentence_context))
+            or not set(re.findall(r"\d+", claim)) <= set(re.findall(r"\d+", quote)) | scope_years
+            or not claim_context_supported(claim, quote, passage)):
+        return None
+    return _anchor(peer, quote)
+
+
+def peer_candidates(question, claim, sources):
+    """Shortlist exact peer sentences, never primary excerpts, for an entailment decision."""
+    origin = next(row for row in sources if row["id"] == claim["source"])
+    query_terms = terms(question)
+    claim_terms = terms(claim["text"])
+    choices = []
+    for peer in sources:
+        if not _independent(origin, peer, claim["quote"]):
+            continue
+        ranked = []
+        excerpt = peer["excerpt"]
+        sentences = list(_SENTENCE.finditer(excerpt))
+        for i, sentence in enumerate(sentences):
+            best_score = -1
+            for following in sentences[i:i + 6]:
+                quote = excerpt[sentence.start():following.end()].strip()
+                if len(quote) > 450:
                     break
-            if confirmed:
+                tokens = terms(quote)
+                score = len(tokens & (claim_terms - query_terms)) * 4 + len(tokens & claim_terms) + len(tokens & query_terms)
+                if score <= best_score:
+                    continue
+                anchor = peer_anchor(origin, peer, claim["text"], claim["quote"], quote, question=question)
+                if anchor:
+                    best_score = score
+                    ranked.append((score, anchor))
+        # Retain alternative readings from multiple publishers rather than spending the entire
+        # prompt on near-identical windows from one long article.
+        ranked.sort(key=lambda pair: (-pair[0], len(pair[1]["quote"])))
+        retained = []
+        for pair in ranked:
+            anchor = pair[1]
+            if any(min(anchor["end"], other["end"]) - max(anchor["start"], other["start"])
+                   >= min(len(anchor["quote"]), len(other["quote"])) / 2 for _, other in retained):
+                continue
+            retained.append(pair)
+            if len(retained) == 2:
                 break
-        if not confirmed:
-            return False
-    return bool(findings)
+        choices.extend(retained)
+    return [anchor for _, anchor in sorted(choices, key=lambda pair: -pair[0])[:8]]
+
+
+def _price_peer(question, finding, origin, sources, day):
+    # The extractive price path has no model. Match the named product, price,
+    # currency and observation day in the same unqualified pricing statement.
+    request = _NAMED_PRICE.fullmatch(question.strip())
+    amounts = _AMOUNT.findall(finding["quote"])
+    if not request or len(amounts) != 1:
+        return None
+    subject = re.escape(request[1])
+    value = re.escape(amounts[0].rstrip(".,"))
+    direct = re.compile(r"(?<!\w)" + subject + _PRICE_RELATION.pattern + value + r"(?![\d.,]\d|\w)", re.I)
+    for peer in sources:
+        for match in _SENTENCE.finditer(peer["excerpt"]):
+            quote = match[0].strip()
+            if (_status_date(quote) == day and len(_AMOUNT.findall(quote)) == 1 and direct.search(quote)
+                    and not _CONDITIONAL.search(quote) and not _UNCONFIRMED.search(quote)):
+                anchor = peer_anchor(origin, peer, finding["quote"], finding["quote"], quote)
+                if anchor:
+                    return anchor
+    return None
 
 
 def assess(question, sources, claims, *, as_of=None, score_summary=None, require_corroboration=False):
@@ -326,6 +425,11 @@ def assess(question, sources, claims, *, as_of=None, score_summary=None, require
         if src:
             finding = _interpretation(question, row, src, checks, conflicts, volatile, today)
             if finding:
+                if row.get("corroboration"):
+                    peer = row["corroboration"]
+                    anchor = peer_anchor(src, by_id.get(peer["source"]), finding["text"], finding["quote"], peer["quote"], question=question)
+                    if anchor:
+                        finding["corroboration"] = anchor
                 findings.append(finding)
     if claims and (len(findings) < len(claims) or any(row.get("partial") for row in claims)):
         gaps.append(_gap("incomplete_support"))
@@ -354,8 +458,14 @@ def assess(question, sources, claims, *, as_of=None, score_summary=None, require
             seen_terms[canonical] = src["id"]
             if body_hash:
                 seen_hash[body_hash] = src["id"]
-    if require_corroboration and not corroborated(question, sources, findings):
-        gaps.append(_gap("independent_source_missing"))
+    if require_corroboration:
+        for finding in findings:
+            if finding["kind"] == "explicit":
+                peer = _price_peer(question, finding, by_id[finding["source"]], sources, _reference_day(question, today))
+                if peer:
+                    finding["corroboration"] = peer
+        if not findings or not all("corroboration" in finding for finding in findings):
+            gaps.append(_gap("independent_source_missing"))
     complete = bool(findings and not gaps and not conflicts)
     if not findings:
         if not gaps and not conflicts:
@@ -391,7 +501,12 @@ def render_answer(question, sources, ledger, *, score_summary=None):
         return re.sub(r"([\\`*_{}\[\]()<>#!|~:])", r"\\\1", " ".join(value.split()))
 
     if ledger["status"] == "supported":
-        lines = [f"{literal(row.get('text', row['quote']))} [{row['source']}]" for row in ledger["findings"]]
+        lines = []
+        for row in ledger["findings"]:
+            refs = f"[{row['source']}]"
+            if peer := row.get("corroboration"):
+                refs += f" [{peer['source']}]"
+            lines.append(f"{literal(row.get('text', row['quote']))} {refs}")
     elif all(source.get("product_overview") for source in sources):
         lines = ["הכלים שמצאתי בתיעוד הרשמי שלהם" if he else "Tools found in their official documentation"]
         lines.extend(f"- {literal(s['title'])} [{s['id']}]" for s in sources)

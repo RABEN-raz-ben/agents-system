@@ -66,10 +66,11 @@ def run(args):
                            "has_more": archive.list_was_truncated, "runs": runs}), b""
         run_record, events = archive.read_run(args["project"], args["run"])
         digest = archive.digest
+        schema = archive.schema
     report = {
         "version": 1, "snapshot": True,
         "provenance": {
-            "source": "relay-archive-database", "archive_format": 1, "schema": 13,
+            "source": "relay-archive-database", "archive_format": 1, "schema": schema,
             "adapter_version": 1, "digest_member": "workbench.sqlite3", "archive_sha256": digest,
             "project": run_record["project"], "conversation": run_record["conversation"],
             "run_id": run_record["id"], "tool_code_sha": sha, "tool_tree": tree,

@@ -23,6 +23,8 @@ class ChatResearchPrivacyTests(TestCase):
             self.reads.append(url)
             host = urlsplit(url).hostname
             self.assertEqual((method, tuple(allowed_hosts), set(headers), body), ("GET", (host,), {"Accept"}, None))
+            if host == "mwmbl.org" and urlsplit(url).path == "/api/v1/search/":
+                return HTTPResponse(200, {"content-type": "application/json"}, b"[]", url)
             if host == "html.duckduckgo.com":
                 response = f'<a class="result__a" href="{self.source}">Published opening hours</a>'
             else:
@@ -53,7 +55,12 @@ class ChatResearchPrivacyTests(TestCase):
                 self.assertEqual(self.reads, [])
                 decision = "/integrations/approvals/" + approval["id"] + "/decision"
                 self.call("POST", decision, {"approve": True})
-                self.assertEqual(len(self.reads), 3, self.reads)
+                self.assertEqual(len(self.reads), 4, self.reads)
+                secondary = urlsplit(self.reads[3])
+                self.assertEqual(secondary.hostname, "mwmbl.org")
+                secondary_query, = parse_qs(secondary.query)["s"]
+                self.assertIn(f"Mwmbl search query: {secondary_query}", approval["destinations"])
+                self.assertNotIn(narrative, secondary_query)
                 variant = refinement(question, adaptive=True)
                 self.assertIn(refinement_scope(variant), approval["destinations"])
                 second_search = urlsplit(self.reads[2])
@@ -68,7 +75,7 @@ class ChatResearchPrivacyTests(TestCase):
                 self.assertEqual(finished["result"]["research"]["request_coverage"], "partial")
                 follow = self.call("GET", self.send("What about Sundays?"))
                 self.assertNotEqual((follow.get("plan") or {}).get("strategy"), "research")
-                self.assertEqual(len(self.reads), 3)
+                self.assertEqual(len(self.reads), 4)
 
     def test_private_unresolved_opted_out_and_secret_prompts_never_enter_research(self):
         for text in (

@@ -22,15 +22,18 @@ class ResearchLimits:
     timeout_seconds: int = 85
     retries: int = 1
     concurrency: int = 2
+    recovery_reads: int = 4
 
     @classmethod
     def from_env(cls, env):
         bounds = {"searches": (1, 3), "pages": (1, 8), "model_tokens": (1, 12_000),
-                  "model_calls": (0, 10), "timeout_seconds": (2, 85), "retries": (0, 1), "concurrency": (1, 2)}
+                  "model_calls": (0, 10), "timeout_seconds": (2, 85), "retries": (0, 1), "concurrency": (1, 2),
+                  "recovery_reads": (0, 4)}
         values = {}
         for name, (low, high) in bounds.items():
             key = "RELAY_RESEARCH_" + name.upper()
-            raw = env.get(key, getattr(cls, name))
+            default = 0 if name == "recovery_reads" and env.get("RELAY_RESEARCH_PAGES") else getattr(cls, name)
+            raw = env.get(key, default)
             try:
                 value = int(str(raw))
             except (ValueError, TypeError):
@@ -145,6 +148,9 @@ class ResearchTrace:
         self.failures = {}
         self.stop = None
         self.expanded_reads = 0
+        self.failed_publisher_reads = 0
+        self.recovery_limit = 0
+        self.recovering = False
         self.model = None
 
     def activity(self, stage, host=None):
@@ -153,6 +159,8 @@ class ResearchTrace:
                 self.stop = "time_budget"
                 raise IntegrationError("research_budget", "The research time budget was exhausted")
             counter, maximum = ("searches", self.limits.searches) if stage == "search" else ("page_reads", self.limits.pages)
+            if stage == "fetch" and self.recovering:
+                maximum += min(self.recovery_limit, self.failed_publisher_reads)
             count = getattr(self, counter)
             if count >= maximum:
                 self.stop = "search_budget" if stage == "search" else "page_budget"
@@ -178,4 +186,5 @@ class ResearchTrace:
     def snapshot(self, reason):
         return {"stop_reason": reason, "searches": self.searches, "page_reads": self.page_reads,
                 "refinements": self.refinements, "expanded_reads": self.expanded_reads, "cache_hits": self.cache_hits,
-                "errors": self.failures, "model_usage": self.model.snapshot() if self.model else None}
+                "recovery_reads": max(0, self.page_reads - self.limits.pages),
+                "failed_publisher_reads": self.failed_publisher_reads, "errors": self.failures, "model_usage": self.model.snapshot() if self.model else None}
