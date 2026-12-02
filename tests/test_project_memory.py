@@ -1,21 +1,24 @@
 """Phase 4 project memory, continuity and backup through public boundaries."""
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from hashlib import sha256
 import secrets
 import sqlite3
 from pathlib import Path
+from threading import Barrier
 import time
 import unittest
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from execution.broker import Broker
 from memory.continuity import compact
-from memory.knowledge import Knowledge
+from memory.knowledge import Knowledge, MemoryConflict
 from memory.store import CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, INTEGRATION_SCHEMA, SCHEMA, SCHEMA_VERSION, Store, check_schema
 from scripts.archive import backup, restore, verify
 
@@ -195,7 +198,63 @@ class ProjectMemoryTests(unittest.TestCase):
         self.call("POST", self.base + "/ingest", dict(body, content_base64="!notbase64"), status=422)
         self.call("POST", self.base + "/ingest", dict(body, filename="facts.pdf"), status=503)
 
-    def test_repository_incremental_restore_and_index_exclusion(self):
+    def test_utf8_quota_rejects_edit_atomically_then_reuses_released_bytes(self):
+        with patch("memory.knowledge.MAX_PROJECT_BYTES", 8):
+            first = self.create("אב", key="")
+            second = self.create("גד", key="")
+            path = self.base + "/" + first["id"]
+            original = self.call("GET", path)
+            self.call("PUT", path, {"title": "Too large", "content": "אבה", "status": "active",
+                                    "expected_revision": 1}, status=422)
+            self.assertEqual(self.call("GET", path), original)
+            self.call("POST", "/api/projects/two/memory", {
+                "category": "decision", "title": "Independent quota", "content": "אבגד",
+            }, status=201)
+            self.call("DELETE", self.base + "/" + second["id"],
+                      {"confirm_id": second["id"], "expected_revision": 1}, role="ADMIN")
+            updated = self.edit(first, content="אבגד")
+        self.assertEqual((updated["content"], updated["revision"]), ("אבגד", 2))
+        self.assertEqual(self.call("GET", path)["revisions"], [first])
+
+    def test_deletion_requires_role_project_confirmation_and_current_revision(self):
+        original = self.create()
+        edited = self.edit(original, content="Newly reviewed design")
+        key = edited["id"]
+        path = self.base + "/" + key
+        confirmation = {"confirm_id": key, "expected_revision": edited["revision"]}
+        self.call("DELETE", path, confirmation, role="OPERATOR", status=403)
+        self.call("DELETE", "/api/projects/two/memory/" + key, confirmation, role="ADMIN", status=404)
+        self.call("DELETE", path, dict(confirmation, confirm_id="0" * 32), role="ADMIN", status=409)
+        self.call("DELETE", path, dict(confirmation, expected_revision=1), role="ADMIN", status=409)
+        self.assertEqual(self.call("GET", path), dict(edited, revisions=[original]))
+        self.call("DELETE", path, confirmation, role="ADMIN")
+        with closing(Store(self.root / "data" / "workbench.sqlite3")) as reopened:
+            knowledge = Knowledge(reopened)
+            with self.assertRaises(KeyError):
+                knowledge.get("one", key, history=True)
+            self.assertEqual(knowledge.candidates("one", "reviewed"), [])
+        self.assertEqual(self.call("GET", self.base + "/export?include_revisions=true")["items"], [])
+
+    def test_export_pages_include_requested_history_only_for_this_project(self):
+        records = [self.create(f"Decision {i}", key="") for i in range(7)]
+        self.edit(records[0], content="Reviewed decision")
+        self.call("POST", "/api/projects/two/memory", {
+            "category": "decision", "title": "Other project", "content": "Foreign scope",
+        }, status=201)
+        export = self.base + "/export"
+        current = self.call("GET", export + "?limit=50")
+        self.assertTrue(all("revisions" not in row for row in current["items"]))
+        first = self.call("GET", export + "?include_revisions=true&limit=50")
+        self.assertEqual(first["next_offset"], 5)
+        last = self.call("GET", export + f"?include_revisions=true&limit=50&offset={first['next_offset']}")
+        self.assertIsNone(last["next_offset"])
+        combined = first["items"] + last["items"]
+        self.assertCountEqual([row["id"] for row in combined], [row["id"] for row in records])
+        versions = {row["id"]: row["revisions"] for row in combined}
+        self.assertEqual(versions.pop(records[0]["id"]), [records[0]])
+        self.assertTrue(all(history == [] for history in versions.values()))
+
+    def connect_workspace(self):
         worker = Broker(self.root / "broker", None, None)
 
         class WorkspaceClient:
@@ -203,6 +262,10 @@ class ProjectMemoryTests(unittest.TestCase):
                 return worker.dispatch(project, operation, args or {})
 
         self.app.state.memory.broker = self.app.state.execution_broker = WorkspaceClient()
+        return worker
+
+    def test_repository_incremental_restore_and_index_exclusion(self):
+        self.connect_workspace()
 
         def write(content, expected=None, path="README.md"):
             return self.call("POST", "/api/projects/one/engineering/actions", {
@@ -236,6 +299,59 @@ class ProjectMemoryTests(unittest.TestCase):
         self.call("POST", path, {"model_context": True})
         self.assertEqual({row["source"]["locator"] for row in self.call("GET", self.base)["items"]}, {"other.md"})
 
+    def test_repository_context_revocation_survives_missing_file_and_restoration(self):
+        broker = self.connect_workspace()
+        file = {"path": "policy.md", "content": "Mercury project requirements", "expected_sha256": None}
+        saved = broker.dispatch("one", "files.write", file)
+        refresh = self.base + "/repository/refresh"
+        self.call("POST", refresh, {"model_context": True})
+        original, = self.call("GET", self.base)["items"]
+        blank = broker.dispatch("one", "files.write", dict(file, content=" ", expected_sha256=saved["sha256"]))
+        self.call("POST", refresh, {"model_context": True})
+        self.assertEqual(self.call("GET", self.base + "/" + original["id"])["status"], "stale")
+        self.call("POST", refresh, {"model_context": False})
+        suspended = self.call("GET", self.base + "/" + original["id"])
+        self.assertEqual((suspended["status"], suspended["model_context"]), ("stale", False))
+        self.assertEqual(suspended["revisions"][0]["status"], "stale")
+        broker.dispatch("one", "files.write", dict(file, expected_sha256=blank["sha256"]))
+        self.call("POST", refresh, {"model_context": False})
+        restored = self.call("GET", self.base + "/" + original["id"])
+        self.assertEqual((restored["status"], restored["source"]["sha256"]), ("active", saved["sha256"]))
+        self.assertFalse(restored["model_context"])
+        with closing(Store(self.root / "data" / "workbench.sqlite3")) as reopened:
+            self.assertEqual(Knowledge(reopened).candidates("one", "Mercury", context=True), [])
+
+    def test_changed_manifest_during_refresh_hides_old_index_and_retry_publishes_once(self):
+        broker = self.connect_workspace()
+        route = self.base + "/repository/refresh"
+        policy = {"model_context": True}
+        source = {"path": "design.md", "content": "Original design", "expected_sha256": None}
+        saved = broker.dispatch("one", "files.write", source)
+        self.call("POST", route, policy)
+        indexed, = self.call("GET", self.base)["items"]
+        manual = self.create()
+        new = broker.dispatch("one", "files.write", dict(source, content="Intermediate", expected_sha256=saved["sha256"]))
+        scan = self.app.state.memory.broker.call
+
+        async def scan_while_source_changes(project, operation, args=None):
+            response = await scan(project, operation, args)
+            if args and "paths" in args:
+                broker.dispatch("one", "files.write", dict(source, content="Final design", expected_sha256=new["sha256"]))
+            return response
+
+        with patch.object(self.app.state.memory.broker, "call", new=scan_while_source_changes):
+            self.call("POST", route, policy, status=409)
+        stale = self.call("GET", self.base + "/" + indexed["id"])
+        self.assertEqual((stale["status"], stale["revision"], stale["content"]), ("stale", 1, "Original design"))
+        with closing(Store(self.root / "data" / "workbench.sqlite3")) as reopened:
+            usable = Knowledge(reopened).candidates("one", "design", context=True)
+            self.assertEqual({hit["id"] for hit in usable}, {manual["id"]})
+        self.assertEqual(self.call("POST", route, policy)["updated"], 1)
+        self.assertEqual(self.call("POST", route, policy)["unchanged"], 1)
+        active = self.call("GET", self.base + "/" + indexed["id"])
+        self.assertEqual((active["status"], active["revision"], active["content"]), ("active", 2, "Final design"))
+        self.assertEqual([row["content"] for row in active["revisions"]], ["Original design"])
+
     def test_revision_removes_derived_vectors_and_exports_history(self):
         item = self.create()
         state = self.app.state.memory.knowledge
@@ -264,6 +380,30 @@ class ProjectMemoryTests(unittest.TestCase):
 
 
 class MemoryRecoveryTests(unittest.TestCase):
+    def test_two_editors_of_same_revision_persist_only_the_winning_update(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shared.sqlite3"
+            with closing(Store(path)) as first, closing(Store(path)) as second:
+                original = Knowledge(first).create("default", category="decision", title="Plan", content="Draft",
+                    trust="user_recorded", evidence_key="", model_context=True, actor="operator")
+                barrier = Barrier(2, timeout=5)
+
+                def propose(store, content):
+                    barrier.wait()
+                    try:
+                        return Knowledge(store).update("default", original["id"], expected_revision=1, title="Plan",
+                            content=content, evidence_key="", status="active", model_context=True, actor="operator")
+                    except MemoryConflict:
+                        return None
+
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    outcomes = list(pool.map(propose, (first, second), ("First proposal", "Second proposal")))
+            winner, = [item for item in outcomes if item is not None]
+            self.assertEqual(winner["revision"], 2)
+            with closing(Store(path)) as reopened:
+                self.assertEqual(Knowledge(reopened).get("default", original["id"], history=True),
+                                 dict(winner, revisions=[original]))
+
     def test_v4_integration_profile_is_preserved(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "v4.sqlite3"

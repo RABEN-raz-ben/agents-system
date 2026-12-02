@@ -122,6 +122,54 @@ class AutomationAPITests(unittest.IsolatedAsyncioTestCase):
         await self.call("POST", self.base + f"/{first['id']}/state", {"enabled": True}, status=403)
         await self.call("POST", self.base + f"/{first['id']}/state", {"enabled": True}, role="ADMIN")
 
+    async def test_review_rejects_invalid_step_graphs_before_activation(self):
+        summary = {"id": "report", "action": "project.summary"}
+        later = {"id": "followup", "action": "project.summary"}
+        for name, steps in (
+            ("duplicate IDs", [summary, summary]),
+            ("forward reference", [dict(summary, when={"step": "followup", "field": "project", "equals": "one"}), later]),
+            ("self reference", [dict(summary, when={"step": "report", "field": "project", "equals": "one"})]),
+        ):
+            with self.subTest(graph=name):
+                denied = await self.call("POST", self.base + "/review", self.spec(name, steps), status=422)
+                self.assertEqual(denied["code"], "invalid_plan")
+        overview = await self.call("GET", self.base)
+        self.assertEqual((overview["items"], overview["runs"]), ([], []))
+        schedule = await self.define(self.spec("Conditional summary", [
+            summary, dict(later, when={"step": "report", "field": "project", "equals": "two"}),
+        ]))
+        completed = await self.terminal(await self.manual(schedule))
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual([(step["status"], step["attempts"]) for step in completed["steps"]],
+                         [("completed", 1), ("skipped", 0)])
+
+    async def test_cancelled_delivery_and_notice_remain_scoped_after_worker_restart(self):
+        # Hold the worker so cancellation races neither polling nor a partially dispatched action.
+        await self.app.state.automations.close()
+        schedule = await self.define(self.spec("Summary", [{"id": "report", "action": "project.summary"}]))
+        queued = await self.manual(schedule)
+        path = f"/runs/{queued['id']}/cancel"
+        other = "/api/projects/two/automations"
+        await self.call("POST", other + path, status=404)
+        await self.call("POST", self.base + path, role="VIEWER", status=403)
+        cancelled = await self.call("POST", self.base + path)
+        self.assertEqual((cancelled["status"], cancelled["steps"][0]["attempts"]), ("cancelled", 0))
+        await self.call("POST", self.base + path, status=409)
+        await self.app.state.automations.start()
+        replay = await self.manual(schedule)
+        self.assertEqual((replay["id"], replay["status"]), (queued["id"], "cancelled"))
+        notice, = (await self.call("GET", self.base))["notifications"]
+        self.assertEqual((notice["kind"], notice["run_id"]), ("cancelled", queued["id"]))
+        ack = f"/notifications/{notice['id']}/ack"
+        await self.call("POST", other + ack, status=404)
+        self.assertIsNone((await self.call("GET", self.base))["notifications"][0]["read_at"])
+        first_ack = await self.call("POST", self.base + ack)
+        self.assertTrue(first_ack["read_at"])
+        self.assertEqual((await self.call("POST", self.base + ack))["read_at"], first_ack["read_at"])
+        fresh = await self.terminal(await self.manual(schedule, "fresh-request"))
+        self.assertNotEqual(fresh["id"], queued["id"])
+        self.assertEqual((fresh["status"], fresh["steps"][0]["attempts"]), ("completed", 1))
+
     async def test_approved_read_never_expands_and_writes_need_separate_approval(self):
         base, config = await self.integration()
         health = {"integration": "server", "capability": "health", "arguments": {}, "confirm_no_cost": True}

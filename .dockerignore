@@ -28,6 +28,8 @@ scripts/lab_archive.py
 scripts/check_application_preview.py
 scripts/repository_regression.py
 scripts/check_validation_inputs.py
+scripts/commit_checks.py
+scripts/push_commits.py
 scripts/test_offline.py
 scripts/validate_container.py
 scripts/validation_evidence.py

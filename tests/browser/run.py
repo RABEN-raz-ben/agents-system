@@ -88,7 +88,7 @@ def main():
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
     parser.add_argument("--application-releases", type=Path, help="Fresh directory for the two verified equipment ZIPs")
-    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills", "platform", "laboratory"), default="all",
+    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-history", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills", "platform", "laboratory"), default="all",
                         help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     if args.application_releases:
@@ -400,10 +400,13 @@ def main():
             print("Chrome E2E passed: Markdown, keyboard and touch selection, and multiple quoted replies "
                   "through retry and saved conversation history.")
 
+        def verify_history():
+            verify_flow("chat-history.js", "RELAY_CHAT_HISTORY_PASS", FIXTURE_ROLE_KEY=key, FIXTURE_OPERATOR_KEY=operator)
+
         def verify_chat():
             verify_flow("chat-shell.js", "RELAY_CHAT_SHELL_PASS", FIXTURE_ROLE_KEY=key,
                         FIXTURE_HOME_SCREENSHOT_PATH=str(args.home_screenshot.resolve()) if args.home_screenshot else None)
-            verify_flow("chat-history.js", "RELAY_CHAT_HISTORY_PASS", FIXTURE_ROLE_KEY=key)
+            verify_history()
             verify_plan()
             # Markdown creates its own project and exercises fresh browser permissions.
             open_chrome(fresh=True)
@@ -472,6 +475,9 @@ def main():
                 return
             if args.flow == "chat":
                 verify_chat()
+                return
+            if args.flow == "chat-history":
+                verify_history()
                 return
             if args.flow == "chat-markdown":
                 verify_markdown()

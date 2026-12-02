@@ -646,8 +646,12 @@ class AutomationStore:
             ).fetchone() is not None
 
     def recover(self, now):
+        timestamp = stamp(now)
         with self.store._write():
-            self._expire(stamp(now))
+            self._expire(timestamp)
+            # After restart, backoff can hide a retry from claim until the wall clock catches up.
+            self._halt("started_at>?", (timestamp,), "expired", "clock_changed",
+                       "The clock moved before the run started.", timestamp)
             running = self.db.execute("SELECT * FROM automation_runs WHERE status='running'").fetchall()
             for record in running:
                 self._interrupt(dict(record), now, closing=True)

@@ -102,6 +102,55 @@ class APITests(unittest.IsolatedAsyncioTestCase):
         async with self.server() as client:
             self.assertEqual((await client.get(path, headers=self.auth())).json(), conversation)
 
+    async def test_transcript_cursor_keeps_its_page_when_another_turn_arrives(self):
+        async with self.server() as client:
+            path = await self.new_conversation(client)
+
+            async def turn(prompt):
+                sent = await client.post(path + "/messages", json={"prompt": prompt, "mode": "direct"}, headers=self.auth())
+                sent.raise_for_status()
+                run_id = sent.json()["id"]
+                async with asyncio.timeout(5):
+                    (await client.get(path + "/runs/" + run_id + "/stream", headers=self.auth())).raise_for_status()
+                return run_id
+
+            first = await turn("First question")
+            second = await turn("Second question")
+            initial = (await client.get(path, params={"limit": 3}, headers=self.auth())).raise_for_status().json()
+            self.assertEqual([m["role"] for m in initial["messages"]], ["assistant", "user", "assistant"])
+            self.assertEqual([r["id"] for r in initial["runs"]], [first, second])
+            await turn("New arrival")
+            previous = (await client.get(path, params={"limit": 3, "before": initial["next_cursor"]},
+                                         headers=self.auth())).raise_for_status().json()
+            self.assertEqual([(m["role"], m["content"]) for m in previous["messages"]], [("user", "First question")])
+            self.assertEqual([r["id"] for r in previous["runs"]], [first])
+            self.assertIsNone(previous["next_cursor"])
+
+    async def test_run_reads_and_controls_require_the_owning_project_and_thread(self):
+        async with self.server() as client:
+            path = await self.new_conversation(client)
+            foreign_project = await self.new_conversation(client, "other")
+            sibling = (await client.post("/api/projects/lab/conversations", json={"title": "Sibling"},
+                                         headers=self.auth())).raise_for_status().json()
+            sent = (await client.post(path + "/messages", json={"prompt": "Private question", "mode": "direct"},
+                                      headers=self.auth())).raise_for_status().json()
+            run_suffix = "/runs/" + sent["id"]
+            async with asyncio.timeout(5):
+                (await client.get(path + run_suffix + "/stream", headers=self.auth())).raise_for_status()
+            for base, role, expected in (
+                (foreign_project, "operator", 404),
+                (path.replace("/lab/", "/other/"), "operator", 404),
+                ("/api/projects/lab/conversations/" + sibling["id"], "operator", 404),
+                (path, "viewer", 403),
+            ):
+                for method, suffix in (("GET", ""), ("GET", "/events"), ("GET", "/stream"),
+                                       ("POST", "/cancel"), ("POST", "/resume")):
+                    with self.subTest(base=base, role=role, suffix=suffix):
+                        response = await client.request(method, base + run_suffix + suffix, headers=self.auth(role))
+                        self.assertEqual(response.status_code, expected, response.text)
+            run = (await client.get(path + run_suffix, headers=self.auth())).raise_for_status().json()
+            self.assertEqual((run["status"], run["dispatches"]), ("completed", 1))
+
     async def test_answer_events_are_visible_while_local_provider_is_still_generating(self):
         release = asyncio.Event()
         first = "שלום "

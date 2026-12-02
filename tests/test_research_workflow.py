@@ -6,6 +6,7 @@ from unittest import TestCase
 from urllib.parse import parse_qs, urlsplit
 
 from integrations.net import HTTPResponse
+from integrations.research_cache import SourceCache
 from integrations.research_plan import ResearchLimits, rank_results, refinement, refinement_scope
 from tests import test_research_traversal as fixture
 
@@ -200,3 +201,105 @@ class CitedCostChatTests(TestCase):
         self.assertEqual(calculation["amount"], "39.24")
         self.assertIn("12 × EUR 3.27 = EUR 39.24 [S1]", chat["answer"])
         self.assertEqual(report["trace"]["model_usage"]["calls"], 0)
+
+
+class ResearchCacheWorkflowTests(TestCase):
+    question = "What does the historical museum manual say about admission?"
+    config = {"search_provider": "wikimedia", "allowed_hosts": ["archive.example.com"]}
+
+    def setUp(self):
+        fixture.ResearchTraversalTests.setUp(self)
+        self.clock = 0
+        self.app.state.integrations.source_cache = SourceCache(clock=lambda: self.clock)
+        self.source_status = 200
+
+        async def read(method, url, *, allowed_hosts, headers, body, **limits):
+            self.assertEqual((url, method, tuple(allowed_hosts), set(headers), body),
+                             (fixture.INDEX, "GET", ("archive.example.com",), {"Accept"}, None))
+            self.transport.requests.append(url)
+            version = len(self.transport.requests)
+            return HTTPResponse(self.source_status, {"content-type": "text/plain", "cache-control": "max-age=30"},
+                                f"Museum manual edition {version}: admission procedures.".encode(), url)
+
+        self.transport.request = read
+        self.install("default")
+
+    call = fixture.ResearchTraversalTests.call
+
+    def install(self, project):
+        route = f"/api/projects/{project}/integrations"
+        profile = {"id": "archive", "kind": "web", "config": self.config}
+        installed = self.api.post(route, json=profile)
+        self.assertEqual(installed.status_code, 201, installed.text)
+        self.assertEqual(self.api.post(route + "/archive/state", json={"enabled": True}).status_code, 200)
+
+    def review(self, query=None, *, project="default", approve=True):
+        route = f"/api/projects/{project}/integrations"
+        body = {"query": query or self.question, "sources": [fixture.INDEX], "integration": "archive"}
+        requests_before = list(self.transport.requests)
+        pending = self.api.post(route + "/research", json=body)
+        self.assertEqual(pending.status_code, 202, pending.text)
+        self.assertEqual(pending.json()["status"], "pending")
+        self.assertEqual(self.transport.requests, requests_before)
+        decision = self.api.post(route + "/approvals/" + pending.json()["id"] + "/decision", json={"approve": approve})
+        self.assertEqual(decision.status_code, 200, decision.text)
+        return decision.json()
+
+    def read_source(self, query=None, *, project="default", cached=False):
+        before = len(self.transport.requests)
+        receipt = self.review(query, project=project)
+        self.assertEqual(receipt["status"], "completed", receipt.get("error"))
+        trace = receipt["result"]["trace"]
+        self.assertEqual((trace["page_reads"], trace["cache_hits"]), (0, 1) if cached else (1, 0))
+        self.assertEqual(len(self.transport.requests) - before, 0 if cached else 1)
+        return receipt["result"]["sources"][0]
+
+    def test_fresh_source_reuse_requires_approval_and_preserves_original_provenance(self):
+        original = self.read_source()
+        self.assertEqual(self.review(approve=False)["status"], "denied")
+        self.assertEqual(self.transport.requests, [fixture.INDEX])
+        self.clock = 29
+        cached = self.read_source(cached=True)
+        self.assertTrue(cached["cache_hit"])
+        for field in ("sha256", "retrieved_at", "excerpt"):
+            self.assertEqual(cached[field], original[field])
+
+    def test_expired_source_failure_returns_no_old_evidence_and_next_approval_recovers(self):
+        original = self.read_source()
+        self.clock = 30
+        self.source_status = 429
+        failed = self.review()
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["error"]["code"], "no_sources")
+        self.assertEqual(failed["error"]["trace"]["errors"], {"rate_limited": 1})
+        self.assertEqual(len(self.call("GET", "/knowledge")), 1)
+        self.source_status = 200
+        recovered = self.read_source()
+        self.assertIn("edition 3", recovered["excerpt"])
+        self.assertNotEqual(recovered["sha256"], original["sha256"])
+
+    def test_project_reconfiguration_and_other_project_each_require_a_new_read(self):
+        original = self.read_source()
+        project = self.api.post("/api/projects", json={"id": "annex", "title": "Annex"})
+        self.assertEqual(project.status_code, 201)
+        self.install("annex")
+        other = self.read_source(project="annex")
+        self.assertIn("edition 2", other["excerpt"])
+        self.assertEqual(self.read_source(cached=True)["sha256"], original["sha256"])
+
+        self.call("PUT", "/integrations/archive", {"config": self.config})
+        self.call("POST", "/integrations/archive/state", {"enabled": True})
+        updated = self.read_source()
+        self.assertIn("edition 3", updated["excerpt"])
+        self.assertEqual(self.read_source(project="annex", cached=True)["sha256"], other["sha256"])
+
+    def test_different_questions_do_not_reuse_a_passage_selected_for_another_topic(self):
+        original = self.read_source()
+        self.assertIn("edition 2", self.read_source("Check the historical museum manual for opening hours.")["excerpt"])
+        self.assertEqual(self.read_source(cached=True)["excerpt"], original["excerpt"])
+
+    def test_prices_in_a_manual_are_refetched_on_each_approved_read(self):
+        question = "Check the museum manual for admission prices."
+        first = self.read_source(question)
+        latest = self.read_source(question)
+        self.assertNotEqual(latest["sha256"], first["sha256"])

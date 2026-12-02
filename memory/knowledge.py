@@ -459,13 +459,15 @@ class Knowledge:
                     continue
                 present = path in manifest
                 opted_in = model_context if change_policy else current["model_context"]
-                if not present and not was_missing or present and opted_in != current["model_context"]:
+                newly_missing = not present and not was_missing
+                if newly_missing or opted_in != current["model_context"]:
                     self._write_item(
                         project, category="repository", trust="untrusted", title=path, content=current["content"],
                         evidence_key="", status=current["status"], model_context=opted_in,
-                        source=current["source"], actor=actor, current=current, missing=not present,
+                        source=current["source"], actor=actor,
+                        current=dict(current, status="stale") if was_missing else current, missing=not present,
                     )
-                    stats["updated" if present else "stale"] += 1
+                    stats["stale" if newly_missing else "updated"] += 1
                 elif present:
                     stats["unchanged"] += 1
             return stats

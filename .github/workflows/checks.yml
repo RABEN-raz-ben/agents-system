@@ -13,10 +13,17 @@ jobs:
     name: Repository inputs and host installer
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      groups: ${{ steps.push_commits.outputs.groups }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Identify earlier commits in this branch push
+        id: push_commits
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && !github.event.deleted
+        run: python3 -m scripts.push_commits
       - run: python3 -m scripts.check_validation_inputs
       - name: Verify the host unit and render each installer plan
         run: |
@@ -24,6 +31,68 @@ jobs:
           for profile in mock cpu gpu vllm; do
             ./scripts/server-install --dry-run --profile "$profile"
           done
+
+  earlier:
+    name: Offline checks for push group ${{ strategy.job-index }}
+    needs: host
+    if: ${{ !cancelled() && needs.host.outputs.groups != '' && needs.host.outputs.groups != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        revisions: ${{ fromJSON(needs.host.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Ensure the PDF parser is available
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+      - name: Run each revision's offline suite in a fresh worktree
+        id: earlier
+        env:
+          REVISIONS: ${{ matrix.revisions }}
+        run: |
+          failed=0
+          for sha in $REVISIONS; do
+            echo "::group::Offline checks for $sha"
+            work="$RUNNER_TEMP/offline-$sha"
+            if git worktree add --quiet --detach "$work" "$sha" && (
+              cd "$work" && ./scripts/setup && .venv/bin/python -m pip check || exit 1
+              result=0
+              for tier in unit integration; do
+                .venv/bin/python -m scripts.validation_evidence "$tier" \
+                  --output "$RUNNER_TEMP/earlier-receipts/$sha-$tier.json" || result=1
+              done
+              exit "$result"
+            ); then
+              echo "Passed offline checks for \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::Failed offline checks for $sha"
+              echo "Failed offline checks for \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+            echo "::endgroup::"
+            if [[ -d "$work" ]]; then git worktree remove --force "$work"; fi
+          done
+          exit "$failed"
+      - name: Retain earlier revisions' receipts
+        if: ${{ !cancelled() && (steps.earlier.outcome == 'success' || steps.earlier.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: earlier-offline-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/earlier-receipts/*.json
+          if-no-files-found: error
+          retention-days: 14
 
   validate:
     name: ${{ matrix.tier }}

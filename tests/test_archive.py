@@ -136,6 +136,32 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             backup(self.data, self.data / "nested")
 
+    def test_failed_restore_rename_releases_target_for_exact_retry(self):
+        snapshot = backup(self.data, self.archive)
+        with patch.object(archive.os, "replace", side_effect=OSError("destination I/O failure")):
+            with self.assertRaisesRegex(OSError, "destination I/O failure"):
+                restore(self.archive, self.fresh)
+        self.assertFalse(self.fresh.exists())
+        self.assertEqual(list(self.root.glob(".relay-migration-*")), [])
+        self.assertEqual(verify(self.archive), snapshot)
+        self.assertEqual(restore(self.archive, self.fresh), snapshot)
+        with closing(Store(self.fresh / DATABASE)) as restored:
+            self.assertEqual(restored.task("retained")["result"], "real retained result")
+        self.assertEqual((self.fresh / "workspace/demo/שלום.txt").read_bytes(), self.original.read_bytes())
+
+    def test_backup_rejects_an_orphan_event_without_modifying_the_source(self):
+        with closing(sqlite3.connect(self.data / DATABASE)) as db, db:
+            db.execute("PRAGMA foreign_keys=OFF")
+            db.execute("INSERT INTO events(task_id,kind,detail,created_at) VALUES('missing','status','{}','A')")
+        with self.assertRaisesRegex(ValueError, "invalid references"):
+            backup(self.data, self.archive)
+        self.assertFalse(self.archive.exists())
+        with closing(sqlite3.connect(self.data / DATABASE)) as db, db:
+            self.assertEqual(db.execute("SELECT count(*) FROM events WHERE task_id='missing'").fetchone()[0], 1)
+            db.execute("DELETE FROM events WHERE task_id='missing'")
+        snapshot = backup(self.data, self.archive)
+        self.assertEqual(verify(self.archive), snapshot)
+
     def test_verification_detects_tamper_before_publishing(self):
         backup(self.data, self.archive)
         copied = self.archive / "workspace" / "demo" / "שלום.txt"

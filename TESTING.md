@@ -2,7 +2,7 @@
 
 ## Chat interface
 
-The chat browser flow covers the Codex error prompt, clipboard and manual-copy fallback, masked request paths, JavaScript errors, rejected promises and cancellation. It also checks inline sign-in errors, the first editable draft, and recovery when a message is saved but its response is lost. The history scenario switches projects from a tool on a narrow screen and returns to the original conversation and draft.
+The chat browser flow covers the Codex error prompt, clipboard and manual-copy fallback, masked request paths, JavaScript errors, rejected promises and cancellation. It also checks inline sign-in errors, the first editable draft, and recovery when a message is saved but its response is lost. The history scenario switches projects from a tool on a narrow screen and returns to the original conversation and draft. Run `.venv/bin/python tests/browser/run.py --flow chat-history` to check that signing out also clears the key, history filter and unsent draft before a second operator opens the same thread.
 
 Run `.venv/bin/python tests/browser/run.py --flow chat-streaming` to verify that a Hebrew fragment appears while the fixture provider is paused. The browser reloads the partial answer, releases the provider, checks the final Markdown in the same bubble, and cancels a second reply.
 
@@ -284,15 +284,23 @@ The offline tests use sandbox, browser or model transport fixtures for deny case
 
 ## Offline regression
 
+### Per-commit checks
+
+`./scripts/setup` installs repository-local `post-commit` and `post-merge` hooks. To enable them in an already configured checkout, run `.venv/bin/python -m scripts.commit_checks --install`. With an existing hook or a custom hooks directory, add `.venv/bin/python -m scripts.commit_checks` to the existing post-commit hook and to post-merge for non-squash merges. Run setup in each worktree that needs a Python environment.
+
+The hook uses the checkout's Python dependencies and tests the recorded SHA in a temporary clone, including after a partial commit. It runs unit and integration checks on Linux and the unit lane on macOS. The terminal reports each lane, commit and test count. A failure leaves the commit available for inspection. To reproduce it, check out the reported SHA and run `.venv/bin/python -m scripts.test_offline unit` or `.venv/bin/python -m scripts.test_offline integration`. Updating the dependency lock requires running setup again.
+
+GitHub Actions runs both offline lanes on Linux for intermediate commits in a branch push. The tip receives unit, integration, browser, Compose restore, tracked-input and host installer checks. Pull requests exercise the proposed merge. Each intermediate revision uses its own checkout and dependencies, with up to four groups in parallel. The Actions run retains per-revision receipts for 14 days. If the push payload is incomplete, CI uses the Git range between the old and new tips. A range above 4,096 revisions or an incomplete first push without a previous tip requires smaller batches. [Validation workflow](.github/workflows/checks.yml)
+
 Run from the release checkout after setup.
 
 ```sh
 .venv/bin/python -m pip check
-.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m scripts.test_offline all
 docker compose --profile cpu --profile gpu config --quiet
 ```
 
-The discovery suite uses temporary data and injected HTTP transports. It requires no running model server, GPU or paid key. GitHub Actions listens for pushes, pull requests and manual dispatch. Independent unit, integration, browser and Compose jobs retain their structured receipts for 14 days. A separate job checks tracked inputs, the systemd unit and four installer dry runs. Consult the Cloud checkpoint for the execution status of hosted CI. [Workflow](.github/workflows/checks.yml)
+The discovery suite uses temporary data and injected HTTP transports. It requires no running model server, GPU or paid key.
 
 | Coverage | Test modules |
 |---|---|

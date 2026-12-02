@@ -214,7 +214,10 @@ async (page) => {
     "The first submission created more than one conversation");
   await page.waitForFunction(() => !document.querySelector(".chat-send").disabled);
   await message.press("Enter");
-  await page.locator(".assistant-message").waitFor();
+  // A streaming preview can appear while the composer is still busy. Continue
+  // to the next turn only after this answer is committed to the transcript.
+  const savedAnswers = page.locator(".assistant-message[data-message-id]");
+  await savedAnswers.first().waitFor();
   const attempts = posts.filter(path => path.endsWith("/messages"));
   ensure(attempts.length === 2 && attempts[0] === attempts[1] &&
     posts.filter(path => path.endsWith("/conversations")).length === 1 &&
@@ -240,7 +243,7 @@ async (page) => {
   await page.emulateMedia({reducedMotion: "reduce"});
   ensure(await activity.evaluate(node => getComputedStyle(node, "::before").animationName === "none"),
     "Reduced motion left the active status pulsing");
-  await page.locator(".assistant-message").nth(1).waitFor();
+  await savedAnswers.nth(1).waitFor();
   ensure(!await activePlan.evaluate(node => node.open), "Execution plan stayed open after the reply arrived");
   const panels = page.locator(".transcript > .chat-run");
   ensure(await panels.count() === 2 && await panels.evaluateAll(nodes => nodes.every(node =>
@@ -253,9 +256,21 @@ async (page) => {
   // While a reader is inspecting older messages, an arriving reply must not jump to the bottom.
   await shell.mode("auto");
   await message.fill("סכם בקצרה.");
+  // Hold the first run snapshot until the reader has scrolled. Under load the
+  // response can otherwise render between the user-turn assertion and the scroll.
+  let releaseSnapshot;
+  const readerReady = new Promise(resolve => { releaseSnapshot = resolve; });
+  await page.route("**/conversations/*/runs/*", async route => {
+    await readerReady;
+    await route.continue();
+  }, {times:1});
   await message.press("Enter");
-  await page.locator(".user-message").nth(2).waitFor();
-  await transcript.evaluate(node => { node.scrollTop = 0; });
+  try {
+    await page.locator(".user-message").nth(2).waitFor();
+    await transcript.evaluate(node => { node.scrollTop = 0; });
+  } finally {
+    releaseSnapshot();
+  }
   await page.locator(".assistant-message").nth(2).waitFor();
   ensure(await transcript.evaluate(node => node.scrollTop < 80), "Incoming reply displaced the reader");
   ensure(modes.at(-1) === "auto" && strengths.at(-1) === "strong", "Automatic route lost its team cap");

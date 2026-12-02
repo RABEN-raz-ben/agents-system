@@ -84,7 +84,9 @@ class ResearchEvidenceTests(unittest.TestCase):
 
     def test_ttl_for_stable_and_mixed_topic(self):
         self.assertEqual(cache_age("Show the historical geology manual"), 900)
-        for query in ("Check the manual for the latest figures", "מחיר ושעות מלאי", "unclassified request"):
+        for query in ("Check the manual for the latest figures", "Compare prices in the manual",
+                      "Find the fees in the documentation", "Check the manual for service charges",
+                      "מה התעריף לפי המפרט?", "מחיר ושעות מלאי", "unclassified request"):
             self.assertEqual(cache_age(query), 0)
 
     def test_reference_instant_is_not_an_entity_and_mixed_time_keeps_today(self):

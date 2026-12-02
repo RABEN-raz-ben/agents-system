@@ -24,7 +24,7 @@ _FACETS = {
 }
 _FACETS = {key: (re.compile(ask, re.I), re.compile(support, re.I), en, he)
            for key, (ask, support, en, he) in _FACETS.items()}
-_TRANSIENT = re.compile(r"\b(?:available|availability|inventory|stock|today|right now|pric(?:e|ing)|costs?|bookable)\b|היום|כרגע|מלאי|מחיר|זמינות|להזמין", re.I)
+_TRANSIENT = re.compile(r"\b(?:available|availability|inventory|stock|today|right now|prices?|pricing|costs?|fees?|charges?|bookable)\b|היום|כרגע|מלאי|מחיר|עלות|תעריף|זמינות|להזמין", re.I)
 _LATEST = re.compile(r"\b(?:latest|currently|current|now)\b|עדכני|כיום|הנוכח", re.I)
 _DOCUMENT = re.compile(r"\b(?:manual|documentation|architecture|specification|historical|annual report)\b|תיעוד|מפרט|היסטורי|דוח שנתי", re.I)
 # Only language assigning a date to a *status* supplies an observation date.

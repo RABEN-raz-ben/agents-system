@@ -107,6 +107,25 @@ async (page) => {
   await device.detach();
   ensure(await page.getByRole("textbox", {name: "הודעה ל־Relay", exact: true}).inputValue() === "",
     "Mobile new-chat button reopened a saved thread");
+  await page.setViewportSize({width:1440, height:900});
+  await filter.waitFor();
+  const savedTitle = await rows.filter({hasText:"פגישת צוות"}).first().getAttribute("data-title");
+  await shell.conversation(savedTitle);
+  await page.getByRole("heading", {name:savedTitle, exact:true}).waitFor();
+  await composer.fill("טיוטה פרטית של המנהל");
+  await filter.fill(savedTitle);
+  await shell.account("יציאה");
+  const key = page.getByLabel("מפתח גישה", {exact:true});
+  await key.waitFor();
+  ensure(await key.inputValue() === "", "Sign-out retained the previous access key");
+  await key.fill(FIXTURE_OPERATOR_KEY);
+  await button("כניסה לסביבת העבודה").click();
+  await shell.savedProject(first);
+  await filter.waitFor();
+  ensure(await filter.inputValue() === "", "New operator inherited the administrator's history filter");
+  await shell.conversation(savedTitle);
+  await page.getByRole("heading", {name:savedTitle, exact:true}).waitFor();
+  ensure(await composer.inputValue() === "", "New operator inherited an unsent draft in the saved chat");
   await shell.account("יציאה");
   return "RELAY_CHAT_HISTORY_PASS";
 }
