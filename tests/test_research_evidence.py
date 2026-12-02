@@ -67,6 +67,18 @@ class ResearchEvidenceTests(unittest.TestCase):
         excerpt, _ = extract_excerpt({"text": story + result, "title": "1997 Red Valley Cup final"}, query, limit=240)
         self.assertIn(result, excerpt)
 
+    def test_omitted_text_requires_unique_literal_span_and_preserves_negation(self):
+        from integrations.research import _anchored_claim
+
+        claim = {"source": "S1", "text": "The games took place in Glenwood in 1994.",
+                 "quote": "The 1994 games…took place in Glenwood."}
+        question = "When did the games take place in Glenwood?"
+        passage = "The 1994 games, held in June, took place in Glenwood."
+        self.assertEqual(_anchored_claim(dict(claim), question, {"S1": passage})["quote"], passage)
+        for invalid in (passage + " " + passage, passage.replace(", held in June,", " never"),
+                        passage.replace(", held in June,", "x" * 455)):
+            self.assertIsNone(_anchored_claim(dict(claim), question, {"S1": invalid}))
+
     def test_only_a_requested_edition_can_be_scoped_by_its_own_article_title(self):
         from integrations.research import _anchored_claim
 

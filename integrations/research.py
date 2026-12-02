@@ -9,7 +9,7 @@ from collections import Counter, deque
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from models import ModelError, RunBudget
+from models import Gateway, ModelError, RunBudget
 from models.routing import RouteRequest
 from orchestration.hebrew import mixed_words
 from orchestration.goals import read_object
@@ -21,7 +21,7 @@ from . import secondary_discovery, sports, weather, wiki_articles
 from .public_sources import WebProvider, excerpt_location
 from .research_destinations import CITATION_READ_SCOPE, LINKED_SOURCE_SCOPE, REDIRECT_SCOPE, MAX_LINK_DEPTH, MAX_LINK_READS, adaptive_scope, recovery_scope, fallback_routes, wiki_endpoint
 from .research_traversal import LinkFrontier, terms
-from .research_evidence import assess, cache_age, claim_context_supported, edition_years, needs_search, peer_candidates, render_answer, source_conflicts
+from .research_evidence import _NEGATION, assess, cache_age, claim_context_supported, edition_years, needs_search, peer_candidates, render_answer, source_conflicts
 from .research_plan import ResearchLimits, ResearchModelBudget, ResearchTrace, rank_results, refinement, refinement_scope
 from .source_routes import fallback_query
 from .net import MAX_RESPONSE_BYTES, NetworkDenied, PublicHTTP, host_of, public_resource_host
@@ -105,9 +105,8 @@ def _fit_verification(query, claims, choices, sources, budget, typed, system, pr
     def wire(value):
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
-    remaining = budget.max_tokens - budget.input_tokens - budget.output_tokens - budget.reserved_tokens
     def fits(instruction, message):
-        return 64 + len(instruction.encode()) + len(wire(message).encode()) + 120 <= remaining
+        return Gateway.local_request_fits(budget, instruction, wire(message), 120)
     if fits(system, prompt):
         return claims, choices, system, prompt
     # An extra unsupported detail must not consume the only attempt to verify a complete,
@@ -133,8 +132,6 @@ For peer_i choose the option independently proving claim i, or -1. Related topic
 are insufficient. Use this JSON schema with actual values: """ + wire(example)
         message = {"question": query, "as_of_utc": prompt["as_of_utc"], "claims": [row["text"] for row in selected],
                    "sources": _marked_sources(selected, options, sources)}
-        if fits(instruction, message):
-            return selected, options, instruction, message
         # Never remove a primary or candidate publisher, a source in a detected conflict, or
         # a source mentioning the question/claim. Ignore wholly unrelated navigation pages.
         subjects = terms(query + " " + " ".join(row["text"] for row in selected)) - _COMMON - {
@@ -195,6 +192,17 @@ Include requested_kind, answered_kind and supported in the verdict."""
                "you may return supported=false plus supported_parts, a list of zero-based claim indexes "
                "whose narrower assertions are fully established (include the kind fields if requested).")
     compare = require_corroboration and len(sources) > 1
+    if compare:
+        # A mirrored article has the same testimony. Preserve primary IDs used by the proposed claims.
+        primary_ids = {row["source"] for row in claims}
+        seen = {(s.get("title", ""), s["excerpt"]) for s in sources if s["id"] in primary_ids}
+        unique = []
+        for source in sources:
+            identity = (source.get("title", ""), source["excerpt"])
+            if source["id"] in primary_ids or identity not in seen:
+                unique.append(source)
+                seen.add(identity)
+        sources = unique
     prompt = {"question": query, "as_of_utc": datetime.now(timezone.utc).date().isoformat(),
               "claims": [{"text": row["text"], "quote": row["quote"], "source": row.get("source")} for row in claims],
               "source_context": [{"id": s["id"], "title": s.get("title", ""), "excerpt": s["excerpt"]} for s in sources]}
@@ -232,11 +240,14 @@ this example, substituting actual values: """
         if budget is not None:
             claims, choices, system, prompt = _fit_verification(query, claims, choices, sources, budget,
                                                                  typed_question, system, prompt)
+    encoded = json.dumps(prompt, ensure_ascii=False, separators=(",", ":"))
+    if budget is not None and not Gateway.local_request_fits(budget, system, encoded, 120 if compare else 96):
+        return []
     try:
         reply = await gateway.generate(
             agent="research", system=system, budget=budget, allow_external=False,
             max_output_tokens=120 if compare else 96, requirements=RouteRequest("structured"), json_object=True,
-            prompt=json.dumps(prompt, ensure_ascii=False, separators=(",", ":")),
+            prompt=encoded,
         )
         if reply.simulated:
             return []
@@ -500,6 +511,13 @@ def _anchored_claim(row, question, evidence, titles=None):
         # span when the only difference from the model quote is whitespace.
         words = row["quote"].split()
         match = re.search(r"\s+".join(map(re.escape, words)), excerpt) if words else None
+        if not match:
+            fragments = re.split(r"\s*(?:\.{3}|…)\s*", row["quote"])
+            if len(fragments) >= 2 and all(len(fragment) >= 8 and excerpt.count(fragment) == 1 for fragment in fragments):
+                pattern = r".{0,450}?".join(re.escape(fragment) for fragment in fragments)
+                match = re.search(pattern, excerpt, re.S)
+                if match and bool(_NEGATION.search(match[0])) != bool(_NEGATION.search(row["text"])):
+                    return None
         if not match or not 8 <= len(match[0]) <= 450:
             return None
         row["quote"] = match[0]
@@ -557,9 +575,9 @@ async def _model_claims(gateway, question, sources, budget=None):
                    "evidence": evidence}
         def encode():
             return json.dumps(message, ensure_ascii=False, separators=(",", ":"))
-        remaining = budget.max_tokens - budget.input_tokens - budget.output_tokens - budget.reserved_tokens
-        prompt_room = remaining - len(system.encode()) - 64 - 700
-        if len(encode().encode()) > prompt_room and len(evidence) > 1:
+        def fits():
+            return Gateway.local_request_fits(budget, system, encode(), 700)
+        if not fits() and len(evidence) > 1:
             # Select whole source excerpts to propose an answer; the subsequent verdict still sees
             # all acquired evidence, including passages that disagree. Skip duplicate editorial copy.
             conflicts = {sid for entry in source_conflicts(sources) for sid in entry["sources"]}
@@ -574,10 +592,12 @@ async def _model_claims(gateway, question, sources, budget=None):
                     continue
                 seen.add(identity)
                 message["evidence"].append(page)
-                if len(encode().encode()) > prompt_room:
+                if not fits():
                     message["evidence"].pop()
             if not message["evidence"]:
                 return []
+        if not fits():
+            return []
         response = await gateway.generate(
             agent="research", system=system, budget=budget, allow_external=False, max_output_tokens=700,
             requirements=RouteRequest("structured"), json_object=True, prompt=encode(),

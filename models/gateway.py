@@ -167,6 +167,11 @@ class Gateway:
             return 16 + (input_bytes + 3) // 4
         return 64 + input_bytes
 
+    @classmethod
+    def local_request_fits(cls, budget, system, prompt, output):
+        remaining = budget.max_tokens - budget.input_tokens - budget.output_tokens - budget.reserved_tokens
+        return cls._input_estimate("local", len(system.encode()) + len(prompt.encode())) + output <= remaining
+
     async def _attempt(self, provider, agent, system, prompt, input_bytes, max_output, budget, model_name=None,
                        *, json_object=False, on_delta=None):
         cfg = self.settings
