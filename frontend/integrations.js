@@ -328,31 +328,40 @@ export function integrationsPage(view, { project, session, openConversations }) 
     const installations = data.integrations.map((item) => integrationCard(item, isAdmin, change));
     const search = el("input", { type: "checkbox", checked: data.features.automatic_chat_search, disabled: !isAdmin });
     const followLinks = el("input", { type: "checkbox", checked: data.features.follow_links, disabled: !isAdmin });
+    const adaptive = el("input", { type: "checkbox", checked: data.features.adaptive_research, disabled: !isAdmin });
     async function changePolicy(control, value) {
-      search.disabled = followLinks.disabled = true;
+      search.disabled = followLinks.disabled = adaptive.disabled = true;
       try {
         await change("/chat-search/policy", "POST", value);
       } catch (error) {
         control.checked = !control.checked;
         throw error;
       } finally {
-        search.disabled = followLinks.disabled = !isAdmin;
+        search.disabled = followLinks.disabled = adaptive.disabled = !isAdmin;
       }
     }
     search.onchange = safe(() => {
       const enabled = search.checked;
-      return changePolicy(search, { enabled, expanded_discovery: enabled, follow_links: enabled });
+      return changePolicy(search, { enabled, expanded_discovery: enabled, follow_links: enabled, adaptive_research: enabled });
     });
     followLinks.onchange = safe(() => changePolicy(followLinks, {
       enabled: true, expanded_discovery: data.features.expanded_discovery, follow_links: followLinks.checked,
+      adaptive_research: Boolean(data.features.adaptive_research),
+    }));
+    adaptive.onchange = safe(() => changePolicy(adaptive, {
+      enabled: true, expanded_discovery: data.features.expanded_discovery,
+      follow_links: data.features.follow_links, adaptive_research: adaptive.checked,
     }));
     configuration.replaceChildren(
       field(t("Search automatically when needed", "חיפוש אוטומטי כשצריך"), search),
       muted("Relay can read official product pages, send public queries to DuckDuckGo, and search Wikipedia if web results are unavailable. Weather and match questions can also use Open-Meteo or ESPN. Custom providers and pasted links require review.",
         "Relay יכול לקרוא דפי מוצר רשמיים, לחפש ב־DuckDuckGo ולשלוח מילות חיפוש לוויקיפדיה אם התוצאות אינן זמינות. בשאלות מזג אוויר וספורט אפשר לבדוק גם ב־Open-Meteo וב־ESPN. ספקים אחרים וקישורים שהודבקו דורשים אישור."),
       ...(data.features.automatic_chat_search ? [
+        field(t("Adaptive research depth", "עומק מחקר לפי השאלה"), adaptive),
         field(t("Follow links from search results", "מעקב אחרי קישורים מתוצאות החיפוש"), followLinks),
       ] : []),
+      muted("Enabling automatic search allows Relay to refine the public search query and read up to eight pages per question for verification. You can turn adaptive research off separately.",
+        "הפעלת חיפוש אוטומטי מאפשרת ל־Relay לנסח מחדש את שאילתת החיפוש הציבורית ולקרוא עד שמונה עמודים לשאלה לצורך אימות. אפשר לכבות בנפרד את התאמת עומק המחקר."),
       muted("Enabling automatic search also allows up to four extra reads across two link levels, including a longer read of one Wikipedia result if needed. You can turn link following off separately.",
         "הפעלת חיפוש אוטומטי מאפשרת גם עד ארבע קריאות נוספות דרך שתי רמות של קישורים, כולל קריאה מורחבת של ערך ויקיפדיה אחד לפי הצורך. אפשר לכבות את המעקב אחרי קישורים בנפרד."),
       ...(data.features.automatic_chat_search && data.features.expanded_discovery === false ? [
@@ -361,6 +370,7 @@ export function integrationsPage(view, { project, session, openConversations }) 
         ...(isAdmin ? [button(t("Allow the additional sources", "אישור המקורות הנוספים"),
           safe(() => change("/chat-search/policy", "POST", {
             enabled: true, expanded_discovery: true, follow_links: data.features.follow_links,
+            adaptive_research: Boolean(data.features.adaptive_research),
           })))] : []),
       ] : []),
       ...(isAdmin ? [installForm(data.providers, (value) => change("", "POST", value))] : []),

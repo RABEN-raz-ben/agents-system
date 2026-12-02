@@ -59,23 +59,25 @@ class IntegrationState:
                 "SELECT * FROM project_integrations WHERE project=? ORDER BY id", (project,),
             )]
 
-    def automatic_chat_search(self, project, *, expanded=False, follow_links=False):
+    def automatic_chat_search(self, project, *, expanded=False, follow_links=False, adaptive=False):
         with self.store._lock:
             return self.db.execute("""SELECT 1 FROM chat_search_policy
-                WHERE project=? AND expanded_discovery>=? AND follow_links>=?""",
-                (project, int(expanded), int(follow_links))).fetchone() is not None
+                WHERE project=? AND expanded_discovery>=? AND follow_links>=? AND adaptive_research>=?""",
+                (project, int(expanded), int(follow_links), int(adaptive))).fetchone() is not None
 
-    def set_automatic_chat_search(self, project, enabled, actor, expanded=False, follow_links=False):
+    def set_automatic_chat_search(self, project, enabled, actor, expanded=False, follow_links=False, adaptive=False):
         with self.store._write():
             self._project(project)
             if enabled:
-                self.db.execute("""INSERT INTO chat_search_policy(project, expanded_discovery, follow_links) VALUES(?,?,?)
+                self.db.execute("""INSERT INTO chat_search_policy(project, expanded_discovery, follow_links, adaptive_research) VALUES(?,?,?,?)
                                 ON CONFLICT(project) DO UPDATE SET expanded_discovery=excluded.expanded_discovery,
-                                follow_links=excluded.follow_links""", (project, int(expanded), int(follow_links)))
+                                follow_links=excluded.follow_links, adaptive_research=excluded.adaptive_research""",
+                                (project, int(expanded), int(follow_links), int(adaptive)))
             else:
                 self.db.execute("DELETE FROM chat_search_policy WHERE project=?", (project,))
             self._audit(actor, "chat_search_policy", project, _CHAT_WEB, enabled=enabled,
-                        expanded_discovery=bool(enabled and expanded), follow_links=bool(enabled and follow_links))
+                        expanded_discovery=bool(enabled and expanded), follow_links=bool(enabled and follow_links),
+                        adaptive_research=bool(enabled and adaptive))
         return {"enabled": enabled}
 
     def chat_web_profiles(self, project):
@@ -339,7 +341,7 @@ class IntegrationState:
                 review_changed(self.store.conversations, receipt)
             return receipt
 
-    def claim(self, project, key, approve, actor, *, acknowledge_branch_race=False, expanded_discovery=False):
+    def claim(self, project, key, approve, actor, *, acknowledge_branch_race=False, expanded_discovery=False, adaptive=False):
         with self.store._write():
             raw = self.db.execute(
                 "SELECT * FROM integration_approvals WHERE project=? AND id=?", (project, key),
@@ -349,7 +351,7 @@ class IntegrationState:
                 raise IntegrationError("conflict", "Approval has already been resolved")
             destination, secret = None, None
             if actor == "chat-search-policy" and not self.automatic_chat_search(
-                    project, expanded=expanded_discovery, follow_links=LINKED_SOURCE_SCOPE in item["destinations"]):
+                    project, expanded=expanded_discovery, adaptive=adaptive, follow_links=LINKED_SOURCE_SCOPE in item["destinations"]):
                 return item, None, None
             if item["status"] == "expired":
                 state = "expired"

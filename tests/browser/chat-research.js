@@ -26,12 +26,14 @@ async (page) => {
   await shell.navigate("אינטגרציות");
   const policy = page.getByRole("checkbox", {name:"חיפוש אוטומטי כשצריך", exact:true});
   const links = page.getByRole("checkbox", {name:"מעקב אחרי קישורים מתוצאות החיפוש", exact:true});
+  const adaptive = page.getByRole("checkbox", {name:"עומק מחקר לפי השאלה", exact:true});
   await policy.waitFor();
   ensure(!await policy.isChecked(), "A new project consented to automatic search without operator action");
   const updated = page.waitForResponse(reply => reply.url().endsWith("/integrations/chat-search/policy") && reply.request().method() === "POST");
   await policy.check();
   ensure((await updated).ok(), "Automatic search permission was not saved");
   await links.waitFor();
+  ensure(await adaptive.isChecked(), "Automatic search did not save the displayed adaptive research scope");
   ensure(await links.isChecked(), "Automatic search did not save the displayed link scope");
   await page.getByRole("button", {name:"חזרה לשיחה", exact:true}).click();
   const prompt = "מהן התוצאות העדכניות של מפקד הציפורים?";
@@ -88,12 +90,13 @@ async (page) => {
   await shell.navigate("אינטגרציות");
   ensure(await policy.isChecked(), "Project search permission disappeared after reload");
   ensure(await links.isChecked(), "Link following permission disappeared after reload");
+  ensure(await adaptive.isChecked(), "Adaptive research permission disappeared after reload");
   const revoked = page.waitForResponse(reply => reply.url().endsWith("/integrations/chat-search/policy") && reply.request().method() === "POST");
   await links.uncheck();
   ensure((await revoked).ok(), "Independent link scope revocation failed");
   const saved = await page.request.get(base + "/" + project + "/integrations", {headers});
   const flags = (await saved.json()).features;
-  ensure(flags.automatic_chat_search && flags.expanded_discovery && !flags.follow_links,
+  ensure(flags.automatic_chat_search && flags.expanded_discovery && flags.adaptive_research && !flags.follow_links,
     "Revoking link following changed other search permissions");
   await page.getByRole("button", {name:"חזרה לשיחה", exact:true}).click();
   await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
@@ -101,6 +104,7 @@ async (page) => {
   await draft.press("Enter");
   const match = page.locator(".assistant-message").last();
   await match.getByText(/ספגה שני שערים/).first().waitFor();
+  ensure((await match.innerText()).includes("אימות הממצא בפרסום עצמאי נוסף"), "The single-source match must disclose missing corroboration");
   ensure((await match.innerText()).includes("30 בנובמבר") && (await match.innerText()).includes("סביליה"),
     "The football answer omitted the match date or opponent");
   await match.locator('.chat-citation[href="https://sport.example.org/match"]').waitFor();
@@ -110,6 +114,32 @@ async (page) => {
   const competitor = page.locator(".assistant-message").last();
   await competitor.getByText(/Claude Code/).first().waitFor();
   await competitor.locator('.chat-citation[href="https://raw.githubusercontent.com/anthropics/claude-code/main/README.md"]').waitFor();
+  await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
+  const ferryQuestion = "Check online for current ferry prices and travel times between Northport and Harbor Point.";
+  await draft.fill(ferryQuestion);
+  await draft.press("Enter");
+  async function checkFerrySources() {
+    const reply = page.locator(".assistant-message").last();
+    const listing = reply.locator("details.chat-sources");
+    await listing.locator("summary").waitFor();
+    await listing.locator("summary").click();
+    const cards = listing.locator("a.chat-source-card");
+    ensure(await cards.count() === 6, "Research reply did not retain all six evidence cards");
+    for (const number of [5, 6]) {
+      const citation = reply.locator(".chat-citation").filter({hasText: new RegExp("^" + number + "$")});
+      await citation.first().waitFor();
+      const target = await citation.first().getAttribute("href");
+      ensure(/^https:\/\/ferry-(west|east|north|south|island|river)\.example\/archive$/.test(target),
+        "Late citation did not point to an approved fixture page");
+      await listing.locator('.chat-source-card[href="' + target + '"]').waitFor();
+    }
+  }
+  await checkFerrySources();
+  await page.reload();
+  await signIn();
+  await shell.savedProject(project);
+  await shell.conversation("Check online for current ferry prices");
+  await checkFerrySources();
   await setup(base + "/" + project + "/integrations/chat-search/policy", {enabled:true, expanded_discovery:false});
   await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
   const repeated = "Search the web for stork migration";

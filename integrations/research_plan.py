@@ -54,11 +54,11 @@ _AUTHORITY = re.compile(r"(?:^|[./_-])(?:docs?|developer|support|releases?|chang
 _LOW_VALUE = re.compile(r"(?:^|[./_-])(?:affiliate|coupons?|sponsored|reviews?|deals)(?:$|[./_?-])", re.I)
 
 
-def refinement(question):
-    if "://" in question or not _CONDITIONS.search(question):
+def refinement(question, *, adaptive=False):
+    if "://" in question or (not adaptive and not _CONDITIONS.search(question)):
         return None
     words = _WORD.findall(question)
-    if len(words) < 12:
+    if not adaptive and len(words) < 12:
         return None
     keywords = []
     seen = set()
@@ -68,7 +68,7 @@ def refinement(question):
         if key and key not in _FILLER and key not in seen:
             seen.add(key)
             keywords.append(word)
-    if len(keywords) < 3:
+    if len(keywords) < (1 if adaptive else 3):
         return None
     # Keep original word boundaries, product identifiers and numeric qualifiers.
     # The fixed 'official' term biases discovery, never the acceptance of evidence.

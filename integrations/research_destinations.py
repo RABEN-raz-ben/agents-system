@@ -12,6 +12,10 @@ LINKED_SOURCE_SCOPE = (f"GET up to {MAX_LINK_READS} additional public HTTPS read
                        "and optionally a longer extract of one Wikipedia search result")
 
 
+def adaptive_scope(pages):
+    return f"Continue gathering evidence up to {pages} search-result page reads in total"
+
+
 def fallback_routes(provider, query):
     if provider.search_provider != "duckduckgo" or not provider.discover_sources:
         return (), None

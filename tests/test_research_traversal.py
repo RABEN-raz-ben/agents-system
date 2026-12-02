@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from integrations.net import HTTPResponse
+from integrations.research_plan import refinement
 
 
 QUESTION = "Search online for the harvest count in the Ambergrove census"
@@ -41,13 +42,17 @@ class Archive:
             PAPER: f'<title>Census findings</title><p>{ANSWER}</p>{link(ANNEX, TOPIC + " annex")}',
         }
 
+    @property
+    def page_requests(self):
+        return [url for url in self.requests if urlsplit(url).hostname != "html.duckduckgo.com"]
+
     async def request(self, method, url, *, allowed_hosts, headers, body, **limits):
         self.requests.append(url)
         host = urlsplit(url).hostname
         if tuple(allowed_hosts) != (host,) or method != "GET" or body is not None or set(headers) != {"Accept"}:
             raise AssertionError("Expected an exact-host credential-free GET")
         if host == "html.duckduckgo.com":
-            if parse_qs(urlsplit(url).query).get("q") != [QUESTION]:
+            if parse_qs(urlsplit(url).query).get("q") not in ([QUESTION], [refinement(QUESTION, adaptive=True)]):
                 raise AssertionError("Unexpected public search query")
             html = f'<a class="result__a" href="{self.seed}">Archive index</a>'
             status = 200
@@ -96,7 +101,7 @@ class ResearchTraversalTests(TestCase):
             + '<div hidden>' + link("https://metrics.example.com/hidden", TOPIC) + "</div>"
         )
         report, chat = self.approve()
-        self.assertEqual(self.transport.requests[1:], [INDEX, GUIDE, PAPER])
+        self.assertEqual(self.transport.page_requests, [INDEX, GUIDE, PAPER])
         sources = {row["url"]: row for row in report["sources"]}
         self.assertEqual((sources[PAPER]["discovered_from"], sources[PAPER]["depth"]), (GUIDE, 2))
         self.assertEqual((sources[GUIDE]["discovered_from"], sources[GUIDE]["depth"]), (INDEX, 1))
@@ -115,7 +120,7 @@ class ResearchTraversalTests(TestCase):
             link(target, TOPIC + " bulletin") for target in targets
         )
         report, chat = self.approve()
-        attempts = self.transport.requests[2:]
+        attempts = self.transport.page_requests[1:]
         self.assertEqual(len(attempts), 4)
         self.assertEqual(len(set(attempts)), 4)
         self.assertTrue(set(attempts).issubset(targets))
@@ -128,8 +133,8 @@ class ResearchTraversalTests(TestCase):
         directory = "".join(link(f"/archive-{n}", f"Archive {n}") for n in range(12))
         self.transport.pages[INDEX] = "<p>Publication directory.</p>" + directory + link(PAPER, TOPIC + " count")
         report, chat = self.approve()
-        self.assertIn(PAPER, self.transport.requests[2:])
-        self.assertLessEqual(len(self.transport.requests[2:]), 4)
+        self.assertIn(PAPER, self.transport.page_requests[1:])
+        self.assertLessEqual(len(self.transport.page_requests[1:]), 4)
         self.assertIn(PAPER, {row["url"] for row in report["sources"]})
         self.assertIn(ANSWER, chat["answer"])
 
@@ -143,7 +148,7 @@ class ResearchTraversalTests(TestCase):
                 break
             time.sleep(.02)
         self.assertEqual(run["status"], "completed", run)
-        self.assertEqual(self.transport.requests[1:], [INDEX])
+        self.assertEqual(self.transport.page_requests, [INDEX])
         self.assertEqual([row["url"] for row in run["result"]["sources"]], [INDEX])
 
     def test_supplied_source_approval_reads_exact_url(self):
@@ -155,6 +160,10 @@ class ResearchTraversalTests(TestCase):
         verdicts = []
 
         async def generate(**args):
+            if args["prompt"] == QUESTION:
+                self.assertFalse(args["allow_external"])
+                self.assertIn("sources", args["system"])
+                return SimpleNamespace(text='{"sources":3}', simulated=False)
             prompt = json.loads(args["prompt"])
             if "claims" in prompt:
                 self.assertEqual(prompt["question"], QUESTION)
@@ -188,7 +197,7 @@ class ResearchTraversalTests(TestCase):
         self.transport.pages[PAPER] = f"<p>{ANSWER}</p>"
         verdicts = self.model_for(ANSWER, misleading=(claim, unrelated))
         report, chat = self.approve()
-        self.assertEqual(self.transport.requests[1:], [INDEX, PAPER])
+        self.assertEqual(self.transport.page_requests, [INDEX, PAPER])
         self.assertEqual(verdicts, [[claim], [ANSWER]])
         self.assertEqual(report["method"], "local_model")
         self.assertIn(ANSWER, chat["answer"])
@@ -208,10 +217,13 @@ class ResearchTraversalTests(TestCase):
                 self.assertIn(INDEX, chat["answer"])
 
     def test_anchored_model_answer_stops_before_a_deeper_link(self):
-        self.transport.pages[GUIDE] = f"<p>{ANSWER}</p>" + link(PAPER, TOPIC + " annex")
+        self.transport.pages[INDEX] = "<p>Ambergrove harvest census returns list 137 crates of fruit.</p>" + link(
+            "https://records.independent.org/census-guide", TOPIC)
+        guide = "https://records.independent.org/census-guide"
+        self.transport.pages[guide] = f"<p>{ANSWER}</p>" + link(PAPER, TOPIC + " annex")
         self.model_for(ANSWER)
         report, chat = self.approve()
-        self.assertEqual(self.transport.requests[1:], [INDEX, GUIDE])
+        self.assertEqual(self.transport.page_requests, [INDEX, guide])
         self.assertEqual(report["method"], "local_model")
         self.assertIn(ANSWER, chat["answer"])
         self.assertNotIn(PAPER, chat["answer"])
@@ -229,7 +241,7 @@ class ResearchTraversalTests(TestCase):
                            {"integration": "archive", "query": QUESTION, "limit": 1}, status=202)
         receipt = self.call("POST", "/integrations/approvals/" + review["id"] + "/decision", {"approve": True})
         self.assertEqual(receipt["status"], "completed", receipt.get("error"))
-        self.assertEqual(self.transport.requests[1:], [INDEX, PAPER])
+        self.assertEqual(self.transport.page_requests, [INDEX, PAPER])
         report = receipt["result"]
         self.assertEqual(report["method"], "local_model")
         self.assertEqual([(row["id"], row["url"]) for row in report["sources"]], [("S1", PAPER)])
@@ -244,9 +256,9 @@ class ResearchTraversalTests(TestCase):
             self.transport.pages[url] = ("<title>" + "א" * 215 + "</title><p>" + "נתון חשוב " * 115
                                          + "Ambergrove harvest census count search online</p>")
         report, chat = self.approve()
-        self.assertEqual({row["url"] for row in report["sources"]}, set(papers))
-        self.assertTrue(all(row["discovered_from"] == seed for row in report["sources"]))
-        self.assertEqual({row["url"] for row in chat["sources"]}, set(papers))
+        self.assertEqual({row["url"] for row in report["sources"]}, {seed, *papers})
+        self.assertTrue(all(row["discovered_from"] == seed for row in report["sources"] if row["url"] in papers))
+        self.assertEqual({row["url"] for row in chat["sources"]}, {seed, *papers})
 
     def wikipedia_fixture(self, *, full_text_available):
         titles = {"Citrus trees": 14, "Ambergrove census": 27}
@@ -267,6 +279,9 @@ class ResearchTraversalTests(TestCase):
                 return HTTPResponse(202, {"content-type": "text/html"}, b"", url)
             if url in references:
                 stages.append(url)
+                if full_text_available and url == references[0]:
+                    corroboration = b"<p>Ambergrove harvest census returns list 137 crates of fruit.</p>"
+                    return HTTPResponse(200, {"content-type": "text/html"}, corroboration, url)
                 if url == PAPER:
                     return HTTPResponse(200, {"content-type": "text/html"}, f"<p>{ANSWER}</p>".encode(), url)
                 return HTTPResponse(404, {}, b"", url)
@@ -298,12 +313,12 @@ class ResearchTraversalTests(TestCase):
         return page, stages, references
 
     def test_verified_wikipedia_full_text_precedes_external_references(self):
-        page, stages, _ = self.wikipedia_fixture(full_text_available=True)
+        page, stages, references = self.wikipedia_fixture(full_text_available=True)
         verdicts = self.model_for(ANSWER)
         report, chat = self.approve()
         self.assertEqual(stages, ["duckduckgo", "wiki search", "intro Citrus trees",
-                                  "intro Ambergrove census", "full Ambergrove census"])
-        self.assertEqual(verdicts, [[ANSWER]])
+                                  "intro Ambergrove census", "full Ambergrove census", references[0]])
+        self.assertEqual(verdicts, [[ANSWER], [ANSWER]])
         self.assertEqual(report["method"], "local_model")
         cited = next(row for row in report["sources"] if row["url"] == page)
         self.assertIn(ANSWER, cited["excerpt"])

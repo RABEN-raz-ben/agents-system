@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timezone
 import re
+from urllib.parse import urlsplit
 
 from . import sports
 from .research_cost import rate_component
@@ -263,7 +264,57 @@ def _interpretation(question, row, source, checks, conflicts, volatile, today):
     return {**_anchor(source, quote), "kind": "interpretation", "text": claim, "mentions": mentions}
 
 
-def assess(question, sources, claims, *, as_of=None, score_summary=None):
+def _publisher(url):
+    labels = (urlsplit(url).hostname or "").rstrip(".").lower().split(".")
+    # Country-code domains often group publishers under a category like co.uk.
+    category = len(labels) >= 3 and labels[-2] in {"ac", "co", "com", "edu", "gov", "net", "org"}
+    count = 3 if len(labels[-1]) == 2 and category else 2
+    return ".".join(labels[-count:])
+
+
+_NEGATION = re.compile(r"\b(?:not|no|never|without|false|לא|אין|אינו|אינה|ללא)\b|n[’']t\b", re.I)
+
+
+def corroborated(question, sources, findings):
+    """Require separate, non-copied evidence for each answer-bearing finding."""
+    by_id = {row["id"]: row for row in sources}
+    topic = terms(question)
+    for finding in findings:
+        origin = by_id[finding["source"]]
+        claim = finding.get("text") or finding["quote"]
+        words = terms(claim)
+        answer = words - topic - {"is", "was", "has", "will", "can", "that", "הוא", "היא"}
+        numbers = set(re.findall(r"\d+(?:[.,:/-]\d+)*", claim))
+        if not answer:
+            return False
+        confirmed = False
+        for peer in sources:
+            if _publisher(origin["url"]) == _publisher(peer["url"]):
+                continue
+            passage = peer["excerpt"]
+            body = " ".join(passage.casefold().split())
+            original = " ".join(origin["excerpt"].casefold().split())
+            quote = " ".join(finding["quote"].casefold().split())
+            if (body in original or original in body or len(quote.split()) >= 6 and quote in body
+                    or origin.get("sha256") and origin["sha256"] == peer.get("sha256")):
+                continue
+            for match in _SENTENCE.finditer(passage):
+                sentence = match[0]
+                tokens = terms(sentence)
+                if (tokens & topic and len(tokens & answer) >= max(1, (2 * len(answer) + 2) // 3)
+                        and numbers <= set(re.findall(r"\d+(?:[.,:/-]\d+)*", sentence))
+                        and bool(_NEGATION.search(claim)) == bool(_NEGATION.search(sentence))
+                        and claim_context_supported(claim, sentence, passage)):
+                    confirmed = True
+                    break
+            if confirmed:
+                break
+        if not confirmed:
+            return False
+    return bool(findings)
+
+
+def assess(question, sources, claims, *, as_of=None, score_summary=None, require_corroboration=False):
     """Build a bounded ledger. Offsets index the stored scrubbed excerpt, not raw bytes."""
     today = as_of if as_of is not None else datetime.now(timezone.utc).date()
     checks, gaps, volatile, observed = _review(question, sources, today)
@@ -303,6 +354,8 @@ def assess(question, sources, claims, *, as_of=None, score_summary=None):
             seen_terms[canonical] = src["id"]
             if body_hash:
                 seen_hash[body_hash] = src["id"]
+    if require_corroboration and not corroborated(question, sources, findings):
+        gaps.append(_gap("independent_source_missing"))
     complete = bool(findings and not gaps and not conflicts)
     if not findings:
         if not gaps and not conflicts:
@@ -361,6 +414,8 @@ def render_answer(question, sources, ledger, *, score_summary=None):
     for gap in ledger["gaps"]:
         if gap["reason"] in {"unlocated", "unconfirmed"}:
             missing.append(_FACETS[gap["field"]][3 if he else 2] if "field" in gap else gap["literal"])
+        elif gap["reason"] == "independent_source_missing":
+            missing.append("אימות הממצא בפרסום עצמאי נוסף" if he else "corroboration of the finding by an independent publisher")
         elif gap["reason"] == "conflict_outside_citation_limit":
             lines.append("מקור נוסף שנקרא חלק על הנתון." if he else "Another source read in this run disagreed.")
         elif gap["reason"] == "current_observation_missing":

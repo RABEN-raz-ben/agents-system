@@ -7,7 +7,7 @@ from execution.protocol import ExecutionError
 from security.integration_vault import redact, variants
 
 from . import browsing, github_delivery, research, sports, weather
-from .research_destinations import LINKED_SOURCE_SCOPE, fallback_routes, wiki_endpoint
+from .research_destinations import LINKED_SOURCE_SCOPE, adaptive_scope, fallback_routes, wiki_endpoint
 from .net import NetworkDenied, host_of, public_resource_host
 from .providers import ProviderRegistry
 from .public_sources import research_document_reader
@@ -67,6 +67,7 @@ class IntegrationService:
     def overview(self, project):
         return {"version": SDK_VERSION, "providers": list(self.providers.kinds),
                 "features": {"browser": self.broker is not None, "automatic_chat_search": self.state.automatic_chat_search(project),
+                             "adaptive_research": self.state.automatic_chat_search(project, adaptive=True),
                              "expanded_discovery": self.state.automatic_chat_search(project, expanded=True),
                              "follow_links": self.state.automatic_chat_search(project, follow_links=True)},
                 "integrations": [self.describe(item) for item in self.state.list(project)],
@@ -98,7 +99,7 @@ class IntegrationService:
                 and profile["config"].get("search_provider") == "duckduckgo")
 
     def _review_action(self, provider, capability, arguments, *, builtin=False, expanded=True,
-                       follow_links=True, one_use=True):
+                       follow_links=True, one_use=True, adaptive_grant=False):
         if capability.name == "research.run" and arguments.get("sources"):
             urls = arguments["sources"]
         elif capability.name == "research.run":
@@ -109,16 +110,20 @@ class IntegrationService:
             search_targets = provider.approval_targets("search", {"query": primary})
             if primary != question:
                 search_targets += (f"Primary search: {primary}",)
-            if one_use and self.research_limits.retries and (second := refinement(question)):
+            adaptive = arguments.get("adaptive", False)
+            extended = adaptive and (one_use or adaptive_grant)
+            if (one_use or extended) and self.research_limits.retries and (second := refinement(question, adaptive=adaptive)):
                 search_targets += (refinement_scope(second),)
             if provider.discover_sources:
                 place = weather.location(provider, arguments["query"])
                 limit = arguments.get("limit", 3)
-                destinations = (*search_targets, f"GET up to {limit} public HTTPS URLs from search results")
+                search_pages = self.research_limits.pages if extended else limit
+                destinations = (*search_targets, f"GET up to {search_pages} public HTTPS URLs from search results")
                 description = "Send this query to the search provider and read public pages selected from its results."
                 if place:
                     destinations += (f"GET {weather.geocoding_url(*place)}", f"GET {weather.FORECAST}")
-                    description += " If search is unavailable, look up the city and its current forecast with Open-Meteo."
+                    condition = "evidence is insufficient" if extended else "search is unavailable"
+                    description += f" If {condition}, look up the city and its current forecast with Open-Meteo."
                 if builtin and (club := sports.selection(arguments["query"])):
                     destinations += (f"GET {club.url}",)
                     description += " If the search cannot verify the score, check the club’s public ESPN schedule."
@@ -126,7 +131,8 @@ class IntegrationService:
                     official, language = fallback_routes(provider, arguments["query"])
                     if official:
                         destinations += tuple(f"GET {url}" for url in official[:limit])
-                        description = "Read the listed official sources first. If none are readable, send the query to the search provider and read results."
+                        condition = "their evidence is insufficient" if extended else "they are unavailable"
+                        description = f"Read the listed official sources first. If {condition}, send the query to the search provider and read results."
                     elif language:
                         endpoint = wiki_endpoint(language)
                         destinations += (f"GET {endpoint}", f"GET up to {limit} Wikipedia articles from that search")
@@ -135,6 +141,9 @@ class IntegrationService:
                 allowed = provider.capabilities["fetch"].destinations
                 destinations = tuple(dict.fromkeys([*search_targets, *allowed]))
                 description = "Send the query to the search provider and read results on the listed source hosts."
+            if extended:
+                destinations += (adaptive_scope(self.research_limits.pages),)
+                description += " If evidence is incomplete, continue searching within the approved total."
             if follow_links:
                 destinations += (LINKED_SOURCE_SCOPE,)
                 description += " When more evidence is needed, follow relevant links within the listed scope."
@@ -165,8 +174,9 @@ class IntegrationService:
     async def request_chat_research(self, project, integration, arguments, actor, run_id, *,
                                     repeated_search=False, individual_review=False):
         profile, provider, base, capability = self._configured_action(project, integration, "research.run", arguments)
+        adaptive_grant = arguments.get("adaptive", False) and self.state.automatic_chat_search(project, adaptive=True)
         automatic = (not individual_review and self.state.automatic_chat_search(project) and self._builtin_chat_web(profile)
-                     and not arguments["sources"] and arguments["limit"] <= 3 and len(arguments["query"]) <= 360)
+                     and not arguments["sources"] and (adaptive_grant or arguments["limit"] <= 3) and len(arguments["query"]) <= 360)
         expanded = automatic and self.state.automatic_chat_search(project, expanded=True)
         follow_links = automatic and self.state.automatic_chat_search(project, follow_links=True)
         if automatic and not expanded:
@@ -176,7 +186,7 @@ class IntegrationService:
         if not automatic:
             return self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
         capability = self._review_action(provider, base, arguments, builtin=True, expanded=expanded,
-                                         follow_links=follow_links, one_use=False)
+                                         follow_links=follow_links, one_use=False, adaptive_grant=adaptive_grant)
 
         # Reserve capacity before staging. The revision check in request binds this
         # standing permission to the untouched, credential-free built-in profile.
@@ -186,7 +196,7 @@ class IntegrationService:
         try:
             self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
             item, claimed, secret = self.state.claim(project, run_id, True, "chat-search-policy",
-                                                     expanded_discovery=expanded)
+                                                     expanded_discovery=expanded, adaptive=adaptive_grant)
             if claimed is None:
                 self.slots.release()
                 return item

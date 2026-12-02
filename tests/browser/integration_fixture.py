@@ -7,6 +7,11 @@ from urllib.parse import parse_qs, urlsplit
 from integrations.net import HTTPResponse
 
 
+FERRY_QUESTION = "Check online for current ferry prices and travel times between Northport and Harbor Point."
+FERRY_STOPS = ("West", "East", "North", "South", "Island", "River")
+FERRY_PAGES = {f"https://ferry-{stop.lower()}.example/archive": stop for stop in FERRY_STOPS}
+
+
 class IntegrationTransport:
     def __init__(self, ledger, rotated_secret):
         self.ledger = ledger
@@ -34,9 +39,25 @@ class IntegrationTransport:
                         '<a class="result__a" href="https://field.example.org/observations">יומן תצפיות</a>')
             elif query.get("q") == ["כמה גולים ברצלונה קיבלה במשחק האחרון?"]:
                 body = '<a class="result__a" href="https://sport.example.org/match">תוצאת המשחק האחרון</a>'
+            elif query.get("q") == [FERRY_QUESTION]:
+                body = "".join(f'<a class="result__a" href="{href}">{stop} ferry archive</a>'
+                               for href, stop in FERRY_PAGES.items())
+            elif query.get("q") in (
+                ["official online ferry prices travel times between Northport Harbor Point"],
+                ["מקור רשמי מהן התוצאות העדכניות מפקד הציפורים"],
+                ["מקור רשמי כמה גולים ברצלונה קיבלה במשחק האחרון"],
+                ["תמצא מתחרים לאפליקציה קודקס"],
+                ["official application applications app apps תמצא מתחרים לאפליקציה קודקס"],
+            ):
+                body = "<p>No additional results.</p>"
             else:
                 raise AssertionError("Unexpected search query")
             media = "text/html; charset=utf-8"
+        elif url in FERRY_PAGES:
+            stop = FERRY_PAGES[url]
+            body = (f"<title>{stop} ferry archive</title><p>The {stop} ferry terminal "
+                    "retains historical timetables. The current fare has yet to be published.</p>")
+            media = "text/html"
         elif parts.hostname == "raw.githubusercontent.com":
             names = {
                 "/anthropics/claude-code/main/README.md": "Claude Code",
@@ -79,6 +100,16 @@ class IntegrationTransport:
                 title, passage = "יומן התצפיות בשמורה", "צוותי השטח תיעדו את המינים בשעות הבוקר בשלוש נקודות תצפית."
             body = f"<html><head><title>{title}</title></head><body><p>{passage}</p></body></html>"
             media = "text/html; charset=utf-8"
+        elif parts.hostname == "he.wikipedia.org" and parts.path == "/w/api.php":
+            if query.get("list") != ["search"] or query.get("srsearch") not in (
+                ["מהן התוצאות העדכניות של מפקד הציפורים"], ["כמה גולים ברצלונה קיבלה במשחק האחרון"],
+            ):
+                raise AssertionError("Unexpected Wikipedia discovery query")
+            body = json.dumps({"query": {"search": []}})
+            media = "application/json"
+        elif (parts.hostname, parts.path) == ("en.wikipedia.org", "/w/api.php") and query.get("srsearch") == [FERRY_QUESTION]:
+            body = json.dumps({"query": {"search": []}})
+            media = "application/json"
         elif parts.hostname == "en.wikipedia.org" and parts.path == "/w/api.php":
             body = json.dumps({"query": {"search": [{"title": "Relay fixture", "snippet": "A source for the brown bird census."}]}})
             media = "application/json"

@@ -75,4 +75,6 @@ flowchart TD
 | <a id="server"></a><a id="install-on-a-private-server"></a>להתקין על שרת או לגבות נתונים | [Docker Compose](docs/OPERATOR_GUIDE_HE.md#server) · [שרת Ubuntu](SERVER_SETUP.md) · [גיבוי ושחזור](BACKUP_AND_RECOVERY.md) |
 | <a id="checks"></a>לאבחן תקלה או לבדוק מה אומת | [פתרון תקלות](docs/OPERATOR_GUIDE_HE.md#checks) · [הרצת הבדיקות](TESTING.md) · [מצב המערכת](STATUS.md) |
 
+במחקר אוטומטי הצ׳אט מתאים את מספר המקורות לשאלה. אם חסר אימות, הוא יכול להמשיך לקרוא ולחדד את החיפוש במסגרת ההרשאה, עד שמונה עמודים לפי הגדרת הפרויקט והשרת. תשובה שנשענת על מקור יחיד מסומנת כחלקית.
+
 English guides · [Installation](DEPLOYMENT.md) · [Architecture](ARCHITECTURE.md) · [API](docs/EXTENDING.md#api-entry-points)

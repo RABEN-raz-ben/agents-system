@@ -186,7 +186,7 @@ class ConversationRuns:
                                                 project, conversation, prompt)
             if query:
                 return await submit_research(self.store, self.integrations, project, conversation, prompt,
-                                             self.limits.max_tokens, actor, query=query, strength=strength)
+                                             self.limits.max_tokens, actor, query=query, strength=strength, capacity=self.capacity)
         if repository:
             if self.repository is None:
                 raise ExecutionError("broker_unavailable", "Repository tasks require the local execution broker")

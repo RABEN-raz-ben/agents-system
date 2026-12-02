@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 from unittest import TestCase
 
 from integrations.net import HTTPResponse
+from integrations.research_plan import refinement, refinement_scope
 from tests import test_research_traversal as fixture
 
 
@@ -52,7 +53,12 @@ class ChatResearchPrivacyTests(TestCase):
                 self.assertEqual(self.reads, [])
                 decision = "/integrations/approvals/" + approval["id"] + "/decision"
                 self.call("POST", decision, {"approve": True})
-                self.assertEqual(len(self.reads), 2, self.reads)
+                self.assertEqual(len(self.reads), 3, self.reads)
+                variant = refinement(question, adaptive=True)
+                self.assertIn(refinement_scope(variant), approval["destinations"])
+                second_search = urlsplit(self.reads[2])
+                self.assertEqual(second_search.hostname, "html.duckduckgo.com")
+                self.assertEqual(parse_qs(second_search.query), {"q": [variant]})
                 first = urlsplit(self.reads[0])
                 self.assertEqual(first.hostname, "html.duckduckgo.com")
                 self.assertEqual(parse_qs(first.query), {"q": [question]})
@@ -62,7 +68,7 @@ class ChatResearchPrivacyTests(TestCase):
                 self.assertEqual(finished["result"]["research"]["request_coverage"], "partial")
                 follow = self.call("GET", self.send("What about Sundays?"))
                 self.assertNotEqual((follow.get("plan") or {}).get("strategy"), "research")
-                self.assertEqual(len(self.reads), 2)
+                self.assertEqual(len(self.reads), 3)
 
     def test_private_unresolved_opted_out_and_secret_prompts_never_enter_research(self):
         for text in (

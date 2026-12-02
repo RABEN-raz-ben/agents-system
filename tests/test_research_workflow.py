@@ -69,6 +69,7 @@ class ApprovedResearchTests(TestCase):
         self.call("POST", "/integrations/approvals/" + review["id"] + "/decision", {"approve": False})
         self.assertEqual(observed, [])
         self.call("POST", "/integrations/chat-search/policy", {"enabled": True})
+        self.app.state.integrations.research_limits = ResearchLimits(pages=3)
         run = self.send(self.question)
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
