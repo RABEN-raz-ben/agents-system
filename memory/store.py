@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 
 from .retrieval import index_terms, rank
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 MAX_NOTES = 256
 # Project/actor identifiers are portable URL and directory components.
 SLUG = re.compile(r"[\w][\w.-]{0,63}", re.UNICODE)
@@ -34,6 +34,8 @@ DISCOVERY_COLUMN = ("ALTER TABLE chat_search_policy ADD COLUMN expanded_discover
                     "DEFAULT 0 CHECK(expanded_discovery IN (0,1))")
 FOLLOW_LINKS_COLUMN = ("ALTER TABLE chat_search_policy ADD COLUMN follow_links INTEGER NOT NULL "
                        "DEFAULT 0 CHECK(follow_links IN (0,1))")
+SECONDARY_SEARCH_COLUMN = ("ALTER TABLE chat_search_policy ADD COLUMN secondary_search INTEGER NOT NULL "
+                           "DEFAULT 0 CHECK(secondary_search IN (0,1))")
 REPLIES_COLUMN = "ALTER TABLE conversation_messages ADD COLUMN replies TEXT"
 STRENGTH_COLUMN = ("ALTER TABLE conversation_runs ADD COLUMN strength TEXT "
                    "CHECK(strength IN ('weak','medium','strong'))")
@@ -136,6 +138,8 @@ def check_schema(connection):
             expected.execute(DISCOVERY_COLUMN)
         if version >= 13:
             expected.execute(FOLLOW_LINKS_COLUMN)
+        if version >= 14:
+            expected.execute(SECONDARY_SEARCH_COLUMN)
         if [tuple(row) for row in connection.execute(query)] != expected.execute(query).fetchall():
             raise ValueError("Database schema does not match the application release")
     return version
@@ -237,6 +241,8 @@ class Store:
                     self._db.execute(DISCOVERY_COLUMN)
                 if 1 <= version < 13:
                     self._db.execute(FOLLOW_LINKS_COLUMN)
+                if 1 <= version < 14:
+                    self._db.execute(SECONDARY_SEARCH_COLUMN)
                 if 1 <= version < SCHEMA_VERSION:
                     self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 check_schema(self._db)

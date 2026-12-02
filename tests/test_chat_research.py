@@ -253,6 +253,58 @@ class ChatResearchTests(unittest.TestCase):
         self.assertEqual({s["url"] for s in result["result"]["sources"]}, set(urls[1:]))
         self.assertNotIn(urls[0], result["result"]["answer"])
 
+    def test_independent_index_finds_publisher_after_empty_or_challenged_primary(self):
+        question = "Search for stork migration"
+        self.call("POST", "/integrations/chat-search/policy",
+                  {"enabled": True, "secondary_search": True, "expanded_discovery": True}, role="ADMIN")
+        url = "https://journal.example.org/stork-migration"
+        hit = {"url": url, "title": [{"value": "Stork migration"}], "extract": [{"value": "Unverified preview"}]}
+        for status in (200, 202):
+            read = AsyncMock(side_effect=[
+                HTTPResponse(status, {"content-type": "text/html"}, b"<html></html>", ""),
+                HTTPResponse(200, {"content-type": "application/json"}, json.dumps([hit]).encode(), ""),
+                HTTPResponse(200, {"content-type": "text/html"}, b"<p>Storks migrate in flocks.</p>", url),
+            ])
+            with self.subTest(status=status), patch.object(self.web, "request", read):
+                result = self.finished(self.send(question))
+                self.assertEqual(result["status"], "completed", result)
+                self.assertEqual([src["url"] for src in result["result"]["sources"]], [url])
+                self.assertIn("Storks migrate in flocks", result["result"]["answer"])
+                self.assertNotIn("Unverified preview", result["result"]["answer"])
+                calls = [urlsplit(call.args[1]) for call in read.await_args_list]
+                self.assertEqual([call.hostname for call in calls], ["html.duckduckgo.com", "mwmbl.org", "journal.example.org"])
+                self.assertEqual(parse_qs(calls[1].query)["s"], [question])
+
+    def test_misleading_secondary_hit_is_not_cited(self):
+        self.call("POST", "/integrations/chat-search/policy",
+                  {"enabled": True, "secondary_search": True}, role="ADMIN")
+        url = "https://journal.example.org/bird-census"
+        hit = {"url": url, "title": [{"value": "Brown bird census"}]}
+        read = AsyncMock(side_effect=[
+            HTTPResponse(202, {"content-type": "text/html"}, b"", ""),
+            HTTPResponse(200, {"content-type": "application/json"}, json.dumps([hit]).encode(), ""),
+            HTTPResponse(200, {"content-type": "text/html"}, b"<title>Welcome</title><p>Log in to continue.</p>", url),
+        ])
+        with patch.object(self.web, "request", read):
+            result = self.finished(self.send(self.question))
+        self.assertEqual(result["error"]["code"], "research_no_sources")
+        self.assertIsNone(result["result"])
+
+    def test_revoking_secondary_search_before_claim_keeps_request_pending(self):
+        self.call("POST", "/integrations/chat-search/policy", {"enabled": True, "secondary_search": True}, role="ADMIN")
+        state = self.api.app.state.integrations.state
+        claim = state.claim
+
+        def revoke_before_claim(project, *args, **kwargs):
+            state.set_automatic_chat_search(project, True, "admin", secondary_search=False)
+            return claim(project, *args, **kwargs)
+
+        with patch.object(state, "claim", side_effect=revoke_before_claim):
+            result = self.call("GET", self.send(self.question))
+        self.assertEqual(result["plan"]["approval"]["status"], "pending")
+        self.assertIn("GET https://mwmbl.org/api/v1/search/", result["plan"]["approval"]["destinations"])
+        self.assertEqual(self.web.calls, [])
+
     def test_unknown_hebrew_topic_recovers_through_language_matched_search(self):
         self.call("POST", "/integrations/chat-search/policy",
                   {"enabled": True, "expanded_discovery": True}, role="ADMIN")
@@ -332,7 +384,7 @@ class ChatResearchTests(unittest.TestCase):
 
     def test_search_egress_denial_does_not_trigger_secondary_search(self):
         self.call("POST", "/integrations/chat-search/policy",
-                  {"enabled": True, "expanded_discovery": True}, role="ADMIN")
+                  {"enabled": True, "expanded_discovery": True, "secondary_search": True}, role="ADMIN")
         with patch.object(self.web, "request", side_effect=NetworkDenied("policy rejected request")) as read:
             result = self.finished(self.send("Search for stork migration"))
         self.assertEqual(result["status"], "failed")

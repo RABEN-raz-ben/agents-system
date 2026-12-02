@@ -6,7 +6,7 @@ from dataclasses import replace
 from execution.protocol import ExecutionError
 from security.integration_vault import redact, variants
 
-from . import browsing, github_delivery, research, sports, weather
+from . import browsing, github_delivery, research, secondary_discovery, sports, weather
 from .research_destinations import LINKED_SOURCE_SCOPE, fallback_routes, wiki_endpoint
 from .net import NetworkDenied, host_of, public_resource_host
 from .providers import ProviderRegistry
@@ -68,6 +68,7 @@ class IntegrationService:
         return {"version": SDK_VERSION, "providers": list(self.providers.kinds),
                 "features": {"browser": self.broker is not None, "automatic_chat_search": self.state.automatic_chat_search(project),
                              "expanded_discovery": self.state.automatic_chat_search(project, expanded=True),
+                             "secondary_search": self.state.automatic_chat_search(project, secondary_search=True),
                              "follow_links": self.state.automatic_chat_search(project, follow_links=True)},
                 "integrations": [self.describe(item) for item in self.state.list(project)],
                 "approvals": self.state.approvals(project)}
@@ -98,7 +99,7 @@ class IntegrationService:
                 and profile["config"].get("search_provider") == "duckduckgo")
 
     def _review_action(self, provider, capability, arguments, *, builtin=False, expanded=True,
-                       follow_links=True, one_use=True):
+                       follow_links=True, one_use=True, secondary_search=True):
         if capability.name == "research.run" and arguments.get("sources"):
             urls = arguments["sources"]
         elif capability.name == "research.run":
@@ -131,6 +132,12 @@ class IntegrationService:
                         endpoint = wiki_endpoint(language)
                         destinations += (f"GET {endpoint}", f"GET up to {limit} Wikipedia articles from that search")
                         description += " If those pages are unavailable, search Wikipedia using public keywords and read matching articles."
+                if builtin and secondary_search and not place and not sports.selection(question):
+                    destinations += (f"GET {secondary_discovery.SEARCH_ENDPOINT}", f"GET up to {limit} public HTTPS pages from Mwmbl results")
+                    variant = secondary_discovery.search_query(primary)
+                    if variant != primary:
+                        destinations += (secondary_discovery.query_scope(variant),)
+                    description += " If the primary search yields no readable pages, send the public search query to Mwmbl and read matching publishers."
             else:
                 allowed = provider.capabilities["fetch"].destinations
                 destinations = tuple(dict.fromkeys([*search_targets, *allowed]))
@@ -176,7 +183,8 @@ class IntegrationService:
         if not automatic:
             return self.state.request(profile, capability, arguments, actor, chat_run_id=run_id)
         capability = self._review_action(provider, base, arguments, builtin=True, expanded=expanded,
-                                         follow_links=follow_links, one_use=False)
+                                         follow_links=follow_links, one_use=False,
+                                         secondary_search=self.state.automatic_chat_search(project, secondary_search=True))
 
         # Reserve capacity before staging. The revision check in request binds this
         # standing permission to the untouched, credential-free built-in profile.

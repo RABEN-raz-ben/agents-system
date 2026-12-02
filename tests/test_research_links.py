@@ -94,18 +94,18 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
         invalid = await provider.read_research_source(self.url, transport=transport, select_text=lambda _: "made up")
         self.assertEqual(invalid["text"], default["text"])
 
-    async def wiki_read(self, fields, *, include_links=False):
+    async def wiki_read(self, fields, *, include_links=False, language="en"):
         page = {"pageid": 42, "ns": 0, "title": "Storks", "extract": "Storks migrate.", **fields}
         packet = json.dumps({"query": {"pages": [page]}}).encode()
         transport = _ProviderTransport((200, "application/json", packet))
-        url = "https://en.wikipedia.org/wiki/Storks"
-        source = await wiki_articles.read("en", {"title": "Storks", "url": url},
+        url = f"https://{language}.wikipedia.org/wiki/Storks"
+        source = await wiki_articles.read(language, {"title": "Storks", "url": url},
                                           self.provider().capabilities["fetch"], transport, None,
                                           include_links=include_links)
         self.assertEqual(len(transport.calls), 1)
         method, target, options = transport.calls[0]
         self.assertEqual((method, target.partition("?")[0], options["allowed_hosts"]),
-                         ("GET", "https://en.wikipedia.org/w/api.php", ("en.wikipedia.org",)))
+                         ("GET", f"https://{language}.wikipedia.org/w/api.php", (f"{language}.wikipedia.org",)))
         self.assertEqual(options["headers"], {"Accept": "application/json"})
         self.assertEqual((source["url"], source["text"], source["sha256"]),
                          (url, page["extract"], hashlib.sha256(packet).hexdigest()))
@@ -116,7 +116,8 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
             {"url": "https://archive.example/storks#fig1"}, {"url": "https://archive.example/storks#fig2"},
             {"url": "https://archive.example/download?sig=synthetic"}, {"url": "https://server.internal/"},
             {"url": "/relative"}, {"url": "https://en.wikipedia.org/wiki/Storks"}, 26, {"url": []},
-            {"url": "https://archive.example/beyond-bound"},
+            {"url": "https://ornithology.example/migration"},
+            *([None] * 23), {"url": "https://archive.example/beyond-bound"},
         ]}
         source, params = await self.wiki_read(fields)
         self.assertNotIn("links", source)
@@ -128,8 +129,49 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(params["exintro"], ["1"])
         self.assertNotIn("exchars", params)
         self.assertEqual((params["prop"], params["ellimit"], params["elprotocol"]),
-                         (["extracts|extlinks"], ["8"], ["https"]))
-        self.assertEqual(source["links"], [{"url": "https://archive.example/storks", "title": "External reference"}])
+                         (["extracts|extlinks"], ["32"], ["https"]))
+        self.assertEqual(source["links"], [
+            {"url": "https://archive.example/storks", "title": "External reference · archive.example · Storks"},
+            {"url": "https://ornithology.example/migration",
+             "title": "External reference · ornithology.example · Storks"},
+        ])
+
+    def test_exact_topic_precedes_namesakes_without_narrowing_open_questions(self):
+        unrelated = {"title": "קוד QR (סרט)"}
+        match = {"title": "קוד QR"}
+        items = [unrelated, match]
+        self.assertEqual(wiki_articles.select_results(items, "איך עובד קוד QR?"), [match])
+        self.assertEqual(wiki_articles.select_results(items, "מהם סוגי הברקודים?"), items)
+        self.assertNotEqual(wiki_articles.topic_key("C++"), wiki_articles.topic_key("C#"))
+
+    async def test_english_alias_is_bounded_local_navigation_metadata(self):
+        rows = [{"lang": "en", "title": "White stork"}]
+        links = [{"url": "https://archive.example/records"}, {"url": "https://birds.example/white-stork/"}]
+        source, params = await self.wiki_read({"langlinks": rows, "extlinks": links}, language="he", include_links=True)
+        self.assertEqual(source["links"][0]["url"], links[1]["url"])
+        self.assertEqual(source["english_title"], "White stork")
+        self.assertEqual((params["prop"], params["lllang"], params["lllimit"]),
+                         (["extracts|extlinks|langlinks"], ["en"], ["1"]))
+        self.assertNotIn("White stork", str(params))
+        self.assertNotIn("White stork", source["text"])
+        for malformed in ([{"lang": "de", "title": "Storch"}], [{"lang": "en", "title": "x" * 241}],
+                          [{"lang": "en", "title": "Bad\nAlias"}], rows * 2, None):
+            with self.subTest(rows=malformed):
+                source, _ = await self.wiki_read({"langlinks": malformed}, language="he", include_links=True)
+                self.assertNotIn("english_title", source)
+        for language, follow in (("en", True), ("he", False)):
+            source, params = await self.wiki_read({"langlinks": rows}, language=language, include_links=follow)
+            self.assertNotIn("lllang", params)
+            self.assertNotIn("english_title", source)
+
+    def test_publisher_score_uses_readable_material_and_prefers_title_match(self):
+        score = lambda source: wiki_articles.publisher_score("פרויקט גוטנברג", "Project Gutenberg", source)
+        focused = {"title": "Project Gutenberg", "excerpt": "Project Gutenberg publishes free books."}
+        incidental = {"title": "Early web history", "text": "It mentions Project Gutenberg."}
+        self.assertGreater(score(focused), score(incidental))
+        self.assertGreater(score(incidental), 0)
+        self.assertEqual(score({"title": "Project Gutenberg", "excerpt": "Please enable Javascript."}), 0)
+        self.assertEqual(score({"title": "Books", "text": "Gutenberg was a printer."}), 0)
 
     async def test_wiki_extract_remains_usable_without_well_formed_optional_links(self):
         for fields in ({}, {"extlinks": None}, {"extlinks": {"url": "https://archive.example/"}}):

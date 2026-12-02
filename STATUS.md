@@ -1,5 +1,7 @@
 # Status
 
+General search now has an optional independent Mwmbl index. In six public questions with live HTTPS and no inference gateway, DuckDuckGo returned HTTP 202. Relay cited publisher material for HTTP, photosynthesis, printing history and Creative Commons licensing. The history and licensing runs used the Wikimedia reference path after Mwmbl publisher reads failed. The QR code and Project Gutenberg runs produced no source after publisher failures and Wikimedia rate limits. An archived copy and its original represent one publisher. The separate Chrome check uses mock inference and fixture transport. [Live requests and cited pages](docs/validation/general-search-2026-12-02.json)
+
 A December 2 Hebrew rain query for Gan Yavne received a DuckDuckGo challenge and cited three Wikipedia articles. After correcting weather routing, the same question through the research executor used live DuckDuckGo and Open-Meteo, returning a cited model estimate for completed local hours. The verification used no inference gateway and returned an excerpt with a partial-evidence notice.
 
 

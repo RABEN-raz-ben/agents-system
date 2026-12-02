@@ -23,6 +23,7 @@ class CapabilityMigrationTests(unittest.TestCase):
             with closing(Store(path)):
                 pass
             with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE chat_search_policy DROP COLUMN secondary_search")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN follow_links")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN expanded_discovery")
                 previous.execute("INSERT INTO chat_search_policy VALUES('default')")
@@ -38,6 +39,7 @@ class CapabilityMigrationTests(unittest.TestCase):
             with closing(Store(path)):
                 pass
             with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE chat_search_policy DROP COLUMN secondary_search")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN follow_links")
                 previous.execute("INSERT INTO chat_search_policy VALUES('default', 1)")
                 previous.execute("PRAGMA user_version=12")
@@ -45,6 +47,21 @@ class CapabilityMigrationTests(unittest.TestCase):
             with closing(Store(path)) as current:
                 grant = current._db.execute("SELECT expanded_discovery,follow_links FROM chat_search_policy WHERE project='default'").fetchone()
                 self.assertEqual(tuple(grant), (1, 0))
+
+    def test_v13_grant_keeps_previous_scopes_without_automatic_secondary_search(self):
+        with TemporaryDirectory() as root:
+            path = Path(root) / "state.sqlite"
+            with closing(Store(path)):
+                pass
+            with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE chat_search_policy DROP COLUMN secondary_search")
+                previous.execute("INSERT INTO chat_search_policy VALUES('default', 1, 1)")
+                previous.execute("PRAGMA user_version=13")
+                self.assertEqual(check_schema(previous), 13)
+            with closing(Store(path)) as current:
+                grant = current._db.execute("""SELECT expanded_discovery,follow_links,secondary_search
+                                             FROM chat_search_policy WHERE project='default'""").fetchone()
+                self.assertEqual(tuple(grant), (1, 1, 0))
 
     def test_v8_run_keeps_legacy_policy_and_new_run_strength_survives_backup(self):
         with TemporaryDirectory() as root:

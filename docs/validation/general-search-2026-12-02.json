@@ -1,0 +1,104 @@
+{
+  "date": "2026-12-02",
+  "entry_point": "integrations.research.run",
+  "transport": "Live public HTTPS for DuckDuckGo, secondary discovery and source reads",
+  "approval": "Disposable explicit endpoint, query and link scopes",
+  "inference": "No gateway",
+  "cases": [
+    {
+      "question": "איך עובד קוד QR?",
+      "requests": [
+        "html.duckduckgo.com 202",
+        "mwmbl.org 200",
+        "docs.rs 302",
+        "en.wikipedia.org",
+        "stackoverflow.com 302",
+        "he.wikipedia.org 429"
+      ],
+      "cited_urls": [],
+      "error": "The approved provider returned HTTP 429"
+    },
+    {
+      "question": "מה זה פרוטוקול HTTP?",
+      "requests": [
+        "html.duckduckgo.com 202",
+        "mwmbl.org 200",
+        "docs.python.org 301",
+        "www.twilio.com 301",
+        "flaviocopes.com 200"
+      ],
+      "cited_urls": [
+        "https://flaviocopes.com/http/"
+      ],
+      "error": null
+    },
+    {
+      "question": "What is photosynthesis?",
+      "requests": [
+        "html.duckduckgo.com 202",
+        "mwmbl.org 200",
+        "ssec.si.edu 403",
+        "www.vedantu.com",
+        "qaafi.uq.edu.au 200"
+      ],
+      "cited_urls": [
+        "https://qaafi.uq.edu.au/article/2022/11/photosynthesis-silver-bullet-improve-crop-yield"
+      ],
+      "error": null
+    },
+    {
+      "question": "What are Creative Commons licenses?",
+      "requests": [
+        "html.duckduckgo.com 202",
+        "mwmbl.org 200",
+        "github.com",
+        "www.boingboing.net 301",
+        "www.howtogeek.com",
+        "en.wikipedia.org 200",
+        "en.wikipedia.org 200",
+        "en.wikipedia.org 200",
+        "en.wikipedia.org 200",
+        "en.wikipedia.org 200",
+        "web.archive.org 200"
+      ],
+      "cited_urls": [
+        "https://web.archive.org/web/20130902134000/http://www.technollama.co.uk/cc-4-0-an-end-to-porting-creative-commons-licenses",
+        "https://en.wikipedia.org/wiki/Creative_Commons_license",
+        "https://en.wikipedia.org/wiki/Creative_Commons"
+      ],
+      "error": null
+    },
+    {
+      "question": "How did the printing press change book publishing?",
+      "requests": [
+        "html.duckduckgo.com 202",
+        "mwmbl.org 200",
+        "en.wikipedia.org",
+        "en.wikipedia.org 200",
+        "en.wikipedia.org 200",
+        "en.wikipedia.org 200",
+        "en.wikipedia.org 429",
+        "en.wikipedia.org 429",
+        "web.archive.org 200",
+        "www.smithsonianmag.com 200",
+        "www.nytimes.com 403"
+      ],
+      "cited_urls": [
+        "https://web.archive.org/web/20170904210642/https://www.smithsonianmag.com/history/brief-history-book-burning-printing-press-internet-archives-180964697/",
+        "https://www.smithsonianmag.com/history/brief-history-book-burning-printing-press-internet-archives-180964697/",
+        "https://en.wikipedia.org/wiki/History_of_printing"
+      ],
+      "error": null
+    },
+    {
+      "question": "מה זה פרויקט גוטנברג?",
+      "requests": [
+        "html.duckduckgo.com 202",
+        "mwmbl.org 200",
+        "he.wikipedia.org 429"
+      ],
+      "cited_urls": [],
+      "error": "The approved provider returned HTTP 429"
+    }
+  ]
+}

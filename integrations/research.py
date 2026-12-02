@@ -17,7 +17,7 @@ from orchestration.reports import InvalidReport
 from orchestration.web_intent import public_search_text
 from security.integration_vault import redact
 
-from . import sports, weather, wiki_articles
+from . import secondary_discovery, sports, weather, wiki_articles
 from .public_sources import WebProvider, excerpt_location
 from .research_destinations import LINKED_SOURCE_SCOPE, MAX_LINK_DEPTH, MAX_LINK_READS, fallback_routes, wiki_endpoint
 from .research_traversal import LinkFrontier, terms
@@ -304,6 +304,10 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
     follow = LINKED_SOURCE_SCOPE in approved_destinations and not arguments.get("sources")
     frontier = LinkFrontier(query)
     wiki_results = []
+    wiki_topics = {}
+    publisher_scores = {}
+    secondary_words = set()
+    secondary_sources = set()
     limits = trace.limits
     transport, activity = trace, trace.activity
     deadline = trace.deadline
@@ -312,7 +316,7 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
     def passage(text):
         return extract_excerpt({"text": text}, query)[0]
 
-    async def read_page(url, *, product_docs=False, search_result=False, candidate=None):
+    async def read_page(url, *, product_docs=False, search_result=False, candidate=None, secondary=False):
         nonlocal unavailable
         if url in attempted:
             return
@@ -339,6 +343,21 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
             if product_docs and source["title"].startswith("# "):
                 row["title"] = source["title"][2:]
                 row["product_overview"] = True
+            if secondary or (candidate and candidate.parent in secondary_sources):
+                if (secondary_discovery.is_search_page(url)
+                        or not secondary_discovery.matches_subject(secondary_words, "", row["excerpt"])):
+                    return
+                secondary_sources.add(url)
+                if include_links:
+                    source["links"] = [link for link in source.get("links", ())
+                                       if secondary_discovery.matches_subject(secondary_words, link["url"], link["title"])]
+            if candidate and candidate.parent in wiki_topics:
+                topic, alias = wiki_topics[candidate.parent]
+                publisher_score = wiki_articles.publisher_score(topic, alias, row)
+                if not publisher_score:
+                    return
+                wiki_topics[url] = (topic, alias)
+                publisher_scores[url] = publisher_score
             if candidate:
                 row.update(discovered_from=candidate.parent, depth=depth)
             evidence.append(row)
@@ -396,13 +415,32 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
         official, wiki_language = fallback_routes(provider, query)
         await read_pages((url for url in official if f"GET {url}" in approved_destinations), product_docs=True)
         wiki_allowed = wiki_language and f"GET {wiki_endpoint(wiki_language)}" in approved_destinations
+        secondary_allowed = (provider.search_provider == "duckduckgo" and provider.discover_sources
+                             and f"GET {secondary_discovery.SEARCH_ENDPOINT}" in approved_destinations)
+        recoverable = {"search_unavailable", "provider_unavailable", "provider_http_error", "research_budget"}
         if not evidence:
             try:
                 await search_pages()
             except IntegrationError as error:
                 trace.failed(error)
-                recoverable = {"search_unavailable", "provider_unavailable", "provider_http_error", "research_budget"}
-                if error.code not in recoverable or not (place or club or wiki_allowed or attempted):
+                if error.code not in recoverable or not (place or club or secondary_allowed or wiki_allowed or attempted):
+                    raise
+        if not evidence and secondary_allowed and trace.searches < limits.searches:
+            try:
+                activity("search", secondary_discovery.SEARCH_HOST)
+                primary = public_search_text(query)
+                variant = secondary_discovery.search_query(primary)
+                outbound = variant if secondary_discovery.query_scope(variant) in approved_destinations else primary
+                results = await secondary_discovery.search(
+                    transport, provider.capabilities["search"], outbound, min(10, 3 * limit),
+                    lambda url: provider._source_host(url, research=True))
+                secondary_words = secondary_discovery.topic_words(outbound)
+                items = [item for item in results["items"] if redact(item, private) == item and item["url"] not in attempted
+                         and secondary_discovery.matches_subject(secondary_words, item["url"], item["title"] + " " + item["snippet"])]
+                await read_pages(rank_results(items, outbound), search_result=True, secondary=True)
+            except IntegrationError as error:
+                trace.failed(error)
+                if error.code not in recoverable | {"invalid_response"}:
                     raise
         if not evidence and place:
             forecast = redact(await weather.read(place, provider.capabilities["fetch"], transport, activity, query=query), private)
@@ -412,10 +450,14 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
                                 "language": wiki_language})
             results = await _call(wiki, "search", {"query": fallback_query(public_search_text(query)), "limit": limit},
                                   None, transport, private, activity)
-            for item in results["items"][:limit]:
+            topic = fallback_query(public_search_text(query)).casefold()
+            hits = wiki_articles.select_results(results["items"], topic)
+            for item in hits[:limit]:
                 try:
                     article = await wiki_articles.read(wiki_language, item, wiki.capabilities["fetch"], transport,
                                                        activity, include_links=follow)
+                    if wiki_articles.topic_key(item["title"]) == wiki_articles.topic_key(topic):
+                        wiki_topics[item["url"]] = (item["title"], article.get("english_title", ""))
                     wiki_results.append({**item, "pageid": article["pageid"]})
                     attempted.add(item["url"])
                     evidence.append(_source_evidence(redact(article, private), query))
@@ -433,6 +475,10 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
         ranked = sorted(evidence, key=lambda row: (row["url"] in partial_sources, row["relevance"],
                                                    row.get("depth", 0)), reverse=True)
         chosen = ranked[:limit]
+        if publisher_scores and not any(row["url"] in publisher_scores for row in chosen):
+            publisher = max((row for row in ranked if row["url"] in publisher_scores),
+                            key=lambda row: publisher_scores[row["url"]])
+            chosen[-1] = publisher
         # A publication may express the answer using different words than its index.
         if new_page is not None and new_page not in chosen:
             chosen[-1] = new_page

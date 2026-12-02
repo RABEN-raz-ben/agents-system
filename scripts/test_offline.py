@@ -15,7 +15,7 @@ SELECTORS = {
     "unit": {
         "test_push_commits",
         "test_research_evidence",
-        "test_web_intent", "test_sports_research", "test_research_links",
+        "test_web_intent", "test_sports_research", "test_research_links", "test_secondary_discovery",
         "test_bilingual_memory",
         "test_automation_triggers",
         "test_engine.ProfileTest",

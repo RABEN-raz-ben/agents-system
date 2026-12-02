@@ -30,13 +30,22 @@ class IntegrationTransport:
             if query.get("q") == ["Search the web for stork migration"]:
                 return HTTPResponse(202, {"content-type": "text/html"}, b"", url)
             if query.get("q") == ["מהן התוצאות העדכניות של מפקד הציפורים?"]:
-                body = ('<a class="result__a" href="https://atlas.example.org/census">מפקד הציפורים</a>'
-                        '<a class="result__a" href="https://field.example.org/observations">יומן תצפיות</a>')
+                body = "<html><body>No results</body></html>"
             elif query.get("q") == ["כמה גולים ברצלונה קיבלה במשחק האחרון?"]:
                 body = '<a class="result__a" href="https://sport.example.org/match">תוצאת המשחק האחרון</a>'
             else:
                 raise AssertionError("Unexpected search query")
             media = "text/html; charset=utf-8"
+        elif (parts.hostname, parts.path) == ("mwmbl.org", "/api/v1/search/"):
+            if query != {"s": ["מהן התוצאות העדכניות של מפקד הציפורים?"]} or headers != {"Accept": "application/json"}:
+                raise AssertionError("Unexpected secondary search query or headers")
+            await asyncio.sleep(1.5)
+            body = json.dumps([
+                {"url": "https://atlas.example.org/census", "title": [{"value": "מפקד הציפורים"}]},
+                {"url": "https://field.example.org/observations", "title": [{"value": "יומן תצפיות"}],
+                 "extract": [{"value": "יומן שטח ממפקד הציפורים. תיעוד מפקד הציפורים בשמורה."}]},
+            ])
+            media = "application/json"
         elif parts.hostname == "raw.githubusercontent.com":
             names = {
                 "/anthropics/claude-code/main/README.md": "Claude Code",
@@ -76,7 +85,7 @@ class IntegrationTransport:
             if parts.hostname == "atlas.example.org":
                 title, passage = "מפקד הציפורים הארצי", "במפקד הציפורים נרשמו 17 מינים לאורך מסלול הסקר."
             else:
-                title, passage = "יומן התצפיות בשמורה", "צוותי השטח תיעדו את המינים בשעות הבוקר בשלוש נקודות תצפית."
+                title, passage = "יומן התצפיות בשמורה", "צוותי השטח תיעדו את מיני הציפורים במפקד בשעות הבוקר בשלוש נקודות תצפית."
             body = f"<html><head><title>{title}</title></head><body><p>{passage}</p></body></html>"
             media = "text/html; charset=utf-8"
         elif parts.hostname == "en.wikipedia.org" and parts.path == "/w/api.php":

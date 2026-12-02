@@ -265,6 +265,10 @@ class ResearchTraversalTests(TestCase):
                 self.assertEqual(query["q"], [QUESTION])
                 stages.append("duckduckgo")
                 return HTTPResponse(202, {"content-type": "text/html"}, b"", url)
+            if parts.hostname == "mwmbl.org":
+                self.assertEqual(parts.path, "/api/v1/search/")
+                stages.append("mwmbl")
+                return HTTPResponse(200, {"content-type": "application/json"}, b"[]", url)
             if url in references:
                 stages.append(url)
                 if url == PAPER:
@@ -301,7 +305,7 @@ class ResearchTraversalTests(TestCase):
         page, stages, _ = self.wikipedia_fixture(full_text_available=True)
         verdicts = self.model_for(ANSWER)
         report, chat = self.approve()
-        self.assertEqual(stages, ["duckduckgo", "wiki search", "intro Citrus trees",
+        self.assertEqual(stages, ["duckduckgo", "mwmbl", "wiki search", "intro Citrus trees",
                                   "intro Ambergrove census", "full Ambergrove census"])
         self.assertEqual(verdicts, [[ANSWER]])
         self.assertEqual(report["method"], "local_model")
@@ -314,7 +318,7 @@ class ResearchTraversalTests(TestCase):
         page, stages, references = self.wikipedia_fixture(full_text_available=False)
         self.model_for(ANSWER)
         report, chat = self.approve()
-        self.assertEqual(stages, ["duckduckgo", "wiki search", "intro Citrus trees",
+        self.assertEqual(stages, ["duckduckgo", "mwmbl", "wiki search", "intro Citrus trees",
                                   "intro Ambergrove census", "full Ambergrove census", *references[:3]])
         self.assertEqual(report["unavailable"], 3)
         cited = next(row for row in report["sources"] if row["url"] == PAPER)

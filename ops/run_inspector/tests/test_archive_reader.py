@@ -9,7 +9,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 
-from memory.store import Store, check_schema
+from memory.store import SCHEMA_VERSION, Store, check_schema
 from ops.run_inspector.archive import Archive, DATABASE, MAX_DATABASE, MAX_EVENTS, MAX_MANIFEST
 from ops.run_inspector.common import InspectorError
 
@@ -32,13 +32,13 @@ class ArchiveReaderTests(unittest.TestCase):
         return self.model.create_run(project, thread["id"], "A private synthetic question",
                                      "direct", 1024, actor="operator")["id"]
 
-    def save(self, data=None):
+    def save(self, data=None, *, schema=SCHEMA_VERSION):
         # Serialize scratch data for corruption tests. The integration lane uses the
         # production archive command and a normal Relay execution to prove ingress.
         if data is None:
             data = self.store._db.serialize()
         (self.archive / DATABASE).write_bytes(data)
-        record = {"format": 1, "schema": 13, "database": {"bytes": len(data),
+        record = {"format": 1, "schema": schema, "database": {"bytes": len(data),
                   "sha256": hashlib.sha256(data).hexdigest()},
                   "workspace": {"files": {}, "directories": []}}
         (self.archive / "manifest.json").write_text(json.dumps(record))
@@ -67,7 +67,7 @@ class ArchiveReaderTests(unittest.TestCase):
     def test_manifest_digest_and_future_version(self):
         path = self.archive / "manifest.json"
         manifest = json.loads(path.read_bytes())
-        for changes in ({"schema": 14}, {"format": True},
+        for changes in ({"schema": SCHEMA_VERSION + 1}, {"schema": 13}, {"format": True},
                         {"database": {"bytes": 1, "sha256": "0" * 64}},
                         {"database": {**manifest["database"], "sha256": "0" * 64}}):
             path.write_text(json.dumps({**manifest, **changes}))
@@ -92,16 +92,26 @@ class ArchiveReaderTests(unittest.TestCase):
         with self.assertRaisesRegex(InspectorError, "integrity"), Archive(self.archive):
             pass
 
+    def test_v13_archive_keeps_original_catalog_and_provenance(self):
+        self.store._db.execute("ALTER TABLE chat_search_policy DROP COLUMN secondary_search")
+        self.store._db.execute("PRAGMA user_version=13")
+        self.assertEqual(check_schema(self.store._db), 13)
+        self.save(schema=13)
+        with Archive(self.archive) as archive:
+            self.assertEqual(archive.schema, 13)
+            self.assertEqual(archive.list_runs("default")[0]["id"], self.run)
+
     def test_archive_after_real_relay_schema_upgrade(self):
         previous = self.root / "previous.sqlite3"
         self.store.backup(previous)
         with closing(sqlite3.connect(previous)) as db, db:
+            db.execute("ALTER TABLE chat_search_policy DROP COLUMN secondary_search")
             db.execute("ALTER TABLE chat_search_policy DROP COLUMN follow_links")
             db.execute("PRAGMA user_version=12")
             self.assertEqual(check_schema(db), 12)
         migrated = self.root / "migrated.sqlite3"
         with closing(Store(previous)) as relay:
-            self.assertEqual(check_schema(relay._db), 13)
+            self.assertEqual(check_schema(relay._db), SCHEMA_VERSION)
             relay.backup(migrated)
         self.save(migrated.read_bytes())
         with Archive(self.archive) as archive:

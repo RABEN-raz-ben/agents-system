@@ -3,34 +3,97 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
-from urllib.parse import quote, urlencode
+import re
+import unicodedata
+from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from .adapter_support import clean_text, http_request, json_response
 from .net import host_of, public_resource_host
 from .research_destinations import wiki_endpoint
-from .research_links import linked_url
+from .research_links import MAX_LINKS, linked_url
 from .sdk import IntegrationError
+from .source_routes import fallback_query
 
 
 _EXTRACT_CHARS = 1200
-_EXTLINK_LIMIT = 8
 _RESEARCH_EXTRACT_CHARS = 6000
 _FULL_TEXT_CHARS = 96_000
 _FULL_RESPONSE_BYTES = 192_000
 
 
-def _references(article_url, rows):
+def topic_key(value):
+    """Normalize a definition/mechanism question for exact article-title selection."""
+    value = fallback_query(value).casefold()
+    value = re.sub(r"^(?:איך (?:עובד(?:ת|ים|ות)?|פועל(?:ת|ים|ות)?)|מה[וי]|מי (?:הוא|היא))\s+", "", value)
+    value = re.sub(r"^how (?:does|do) (.+) work$", r"\1", value)
+    return " ".join(unicodedata.normalize("NFKC", value).replace("_", " ").split())
+
+
+def select_results(items, subject):
+    """Use the exact article when present; preserve the search order for open questions."""
+    key = topic_key(subject)
+    for item in items:
+        if key and topic_key(item["title"]) == key:
+            return [item]
+    return items
+
+
+def publisher_score(topic, english_title, source):
+    """Rank the fetched passage and publisher title against locally known topic names."""
+    def words(text):
+        return " ".join(re.findall(r"[^\W_]+(?:[+#]+)?", unicodedata.normalize("NFKC", text).casefold()))
+
+    title = " " + words(source.get("title", "")) + " "
+    body = " " + words(source.get("excerpt", source.get("text", ""))[:12_000]) + " "
+    score = 0
+    for name in (topic, english_title):
+        if not name or not (phrase := words(name)):
+            continue
+        needle = " " + phrase + " "
+        count = body.count(needle)
+        if count:
+            score = max(score, 4 * (needle in title) + 2 + min(count, 3))
+    return score
+
+
+def _english_title(rows):
+    # lllang and lllimit request exactly one English title in the article response.
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        return None
+    title = rows[0].get("title")
+    if (rows[0].get("lang") != "en" or not isinstance(title, str) or not 1 <= len(title) <= 240
+            or not title.isprintable() or clean_text(title, 240) != title
+            or not re.search(r"[A-Za-z]", title) or any(char in title for char in "#|[]{}<>")):
+        return None
+    return title
+
+
+def _references(article_url, article_title, rows, english_title=None):
     if not isinstance(rows, list):
         return []
     links = []
     seen = {article_url}
-    for row in rows[:_EXTLINK_LIMIT]:
+    for row in rows[:MAX_LINKS]:
         if not isinstance(row, dict):
             continue
         url = linked_url("", row.get("url"), public_resource_host)
         if url and url not in seen:
-            links.append({"url": url, "title": "External reference"})
+            # MediaWiki returns URLs without citation titles. Keep the parent
+            # topic and publisher available to the frontier as navigation hints.
+            label = f"External reference · {host_of(url)} · {article_title}"
+            links.append({"url": url, "title": label.encode()[:200].decode(errors="ignore")})
             seen.add(url)
+    if english_title:
+        # English URLs often name the topic in their path or publisher domain.
+        # The alias ranks existing references locally, including for Hebrew queries.
+        words = set(re.findall(r"[a-z0-9]+", english_title.casefold())) - {"a", "an", "the", "of", "in", "and"}
+
+        def overlap(link):
+            target = urlsplit(link["url"])
+            publisher_path = target.hostname + " " + unquote(target.path)
+            return len(words.intersection(re.findall(r"[a-z0-9]+", publisher_path.casefold())))
+
+        links.sort(key=overlap, reverse=True)
     return links
 
 
@@ -57,7 +120,9 @@ async def read(language, item, capability, transport, activity, *, include_links
         max_bytes = _FULL_RESPONSE_BYTES
     elif include_links:
         length = _RESEARCH_EXTRACT_CHARS
-        params.update(prop="extracts|extlinks", exintro=1, ellimit=_EXTLINK_LIMIT, elprotocol="https")
+        params.update(prop="extracts|extlinks", exintro=1, ellimit=MAX_LINKS, elprotocol="https")
+        if language == "he":
+            params.update(prop="extracts|extlinks|langlinks", lllang="en", lllimit=1)
     else:
         length = _EXTRACT_CHARS
         params["exchars"] = length
@@ -93,5 +158,8 @@ async def read(language, item, capability, transport, activity, *, include_links
         "retrieved_at": datetime.now(timezone.utc).isoformat(), "media_type": "application/json",
     }
     if include_links:
-        source["links"] = _references(url, page.get("extlinks"))
+        alias = _english_title(page.get("langlinks")) if language == "he" else None
+        source["links"] = _references(url, title, page.get("extlinks"), alias)
+        if alias:
+            source["english_title"] = alias
     return source

@@ -26,11 +26,14 @@ async (page) => {
   await shell.navigate("אינטגרציות");
   const policy = page.getByRole("checkbox", {name:"חיפוש אוטומטי כשצריך", exact:true});
   const links = page.getByRole("checkbox", {name:"מעקב אחרי קישורים מתוצאות החיפוש", exact:true});
+  const secondary = page.getByRole("checkbox", {name:"אישור חיפוש חלופי ב־Mwmbl", exact:true});
   await policy.waitFor();
   ensure(!await policy.isChecked(), "A new project consented to automatic search without operator action");
   const updated = page.waitForResponse(reply => reply.url().endsWith("/integrations/chat-search/policy") && reply.request().method() === "POST");
   await policy.check();
   ensure((await updated).ok(), "Automatic search permission was not saved");
+  await secondary.waitFor();
+  ensure(await secondary.isChecked(), "Automatic search did not save the displayed fallback index permission");
   await links.waitFor();
   ensure(await links.isChecked(), "Automatic search did not save the displayed link scope");
   await page.getByRole("button", {name:"חזרה לשיחה", exact:true}).click();
@@ -42,7 +45,7 @@ async (page) => {
   const activity = page.locator(".chat-web-activity");
   const followUp = "שאלת המשך בטיוטה";
   await draft.fill(followUp);
-  for (const [stage, host] of [["search", "html.duckduckgo.com"], ...sources.map(source => ["fetch", source.host])]) {
+  for (const [stage, host] of [["search", "html.duckduckgo.com"], ["search", "mwmbl.org"], ...sources.map(source => ["fetch", source.host])]) {
     await page.locator('.chat-web-activity[data-stage="' + stage + '"]').filter({hasText: host}).waitFor();
     const fits = await activity.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth);
     ensure(fits, "Live activity exceeded the mobile viewport at " + host);
@@ -88,12 +91,13 @@ async (page) => {
   await shell.navigate("אינטגרציות");
   ensure(await policy.isChecked(), "Project search permission disappeared after reload");
   ensure(await links.isChecked(), "Link following permission disappeared after reload");
+  ensure(await secondary.isChecked(), "Fallback index permission disappeared after reload");
   const revoked = page.waitForResponse(reply => reply.url().endsWith("/integrations/chat-search/policy") && reply.request().method() === "POST");
   await links.uncheck();
   ensure((await revoked).ok(), "Independent link scope revocation failed");
   const saved = await page.request.get(base + "/" + project + "/integrations", {headers});
   const flags = (await saved.json()).features;
-  ensure(flags.automatic_chat_search && flags.expanded_discovery && !flags.follow_links,
+  ensure(flags.automatic_chat_search && flags.expanded_discovery && flags.secondary_search && !flags.follow_links,
     "Revoking link following changed other search permissions");
   await page.getByRole("button", {name:"חזרה לשיחה", exact:true}).click();
   await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
