@@ -11,6 +11,15 @@ from scripts import validation_evidence as evidence
 
 
 class ValidationEvidenceTests(unittest.TestCase):
+    def test_registered_unittest_targets_resolve(self):
+        for tier, command in evidence.COMMANDS.items():
+            if command[:3] == ["-m", "unittest", "-v"]:
+                with self.subTest(tier=tier):
+                    loader = unittest.TestLoader()
+                    suite = loader.loadTestsFromNames(command[3:])
+                    self.assertEqual(loader.errors, [])
+                    self.assertGreater(suite.countTestCases(), 0)
+
     def setUp(self):
         self.sha = "a" * 40
         self.revision = self.enterContext(patch.object(evidence, "revision", return_value=(self.sha, False)))

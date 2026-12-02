@@ -70,7 +70,7 @@ COMMANDS = {
         "tests.test_project_memory.MemoryRecoveryTests.test_v4_integration_profile_is_preserved",
         "tests.test_automations_api.AutomationBackupTests.test_v5_memory_survives_v6_upgrade_and_automation_archive",
         "tests.test_capability_workflows.CapabilityMigrationTests.test_v6_snapshot_upgrades_and_reopens_prior_project_data",
-        "tests.test_automations_api.SchedulerDefaultTests.test_existing_v7_default_requires_persisted_administrator_authority"],
+        "tests.test_automations_api.SchedulerDefaultTests.test_existing_default_requires_persisted_administrator_authority"],
     "browser": ["tests/browser/run.py"],
     "container": ["-m", "scripts.validate_container"],
     "oci": ["-m", "scripts.test_offline", "container"],
