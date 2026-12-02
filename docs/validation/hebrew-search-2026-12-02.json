@@ -1,0 +1,916 @@
+{
+  "date": "2026-12-02",
+  "baseline": "26098ed",
+  "method": "Six fixed public questions and pass criteria. Fresh SQLite state, built-in research approval planner and single-use decision, live public HTTPS, no inference gateway. Manual review of retained excerpts, not a score for generated answers. Network conditions can vary between runs.",
+  "cases": [
+    {
+      "question": "איך עובד קוד QR?",
+      "criterion": "Encoding and scanning a two-dimensional pattern",
+      "before": {
+        "finished_utc": "2026-12-02T14:30:38Z",
+        "status": "completed",
+        "error": null,
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": 202,
+            "error": null
+          },
+          {
+            "host": "mwmbl.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "docs.rs",
+            "status": 302,
+            "error": null
+          },
+          {
+            "host": "en.wikipedia.org",
+            "status": null,
+            "error": "The HTTP response exceeded the approved byte budget"
+          },
+          {
+            "host": "stackoverflow.com",
+            "status": 302,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "www.ynet.co.il",
+            "status": 200,
+            "error": null
+          }
+        ],
+        "sources": [
+          {
+            "title": "קוד ריד-סולומון",
+            "url": "https://he.wikipedia.org/wiki/%D7%A7%D7%95%D7%93_%D7%A8%D7%99%D7%93-%D7%A1%D7%95%D7%9C%D7%95%D7%9E%D7%95%D7%9F",
+            "sha256": "6fddc6cc6a4f6a8ab0c8be3ac156e3752fbf90c87f2586730e744bf9957cd48a"
+          },
+          {
+            "title": "איך הומצא התקליטור?",
+            "url": "https://www.ynet.co.il/articles/0,7340,L-3876680,00.html",
+            "sha256": "a4862f6e324401c638fa00aef3418f37d6756062ad493c2f8a2471dc8ddcd2e2"
+          },
+          {
+            "title": "וואטסאפ",
+            "url": "https://he.wikipedia.org/wiki/%D7%95%D7%95%D7%90%D7%98%D7%A1%D7%90%D7%A4",
+            "sha256": "e81923c1151cca40b0c5db150b797833b18a6127698ed427a73f611d78686031"
+          }
+        ]
+      },
+      "after": {
+        "finished_utc": "2026-12-02T14:36:44Z",
+        "status": "completed",
+        "error": null,
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": 202,
+            "error": null
+          },
+          {
+            "host": "mwmbl.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "docs.rs",
+            "status": 302,
+            "error": null
+          },
+          {
+            "host": "www.mail.com",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "bitly.com",
+            "status": null,
+            "error": "The HTTP response exceeded the approved byte budget"
+          },
+          {
+            "host": "www.uniqode.com",
+            "status": null,
+            "error": "The HTTP response exceeded the approved byte budget"
+          },
+          {
+            "host": "www.mail.com",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "www.qr-code-generator.com",
+            "status": null,
+            "error": "The HTTP response exceeded the approved byte budget"
+          },
+          {
+            "host": "www.qrcode-monkey.com",
+            "status": 200,
+            "error": null
+          }
+        ],
+        "sources": [
+          {
+            "title": "What is quishing? QR code phishing explained | mail.com blog",
+            "url": "https://www.mail.com/blog/posts/what-is-quishing/193/",
+            "sha256": "9f3e0e12131389e99e8cee29a73749a15f46a4c0f6c41cd959297a3c4945fc3c"
+          },
+          {
+            "title": "QRCode Monkey - The free QR Code Generator to create custom QR Codes with Logo",
+            "url": "https://www.qrcode-monkey.com/",
+            "sha256": "a7f75ffeb511a3f82e0eb0744998c9c71eaa5e79b12226474ef68f338feddc93"
+          },
+          {
+            "title": "What does QR stand for & how to use QR code | mail.com blog",
+            "url": "https://www.mail.com/blog/posts/qr-code/66/",
+            "sha256": "568fd9cec28532240638a0dc88789b516a708421625f5fe8d0690f1d864e24e2"
+          }
+        ]
+      },
+      "before_support": false,
+      "after_support": true,
+      "before_external_support": false,
+      "after_external_support": true,
+      "review": "The mail.com passage explains the two-dimensional symbol and storage of information. A second run rejected a short passage that only linked back to the explainer."
+    },
+    {
+      "question": "מה זה פרויקט גוטנברג?",
+      "criterion": "Free electronic books, digitization and public domain",
+      "before": {
+        "finished_utc": "2026-12-02T14:30:57Z",
+        "status": "completed",
+        "error": null,
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": 202,
+            "error": null
+          },
+          {
+            "host": "mwmbl.org",
+            "status": null,
+            "error": "The approved HTTPS request did not complete"
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "www.britannica.com",
+            "status": 403,
+            "error": null
+          },
+          {
+            "host": "www.facebook.com",
+            "status": null,
+            "error": "The HTTP response exceeded the approved byte budget"
+          },
+          {
+            "host": "gutenberg.org",
+            "status": 503,
+            "error": null
+          }
+        ],
+        "sources": [
+          {
+            "title": "פרויקט גוטנברג",
+            "url": "https://he.wikipedia.org/wiki/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98_%D7%92%D7%95%D7%98%D7%A0%D7%91%D7%A8%D7%92",
+            "sha256": "83839c8ef95fe481e760fc452475b8919037b3135252d9d94e63e08365cfd6fe"
+          }
+        ]
+      },
+      "after": {
+        "finished_utc": "2026-12-02T14:36:49Z",
+        "status": "completed",
+        "error": null,
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": 202,
+            "error": null
+          },
+          {
+            "host": "mwmbl.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "catalogue.bnf.fr",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "id.loc.gov",
+            "status": 403,
+            "error": null
+          },
+          {
+            "host": "www.nli.org.il",
+            "status": 403,
+            "error": null
+          }
+        ],
+        "sources": [
+          {
+            "title": "Notice de collectivité \"Project Gutenberg\" | Accueil | Catalogue général | BnF- Bibliothèque nationale de France",
+            "url": "https://catalogue.bnf.fr/ark:/12148/cb17049330w",
+            "sha256": "bc556646dd10390d28426f932d1b575001a4e5e36c9ff0e3e79ec8e2dcb5ca96"
+          },
+          {
+            "title": "פרויקט גוטנברג",
+            "url": "https://he.wikipedia.org/wiki/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98_%D7%92%D7%95%D7%98%D7%A0%D7%91%D7%A8%D7%92",
+            "sha256": "83839c8ef95fe481e760fc452475b8919037b3135252d9d94e63e08365cfd6fe"
+          }
+        ]
+      },
+      "before_support": true,
+      "after_support": true,
+      "before_external_support": false,
+      "after_external_support": true,
+      "review": "The French national library catalogue explicitly describes free electronic distribution of public-domain literature."
+    },
+    {
+      "question": "מה גורם לליקוי ירח?",
+      "criterion": "Earth passes between Sun and Moon and shades the Moon",
+      "before": {
+        "finished_utc": "2026-12-02T14:31:05Z",
+        "status": "completed",
+        "error": null,
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": 202,
+            "error": null
+          },
+          {
+            "host": "mwmbl.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "davidson.weizmann.ac.il",
+            "status": 301,
+            "error": null
+          },
+          {
+            "host": "www.space.gov.il",
+            "status": 301,
+            "error": null
+          },
+          {
+            "host": "davidson.weizmann.ac.il",
+            "status": 301,
+            "error": null
+          }
+        ],
+        "sources": [
+          {
+            "title": "ליקוי ירח",
+            "url": "https://he.wikipedia.org/wiki/%D7%9C%D7%99%D7%A7%D7%95%D7%99_%D7%99%D7%A8%D7%97",
+            "sha256": "6c01cf32c2b1483cb9b163d9b0da439fda3377d63232d0dec569f45e4457176f"
+          },
+          {
+            "title": "ליקוי חמה",
+            "url": "https://he.wikipedia.org/wiki/%D7%9C%D7%99%D7%A7%D7%95%D7%99_%D7%97%D7%9E%D7%94",
+            "sha256": "4599a86421cb0a1017ed78d2b4503c4eb1f8fa9d987ec7bbe65567f73dec9a58"
+          },
+          {
+            "title": "ירח",
+            "url": "https://he.wikipedia.org/wiki/%D7%99%D7%A8%D7%97",
+            "sha256": "2f148999c415ee5e16f18bf45374266c63f5d3f5082b6af0d95cc3ab56e67d7d"
+          }
+        ]
+      },
+      "after": {
+        "finished_utc": "2026-12-02T14:37:10Z",
+        "status": "completed",
+        "error": null,
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": null,
+            "error": "The approved HTTPS request did not complete"
+          },
+          {
+            "host": "mwmbl.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "davidson.weizmann.ac.il",
+            "status": 301,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "www.space.gov.il",
+            "status": 301,
+            "error": null
+          },
+          {
+            "host": "catalogue.bnf.fr",
+            "status": 200,
+            "error": null
+          }
+        ],
+        "sources": [
+          {
+            "title": "ליקוי ירח",
+            "url": "https://he.wikipedia.org/wiki/%D7%9C%D7%99%D7%A7%D7%95%D7%99_%D7%99%D7%A8%D7%97",
+            "sha256": "6c01cf32c2b1483cb9b163d9b0da439fda3377d63232d0dec569f45e4457176f"
+          }
+        ]
+      },
+      "before_support": true,
+      "after_support": true,
+      "before_external_support": false,
+      "after_external_support": false,
+      "review": "The Hebrew Wikipedia passage places Earth between Sun and Moon and describes the shadow."
+    },
+    {
+      "question": "מדוע עלים נראים ירוקים?",
+      "criterion": "Chlorophyll absorbs red/blue and reflects/transmits green",
+      "before": {
+        "finished_utc": "2026-12-02T14:31:23Z",
+        "status": "completed",
+        "error": null,
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": null,
+            "error": "The approved HTTPS request did not complete"
+          },
+          {
+            "host": "mwmbl.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 429,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 429,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 429,
+            "error": null
+          },
+          {
+            "host": "davidson.weizmann.ac.il",
+            "status": 301,
+            "error": null
+          },
+          {
+            "host": "www.britannica.com",
+            "status": 403,
+            "error": null
+          },
+          {
+            "host": "davidson.weizmann.ac.il",
+            "status": 301,
+            "error": null
+          }
+        ],
+        "sources": [
+          {
+            "title": "עלה",
+            "url": "https://he.wikipedia.org/wiki/%D7%A2%D7%9C%D7%94",
+            "sha256": "5670b9e718ca7dbf668dd3645960ba9972ce0f548ff4deaadadf707e155e5d00"
+          }
+        ]
+      },
+      "after": {
+        "finished_utc": "2026-12-02T14:37:25Z",
+        "status": "failed",
+        "error": "wikimedia_api_error",
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": 202,
+            "error": null
+          },
+          {
+            "host": "mwmbl.org",
+            "status": null,
+            "error": "The approved HTTPS request did not complete"
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          }
+        ],
+        "sources": []
+      },
+      "before_support": false,
+      "after_support": false,
+      "before_external_support": false,
+      "after_external_support": false,
+      "review": "No retained passage answered why leaves look green. Wikimedia returned an API error in the scored run."
+    },
+    {
+      "question": "היכן נערכו המשחקים האולימפיים הראשונים בעת העתיקה?",
+      "criterion": "Olympia in Greece",
+      "before": {
+        "finished_utc": "2026-12-02T14:31:26Z",
+        "status": "failed",
+        "error": "provider_http_error",
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": 202,
+            "error": null
+          },
+          {
+            "host": "mwmbl.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 429,
+            "error": null
+          }
+        ],
+        "sources": []
+      },
+      "after": {
+        "finished_utc": "2026-12-02T14:37:33Z",
+        "status": "completed",
+        "error": null,
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": 202,
+            "error": null
+          },
+          {
+            "host": "mwmbl.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "www.worldhistory.org",
+            "status": 403,
+            "error": null
+          },
+          {
+            "host": "id.loc.gov",
+            "status": 403,
+            "error": null
+          },
+          {
+            "host": "www.haaretz.co.il",
+            "status": 403,
+            "error": null
+          }
+        ],
+        "sources": [
+          {
+            "title": "המשחקים האולימפיים ביוון העתיקה",
+            "url": "https://he.wikipedia.org/wiki/%D7%94%D7%9E%D7%A9%D7%97%D7%A7%D7%99%D7%9D_%D7%94%D7%90%D7%95%D7%9C%D7%99%D7%9E%D7%A4%D7%99%D7%99%D7%9D_%D7%91%D7%99%D7%95%D7%95%D7%9F_%D7%94%D7%A2%D7%AA%D7%99%D7%A7%D7%94",
+            "sha256": "85217ddc57814aced53e638f61178bf94a7a67ea1e0875c33eeece5874f89339"
+          },
+          {
+            "title": "המשחקים האולימפיים",
+            "url": "https://he.wikipedia.org/wiki/%D7%94%D7%9E%D7%A9%D7%97%D7%A7%D7%99%D7%9D_%D7%94%D7%90%D7%95%D7%9C%D7%99%D7%9E%D7%A4%D7%99%D7%99%D7%9D",
+            "sha256": "3a4dff7141cb2b95ec0520013b24e138a0035a9ca784cca69fe830ff3ccb087b"
+          },
+          {
+            "title": "טקס הפתיחה של המשחקים האולימפיים",
+            "url": "https://he.wikipedia.org/wiki/%D7%98%D7%A7%D7%A1_%D7%94%D7%A4%D7%AA%D7%99%D7%97%D7%94_%D7%A9%D7%9C_%D7%94%D7%9E%D7%A9%D7%97%D7%A7%D7%99%D7%9D_%D7%94%D7%90%D7%95%D7%9C%D7%99%D7%9E%D7%A4%D7%99%D7%99%D7%9D",
+            "sha256": "9cda46ff76151feed302269d0c801373488fbd69212d09cfaf74ef0e022d97b8"
+          }
+        ]
+      },
+      "before_support": false,
+      "after_support": true,
+      "before_external_support": false,
+      "after_external_support": false,
+      "review": "The ancient-games article places the event in Olympia and gives the ancient date. An intermediate run selected the modern Athens event before location-question normalization was extended."
+    },
+    {
+      "question": "איך קוראים כתב ברייל?",
+      "criterion": "Touching patterns of raised dots with fingertips",
+      "before": {
+        "finished_utc": "2026-12-02T14:31:29Z",
+        "status": "failed",
+        "error": "provider_http_error",
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": 202,
+            "error": null
+          },
+          {
+            "host": "mwmbl.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 429,
+            "error": null
+          }
+        ],
+        "sources": []
+      },
+      "after": {
+        "finished_utc": "2026-12-02T14:37:40Z",
+        "status": "completed",
+        "error": null,
+        "requests": [
+          {
+            "host": "html.duckduckgo.com",
+            "status": 202,
+            "error": null
+          },
+          {
+            "host": "mwmbl.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "he.wikipedia.org",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "alaxon.co.il",
+            "status": 200,
+            "error": null
+          },
+          {
+            "host": "blog.nli.org.il",
+            "status": 403,
+            "error": null
+          },
+          {
+            "host": "artsandculture.google.com",
+            "status": null,
+            "error": "The HTTP response exceeded the approved byte budget"
+          }
+        ],
+        "sources": [
+          {
+            "title": "כתב ברייל",
+            "url": "https://he.wikipedia.org/wiki/%D7%9B%D7%AA%D7%91_%D7%91%D7%A8%D7%99%D7%99%D7%9C",
+            "sha256": "c3b13f764729abb27e3d050337273d801bc34037bd2bda227d3e55778985135a"
+          },
+          {
+            "title": "ברייל בכל מקום – אלכסון",
+            "url": "https://alaxon.co.il/fomo/%D7%91%D7%A8%D7%99%D7%99%D7%9C-%D7%91%D7%9B%D7%9C-%D7%9E%D7%A7%D7%95%D7%9D/",
+            "sha256": "fbd03bda7ddc6ea9032f68c2bbeff3cc085b3cf8ad594623b8cbaa369874edde"
+          },
+          {
+            "title": "כתב",
+            "url": "https://he.wikipedia.org/wiki/%D7%9B%D7%AA%D7%91",
+            "sha256": "b96aebeb65fe17b9ffc76dcd870543acda40a6a5a6f18fc26f0affc56c53a0dd"
+          }
+        ]
+      },
+      "before_support": false,
+      "after_support": true,
+      "before_external_support": false,
+      "after_external_support": true,
+      "review": "Alaxon describes raised Braille marks and reading by touch."
+    }
+  ],
+  "final_qr_cross_reference_check": {
+    "finished_utc": "2026-12-02T14:38:50Z",
+    "status": "completed",
+    "error": null,
+    "requests": [
+      {
+        "host": "html.duckduckgo.com",
+        "status": 202,
+        "error": null
+      },
+      {
+        "host": "mwmbl.org",
+        "status": 200,
+        "error": null
+      },
+      {
+        "host": "docs.rs",
+        "status": 302,
+        "error": null
+      },
+      {
+        "host": "www.mail.com",
+        "status": 200,
+        "error": null
+      },
+      {
+        "host": "bitly.com",
+        "status": null,
+        "error": "The HTTP response exceeded the approved byte budget"
+      },
+      {
+        "host": "www.uniqode.com",
+        "status": null,
+        "error": "The HTTP response exceeded the approved byte budget"
+      },
+      {
+        "host": "www.mail.com",
+        "status": 200,
+        "error": null
+      },
+      {
+        "host": "www.qr-code-generator.com",
+        "status": null,
+        "error": "The HTTP response exceeded the approved byte budget"
+      },
+      {
+        "host": "www.qrcode-monkey.com",
+        "status": 200,
+        "error": null
+      }
+    ],
+    "sources": [
+      {
+        "title": "QRCode Monkey - The free QR Code Generator to create custom QR Codes with Logo",
+        "url": "https://www.qrcode-monkey.com/",
+        "sha256": "a7f75ffeb511a3f82e0eb0744998c9c71eaa5e79b12226474ef68f338feddc93"
+      },
+      {
+        "title": "What does QR stand for & how to use QR code | mail.com blog",
+        "url": "https://www.mail.com/blog/posts/qr-code/66/",
+        "sha256": "568fd9cec28532240638a0dc88789b516a708421625f5fe8d0690f1d864e24e2"
+      }
+    ]
+  },
+  "additional_live_checks": [
+    {
+      "question": "מהו שעון שמש?",
+      "criterion": "Uses the position of a shadow cast by the Sun to indicate time.",
+      "finished_utc": "2026-12-02T14:39:39Z",
+      "status": "completed",
+      "observation": "Publisher explains how a person standing on the dial casts a shadow that marks the hour; an additional Hebrew encyclopedic article also explains the principle.",
+      "cited_pages": [
+        {
+          "title": "שעון שמש – המכלול",
+          "url": "https://www.hamichlol.org.il/%D7%A9%D7%A2%D7%95%D7%9F_%D7%A9%D7%9E%D7%A9",
+          "sha256": "df852e18e9bc2828745c0c0b453a6a0cbcb4bc1e75aa29a39e8d6136a57741ce"
+        },
+        {
+          "title": "תכנון שעון שמש אנלמטי לפארק הלאומי – עדן אוריון",
+          "url": "https://edenorion.com/wp/2013-03-10-14-54-16-sp-954/",
+          "sha256": "318bd87dd13ec5b6e4d1d2ce7a28c7e5d1cab0c114fd1abb9cef62b6792fbb3c"
+        }
+      ]
+    },
+    {
+      "question": "מה גורם לגאות ולשפל?",
+      "criterion": "Gravitational influence of the Moon and the Sun.",
+      "finished_utc": "2026-12-02T14:39:54Z",
+      "status": "completed",
+      "observation": "Partial: evidence describes differential gravity, and separately links tide cycles to Moon and Sun. Some passages concern electricity generation.",
+      "cited_pages": [
+        {
+          "title": "גאות ושפל",
+          "url": "https://he.wikipedia.org/wiki/%D7%92%D7%90%D7%95%D7%AA_%D7%95%D7%A9%D7%A4%D7%9C",
+          "sha256": "b5076ffe03c777a18cc40310b15473de7396a9c4506c6494f6c6b9611b9e7d6a"
+        },
+        {
+          "title": "כוח גאות",
+          "url": "https://he.wikipedia.org/wiki/%D7%9B%D7%95%D7%97_%D7%92%D7%90%D7%95%D7%AA",
+          "sha256": "835daba7ba0795163e0fb945101c11bdf3174165d0d521937c92a1f764e28560"
+        },
+        {
+          "title": "אנרגיית גאות ושפל",
+          "url": "https://he.wikipedia.org/wiki/%D7%90%D7%A0%D7%A8%D7%92%D7%99%D7%99%D7%AA_%D7%92%D7%90%D7%95%D7%AA_%D7%95%D7%A9%D7%A4%D7%9C",
+          "sha256": "517a7f8085560a9b40f860d2b71a3b5f845c4a2fe9f93522ede2368a5dee6724"
+        }
+      ]
+    },
+    {
+      "question": "איך פועל Bluetooth?",
+      "criterion": "Wireless short-range radio communication between devices.",
+      "finished_utc": "2026-12-02T14:40:07Z",
+      "status": "completed",
+      "observation": "Publisher page is on topic but initially retained only a reading-list entry.",
+      "cited_pages": [
+        {
+          "title": "How does Bluetooth work? - Explain that Stuff",
+          "url": "https://www.explainthatstuff.com/howbluetoothworks.html",
+          "sha256": "3d16d8d1e65b7b977102653c0a645c44a30d0c2847021d6605c64572464165ce"
+        }
+      ]
+    },
+    {
+      "question": "מה גורם לגאות ולשפל?",
+      "criterion": "Gravitational influence of the Moon and the Sun.",
+      "finished_utc": "2026-12-02T14:41:09Z",
+      "status": "completed",
+      "observation": "Follow-up: evidence now includes lunar orbit and gravitational differences. The role of the Sun is not fully supported.",
+      "cited_pages": [
+        {
+          "title": "גאות ושפל",
+          "url": "https://he.wikipedia.org/wiki/%D7%92%D7%90%D7%95%D7%AA_%D7%95%D7%A9%D7%A4%D7%9C",
+          "sha256": "e91091ee9f53b3bd4eff0e42e0b76fc5d49c25e87358838144cd8ee1472ca708"
+        },
+        {
+          "title": "כוח גאות",
+          "url": "https://he.wikipedia.org/wiki/%D7%9B%D7%95%D7%97_%D7%92%D7%90%D7%95%D7%AA",
+          "sha256": "835daba7ba0795163e0fb945101c11bdf3174165d0d521937c92a1f764e28560"
+        },
+        {
+          "title": "אנרגיית גאות ושפל",
+          "url": "https://he.wikipedia.org/wiki/%D7%90%D7%A0%D7%A8%D7%92%D7%99%D7%99%D7%AA_%D7%92%D7%90%D7%95%D7%AA_%D7%95%D7%A9%D7%A4%D7%9C",
+          "sha256": "517a7f8085560a9b40f860d2b71a3b5f845c4a2fe9f93522ede2368a5dee6724"
+        }
+      ]
+    },
+    {
+      "question": "איך פועל Bluetooth?",
+      "criterion": "Wireless short-range radio communication between devices.",
+      "finished_utc": "2026-12-02T14:42:30Z",
+      "status": "completed",
+      "observation": "After excluding annotated reading lists, the actual cited passage explains radio transmission and frequency channels. It does not establish the range.",
+      "cited_pages": [
+        {
+          "title": "How does Bluetooth work? - Explain that Stuff",
+          "url": "https://www.explainthatstuff.com/howbluetoothworks.html",
+          "sha256": "3d16d8d1e65b7b977102653c0a645c44a30d0c2847021d6605c64572464165ce"
+        }
+      ]
+    },
+    {
+      "question": "מדוע עלים נראים ירוקים?",
+      "criterion": "Chlorophyll absorbs red/blue and reflects/transmits green",
+      "finished_utc": "2026-12-02T14:42:23Z",
+      "status": "completed",
+      "observation": "Separate live run after an API failure: the extended read chose the general leaf article, but the retained passages did not explain colour. Still counted as unsuccessful.",
+      "cited_pages": [
+        {
+          "title": "אי-נראות",
+          "url": "https://he.wikipedia.org/wiki/%D7%90%D7%99-%D7%A0%D7%A8%D7%90%D7%95%D7%AA",
+          "sha256": "3df67e3722a6e66519e4e9fdf98bcf0a9cc74d6e75ef23428f7939e834f718d7"
+        },
+        {
+          "title": "אשחר רחב-עלים",
+          "url": "https://he.wikipedia.org/wiki/%D7%90%D7%A9%D7%97%D7%A8_%D7%A8%D7%97%D7%91-%D7%A2%D7%9C%D7%99%D7%9D",
+          "sha256": "2f1f93e5e244638753c8aa3728058af86f9414cf9409868493dad782edfef95b"
+        },
+        {
+          "title": "Rhamnus alaternus subsp. alaternus - Biodiversité végétale du sud-ouest marocain",
+          "url": "https://www.teline.fr/fr/photos/rhamnaceae/rhamnus-alaternus-subsp.-alaternus",
+          "sha256": "770e4d2a766c22f3eadc7dfd7df5bbe61841b0852b08800fe10805a979508561"
+        }
+      ]
+    }
+  ]
+}

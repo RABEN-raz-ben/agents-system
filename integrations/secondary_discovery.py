@@ -4,6 +4,8 @@ from dataclasses import replace
 import re
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
+from memory.bilingual import concepts, translated_keywords
+
 from .adapter_support import clean_text, http_request, json_response
 from .net import NetworkDenied
 from .sdk import IntegrationError
@@ -15,21 +17,42 @@ SEARCH_HOST = "mwmbl.org"
 SEARCH_ENDPOINT = "https://mwmbl.org/api/v1/search/"
 _MAX_BYTES = 131_072
 
-# Only rewrite complete noun phrases. Unrecognized qualifiers, dates or comparisons
-# keep the original public question intact for both disclosure and retrieval.
-_GENERIC_TERMS = {"פרוטוקול": "protocol", "קוד": "code", "שפת התכנות": "programming language"}
-_MIXED_SUBJECT = re.compile(
-    r"(?:(?:מה זה|מהו|מהי|איך (?:עובד|עובדת|פועל|פועלת))\s+)?"
-    r"(?:ה)?(?P<term>פרוטוקול|קוד|שפת התכנות)\s+"
-    r"(?P<name>[A-Za-z][A-Za-z0-9.+#/-]*(?: [A-Za-z0-9][A-Za-z0-9.+#/-]*){0,4})[?]?"
+# Only a complete subject can be rendered in English. A qualifier outside that
+# grammar remains part of the original public question shown in the approval.
+_GENERIC_TERMS = {"פרוטוקול": "protocol", "קוד": "code", "שפת התכנות": "programming language",
+                  "פורמט": "format", "תקן": "standard"}
+_NAME = r"[A-Za-z][A-Za-z0-9.+#/-]*(?: [A-Za-z0-9][A-Za-z0-9.+#/-]*){0,4}"
+_MIXED_SUBJECT = re.compile(r"(?:ה)?(?P<term>" + "|".join(_GENERIC_TERMS) + r")\s+(?P<name>" + _NAME + ")")
+_HEBREW_INTENT = re.compile(
+    r"(?:(?P<mechanism>(?:איך|כיצד) (?:עובד|עובדת|עובדים|עובדות|פועל|פועלת|פועלים|פועלות))"
+    r"|מה זה(?: אומר)?|מה זאת|מהו|מהי|מהם|מהן|מי זה|מה פירוש|מה המשמעות של)\s+(?P<subject>.+)"
 )
+_SYMBOL_NAME = re.compile(r"(?<![a-z0-9])(?:[a-z]+[+#]+|\.[a-z][a-z0-9]*)(?![a-z0-9+#])", re.I)
+_NIQQUD = re.compile(r"[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]")
 
 
 def search_query(primary):
-    match = _MIXED_SUBJECT.fullmatch(primary.strip())
-    if not match:
+    if not re.search("[א-ת]", primary):
         return primary
-    return f"{match['name']} {_GENERIC_TERMS[match['term']]}"
+    text = _NIQQUD.sub("", primary.strip()).rstrip(" ?!؟")
+    intent = _HEBREW_INTENT.fullmatch(text)
+    subject = intent["subject"] if intent else text
+    english = None
+    if mixed := _MIXED_SUBJECT.fullmatch(subject):
+        english = f"{mixed['name']} {_GENERIC_TERMS[mixed['term']]}"
+    elif intent and re.fullmatch(_NAME, subject):
+        english = subject
+    elif intent and re.fullmatch(r"[א-ת]+", subject) and len(concepts([subject])[1]) == 1:
+        translations = translated_keywords([subject], limit=2)
+        if len(translations) == 1:
+            english = translations[0]
+    if english:
+        variant = f"how does {english} work" if intent and intent["mechanism"] else english
+        return variant if len(variant) <= 360 else primary
+    if (intent and not intent["mechanism"] and len(subject.split()) <= 4
+            and re.fullmatch(r"[א-ת][א-ת '׳״־-]*", subject)):
+        return subject
+    return primary
 
 
 def query_scope(text):
@@ -39,7 +62,8 @@ def query_scope(text):
 def topic_words(query):
     # Strip query scaffolding before comparing publisher pages with the subject.
     subject = re.sub(r"^מהן התוצאות העדכניות של\s+", "", fallback_query(query))
-    return terms(subject) - {
+    subject = re.sub(r"^how does (.+) work[?]?$", r"\1", subject, flags=re.I)
+    return (terms(_NIQQUD.sub("", subject)) | set(_SYMBOL_NAME.findall(subject.casefold()))) - {
         "about", "information", "please", "tell", "why", "causes", "did", "was", "were",
         "זה", "זאת", "היא", "הוא", "אפשר", "תמצא", "תסביר", "בבקשה",
     }
@@ -59,11 +83,89 @@ def matches_subject(words, url, text):
         return word
 
     words = {stem(word) for word in words}
-    observed = {stem(word) for word in terms(path + " " + text)}
-    # A Hebrew preposition can attach to a subject noun, as in במפקד / מפקד.
-    matches = {word for word in words if word in observed or
-               (re.fullmatch(r"[א-ת]{3,}", word) and "ב" + word in observed)}
+    observed_text = _NIQQUD.sub("", path + " " + text).casefold()
+    observed = {stem(word) for word in terms(observed_text)} | set(_SYMBOL_NAME.findall(observed_text))
+    if any(_SYMBOL_NAME.fullmatch(word) and word not in observed for word in words):
+        return False
+    matches = words & observed
+    for word in words - matches:
+        if re.fullmatch(r"[א-ת]{3,}", word):
+            # Hebrew articles, conjunctions and prepositions attach to the noun.
+            bare = word[1:] if word.startswith("ה") and len(word) > 3 else word
+            if any(prefix + bare in observed for prefix in ("", "ה", "ב", "ל", "ו", "בה", "לה", "וה")):
+                matches.add(word)
     return bool(matches) and len(matches) >= min(3, (len(words) + 2) // 2)
+
+
+_EXPLANATION = re.compile(
+    r"\b(?:works? by|consists? of|refers? to|stands? for|is based on|is defined as|because|"
+    r"unlike|whereas|which (?:allows?|lets?|means?)|means? that|so that)\b", re.I)
+# Annotated references commonly give “by Author. Publisher, date” before a summary.
+_BIBLIOGRAPHY = re.compile(
+    r"\bby [A-Z][\w’'.-]+(?: [A-Z][\w’'.-]+){1,4}\.\s+"
+    r"[A-Z][^.!?\n]{1,100},\s+(?:[\w ,.-]{1,26} )?(?:18|19|20)\d{2}\b")
+_INSTRUCTION = re.compile(r"^(?:step\s+\d|\d+[.)]\s|click|tap|open|select|enter|download|sign in)\b", re.I)
+
+
+def _paragraph_windows(text, limit):
+    """Keep short paragraphs intact; split oversized ones only at sentence boundaries."""
+    # HTML text nodes may contain hard-wrapped prose. Keep the original newline
+    # when a lower-case continuation follows an unfinished line.
+    for block in re.split(r"(?:\r?\n){2,}|(?<=[.!?:])\r?\n|\r?\n(?=[^a-z0-9(])", text):
+        paragraph = block.strip()
+        if len(paragraph) <= limit:
+            yield paragraph
+            continue
+        start = end = 0
+        for match in re.finditer(r"""[.!?][”"']?(?=\s|$)|\Z""", paragraph):
+            stop = match.end()
+            if stop - start > limit:
+                if end > start:
+                    yield paragraph[start:end].strip()
+                start = end
+                if stop - start > limit:
+                    start = stop
+            end = stop
+        if end > start:
+            yield paragraph[start:end].strip()
+
+
+def points_to_explainer(passage):
+    """A short cross-reference names a question but supplies no explanatory passage."""
+    return len(passage) <= 240 and bool(re.search(
+        r"\bfor (?:an? (?:explainer|explanation|overview)|more (?:information|details))\b[^.!?]{0,100}\bsee[:,]", passage, re.I))
+
+
+def explanatory_excerpt(text, question, subject, limit=900):
+    """Select an exact English passage for a Hebrew definition or mechanism question."""
+    if not subject or not _HEBREW_INTENT.fullmatch(_NIQQUD.sub("", question.strip()).rstrip(" ?!؟")):
+        return None
+    name = re.sub(r"^how does (.+) work$", r"\1", subject, flags=re.I).strip()
+    if not name or len(name) > 240 or not name.isascii() or not re.search("[a-z]", name, re.I):
+        return None
+    phrase = re.compile(r"(?<!\w)" + re.escape(name) + r"(?:s)?(?!\w)", re.I)
+    predicate = re.compile(r"^\s+(?:is (?:an? |the |used|designed)|are (?:the |used|designed)|"
+                           r"can be|works? by|uses(?=\s+[a-z])|consists? of|refers? to|stands? for)\b", re.I)
+    heading = re.compile(r"^(?:how (?:does|do) (?:the )?" + re.escape(name) + r"s? work|"
+                         r"what (?:is|are) (?:the )?" + re.escape(name) + r"s?)\??$", re.I)
+    best_score = 0
+    best = None
+    preceding_heading = False
+    for paragraph in _paragraph_windows(text, limit):
+        under_heading = preceding_heading
+        preceding_heading = bool(heading.fullmatch(paragraph))
+        if (len(paragraph) < 50 or not re.search(r'[.!?]', paragraph) or _INSTRUCTION.match(paragraph)
+                or _BIBLIOGRAPHY.search(paragraph)
+                or not (mentions := list(phrase.finditer(paragraph)))):
+            continue
+        signals = len({match[0].casefold() for match in _EXPLANATION.finditer(paragraph)})
+        direct = any(predicate.match(paragraph[m.end():]) for m in mentions)
+        if not direct and not signals and not under_heading:
+            continue
+        score = 6 * under_heading + 5 * direct + min(signals, 4) + min(2, len(mentions))
+        if score > best_score:
+            best_score, best = score, paragraph
+    return best
 
 
 def is_search_page(url):

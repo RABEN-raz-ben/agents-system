@@ -21,21 +21,93 @@ _FULL_TEXT_CHARS = 96_000
 _FULL_RESPONSE_BYTES = 192_000
 
 
-def topic_key(value):
-    """Normalize a definition/mechanism question for exact article-title selection."""
-    value = fallback_query(value).casefold()
-    value = re.sub(r"^(?:איך (?:עובד(?:ת|ים|ות)?|פועל(?:ת|ים|ות)?)|מה[וי]|מי (?:הוא|היא))\s+", "", value)
-    value = re.sub(r"^how (?:does|do) (.+) work$", r"\1", value)
-    return " ".join(unicodedata.normalize("NFKC", value).replace("_", " ").split())
+# Wikimedia's API expects an identifiable client with a public contact address.
+WIKIMEDIA_USER_AGENT = "RelayWorkbench/1.0 (+https://github.com/RABEN-raz-ben/agents-system)"
+
+_RATE_LIMIT = ("wikimedia_rate_limited", "Wikimedia rate-limited this request.")
+WIKIMEDIA_STATUS_ERRORS = {429: _RATE_LIMIT}
+
+
+def wikimedia_json(response):
+    """MediaWiki can report a failed API operation inside an HTTP 200 envelope."""
+    data = json_response(response)
+    if not isinstance(data, dict) or not (data.get("error") or data.get("errors")):
+        return data
+    errors = [data["error"]] if "error" in data else data.get("errors")
+    if not isinstance(errors, list):
+        errors = []
+    codes = {item["code"] for item in errors[:16] if isinstance(item, dict) and isinstance(item.get("code"), str)}
+    if "ratelimited" in codes:
+        raise IntegrationError(*_RATE_LIMIT)
+    if codes & {"maxlag", "readonly", "cirrussearch-too-busy", "cirrussearch-backend-error"}:
+        raise IntegrationError("wikimedia_busy", "Wikimedia temporarily could not serve this request.")
+    raise IntegrationError("wikimedia_api_error", "Wikimedia returned an API error.")
+
+
+_HEBREW_TOPIC_PREFIX = re.compile(
+    r"^(?:(?:איך|כיצד|מדוע|למה) (?:עובד(?:ת|ים|ות)?|פועל(?:ת|ים|ות)?|נוצר(?:ת|ים|ות)?|"
+    r"מתרחש(?:ת|ים|ות)?)|(?:איפה|היכן|מתי) (?:נמצא(?:ת|ים|ות)?|נער(?:ך|כה|כו)|התקיי(?:ם|מה|מו)|התרחש(?:ה|ו)?|הוקמ[הו]|הוקם|נוסד(?:ה|ו)?)|"
+    r"(?:מה|מי) (?:הוא|היא|הם|הן|זאת)|מה[וי]|מהם|מהן|מיהו|מיהי|מדוע|למה)\s+")
+_HEBREW_CAUSE = re.compile(r"^(?:מה גורם|מה הסיבה|מהן הסיבות) ל(?=[א-ת]{2})")
+_HEBREW_REQUEST = re.compile(r"^(?:אפשר|תוכל|תוכלי) להסביר(?: לי)?\s+")
+
+
+def search_topic(value):
+    """Keep topical words and qualifiers; only the outbound index query is shortened."""
+    original = fallback_query(value)
+    topic = _HEBREW_REQUEST.sub("", original)
+    topic = _HEBREW_CAUSE.sub("", topic)
+    topic = _HEBREW_TOPIC_PREFIX.sub("", topic)
+    return re.sub(r"^how (?:does|do) (.+) work$", r"\1", topic, flags=re.I).strip() or original
+
+
+def _title_key(value):
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().replace("_", " ").split())
+
+
+def exact_topic(title, subject):
+    """Only normalize the question as a question: a quoted or qualified title is distinct."""
+    return bool(title) and _title_key(title) == _title_key(search_topic(subject))
 
 
 def select_results(items, subject):
     """Use the exact article when present; preserve the search order for open questions."""
-    key = topic_key(subject)
     for item in items:
-        if key and topic_key(item["title"]) == key:
+        if exact_topic(item["title"], subject):
             return [item]
     return items
+
+
+def longer_read(items, question_words, language):
+    def match_count(item):
+        title_words = set(re.findall(r"[^\W_]+", item["title"].casefold()))
+        overlap = len(question_words & title_words)
+        # A compound species or person's name may share one inflected Hebrew
+        # noun with a broad question. Keep the index's ordering for weak matches.
+        if language == "he" and len(title_words) > 1 and overlap < 2:
+            return 0
+        return overlap
+
+    return max(items, key=match_count)
+
+
+def causal_excerpt(text, question, limit=900):
+    """Prefer a passage explaining a Hebrew why-question over one merely naming the subject."""
+    if not re.match(r"^(?:מדוע|למה|מה גורם|מה הסיבה|מהן הסיבות)\s", question):
+        return None
+    subject = set(re.findall(r"[א-ת]{2,}", search_topic(question)))
+    best = None
+    best_score = 0
+    for line in text.splitlines():
+        line = line.strip()
+        if not 45 <= len(line) <= limit or not re.search(
+                r"(?:נגר[םמ]|נובע|כתוצאה|משום ש|מפני ש|בגלל|בעקבות|עקב|אחראי|מקור[ום] ב)", line):
+            continue
+        words = set(re.findall(r"[א-ת]{2,}", line))
+        overlap = sum(any(prefix + word in words for prefix in ("", "ה", "וה", "ו", "ב", "ל")) for word in subject)
+        if overlap > best_score:
+            best, best_score = line, overlap
+    return best
 
 
 def publisher_score(topic, english_title, source):
@@ -49,10 +121,14 @@ def publisher_score(topic, english_title, source):
     for name in (topic, english_title):
         if not name or not (phrase := words(name)):
             continue
-        needle = " " + phrase + " "
-        count = body.count(needle)
+        # Bound Hebrew prepositions attach to the first word, e.g. בים המלח.
+        # Match the whole multiword name in order. Keep single words and names
+        # in other scripts literal so a near namesake cannot satisfy the check.
+        prefix = r"(?:ו?[בכלמ]|ו)?" if " " in phrase and re.match(r"[א-ת]", phrase) else ""
+        pattern = re.compile(r"(?<!\S)" + prefix + re.escape(phrase) + r"(?!\S)")
+        count = len(pattern.findall(body))
         if count:
-            score = max(score, 4 * (needle in title) + 2 + min(count, 3))
+            score = max(score, 4 * bool(pattern.search(title)) + 2 + min(count, 3))
     return score
 
 
@@ -130,12 +206,13 @@ async def read(language, item, capability, transport, activity, *, include_links
     if activity:
         activity("fetch", host)
     response = await http_request(transport, replace(capability, destinations=(host,), max_bytes=max_bytes),
-                                  "GET", request_url, headers={"Accept": "application/json"})
+                                  "GET", request_url, headers={"Accept": "application/json", "User-Agent": WIKIMEDIA_USER_AGENT},
+                                  status_errors=WIKIMEDIA_STATUS_ERRORS)
     if len(response.body) > max_bytes:
         raise IntegrationError("invalid_response", "The Wikipedia article exceeded the approved response size")
     if response.headers.get("content-type", "").partition(";")[0].lower().strip() != "application/json":
         raise IntegrationError("invalid_response", "Wikipedia did not return an article extract")
-    payload = json_response(response)
+    payload = wikimedia_json(response)
     try:
         pages = payload["query"]["pages"]
         if type(pages) is not list or len(pages) != 1:

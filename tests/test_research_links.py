@@ -106,7 +106,7 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
         method, target, options = transport.calls[0]
         self.assertEqual((method, target.partition("?")[0], options["allowed_hosts"]),
                          ("GET", f"https://{language}.wikipedia.org/w/api.php", (f"{language}.wikipedia.org",)))
-        self.assertEqual(options["headers"], {"Accept": "application/json"})
+        self.assertEqual(options["headers"], {"Accept": "application/json", "User-Agent": wiki_articles.WIKIMEDIA_USER_AGENT})
         self.assertEqual((source["url"], source["text"], source["sha256"]),
                          (url, page["extract"], hashlib.sha256(packet).hexdigest()))
         return source, parse_qs(urlsplit(target).query)
@@ -136,13 +136,52 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
              "title": "External reference · ornithology.example · Storks"},
         ])
 
+    def test_public_topic_keeps_identifiers_and_qualifiers_in_the_outbound_query(self):
+        for question, expected in (
+            ("כיצד פועלות תחנות רוח ימיות?", "תחנות רוח ימיות"),
+            ("אפשר להסביר לי מדוע מתרחשות רעידות אדמה בישראל?", "רעידות אדמה בישראל"),
+            ("איפה נמצאת מערת הנטיפים?", "מערת הנטיפים"),
+            ("היכן התקיימו הירידים הראשונים בימי הביניים?", "הירידים הראשונים בימי הביניים"),
+            ("מה גורם לנדידת ציפורים בסתיו?", "נדידת ציפורים בסתיו"),
+            ("למה מי ים לא קופאים באותה טמפרטורה?", "מי ים לא קופאים באותה טמפרטורה"),
+            ("איך עובד קוד QR?", "קוד QR"),
+            ("מהי שפת C++?", "שפת C++"),
+            ("מי המציא את הדפוס בסין?", "מי המציא את הדפוס בסין"),
+        ):
+            self.assertEqual(wiki_articles.search_topic(question), expected)
+
+    def test_compound_title_with_one_shared_word_does_not_displace_top_hebrew_result(self):
+        items = [{"title": "ענן"}, {"title": "עננים מעל העיר"}]
+        self.assertIs(wiki_articles.longer_read(items, {"עננים", "אפורים"}, "he"), items[0])
+
+    def test_hebrew_why_question_keeps_the_causal_passage(self):
+        question = "מה גורם לערפל?"
+        heading = "ערפל וסוגי ערפל במדינות שונות"
+        cause = "ערפל נגרם כאשר האוויר הלח מתקרר ואדי המים מתעבים לטיפות זעירות."
+        self.assertEqual(wiki_articles.causal_excerpt(heading + "\n" + cause, question), cause)
+        self.assertIsNone(wiki_articles.causal_excerpt(heading, question))
+
+    def test_definition_references_prefer_a_catalogue_to_an_entity_social_profile(self):
+        from integrations.research_traversal import LinkFrontier
+
+        frontier = LinkFrontier("מה זה ארכיון המוזיקה?")
+        parent = "https://he.wikipedia.org/wiki/Reference"
+        catalogue = "https://catalogue.example.org/entity/123"
+        label = "External reference · ארכיון המוזיקה"
+        frontier.offer(parent, 0, [{"url": "https://www.facebook.com/music", "title": label},
+                                   {"url": catalogue, "title": label}], topic_references=True)
+        self.assertEqual(frontier.pop(set()).url, catalogue)
+
     def test_exact_topic_precedes_namesakes_without_narrowing_open_questions(self):
         unrelated = {"title": "קוד QR (סרט)"}
         match = {"title": "קוד QR"}
         items = [unrelated, match]
         self.assertEqual(wiki_articles.select_results(items, "איך עובד קוד QR?"), [match])
         self.assertEqual(wiki_articles.select_results(items, "מהם סוגי הברקודים?"), items)
-        self.assertNotEqual(wiki_articles.topic_key("C++"), wiki_articles.topic_key("C#"))
+        self.assertFalse(wiki_articles.exact_topic("C++", "C#"))
+        self.assertFalse(wiki_articles.exact_topic("מהו ים המלח", "היכן נמצא ים המלח?"))
+        self.assertFalse(wiki_articles.exact_topic("ים המלח (סרט)", "היכן נמצא ים המלח?"))
+        self.assertTrue(wiki_articles.exact_topic("ים המלח", "היכן נמצא ים המלח?"))
 
     async def test_english_alias_is_bounded_local_navigation_metadata(self):
         rows = [{"lang": "en", "title": "White stork"}]
@@ -172,6 +211,15 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(score(incidental), 0)
         self.assertEqual(score({"title": "Project Gutenberg", "excerpt": "Please enable Javascript."}), 0)
         self.assertEqual(score({"title": "Books", "text": "Gutenberg was a printer."}), 0)
+
+    def test_publisher_recognizes_attached_prepositions_only_on_the_complete_hebrew_phrase(self):
+        def score(excerpt):
+            return wiki_articles.publisher_score("ים המלח", "", {"excerpt": excerpt})
+
+        self.assertGreater(score("במדידות שנערכו בים המלח נאספו דגימות מים."), 0)
+        self.assertGreater(score("מפלס המים מים המלח ועד לכנרת."), 0)
+        self.assertEqual(score("שילוב של מלח ים ומים."), 0)
+        self.assertEqual(score("על כימיקלים המלחמה ניטשת."), 0)
 
     async def test_wiki_extract_remains_usable_without_well_formed_optional_links(self):
         for fields in ({}, {"extlinks": None}, {"extlinks": {"url": "https://archive.example/"}}):
@@ -203,7 +251,7 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((method, target.partition("?")[0], options["allowed_hosts"],
                                   options["max_bytes"], options["headers"]),
                                  ("GET", "https://en.wikipedia.org/w/api.php", ("en.wikipedia.org",),
-                                  192_000, {"Accept": "application/json"}))
+                                  192_000, {"Accept": "application/json", "User-Agent": wiki_articles.WIKIMEDIA_USER_AGENT}))
                 self.assertEqual(parse_qs(urlsplit(target).query), {
                     "action": ["query"], "format": ["json"], "formatversion": ["2"], "prop": ["extracts"],
                     "explaintext": ["1"], "titles": ["Storks"],

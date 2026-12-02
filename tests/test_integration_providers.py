@@ -205,6 +205,25 @@ class BuiltinProviderTests(unittest.IsolatedAsyncioTestCase):
             await provider.invoke("fetch", {"url": "https://different.org/"}, transport=transport)
         self.assertEqual(len(transport.calls), 3)
 
+    async def test_wikimedia_in_band_errors_and_throttle_are_distinct_from_empty_search(self):
+        provider = build_provider("web", {"search_provider": "wikimedia", "allowed_hosts": ["he.wikipedia.org"],
+                                          "language": "he"})
+        args = {"query": "עלים נראים ירוקים", "limit": 3}
+        for status, packet, expected in [
+            (200, {"error": {"code": "ratelimited", "info": "untrusted text"}}, "wikimedia_rate_limited"),
+            (429, {}, "wikimedia_rate_limited"),
+            (200, {"errors": [{"code": "maxlag"}]}, "wikimedia_busy"),
+            (200, {"error": {"code": "untrusted text"}}, "wikimedia_api_error"),
+        ]:
+            transport = _ProviderTransport((status, "application/json", packet))
+            with self.subTest(packet=packet), self.assertRaises(IntegrationError) as err:
+                await provider.invoke("search", args, transport=transport)
+            self.assertEqual(err.exception.code, expected)
+            self.assertNotIn("untrusted text", str(err.exception))
+            self.assertEqual(len(transport.calls), 1)
+        empty = _ProviderTransport((200, "application/json", {"query": {"search": []}}))
+        self.assertEqual(await provider.invoke("search", args, transport=empty), {"items": []})
+
     async def test_public_search_accepts_bounded_non_ascii_queries(self):
         provider = build_provider("web", {"search_provider": "wikimedia", "language": "he",
                                           "allowed_hosts": ["he.wikipedia.org"]})

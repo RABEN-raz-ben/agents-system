@@ -260,7 +260,8 @@ class ResearchTraversalTests(TestCase):
             parts = urlsplit(url)
             query = parse_qs(parts.query)
             self.assertEqual((method, tuple(allowed_hosts), body), ("GET", (parts.hostname,), None))
-            self.assertEqual(set(headers), {"Accept"})
+            expected_headers = {"Accept", "User-Agent"} if parts.hostname == "en.wikipedia.org" else {"Accept"}
+            self.assertEqual(set(headers), expected_headers)
             if parts.hostname == "html.duckduckgo.com":
                 self.assertEqual(query["q"], [QUESTION])
                 stages.append("duckduckgo")

@@ -15,6 +15,7 @@ from .adapter_support import (
     require_config, text_schema,
 )
 from . import search_discovery
+from .wiki_articles import WIKIMEDIA_STATUS_ERRORS, WIKIMEDIA_USER_AGENT, wikimedia_json
 from .net import NetworkDenied, domain, host_of, public_resource_host
 from .research_cache import MAX_CACHE_AGE, origin_cache_seconds
 from .research_links import ResearchLinks
@@ -339,11 +340,15 @@ class WebProvider:
             headers["X-Subscription-Token"] = credential
             url = self.search_endpoint + "?" + urlencode({"q": query, "count": limit})
         else:
+            headers["User-Agent"] = WIKIMEDIA_USER_AGENT
             url = self.search_endpoint + "?" + urlencode({
                 "action": "query", "format": "json", "formatversion": 2, "list": "search",
                 "srsearch": query, "srlimit": limit, "srnamespace": 0,
             })
-        payload = json_response(await http_request(transport, self.capabilities["search"], "GET", url, headers=headers))
+        wiki = self.search_provider == "wikimedia"
+        response = await http_request(transport, self.capabilities["search"], "GET", url, headers=headers,
+                                      status_errors=WIKIMEDIA_STATUS_ERRORS if wiki else None)
+        payload = wikimedia_json(response) if wiki else json_response(response)
         try:
             rows = payload["web"]["results"] if self.search_provider == "brave" else payload["query"]["search"]
             if not isinstance(rows, list):

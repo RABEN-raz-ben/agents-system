@@ -20,10 +20,9 @@ from security.integration_vault import redact
 from . import secondary_discovery, sports, weather, wiki_articles
 from .public_sources import WebProvider, excerpt_location
 from .research_destinations import LINKED_SOURCE_SCOPE, MAX_LINK_DEPTH, MAX_LINK_READS, fallback_routes, wiki_endpoint
-from .research_traversal import LinkFrontier, terms
+from .research_traversal import LinkFrontier
 from .research_evidence import assess, cache_age, claim_context_supported, needs_search, render_answer, source_conflicts
 from .research_plan import ResearchLimits, ResearchModelBudget, ResearchTrace, rank_results, refinement, refinement_scope
-from .source_routes import fallback_query
 from .net import NetworkDenied, PublicHTTP, host_of
 from .sdk import IntegrationError, validate_value
 
@@ -263,8 +262,9 @@ async def _model_claims(gateway, question, sources, budget=None):
         return []
 
 
-def _source_evidence(source, query):
-    excerpt, relevance = extract_excerpt(source, query)
+def _source_evidence(source, query, *, preferred=None):
+    preferred = preferred or wiki_articles.causal_excerpt(source["text"], query)
+    excerpt, relevance = extract_excerpt({"text": preferred} if preferred else source, query)
     if not excerpt:
         raise IntegrationError("empty_source", "No extractable text")
     location = excerpt_location(source, excerpt)
@@ -307,14 +307,12 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
     wiki_topics = {}
     publisher_scores = {}
     secondary_words = set()
+    secondary_query = query
     secondary_sources = set()
     limits = trace.limits
     transport, activity = trace, trace.activity
     deadline = trace.deadline
     max_age = cache_age(query) if source_cache is not None and cache_scope else 0
-
-    def passage(text):
-        return extract_excerpt({"text": text}, query)[0]
 
     async def read_page(url, *, product_docs=False, search_result=False, candidate=None, secondary=False):
         nonlocal unavailable
@@ -324,8 +322,23 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
         depth = candidate.depth if candidate else 0
         include_links = follow and (search_result or candidate is not None) and depth < MAX_LINK_DEPTH
         try:
+            from_secondary = secondary or (candidate is not None and candidate.parent in secondary_sources)
+            wiki_topic = wiki_topics.get(candidate.parent) if candidate else None
+            # Include cross-language names locally when selecting a window on long pages.
+            # The network request still contains only the selected source URL.
+            passage_query = query
+            english_subject = secondary_query if from_secondary else wiki_topic[1] if wiki_topic else None
+            if from_secondary and secondary_query != query:
+                passage_query += " " + secondary_query
+            elif wiki_topic and wiki_topic[1]:
+                passage_query += " " + wiki_topic[1]
+
+            def passage(text):
+                return (secondary_discovery.explanatory_excerpt(text, query, english_subject)
+                        or extract_excerpt({"text": text}, passage_query)[0])
+
             selector = None if product_docs else passage
-            cache_key = (cache_scope, url, query, include_links, bool(selector))
+            cache_key = (cache_scope, url, passage_query, include_links, bool(selector))
             source = source_cache.get(cache_key, max_age) if max_age else None
             if source is None:
                 async with asyncio.timeout_at(deadline):
@@ -339,20 +352,21 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
                 overview = re.search(r"(?m)^[^\W\d_][^\n]{44,}$", source["text"])
                 if overview:
                     source = {**source, "text": source["text"][overview.start():]}
-            row = _source_evidence(source, query)
+            preferred = secondary_discovery.explanatory_excerpt(source["text"], query, english_subject)
+            row = _source_evidence(source, passage_query, preferred=preferred)
             if product_docs and source["title"].startswith("# "):
                 row["title"] = source["title"][2:]
                 row["product_overview"] = True
-            if secondary or (candidate and candidate.parent in secondary_sources):
-                if (secondary_discovery.is_search_page(url)
+            if from_secondary:
+                if (secondary_discovery.is_search_page(url) or secondary_discovery.points_to_explainer(row["excerpt"])
                         or not secondary_discovery.matches_subject(secondary_words, "", row["excerpt"])):
                     return
                 secondary_sources.add(url)
                 if include_links:
                     source["links"] = [link for link in source.get("links", ())
                                        if secondary_discovery.matches_subject(secondary_words, link["url"], link["title"])]
-            if candidate and candidate.parent in wiki_topics:
-                topic, alias = wiki_topics[candidate.parent]
+            if wiki_topic:
+                topic, alias = wiki_topic
                 publisher_score = wiki_articles.publisher_score(topic, alias, row)
                 if not publisher_score:
                     return
@@ -434,6 +448,7 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
                 results = await secondary_discovery.search(
                     transport, provider.capabilities["search"], outbound, min(10, 3 * limit),
                     lambda url: provider._source_host(url, research=True))
+                secondary_query = outbound
                 secondary_words = secondary_discovery.topic_words(outbound)
                 items = [item for item in results["items"] if redact(item, private) == item and item["url"] not in attempted
                          and secondary_discovery.matches_subject(secondary_words, item["url"], item["title"] + " " + item["snippet"])]
@@ -448,24 +463,31 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
         elif not evidence and wiki_allowed:
             wiki = WebProvider({"search_provider": "wikimedia", "allowed_hosts": [f"{wiki_language}.wikipedia.org"],
                                 "language": wiki_language})
-            results = await _call(wiki, "search", {"query": fallback_query(public_search_text(query)), "limit": limit},
+            topic = wiki_articles.search_topic(public_search_text(query))
+            results = await _call(wiki, "search", {"query": topic, "limit": limit},
                                   None, transport, private, activity)
-            topic = fallback_query(public_search_text(query)).casefold()
             hits = wiki_articles.select_results(results["items"], topic)
             for item in hits[:limit]:
                 try:
                     article = await wiki_articles.read(wiki_language, item, wiki.capabilities["fetch"], transport,
                                                        activity, include_links=follow)
-                    if wiki_articles.topic_key(item["title"]) == wiki_articles.topic_key(topic):
+                    if wiki_articles.exact_topic(item["title"], topic):
                         wiki_topics[item["url"]] = (item["title"], article.get("english_title", ""))
                     wiki_results.append({**item, "pageid": article["pageid"]})
                     attempted.add(item["url"])
                     evidence.append(_source_evidence(redact(article, private), query))
                     links = [link for link in article.get("links", ()) if redact(link, private) == link]
-                    frontier.offer(item["url"], 0, links)
+                    frontier.offer(item["url"], 0, links, topic_references=item["url"] in wiki_topics and bool(
+                        re.match(r"^(?:מה זה|מהו|מהי|מיהו|מיהי|what (?:is|are)|who is)\s", query, re.I)))
                 except IntegrationError as error:
                     trace.failed(error)
                     unavailable += 1
+                    if error.code in {"wikimedia_rate_limited", "wikimedia_busy"}:
+                        if not evidence:
+                            raise
+                        # Retain verified passages and stop reads from the throttled API.
+                        wiki_results.clear()
+                        break
 
     excluded_conflict = False
     partial_sources = set()
@@ -502,6 +524,12 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
                                   for item in ledger["findings"]]
         return ledger
 
+    # For an exact topic with approved references, try a publisher while the page
+    # budget still has room. A short encyclopedia intro can otherwise end discovery.
+    if wiki_topics and follow and (candidate := frontier.pop(attempted)):
+        trace.expanded_reads += 1
+        await read_page(candidate.url, candidate=candidate)
+
     selected = shortlist()
     remaining = max(.001, min(40, deadline - asyncio.get_running_loop().time()))
     budget = ResearchModelBudget(limits, remaining)
@@ -536,7 +564,7 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
             async with asyncio.timeout_at(deadline):
                 if wiki_results:
                     # An index or introduction may omit the relevant section of the same article.
-                    item = max(wiki_results, key=lambda result: len(frontier.words & terms(result["title"])))
+                    item = wiki_articles.longer_read(wiki_results, frontier.words, wiki_language)
                     trace.expanded_reads += 1
                     try:
                         article = await wiki_articles.read(wiki_language, item, wiki.capabilities["fetch"],

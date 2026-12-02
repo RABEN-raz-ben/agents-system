@@ -32,7 +32,7 @@ class LinkFrontier:
         self.words = terms(query)
         self.pending = {}
 
-    def offer(self, parent, depth, links):
+    def offer(self, parent, depth, links, *, topic_references=False):
         if depth >= MAX_LINK_DEPTH:
             return
         for link in links:
@@ -43,9 +43,16 @@ class LinkFrontier:
                 continue
             score = (3 * len(self.words & terms(label)) + len(self.words & terms(path))
                      + bool(_REFERENCE.search(label + " " + path) or re.fullmatch(r"\[?\d{1,3}\]?", label)))
-            if score and target.hostname == urlsplit(parent).hostname and path.strip("/"):
+            if topic_references:
+                # A library catalogue describes the entity even when its URL contains
+                # only an accession number. Social profiles often lead to login forms.
+                if re.search(r"(?:^|[./_-])(?:catalog(?:ue)?|authorities)(?:[./_-]|$)", target.netloc + path, re.I):
+                    score += 4
+                if target.hostname.removeprefix("www.") in {"facebook.com", "instagram.com", "twitter.com", "x.com"}:
+                    score -= 4
+            if score > 0 and target.hostname == urlsplit(parent).hostname and path.strip("/"):
                 score += 1
-            if not score:
+            if score <= 0:
                 continue
             candidate = Candidate(link["url"], parent, depth + 1, score)
             previous = self.pending.get(candidate.url)
