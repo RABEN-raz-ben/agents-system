@@ -26,13 +26,18 @@ class LocalCommitChecks(unittest.TestCase):
             shutil.copy(module.__file__, scripts)
         (scripts / "__init__.py").touch()
         (scripts / "test_offline.py").write_text(
-            "from pathlib import Path\nimport os, sys, unittest\n"
+            "from pathlib import Path\nimport os, subprocess, sys, unittest\n"
             "class Snapshot(unittest.TestCase):\n"
             "    def test_committed_tree(self):\n"
             "        assert sys.argv[1:] in (['unit'], ['integration'])\n"
             "        assert 'ADMIN_TOKEN' not in os.environ\n"
             "        assert not Path('untracked').exists()\n"
             "        assert Path('content').read_text() == 'committed'\n"
+            # A hard-linked clone depends on a shared filesystem. Check the loose
+            # fixture blob even on hosts where the two temp dirs use one device.
+            "        blob = subprocess.check_output(['git', 'rev-parse', 'HEAD:content'], text=True).strip()\n"
+            "        obj = Path('.git/objects') / blob[:2] / blob[2:]\n"
+            f"        assert not obj.exists() or not obj.samefile(Path({str(self.root)!r}) / obj)\n"
             "unittest.main(argv=['fixture'])\n"
         )
         (self.root / "content").write_text("committed")

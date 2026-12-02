@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 
 # Git invokes this installed bootstrap even during a partial commit. Locate the
@@ -20,15 +21,10 @@ if [ ! -x "$python" ]; then
     echo 'Relay commit checks need ./scripts/setup in this worktree.' >&2
     exit 1
 fi
-echo "Testing committed revision $sha"
-snapshot=$(mktemp -d "${TMPDIR:-/tmp}/relay-commit.XXXXXXXX")
-trap 'rm -rf "$snapshot"' EXIT
-# Git supplies an alternate index on partial commits.
-unset $(git rev-parse --local-env-vars)
-git -c core.hooksPath=/dev/null clone --quiet --local --no-checkout . "$snapshot"
-git -C "$snapshot" -c core.hooksPath=/dev/null checkout --quiet --detach "$sha"
-cd "$snapshot"
-"$python" -E -s -m scripts.commit_checks --snapshot
+runner=$(mktemp "${TMPDIR:-/tmp}/relay-commit.XXXXXXXX")
+trap 'rm -f "$runner"' EXIT
+git show "$sha:scripts/commit_checks.py" > "$runner"
+"$python" -I "$runner" --revision "$sha"
 """
 
 
@@ -72,15 +68,33 @@ def check_snapshot():
     return int(failed)
 
 
+def check_revision(sha):
+    print(f"Testing committed revision {sha}", flush=True)
+    # Discard the temporary index and Git directory supplied by a commit hook.
+    local_names = subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True).splitlines()
+    env = {key: value for key, value in os.environ.items() if key not in local_names}
+    with tempfile.TemporaryDirectory(prefix="relay-commit-") as snapshot:
+        git = ["git", "-c", "core.hooksPath=/dev/null"]
+        # A temporary directory may live on a separate device from the repository.
+        subprocess.run([*git, "clone", "--quiet", "--no-hardlinks", "--no-checkout", ".", snapshot],
+                       env=env, check=True)
+        subprocess.run([*git, "checkout", "--quiet", "--detach", sha], cwd=snapshot, env=env, check=True)
+        return subprocess.run([sys.executable, "-E", "-s", "-m", "scripts.commit_checks", "--snapshot"],
+                              cwd=snapshot, env=env).returncode
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--install", action="store_true", help="install repository-local Git hooks")
     mode.add_argument("--snapshot", action="store_true", help=argparse.SUPPRESS)
+    mode.add_argument("--revision", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.install:
         install()
     elif args.snapshot:
         sys.exit(check_snapshot())
+    elif args.revision:
+        sys.exit(check_revision(args.revision))
     else:
         sys.exit(subprocess.run(["sh", "-c", HOOK]).returncode)
