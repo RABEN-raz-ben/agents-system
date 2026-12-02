@@ -1,0 +1,134 @@
+{
+  "date": "2026-12-02",
+  "branch": "feature/research-evidence",
+  "start_commit": "9c099422098203d235480d31ca0ff09737f99b52",
+  "tested_commit": "dd0bee0ba1aed2edb6b33065501a2aab13c2d8ce",
+  "origin_main_at_start": "543c5a5a175ae084d6fd3b587d4ad7c35306000d",
+  "scope": "Selected Linux x86_64 Cloud, disposable state and role keys. Codex operated the tests. Relay served requests. Model generation was simulated.",
+  "entrypoint": {
+    "command": "./scripts/start",
+    "local_port": 8780,
+    "checked_http_states": {
+      "home": 200,
+      "health": 200,
+      "anonymous session denied": 401,
+      "admin session": 200,
+      "operator session": 200,
+      "viewer session": 200,
+      "readiness": 200,
+      "OpenAPI": 200,
+      "viewer cannot create project": 403,
+      "operator creates project": 201,
+      "new conversation": 201,
+      "send Hebrew prompt": 202,
+      "run observed": 200,
+      "reopen chat": 200,
+      "viewer cannot read private conversation": 403
+    },
+    "task_nodes_completed": 4,
+    "after_process_restart": "Both the saved chat reply and task result SHA-256 matched. Recovered scheduler ready and database readable."
+  },
+  "unit": {
+    "run": 132,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "integration": {
+    "run": 604,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "chromium": {
+    "version": "Chromium 156.0.8078.79",
+    "distinct_scenarios_passed": 18,
+    "scenario_executions": 19,
+    "fixture": "real Chromium and local Relay HTTP; deterministic/simulated inference and external source transport"
+  },
+  "compose": {
+    "status": "VERIFIED",
+    "runtime": {
+      "docker": "29.9.2",
+      "compose": "2.40.3",
+      "image_id": "sha256:1dcca372978055be775137e6d56b591e333ef3b211944b50cf6d8d1946792187"
+    },
+    "observation": "Compose persistence and restore with Mock generation"
+  },
+  "native_recovery": {
+    "completed_whole_system_checks": 16,
+    "historical_schema": 5,
+    "current_schema": 13,
+    "rollback_schema": 5,
+    "rollback_verified_over_http": true
+  },
+  "local_queue": {
+    "pressure": {
+      "202": 6,
+      "429": 18
+    },
+    "state_at_peak": {
+      "ready": true,
+      "running": 2,
+      "queued": 4,
+      "active_limit": 2,
+      "queue_limit": 4
+    },
+    "terminal": {
+      "cancelled": 1,
+      "failed": 5
+    },
+    "deadline_errors": [
+      "Task model deadline reached"
+    ],
+    "duplicate_requests": 32,
+    "unique_duplicate_run_ids": 1,
+    "overlapping_submissions": {
+      "409": 11,
+      "202": 1
+    },
+    "drained": true,
+    "inference": "mock"
+  },
+  "cross_language_retrieval": {
+    "en_to_he": {
+      "queries": 8,
+      "top1": 8,
+      "top3": 8
+    },
+    "he_to_en": {
+      "queries": 8,
+      "top1": 5,
+      "top3": 6
+    }
+  },
+  "static_site_fixture": {
+    "status": "VERIFIED",
+    "provider": "scripted loopback transport"
+  },
+  "research": {
+    "replay": {
+      "reads": 1,
+      "source_line": 9,
+      "status": "PASS"
+    },
+    "live": {
+      "attempts": 1,
+      "usable_sources": 0,
+      "transport_error": "NetworkUnavailable",
+      "status": "BLOCKED"
+    }
+  },
+  "open_gates": {
+    "model": "installed_loopback_model_unavailable",
+    "unexecuted_oci_cases": 3,
+    "oci": "required_oci_isolation_or_cgroups_unavailable",
+    "systemd": "Native system manager not available, /run/systemd read-only. Four installation profile dry runs passed."
+  },
+  "fixed_test_failures": [
+    "Old English selector for maximum cited sources. The repaired browser assertion also verifies the API request limit.",
+    "Legacy restore compared two expected changes in the public API as data loss. The comparator now applies a reviewed expectation for the exact historical commit. Six mutation cases detect unexpected differences."
+  ],
+  "command_reference": "TESTING.md and scripts/validation_evidence.py",
+  "delivery_bundle_sha256": "e5766f230a761d0b7331e2864058ff8ec69ef7cf92f38818626b785ac8f1a29a"
+}

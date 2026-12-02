@@ -1,5 +1,9 @@
 # Status
 
+## Cloud system verification · 2026-12-02
+
+The local Relay server passed authenticated HTTP, delegated task execution with Mock and content verification after restart. On `dd0bee0`, all 132 unit tests, 604 integration tests, 18 Chromium journeys and the Compose restore passed. The verification repairs cover the citation-limit control and the documented schema-v5 migration. Local model inference, live public research and resource-enforced OCI execution remain open. [Test results and remaining gates](docs/validation/system-qa-2026-12-02.json)
+
 The grounded research freeze `dd8672f` passed 132 unit checks, 603 integration checks, Chromium chat and Compose restore. Three paired chat diagnostics went from 1/3 to 3/3. The Cloud checkout used the Mock provider. Relay’s approved HTTPS reads failed, leaving the live answer-quality gate open. [Research results](docs/RESEARCH_CHECKPOINT.md)
 
 ## Following sources in public research · 2026-12-02
