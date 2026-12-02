@@ -1,5 +1,7 @@
 # Task ledger
 
+Five live chat research questions passed on the same local Qwen 3.6 27B revision. Each answer has exact passages from two independently reviewed publishers. Relay used 2–12 page attempts per question. All 838 offline tests and the Chrome chat research flow passed. The broader development and transfer benchmarks remain open. [Five-question results](docs/validation/live-independent-research-2026-12-02.json)
+
 ## Current coding qualification
 
 - [x] Add project-scoped Git indexing, bounded Python and Node/TypeScript editing, GitHub publication preparation, and an evaluator-owned paired scoring protocol.
