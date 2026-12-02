@@ -2,7 +2,17 @@
 
 ## Coding qualification candidate · 2026-12-02
 
-The Cloud baseline was upstream main at `de87cab3fdb224621c66b174c0fb78b73ec73be8`. Its 772 offline tests, Chromium workflows and Compose restore passed. Qualification development adds pinned checkout and scoped editing, reviewable GitHub delivery, research corrections and a paired evaluator. The Cloud did not confirm a local Ollama model or delegated cgroup enforcement. The signed-in Codex CLI's public synthetic pilot received HTTP 403 from the Cloud egress policy. Real delivery and comparative acceptance remain open. [Model gates](docs/MODEL_EVALUATION.md) · [Comparison protocol](docs/CODEX_COMPARISON.md)
+The Cloud baseline was upstream main at `de87cab3fdb224621c66b174c0fb78b73ec73be8`. Its 772 offline tests, Chromium workflows and Compose restore passed. Qualification development adds pinned checkout and scoped editing, reviewable GitHub delivery, research corrections and a paired evaluator. The Cloud did not confirm a local Ollama model or delegated cgroup enforcement. The signed-in Codex CLI's public synthetic connectivity probe received HTTP 403 from the Cloud egress policy. Real delivery and comparative acceptance remain open. [Model gates](docs/MODEL_EVALUATION.md) · [Comparison protocol](docs/CODEX_COMPARISON.md)
+
+On clean revision `7f568a930ad0c8ea2c30f61eb2806ea1c97106ff`, 149 unit and 663 integration tests passed with zero skips. All 18 Chromium scenarios, Compose restore, cold restore and the safety, restart, resource-limit and migration checks passed. The website fixture checked the delivered iframe and export at two viewport widths. One earlier pre-commit integration attempt reported an error that did not recur on the clean revision. The separate upstream packaging rehearsal recorded three failures, three errors and one skip. The model and provider trials remain open. [Sanitized results and failed attempts](docs/validation/coding-qualification-2026-12-02.json)
+
+| תחום | מה נבדק | מה עדיין דרוש להחלפת Codex |
+|---|---|---|
+| עבודה במאגר | אינדקס מקומי התאים לכל 648 קובצי גרסת הבסיס ב־Git. תרחישים עם ספק מתוסרט עברו דרך שיחה, עריכת Python ו־JS/TS בתחומים הרשומים, בדיקה, אישור וחזרה מהשינוי. | תיקון עצמאי של בעיה חדשה עם מודל מזוהה והרצת בדיקות המקור בסביבת OCI שאוכפת מגבלות משאבים. |
+| אתר ויישום מנוהל | Chromium ו־API מקומי בדקו אתר בשני רוחבי מסך. ביישום רשומות נבדקו שתי גרסאות, כולל הרשאות, שמירת נתונים ומיגרציה. היצירה השתמשה בתשובות מתוסרטות. | יצירה ומסירה דרך אותן נקודות כניסה עם המודל המקומי המאושר. |
+| מחקר והמשכיות | בדיקות מבוקרות כיסו שיוך ראיות, תיקון אילוץ והמשך שיחה. נבדקה שמירת תמליל אחרי החלפת תהליך שרת. | שליפת מקורות ציבוריים דרך Relay ודירוג עצמאי של תשובות חיות. |
+| מסירה ל־GitHub | הרשאות, אימות עץ הקומיט, התאוששות מתשובה שאבדה ומניעת כתיבה כפולה עברו מול תעבורה מבוקרת. מחיקת ענף זמני עם בדיקת SHA נבחנה בשרת Git מקומי. | מסירה דרך Relay לענף הזמני שאושר, אימות טיוטת PR בפועל וניקוי של אותו ענף בלבד. |
+| השוואה מול Codex | הוכנו פיילוט נפרד ו־240 משימות חתומות. 26 בדיקות של המעריך עברו. מספר ההרצות ההשוואתיות בפועל הוא אפס. | השלמת 48 הרצות הפיילוט ו־720 הרצות ההכרעה, עם תצפיות עצמאיות, נתוני זמן ועלות ודירוג עיוור. |
 
 ## Per-commit regression checks · 2026-12-02
 

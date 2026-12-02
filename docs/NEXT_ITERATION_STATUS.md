@@ -4,7 +4,9 @@
 
 The initial Cloud checkout was clean at `0ec18890d4427a9ccef61a6ee8b0ef5403f1432c`. Feature work starts at the verified upstream main `de87cab3fdb224621c66b174c0fb78b73ec73be8`. A Git mirror of that revision yielded 648 entries over seven pages with the same tree and blob identities. The separate evaluator holds the pilot and final manifests. Their SHA-256 commitments are `b018b2f10603a082b24734701d18ee3e88db92dbf2f37e601f96f626b54a81ed` and `02c875f4cef7ab8f8eb60a06d30e867087070916582c0dfb8841432ddd2abfac`. Codex authored and exercised the implementation. No live comparative outcome has been established.
 
-Resume from a clean candidate with `scripts.qualify_delivery` and the dedicated GitHub delivery preflight. The local model, enforcing OCI, approved network for both contestants, and project-scoped delivery credentials are outstanding prerequisites. Exercise the pilot before opening the final cohort. [Delivery checks](MODEL_EVALUATION.md#qualify-delivery-with-one-identified-local-model) · [Comparison](CODEX_COMPARISON.md)
+Candidate `7f568a930ad0c8ea2c30f61eb2806ea1c97106ff` contains the tested product and corrected migration selector. The receipt records each clean gate, the earlier migration loading failure, the pre-commit integration retry and the networkless upstream packaging result. [Revision-bound results](validation/coding-qualification-2026-12-02.json)
+
+Resume from this revision in a qualified environment with `scripts.qualify_delivery` and the dedicated GitHub delivery preflight. The local model, enforcing OCI, approved network for both contestants, and project-scoped delivery credentials are outstanding prerequisites. Exercise the pilot before opening the final cohort. [Delivery checks](MODEL_EVALUATION.md#qualify-delivery-with-one-identified-local-model) · [Comparison](CODEX_COMPARISON.md)
 
 ## Per-commit regression checks · 2026-12-02
 

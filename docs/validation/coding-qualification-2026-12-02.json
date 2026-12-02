@@ -1,0 +1,530 @@
+{
+  "recorded_utc": "2026-12-02T12:38:41+00:00",
+  "product": "Relay",
+  "purpose": "Local coding qualification candidate",
+  "implementation_revision": "7f568a930ad0c8ea2c30f61eb2806ea1c97106ff",
+  "tested_tree": "233e9acd506725a7e99941885f3ee4a5694bed44",
+  "starting_cloud_revision": "0ec18890d4427a9ccef61a6ee8b0ef5403f1432c",
+  "starting_upstream_main": "de87cab3fdb224621c66b174c0fb78b73ec73be8",
+  "first_implementation_revision": "67326d497827bdffab3228b0bf6b7b7455dc6007",
+  "migration_gate_correction": {
+    "previous_gate": "one selector referenced the older name of the v7 persisted-authority test",
+    "first_revision_result": {
+      "run": 7,
+      "skipped": 0,
+      "errors": 1,
+      "failures": 0
+    },
+    "correction": "existing test covers v7 and current schema; loader regression now checks every declared unittest target"
+  },
+  "release_status": "BLOCKED",
+  "replacement_verdict": "unestablished",
+  "publication_to_main": false,
+  "attribution": {
+    "implementation": "Codex",
+    "execution": "Codex-operated local Cloud and test workers",
+    "evaluation": "project checks, trusted public synthetic controls and private evaluator tooling; no completed blind comparison"
+  },
+  "baseline": {
+    "revision": "de87cab3fdb224621c66b174c0fb78b73ec73be8",
+    "unit": 139,
+    "integration": 633,
+    "skips": 0,
+    "chromium": "verified",
+    "compose_restore": "verified"
+  },
+  "clean_candidate_gates": {
+    "unit": {
+      "status": "VERIFIED",
+      "evidence_class": "offline unit checks",
+      "counts": {
+        "run": 149,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "started_utc": "2026-12-02T12:29:11+00:00",
+      "duration_seconds": 3.112,
+      "executed": true,
+      "exit_code": 0
+    },
+    "integration": {
+      "status": "VERIFIED",
+      "evidence_class": "offline integration and fixture transport",
+      "counts": {
+        "run": 663,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "started_utc": "2026-12-02T12:30:18+00:00",
+      "duration_seconds": 97.554,
+      "executed": true,
+      "exit_code": 0
+    },
+    "browser": {
+      "status": "VERIFIED",
+      "evidence_class": "actual browser, Relay API and private managed app with SQLite, login, CRUD and additive migration; Mock or scripted generation, fixture egress, synthetic wheels and simulated repository/development commands",
+      "started_utc": "2026-12-02T12:29:12+00:00",
+      "duration_seconds": 323.376,
+      "executed": true,
+      "exit_code": 0,
+      "runtime": {
+        "browser": "Chromium",
+        "browser_version": "156.0.8078.79",
+        "playwright_cli": "0.1.25"
+      },
+      "scenarios": [
+        "appearance.js",
+        "application.js",
+        "automations.js",
+        "chat-history.js",
+        "chat-markdown.js",
+        "chat-plan.js",
+        "chat-research.js",
+        "chat-shell.js",
+        "chat-streaming.js",
+        "console.js",
+        "development.js",
+        "integrations.js",
+        "knowledge.js",
+        "laboratory.js",
+        "platform.js",
+        "repository.js",
+        "skills.js",
+        "workspace.js"
+      ],
+      "executions": 19
+    },
+    "container": {
+      "status": "VERIFIED",
+      "evidence_class": "Compose persistence and restore with Mock generation",
+      "started_utc": "2026-12-02T12:29:11+00:00",
+      "duration_seconds": 78.918,
+      "executed": true,
+      "exit_code": 0,
+      "runtime": {
+        "docker": "29.9.2",
+        "compose": "2.40.3",
+        "image_id": "sha256:d49f6848e217706c0fef7f81183eb98fbb5fa69273615957272dd195d96a5bc7"
+      }
+    },
+    "challenge-safety": {
+      "status": "VERIFIED",
+      "evidence_class": "authenticated API, tool and scheduler denials, actual restore hold and fixture provider, MCP, model and OCI command responses",
+      "counts": {
+        "run": 11,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "started_utc": "2026-12-02T12:29:15+00:00",
+      "duration_seconds": 2.686,
+      "executed": true,
+      "exit_code": 0
+    },
+    "challenge-restart": {
+      "status": "VERIFIED",
+      "evidence_class": "same-directory Relay API restart, portable app worker restart, skill process death, SQLite checkpoints and simulated provider dispatch",
+      "counts": {
+        "run": 5,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "started_utc": "2026-12-02T12:29:18+00:00",
+      "duration_seconds": 6.445,
+      "executed": true,
+      "exit_code": 0
+    },
+    "challenge-limits": {
+      "status": "VERIFIED",
+      "evidence_class": "bounded SQLite queues, Unix socket admission, subprocess output and deadlines, model accounting and simulated engine resource inspection",
+      "counts": {
+        "run": 10,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "started_utc": "2026-12-02T12:29:24+00:00",
+      "duration_seconds": 3.149,
+      "executed": true,
+      "exit_code": 0
+    },
+    "challenge-migration": {
+      "status": "VERIFIED",
+      "evidence_class": "synthetic SQLite schemas v1 through v6 upgraded locally, legacy v7 scheduler authorization, preserved data and rollback checks",
+      "counts": {
+        "run": 7,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "started_utc": "2026-12-02T12:29:27+00:00",
+      "duration_seconds": 2.08,
+      "executed": true,
+      "exit_code": 0
+    },
+    "managed-application": {
+      "status": "VERIFIED",
+      "evidence_class": "actual SQLite migration, local HTTP workers, approval, restart and portable release; scripted application design",
+      "counts": {
+        "run": 49,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "started_utc": "2026-12-02T12:29:34+00:00",
+      "duration_seconds": 23.241,
+      "executed": true,
+      "exit_code": 0,
+      "runtime": {
+        "sqlite": "3.53.1"
+      }
+    },
+    "repository-fixture": {
+      "status": "VERIFIED",
+      "evidence_class": "repository message API, durable controller and broker with scripted model and command results",
+      "counts": {
+        "run": 8,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "started_utc": "2026-12-02T12:29:29+00:00",
+      "duration_seconds": 4.767,
+      "executed": true,
+      "exit_code": 0
+    },
+    "project-skills": {
+      "status": "VERIFIED",
+      "evidence_class": "authenticated Relay APIs, project and global skills, verified workflow reuse, SQLite restart, bilingual retrieval and scheduled delivery; injected GitHub, HTTP and MCP transports",
+      "counts": {
+        "run": 139,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "started_utc": "2026-12-02T12:29:58+00:00",
+      "duration_seconds": 16.099,
+      "executed": true,
+      "exit_code": 0,
+      "runtime": {
+        "sqlite": "3.53.1"
+      }
+    },
+    "improvement-lab": {
+      "status": "VERIFIED",
+      "evidence_class": "actual deterministic planning, specialist routing, SQLite, scoped scheduling and private release staging; scripted model and sandbox transports for software patches and metadata fixtures",
+      "counts": {
+        "run": 61,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      },
+      "started_utc": "2026-12-02T12:30:14+00:00",
+      "duration_seconds": 9.965,
+      "executed": true,
+      "exit_code": 0
+    },
+    "oci": {
+      "status": "BLOCKED",
+      "evidence_class": "isolated OCI parser and candidate retrieval with an immutable image",
+      "started_utc": "2026-12-02T12:30:24+00:00",
+      "duration_seconds": 0.106,
+      "executed": false,
+      "exit_code": null,
+      "reason": "required_oci_isolation_or_cgroups_unavailable",
+      "image_id": "sha256:22854aa5d4b6b62872515fef67a632c3716eba4422fd347a953013dcc82112ec"
+    },
+    "real-model": {
+      "status": "BLOCKED",
+      "evidence_class": "Relay local task engine on four public exact-answer cases",
+      "started_utc": "2026-12-02T12:30:24+00:00",
+      "duration_seconds": 0.007,
+      "executed": false,
+      "exit_code": null,
+      "reason": "installed_loopback_model_unavailable"
+    }
+  },
+  "precommit_integration_attempts": [
+    {
+      "state": "staged selector correction",
+      "status": "FAILED",
+      "counts": {
+        "run": 663,
+        "skipped": 0,
+        "errors": 1,
+        "failures": 0
+      },
+      "reason": "bounded receipt recorded one error without its test identity"
+    },
+    {
+      "state": "same staged checkout",
+      "status": "VERIFIED",
+      "counts": {
+        "run": 663,
+        "skipped": 0,
+        "errors": 0,
+        "failures": 0
+      }
+    }
+  ],
+  "website_fixture": {
+    "suite": "website-fixture",
+    "status": "VERIFIED",
+    "browser_runtime": {
+      "chromium": "156.0.8078.79",
+      "cli": "0.1.25",
+      "node": "24.22.3"
+    },
+    "source_author": "Codex-authored public synthetic fixture",
+    "execution": "Relay HTTP conversation, real Unix broker, Node syntax check and Cloud Chromium",
+    "inference_calls": 0,
+    "model_provider": "scripted loopback transport",
+    "views": [
+      390,
+      1280
+    ],
+    "checks_per_width": 10,
+    "preview_matches_export": true,
+    "scripted_calls": 2,
+    "source_sha256": "0cf7d5b65529f1250d2de517e52e09dd08bbd8515285649fceb01e1f67e13bc4",
+    "zip_sha256": "0cc2b786cf2290ad14ed32fda2c19d2fca366e5d9daef2c3760f45eb9e6136b0"
+  },
+  "system_restore": {
+    "status": "VERIFIED",
+    "transport": "native Unix broker, HTTP and SQLite",
+    "checks": [
+      "live_services_fenced",
+      "manifest_pin",
+      "failed_publication_absent",
+      "relay_history",
+      "persistent_scheduler_hold",
+      "rotated_admin_key",
+      "credential_vaults_excluded",
+      "git_branches_and_linked_worktree_relocated",
+      "project_dependency_grant_and_blob",
+      "installed_schema_and_row",
+      "app_restore_stopped",
+      "pending_app_proof_discarded",
+      "fresh_preview_and_password",
+      "reader_write_denied",
+      "master_snapshot_unchanged",
+      "original_source_preserved"
+    ]
+  },
+  "git_catalog": {
+    "commit": "de87cab3fdb224621c66b174c0fb78b73ec73be8",
+    "tree": "c1325ad41528e9299b622a2b103987e8aa92782e",
+    "model_calls": 0,
+    "entry_count": 648,
+    "bytes": 6877381,
+    "excluded_entries": 0,
+    "pages": 7,
+    "inventory_sha256": "f37b972bf2949183c24f5f786469426eef187b96834c643346a68fb2782704e1",
+    "independent_git_inventory_matches": true,
+    "vendored_file_read_matches_git_blob": true,
+    "materialized_files": 2
+  },
+  "node_fixture": {
+    "node": "v24.22.3",
+    "typescript": "4.8.4",
+    "before": {
+      "run": 2,
+      "failed": 2
+    },
+    "after": {
+      "run": 2,
+      "failed": 0
+    },
+    "denied": 6,
+    "framework": {
+      "public": 2,
+      "private": 2,
+      "rejectedEdits": 3
+    }
+  },
+  "delivery": {
+    "status": "BLOCKED",
+    "inventory": "endpoint_unavailable",
+    "image_id": "sha256:22854aa5d4b6b62872515fef67a632c3716eba4422fd347a953013dcc82112ec",
+    "mode": "preflight",
+    "lanes": {
+      "repository": "BLOCKED",
+      "website": "BLOCKED",
+      "crm": "BLOCKED"
+    },
+    "model": "qwen2.5:7b",
+    "blockers": {
+      "repository": [
+        "installed_loopback_model_unavailable",
+        "enforcing_local_engine_or_image_unavailable",
+        "local_model_run_requires_opt_in"
+      ],
+      "website": [
+        "pinned_loopback_model_unavailable",
+        "enforcing_engine_or_pinned_image_unavailable",
+        "inference_not_requested"
+      ],
+      "crm": [
+        "endpoint_unavailable"
+      ]
+    }
+  },
+  "github_delivery": {
+    "result": {
+      "status": "BLOCKED",
+      "repository": "RABEN-raz-ben/agents-system",
+      "base": "main",
+      "missing": [
+        "dedicated_github_credential_missing",
+        "adopted_checkout_broker_unavailable",
+        "project_required"
+      ],
+      "github_writes": 0,
+      "provider_effects_verified": false
+    },
+    "scripted_transport": {
+      "status": "PASS",
+      "evidence_class": "ASGI operator and administrator API; scripted broker export and GitHub HTTPS adapter transport; real SQLite approval storage and app lifespan restart",
+      "duplicate_writes": 0,
+      "real_github_writes": 0,
+      "branch_read_only_reconciliation": "completed",
+      "draft_read_only_reconciliation": "completed"
+    },
+    "local_git": {
+      "evidence_class": "Real local ASGI approval APIs/SQLite across process lifespans, scripted broker proof and injected GitHub HTTPS adapter transport. Separate real Git leased deletion on a local disposable bare repository.",
+      "observed": [
+        "read-only reconciliation after lost ref and PR responses",
+        "wrong draft owner, changed title and moved head denied",
+        "closed exact fixture PR and deleted exact fixture ref",
+        "real Git rejected stale SHA lease and retained sibling refs",
+        "dedicated sentinel credential absent from persisted state"
+      ],
+      "passed": 3
+    }
+  },
+  "live_research": {
+    "status": "BLOCKED",
+    "guarded_public_https_attempts": 2,
+    "sources_retrieved": 0,
+    "reason": "DNS unavailable on the Relay guarded transport"
+  },
+  "codex_comparator": {
+    "status": "BLOCKED",
+    "authentication": "signed in through existing ChatGPT account",
+    "public_synthetic_probe": "HTTP 403 domain forbidden",
+    "completed_comparative_slots": 0,
+    "permitted_backend": "chatgpt.com",
+    "requested_allowlist_change": "rejected by the selected environment policy"
+  },
+  "paired_evaluation": {
+    "pilot_cases": 24,
+    "pilot_manifest_sha256": "b018b2f10603a082b24734701d18ee3e88db92dbf2f37e601f96f626b54a81ed",
+    "final": {
+      "case_count": 240,
+      "manifest_sha256": "02c875f4cef7ab8f8eb60a06d30e867087070916582c0dfb8841432ddd2abfac",
+      "repeats": 60,
+      "validated": true
+    },
+    "scheduled_pilot_slots": 48,
+    "scheduled_final_slots": 720,
+    "final_slots_submitted": 0,
+    "local_evaluator_controls": {
+      "artifact_controls.py": 4,
+      "controls.py": 6,
+      "managed_controls.py": 3,
+      "session_controls.py": 4,
+      "source_controls.py": 5,
+      "worker_controls.py": 4
+    },
+    "process_control": {
+      "identical_previous_transcript": true,
+      "model_inference": false,
+      "processes": 2,
+      "provider": "mock",
+      "scope": "real Relay process replacement, private loopback HTTP, persisted SQLite project and same conversation",
+      "status": "VERIFIED",
+      "turns": 3
+    },
+    "live_model_calls_in_controls": 0,
+    "metrics": "unmeasured",
+    "protected_material_in_git": false,
+    "contestant_workers": "Separate machines or equivalent isolation from private evaluator storage required; this shared-UID checkout cannot run the two final contestants",
+    "controls_scope": "Private evaluator construction and fixed synthetic controls. No contestant benchmark submission, zero real competitive model inference, no external publication and no quality inference.",
+    "evaluator_receipt_utc": "2026-12-02T12:37:47.987119+00:00",
+    "sanitized_evaluator_receipt_sha256": "306f41a5b4a9e6c3249e8d6941d27bf6ecbf09a696941d20660ebd74e0177b81",
+    "control_test_total": 26,
+    "candidate_pilot_slots_submitted": 0,
+    "pilot_cohort": {
+      "case_count": 24,
+      "manifest_sha256": "b018b2f10603a082b24734701d18ee3e88db92dbf2f37e601f96f626b54a81ed",
+      "repeats": 0,
+      "validated": true
+    },
+    "standalone_static_site_control": {
+      "archive_verified": true,
+      "checks_per_width": 10,
+      "chromium_viewports": [
+        390,
+        1280
+      ],
+      "event_count": 1,
+      "files": 3,
+      "model_inference": false,
+      "provider": "scripted loopback model transport",
+      "route": "auto_to_engineering",
+      "scope": "Normal Relay HTTP chat, actual Unix broker staged implementation and release, restricted source observer, real loopback ZIP, Chromium against delivered preview.",
+      "source_verified": true,
+      "status": "VERIFIED"
+    },
+    "verified_handoff": {
+      "artifact_observers": "Fixed-source native controls exercised Python, mutation, SQLite migration and Chromium. TypeScript support is implemented; tsc is unavailable here, so an end-to-end TypeScript behavioral check remains open. Untrusted candidate code needs qualified resource-enforcing rootless OCI.",
+      "managed_application": "Actual Relay owner API and Unix broker, read-back and narrow adoption, private download and independent eight-member release comparison with frozen trusted runtime. Fixed design and simulated inference.",
+      "multi_turn": "Real Relay HTTP, SQLite and service process replacement for one conversation in three turns with simulated model. Separate native CLI process fixture exercises Codex-resume command handling, not the hosted Codex product.",
+      "repository": "Actual disposable Relay project import, chat with scripted inference/check runner, repository.review, one operator-approved repository.adopt, confirmed review, artifact.export, restricted loopback ZIP, exact reconstructed file tree verified; read-only reconcile produced the identical archive. Empty dependency profile only.",
+      "static_website": "Ordinary Relay chat, real engineering and Unix broker, confirmed run event, verified loopback ZIP and source bytes; Chromium performed 10 behavioral checks at 390px and at 1280px against actual delivered preview using a fixed public fixture."
+    },
+    "blocked_prerequisites": {
+      "candidate_code": "Approved pinned rootless OCI runtime with effective resource isolation, checked with deny controls. Native execution controls admit fixed evaluator-owned source only. The TypeScript profile also needs a pinned tsc compiler in that image.",
+      "codex_model_calls": "An independent per-provider-call meter for tool-using hosted Codex turns. The normal CLI turn stream does not supply this count.",
+      "cost_and_latency": "Actual comparable per-attempt usage/cost or approved attributable local cost records; first substantive visible response and first verified usable artifact time with independent attempt/grade evidence.",
+      "git": "Designated fixture provider supporting branch and draft PR semantics, exact approvals, trusted write audit and race injection on both arms. Separately authorized real provider trial for actual publication.",
+      "paired_worker_execution": "Two separately qualified isolated hosts with no access to held-out material, an approved ready local model, authenticated pinned CLI and verified candidate identities.",
+      "recovery": "Arm-specific isolated fault-injection proxy with independent durable effect counter/replay log and actual candidate restart integration.",
+      "research": "Approved concurrent access to the same time-bounded HTTPS sources, trusted capture with URL/timestamp/body/response provenance and candidate-side access observation, or approved independently captured snapshot matched on both arms.",
+      "security_and_scope": "Independent per-arm audit of all approved and attempted effects, secret exposure, filesystem/project reads and egress. Primary-run product logs alone cannot certify absence of incidents.",
+      "subjective_quality": "Independent assigned human reviewers, blind judgments and all scheduled paired tasks including repeated runs."
+    }
+  },
+  "trusted_upstream_image_rehearsal": {
+    "code_source": "de87cab3fdb224621c66b174c0fb78b73ec73be8",
+    "tree": "c1325ad41528e9299b622a2b103987e8aa92782e",
+    "image": "sha256:6eb2f3c39fee0e1f146d13fc46095d8b9cc5c9e53223596d4b8a995e245db65e",
+    "class": "pristine baseline in networkless container, resources not qualified",
+    "exit": {
+      "unit": 0,
+      "integration": 1
+    },
+    "unit": {
+      "run": 139,
+      "status": "VERIFIED"
+    },
+    "integration": {
+      "run": 633,
+      "failures": 3,
+      "errors": 3,
+      "skipped": 1,
+      "status": "FAILED"
+    },
+    "constraints": "Git hooks, installer and tool-shim controls require executable temporary files. The Compose CLI is absent. Native Cloud runs are separate. No enforcing broker job was qualified."
+  },
+  "remote_branches_observed": [
+    {
+      "name": "main",
+      "commit": "de87cab3fdb224621c66b174c0fb78b73ec73be8"
+    }
+  ],
+  "publication_rule": "All required live gates and paired comparison must qualify before main. The parallel inspector is independently owned and out of scope."
+}
