@@ -62,6 +62,10 @@ def _answer_instructions(goal: str, replies=None) -> str:
     return instructions
 
 
+def _answer_input(system: str, prompt: str) -> str:
+    return prompt + "\n\n" + _HEBREW_REMINDER if _HEBREW_DEFAULT in system else prompt
+
+
 def _data(**values) -> str:
     return json.dumps(values, ensure_ascii=False, separators=(",", ":"))
 
@@ -248,21 +252,28 @@ class AdaptiveRun:
         if memory_requested(goal) and not any(item["kind"] in {"note", "memory"} for item in sources):
             system += "\nNo project note evidence is available. Say so when answering the request."
         capability = "synthesis" if synthesis else "analysis" if specialist else "conversation"
+        requirements = RouteRequest(capability, prefer_quality=capability != "conversation")
         maximum = agent.max_output_tokens
-        original_count = len(history)
-        prompt = self._answer_prompt(plan, step, goal, history, sources, replies)
-        while history and not self.gateway.local_route_available(
-            agent.model, RouteRequest(capability), len((system + prompt).encode("utf-8")), maximum, budget,
-        ):
-            history = history[1:]
+
+        def fit_prompt(history):
+            original_count = len(history)
             prompt = self._answer_prompt(plan, step, goal, history, sources, replies)
-        if len(history) < original_count:
-            emit("context.reduced", {"node_id": step.id, "turns_removed": original_count - len(history)})
+            while history and not self.gateway.local_route_available(
+                agent.model, requirements, len((system + _answer_input(system, prompt)).encode("utf-8")), maximum, budget,
+            ):
+                history = history[1:]
+                prompt = self._answer_prompt(plan, step, goal, history, sources, replies)
+            if len(history) < original_count:
+                emit("context.reduced", {"node_id": step.id, "turns_removed": original_count - len(history)})
+            return prompt, history
+
+        prompt, history = fit_prompt(history)
         arithmetic = arithmetic_result(goal)
         fallback = False
         assessment = {}
         differences = None
         text = ""
+        language_drift = False
         strengthen_after = None
         simulated = any(item.get("simulated") for item in sources)
         # These candidates require a separate review before becoming a public answer.
@@ -282,7 +293,7 @@ class AdaptiveRun:
                 continue
             except (ProviderUnavailable, BudgetExceeded, InvalidReport):
                 if not synthesis:
-                    if text:
+                    if text and not language_drift:
                         fallback = True
                         break
                     raise
@@ -305,9 +316,9 @@ class AdaptiveRun:
             )
             if language_drift:
                 system += "\nRewrite in the requested language. Return only the answer, without repeating instructions."
-            problem = (language_drift or bool(missing) or wrong_result or (differences is not None and any(differences.values()))
-                       or "fail" in assessment.values())
-            if not problem:
+            evidence_issue = bool(missing or wrong_result or (differences and any(differences.values()))
+                                  or "fail" in assessment.values())
+            if not (language_drift or evidence_issue):
                 break
             if attempt >= self.limits.max_retries:
                 if language_drift:
@@ -320,6 +331,10 @@ class AdaptiveRun:
             emit("node.retry", {"node_id": step.id, "agent": step.agent, "attempt": attempt + 2,
                                 "reason": "Review found evidence or acceptance discrepancies."})
             strengthen_after = reply.model
+            # A language-only retry can regenerate from the original inputs within the local context window.
+            if language_drift and not evidence_issue:
+                prompt, history = fit_prompt(history)
+                continue
             prompt = _data(task=goal, conversation=history, evidence=sources, previous_candidate=text,
                            **({"assigned_role": step.assigned_role, "objective": step.objective} if step.assigned_role else {}),
                            **({"replies": replies} if replies else {}),
@@ -352,8 +367,7 @@ class AdaptiveRun:
 
     async def _text(self, step, system, prompt, budget, emit, capability, maximum, attempt=1, on_delta=None,
                     *, strengthen_after=None):
-        if _HEBREW_DEFAULT in system:
-            prompt += "\n\n" + _HEBREW_REMINDER
+        prompt = _answer_input(system, prompt)
         published_bytes = 0
 
         async def publish(fragment):

@@ -149,3 +149,33 @@ class AdaptiveGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["answer"], "4")
         self.assertEqual(seen, [LIGHT, STRONG])
         self.assertTrue(any(data.get("routing") == ["verification_retry"] for _, data in events))
+
+    async def test_hebrew_retry_fits_local_context_and_keeps_the_recent_turn(self):
+        requests = []
+        goal = "אפשר להמשיך?"
+        history = [{"role": "assistant", "content": "דיברנו על ציפורים. " * 17}]
+        drifted = "אפשר להמשיך. " + "鸟类" * 70 + " על ציפוrים."
+
+        def handler(payload):
+            requests.append(payload)
+            return httpx.Response(200, json=native(payload["model"], drifted if len(requests) == 1
+                                                   else "כן, אפשר להמשיך לדבר על ציפורים."))
+
+        gateway = make_gateway(handler)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with closing(Store(root / "workbench.sqlite3")) as store:
+                run = AdaptiveRun(AgentRegistry.load(), gateway, ToolRegistry(store, root / "files"), EngineLimits())
+                budget = RunBudget()
+                emit = lambda name, detail: None
+                plan = await run.prepare(goal, history, "direct", budget, emit)
+                result = await run.execute_step(plan.nodes[0], plan=plan, goal=goal, context=history,
+                                                prior={}, budget=budget, project="test", run_id="fixture", emit=emit)
+
+        self.assertEqual(result["answer"], "כן, אפשר להמשיך לדבר על ציפורים.")
+        self.assertEqual([request["model"] for request in requests], [LIGHT, STRONG])
+        initial, retry = (request["messages"] for request in requests)
+        self.assertEqual(retry[1]["content"], initial[1]["content"])
+        self.assertIn(history[0]["content"], retry[1]["content"])
+        self.assertNotIn(drifted, retry[1]["content"])
+        self.assertIn("Rewrite in the requested language", retry[0]["content"])

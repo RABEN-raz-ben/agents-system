@@ -1,5 +1,9 @@
 # Status
 
+## Conversation verification retry · 2026-12-03
+
+When a conversation answer fails only the language check, Relay retries with the user's request and the conversation context that fits the local route. The retry leaves out the rejected answer and checks the new response under the same language rules. A regression fixture exercises a 4,096-token Ollama route, preserves the recent turn and verifies that the stronger local model receives the retry.
+
 ## Relay chat controls · 2026-12-03
 
 The chat sidebar displays the active project and truncates long conversation titles. The tools directory is available from the chat header and sidebar. Research excerpts open inside the source disclosure. Message actions appear below the message on hover, keyboard focus or touch activation. Chrome checked the Hebrew drawer at 472 × 904, desktop keyboard navigation, touch emulation, project memory, progressive replies and saved research citations with disposable data and synthetic providers. The networkless Linux suite passed 879 unit and integration tests. [Browser scenarios](TESTING.md#chat-interface)
