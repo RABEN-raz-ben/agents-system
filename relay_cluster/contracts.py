@@ -8,7 +8,7 @@ from strategy_contract import DynamicStrategy, EVALUATION_MODES
 
 from .db import ClusterError
 
-KINDS = frozenset({"prompt", "workflow", "evaluation", "fixture"})
+KINDS = frozenset({"prompt", "workflow", "evaluation", "fixture", "learning"})
 WORKFLOW_MODES = ("direct", "specialist", "multi_agent", "dynamic")
 DYNAMIC_WORKFLOW_NODES = 6
 DYNAMIC_WORKFLOW_REVISIONS = DynamicStrategy().max_replans
@@ -64,7 +64,7 @@ def inventory(hardware, models, revision):
     mandatory = {"cpu_cores", "ram_mib", "vram_mib", "os", "arch"}
     if (type(hardware) is not dict or not mandatory <= hardware.keys()
             or hardware.keys() - (mandatory | {"available_ram_mib", "available_vram_mib", "load_percent", "workflow_modes",
-                                               "strategy_evaluation"})
+                                               "strategy_evaluation", "learning"})
             or type(models) is not list or len(models) > 24):
         raise ClusterError("invalid_input")
     for key in ("os", "arch"):
@@ -77,6 +77,17 @@ def inventory(hardware, models, revision):
         bounded(hardware["load_percent"], 0, 100)
     if "strategy_evaluation" in hardware and type(hardware["strategy_evaluation"]) is not bool:
         raise ClusterError("invalid_input")
+    if "learning" in hardware:
+        learning = hardware["learning"]
+        required_learning = {"profile", "ready", "reason", "max_tokens", "max_seconds"}
+        if (type(learning) is not dict or learning.keys() != required_learning
+                or learning["profile"] not in ("light", "balanced", "dedicated")
+                or type(learning["ready"]) is not bool):
+            raise ClusterError("invalid_input")
+        if learning["reason"] is not None:
+            matching(learning["reason"], r"[a-z][a-z0-9_]{0,39}")
+        bounded(learning["max_tokens"], 1, 32000)
+        bounded(learning["max_seconds"], 1, 150)
     modes = hardware.get("workflow_modes", [])
     if (type(modes) is not list or len(modes) > len(WORKFLOW_MODES)
             or any(type(mode) is not str or mode not in WORKFLOW_MODES for mode in modes)
@@ -84,7 +95,7 @@ def inventory(hardware, models, revision):
         raise ClusterError("invalid_input")
     pins = set()
     required = {"provider", "name", "digest"}
-    optional = {"context_tokens", "quantization", "languages", "tools", "version"}
+    optional = {"context_tokens", "learning_context_tokens", "quantization", "languages", "tools", "version"}
     clean = []
     for item in models:
         if (type(item) is not dict or not required <= item.keys() <= required | optional or item["provider"] != "local"):
@@ -94,8 +105,9 @@ def inventory(hardware, models, revision):
             raise ClusterError("invalid_input")
         pins.add(name)
         digest = "sha256:" + matching(item["digest"], DIGEST).removeprefix("sha256:")
-        if item.get("context_tokens") is not None:
-            bounded(item["context_tokens"], 1, 10_000_000)
+        for field in ("context_tokens", "learning_context_tokens"):
+            if item.get(field) is not None:
+                bounded(item[field], 1, 10_000_000)
         for key in ("quantization", "version"):
             if item.get(key) is not None:
                 matching(item[key], KEY)
@@ -131,6 +143,8 @@ def strategy_variant(value):
 def workload(kind, payload, requirements):
     if type(kind) is not str or kind not in KINDS or type(payload) is not dict:
         raise ClusterError("invalid_input")
+    if kind == "learning":
+        raise ClusterError("unauthorized")
     requirements = requirements if requirements is not None else {}
     numeric = {"context_tokens": 10_000_000, "min_ram_mib": 16_777_216, "min_vram_mib": 16_777_216, "benchmark_family": 30}
     patterns = {"model_name": MODEL, "model_digest": DIGEST, "revision": SHA, "language": r"[a-z]{2,3}", "worker_id": KEY}

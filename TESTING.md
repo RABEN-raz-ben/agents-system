@@ -1,5 +1,14 @@
 # Verification
 
+## Continuous Learning
+
+```sh
+RELAY_TEST_PG_BIN="$(pg_config --bindir)" .venv/bin/python -m scripts.cluster_test_database \
+  .venv/bin/python -m unittest -v tests.test_cluster_learning tests.test_learning_worker
+```
+
+The database lane uses real PostgreSQL, Coordinator and queue code with synthetic answers. It exercises a full paired study, restart, promotion and rollback. Separate cases cover deduplication, foreign and expired leases, token admission, policy edits, retirement and a rejected regression. The Worker lane includes an injected local provider transport and checks response identity, isolation and resource admission. [Browser gate and study conditions](docs/CONTINUOUS_LEARNING.md#verification)
+
 ## Adaptive conversation and strategy tests
 
 ```sh

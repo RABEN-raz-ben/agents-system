@@ -1,6 +1,7 @@
 import { api, t } from "./app.js";
 import { actions, button, el, facts, field, panel } from "./dom.js";
 import { clusterInvitations } from "./cluster-invitations.js";
+import { clusterLearning } from "./cluster-learning.js";
 import { clusterUsers } from "./cluster-users.js";
 
 const statusNames = {
@@ -14,7 +15,7 @@ const statusNames = {
   blocked: ["Blocked", "חסומה"],
 };
 const taskKinds = {prompt: ["Model task", "משימת מודל"], workflow: ["Relay workflow", "תהליך עבודה של Relay"],
-  evaluation: ["Evaluation", "הערכה"], fixture: ["Control", "בקרה"]};
+  evaluation: ["Evaluation", "הערכה"], learning: ["Learning experiment", "ניסוי למידה"], fixture: ["Control", "בקרה"]};
 const title = (labels, value) => labels[value] ? t(...labels[value]) : String(value ?? "—");
 const time = value => value ? new Date(value).toLocaleString(document.documentElement.lang) : "—";
 const number = value => new Intl.NumberFormat(document.documentElement.lang).format(value);
@@ -39,6 +40,10 @@ function inventory(worker, update, credentials, hosted) {
       pair("System","מערכת",[hardware.os,hardware.arch].filter(Boolean).join(" / ") || "—"),
       pair("CPU cores","ליבות CPU",hardware.cpu_cores),
       pair("RAM","זיכרון RAM",mib(hardware.ram_mib)),pair("VRAM","זיכרון VRAM",mib(hardware.vram_mib)),
+      pair("Available RAM","זיכרון RAM פנוי",mib(hardware.available_ram_mib)),
+      pair("Available VRAM","זיכרון VRAM פנוי",mib(hardware.available_vram_mib)),
+      pair("Reported CPU load","עומס מעבד מדווח",typeof hardware.load_percent === "number" ?
+        number(hardware.load_percent) + "%" : null),
       pair("Active / allowed tasks","משימות פעילות / מותרות",ratio(worker.active_leases ?? 0,worker.max_parallel)),
       pair("Token ceiling","תקרת טוקנים",worker.max_tokens),
       pair("Last heartbeat","אות חיים אחרון",time(worker.last_seen)),
@@ -72,7 +77,7 @@ function grantFields(initial, hosted) {
   const projects = el("input",{required:true,maxlength:800,value:initial.projects.join(", "),autocomplete:"off"});
   const parallel = numeric(1,4,initial.max_parallel);
   const budget = numeric(1,96_000,initial.max_tokens);
-  const kinds = ["prompt","evaluation",...(hosted || initial.kinds.includes("workflow") ? ["workflow"] : []),
+  const kinds = ["prompt","evaluation","learning",...(hosted || initial.kinds.includes("workflow") ? ["workflow"] : []),
     ...(initial.kinds.includes("fixture") ? ["fixture"] : [])];
   const allowed = kinds.map(kind=>[kind,el("input",{type:"checkbox",checked:initial.kinds.includes(kind)})]);
   const warning = el("p",{role:"alert",hidden:true});
@@ -210,6 +215,7 @@ export function clusterPage(view, project,{hosted=false,chooseProject}={}) {
   const scope = el("select",{"aria-label":t("Cluster scope","היקף האשכול"),onchange:load},
     choices([["project",t("Current project","הפרויקט הנוכחי")],["all",t("All projects","כל הפרויקטים")]]));
   const projectPath = "projects/" + encodeURIComponent(project);
+  const learning = clusterLearning(projectPath, life.signal);
   const refresh = button(t("Refresh","רענון"),load);
   const register = button(t("Enable sharing for this project","הפעלת שיתוף לפרויקט"), async event=>{
     const result = await update(event.currentTarget,projectPath,"PUT");
@@ -231,6 +237,7 @@ export function clusterPage(view, project,{hosted=false,chooseProject}={}) {
   };
   view.append(actions(refresh,!hosted && register,field(t("Cluster scope","היקף האשכול"),scope)),status,health,
     hosted && panel(t("Shared projects","פרויקטים משותפים"),createProject()),
+    learning.section,
     hosted && clusterUsers(project,life.signal),
     clusterInvitations(project,life.signal,load,{hosted}),
     el("div",{class:"schedule-dashboard"},
@@ -285,11 +292,13 @@ export function clusterPage(view, project,{hosted=false,chooseProject}={}) {
       if (overview.status==="rejected") {
         health.replaceChildren();
         machines.replaceChildren();tasks.replaceChildren();records.replaceChildren();
+        learning.unavailable();
         status.textContent=t("Coordinator database is unavailable.","מסד הנתונים של המתאם אינו זמין.");
         return;
       }
       const data = overview.value;
       const registered=data.projects?.find(row=>row.id===project);
+      learning.refresh(Boolean(registered));
       const db = data.database;
       const recovery = data.recovery || {};
       const budgets = Object.fromEntries((data.budgets || []).map(row=>[row.scope,row.reserved_tokens]));

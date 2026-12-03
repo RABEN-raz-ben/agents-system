@@ -13,6 +13,8 @@ flowchart LR
 
 [Relay ב־Vercel](https://agents-system-xi.vercel.app) · [תצוגת מובייל שנבדקה ב־Chrome עם נתונים סינתטיים](screenshots/vercel-control-plane-mobile-he.png)
 
+למידה רציפה זמינה בקוד עם סכמה 6. בעת שדרוג מאושר לסביבה משותפת, בדקו גיבוי ותרגלו את המיגרציה בעותק זמני. הוסיפו לחשבון ה־Coordinator גישה לטבלאות הלמידה לפני הפעלת הגרסה החדשה. גרסאות ה־Control Plane משוות את גרסת הסכמה לדרישה שלהן בעת חיבור, לכן תיאום הגרסה והמיגרציה הוא חלק מהפריסה. מדיניות הלמידה מתחילה במצב מושהה. [שדרוג, הרשאות ואימות](CONTINUOUS_LEARNING.md)
+
 ## לפני הפעלה בסביבה משותפת
 
 המאגר הציבורי [razmazlih/agents-system](https://github.com/razmazlih/agents-system) נמצא בחשבון GitHub אישי וענף הייצור שלו הוא `main`. Vercel Hobby מיועד לשימוש אישי ולא מסחרי. לפני העלאת נתונים פרטיים בדקו את תנאי העיבוד ואת המכסות בחשבון הפעיל. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [מגבלות Functions](https://vercel.com/docs/functions/limitations)

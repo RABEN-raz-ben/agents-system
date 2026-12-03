@@ -1,20 +1,22 @@
-# Relay · סביבת AI אישית
+# Relay
 
-כותבים מטרה בעברית או באנגלית ועוקבים אחריה בשיחת הפרויקט. Relay מציג מי טיפל בבקשה, באילו כלים השתמש ומה עדיין דורש בדיקה.
+Relay היא סביבת AI אישית ומבוזרת לעבודה בעברית ובאנגלית. מתחילים ממטרה בשיחה, עוקבים אחר הביצוע והאימות, ויכולים להמשיך לעבוד עם אותם פרויקטים, מקורות ותוצרים. מחשבים מורשים יכולים להצטרף ל־Relay משותפת ולהריץ עבודה עם המודלים שכבר מותקנים אצלם.
 
-[התחלה מהירה](#run-locally) · [איך בקשה עוברת במערכת](#what-you-can-do) · [מבנה המערכת](#architecture) · [מדריך ההפעלה המלא](docs/OPERATOR_GUIDE_HE.md)
+מנוע הביצוע מטפל בעבודה היומיומית. מנוע השיפור בוחן דרכי עבודה מול Baseline בתנאים זהים, שומר גם תוצאות שליליות ומבסס שינוי על ראיות. מטרת הלמידה היא להפיק תוצאות טובות יותר מאותם מודלים ומשאבים, גם בשעות שבהן אין שיחות פעילות.
 
-![שיחה חדשה בעברית עם שדה הודעה, הצעות לפתיחה וקיצור דרך לכלי העבודה](docs/screenshots/new-conversation-he.png)
+[![Relay validation on main](https://github.com/razmazlih/agents-system/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/razmazlih/agents-system/actions/workflows/checks.yml)
 
-[מסך השיחה במובייל](docs/screenshots/new-conversation-mobile-he.png)
+[התחלה מהירה](#run-locally) · [יכולות ואימות](#what-you-can-do) · [ארכיטקטורה](#architecture) · [מנוע השיפור](#continuous-learning) · [חיבור מחשבים](#distributed-workers) · [דוגמאות](#examples) · [פיתוח ומפת קוד](#repository-map) · [מגבלות ומפת דרך](#roadmap)
 
-**עבודה על מאגר Git קיים.** במסך כלי הפרויקט אפשר לחבר מאגר מקומי שרשם מנהל המערכת לקומיט מדויק, לחפש ולקרוא קבצים ולבחור קבצים לעריכה. השינוי עובר ביקורת לפני אימוץ או פרסום. מבחן ההשוואה לקודקס נמצא בשלב אימות. [עבודה עם מאגר](docs/REPOSITORY_ENGINEERING.md) · [שיטת ההשוואה](docs/CODEX_COMPARISON.md)
+![שיחה חדשה בממשק Relay בעברית, עם בורר פרויקטים בשדה הכתיבה וקיצור דרך לכלי העבודה](docs/screenshots/new-conversation-he.png)
+
+מסך השיחה בעברית. [תצוגת מובייל](docs/screenshots/new-conversation-mobile-he.png) · [מדריך מלא בעברית](docs/OPERATOR_GUIDE_HE.md) · [English setup and operation](DEPLOYMENT.md)
 
 <a id="run-locally"></a>
 
 ## התחלה מהירה
 
-נדרשים Git, דפדפן ו־Python 3.12 עם `venv`. ברירת המחדל היא **Mock**. אפשר להשלים שיחה ראשונה ב־CPU עם תשובות מדומות.
+להתקנה מקומית נדרשים Git, דפדפן ו־Python 3.12 עם `venv`. ברירת המחדל היא **Mock** ואפשר לצפות בזרימת העבודה על CPU עם תשובות מדומות.
 
 ```sh
 git clone https://github.com/razmazlih/agents-system.git
@@ -23,85 +25,261 @@ cd agents-system
 ./scripts/start
 ```
 
-1. פותחים את [Relay בדפדפן המקומי](http://127.0.0.1:8780/) ומשאירים את הטרמינל פתוח.
-2. מעתיקים מהקובץ המקומי `.env` את הערך של `OPERATOR_TOKEN` לשדה **מפתח גישה**, ולוחצים על **כניסה לסביבת העבודה**.
-3. שולחים בקשה, למשל ״הצע שלושה צעדים לארגון מסמכי הפרויקט״. בסיום פותחים את **תוכנית ביצוע**. גם אחרי עצירה עם Ctrl+C והפעלה חוזרת של `./scripts/start`, אפשר לחזור לשיחה מהיסטוריית הפרויקט.
+1. פותחים את [Relay המקומית](http://127.0.0.1:8780/) כשהשרת פועל.
+2. מעתיקים את הערך של `OPERATOR_TOKEN` מתוך `.env` המקומי לשדה **מפתח גישה**. שמרו את הקובץ פרטי.
+3. שולחים ״הצע שלושה צעדים לארגון מסמכי הפרויקט״ ופותחים את **תוכנית ביצוע**. אפשר לחזור לשיחה מהיסטוריית הפרויקט גם אחרי הפעלה מחדש.
 
-סמל התיקייה בשדה הכתיבה של שיחה חדשה פותח את בורר הפרויקטים. `⌘K` במק או `Ctrl+K` פותחים את החיפוש בכותרות השיחות שכבר נטענו בפרויקט. ב־**כלי עבודה** אפשר לחפש לפי שם או תיאור. כשיוצאת תוצאה אחת, `Enter` פותח אותה. להעתקה או לשמירה בזיכרון מרחפים מעל הודעה, עוברים לפעולות שלה במקלדת או פותחים את כפתור שלוש הנקודות במסך מגע. [כלי העבודה במובייל](docs/screenshots/work-tools-mobile-he.png)
+בדקו מוכנות מהטרמינל השני בעזרת `.venv/bin/python -m scripts.check_server`. למענה ממודל אמיתי חברו שרת היסק עם מודל מותקן. `ollama list` מציגה את המלאי הקיים. [חיבור Ollama ובדיקת היסק](docs/OPERATOR_GUIDE_HE.md#models) · [התקנה ללא אינטרנט](DEPLOYMENT.md#choose-an-installation)
 
-בתשובת מחקר, פתחו את שורת **מקורות** כדי לראות את העמודים שנבדקו. ריחוף או מיקוד מקלדת על מקור מציג קטע ממנו כשיש קטע זמין. במסך מגע, לחצו על כפתור התצוגה המקדימה לצד המקור. לחיצה על שם המקור פותחת את העמוד בלשונית חדשה. [תצוגה מקדימה של מקור](docs/screenshots/source-preview-he.png) [מקורות במחשב](docs/screenshots/chat-sources-he.png) · [מקורות במובייל](docs/screenshots/chat-sources-mobile-he.png)
+<a id="server"></a><a id="install-on-a-private-server"></a>
 
-אפשר לפתוח את אותה כתובת בדפדפן המובנה ב־Codex, להפעיל את סמן ההערות ליד שורת הכתובת וללחוץ על רכיב ב־Relay כדי לצרף הערה לשיחת Codex. [מדריך ההערות של Codex](https://learn.chatgpt.com/docs/browser#comment-on-the-page)
+שרת פרטי יכול להריץ את המופע ב־Docker Compose. לפריסה מבוזרת אפשר להפעיל Coordinator נפרד עם PostgreSQL, כולל ב־Vercel, ולצרף מחשבים שמריצים את המודלים. [התקנה בשרת פרטי](SERVER_SETUP.md) · [Vercel ומחשבים מקומיים](docs/VERCEL_CONTROL_PLANE.md)
 
 <a id="what-you-can-do"></a>
 
-## מהבקשה לתוצאה
+## יכולות ואימות
 
-במצב אוטומטי סוג הבקשה ועומק השיחה קובעים את מסלול הביצוע. למשל, שאלה קצרה יכולה לקבל תשובה ישירה, ובקשה לסקור קוד ואז לבדוק תיקון יכולה להתפצל לשלבים תלויים.
-
-ברכות, לימוד ידע יציב ובקשות יצירתיות נענים מקומית. כשחסר נושא, הצ׳אט משתמש בהקשר השיחה או שואל שאלה קצרה. בקשת חיפוש או שאלה על מידע עדכני מפעילה מחקר לפי הרשאות הפרויקט. תשובה מציגה רק ממצאים שהמקורות תומכים בהם, ומציינת מה עדיין לא אומת. [מחקר והרשאות חיפוש](docs/INTEGRATIONS.md#web-and-cited-research)
-
-```mermaid
-flowchart TD
-    goal["בקשה בשיחת הפרויקט"] --> route{"איך לטפל בבקשה?"}
-    route --> direct["תשובה ישירה"]
-    route --> expert["מומחה יחיד"]
-    route --> team["כמה שלבים"]
-    direct --> result["תוצאה בשיחה ופרטי האימות"]
-    expert --> result
-    team --> result
-```
-
-כשמחלקים עבודה בשיחה, כל תת־סוכן מקבל תפקיד לפי היעד שלו. למשל, במשימה על תערוכה אפשר להקצות אוצרות לשלב אחד ועריכת טקסטים לשלב אחר. התפקיד מופיע בתוכנית הביצוע. פרופיל ההפעלה קובע באילו כלים מותר להשתמש.
-
-בבחירה **תהליך אדפטיבי**, Relay יכולה להרכיב צוות זמני ותוכנית עם שלבים מקבילים ותלויים. אם נדרש תיקון, תוכנית הביצוע מציגה את השינוי ואת השלבים שכבר הושלמו. במעבדה אפשר להשוות שתי דרכי עבודה עם אותו מודל ואותה קבוצת מבחנים. [תהליך אדפטיבי בעברית, עם נתוני בדיקה](docs/screenshots/adaptive-workflow-he.png) · [ניסוי אסטרטגיה במובייל](docs/screenshots/dynamic-evaluation-mobile-he.png) · [הפעלה ומפת קבצים](docs/ADAPTIVE_WORKFLOW.md)
-
-במסלול המשימות, כשלתת־סוכן מוקצה ילד, ההורה מנסח עבורו תפקיד ומשימת המשך בעקבות הממצאים שלו. הילד מקבל את דוח ההורה ומחזיר דוח משלו למנהל לצורך התשובה הסופית.
-
-בצילום רואים שיחת בדיקה על מזג האוויר. תוכנית הביצוע ופרטי האימות פתוחים, ו־Relay מסביר מה עוד דורש אימות.
-
-![שיחת בדיקה בעברית עם תוכנית ביצוע פתוחה, תנאים לאימות התוצאה ובחירת פרויקט](docs/screenshots/execution-plan-he.png)
+| יכולת | מה קיים ומה נבדק |
+| --- | --- |
+| שיחה, תוכנית עבודה ואימות | היסטוריה מתמשכת, תשובות בהזרמה, מצבי ביצוע ותוכנית עם תוצאות הבדיקות. נבדק ב־Chrome בעברית ובאנגלית עם נתוני בדיקה. [תרחישי ממשק](TESTING.md#chat-interface) |
+| סוכנים דינמיים | גרף מוגבל עם תפקידים זמניים, תלות, הרצה מקבילית, תנאים ותיקון ממוקד. נבדק עם Fixtures וב־Ollama. בהשוואה אמיתית בת שש משימות שני המסלולים החמיצו את כל ההצלחות המלאות והמסלול האדפטיבי צרך יותר טוקנים. [תוצאות](docs/validation/adaptive-workflow-2026-12-03.md) |
+| מחקר וידע | חיפוש לפי הרשאת הפרויקט, הצלבת ממצאים, ציטוטים ותצוגת קטעי מקור. ידע פרטי נשמר עם מקור וגרסה. קיימים מבחני מחקר סינתטיים ותרחישי דפדפן. [אינטגרציות ומקורות](docs/INTEGRATIONS.md#web-and-cited-research) · [ראיות מחקר](docs/RESEARCH_CHECKPOINT.md) |
+| כתיבת קוד, יישומים וכלים | עץ מקור מוצמד לגרסה, שינויים מבודדים, הרצות בדיקה, תוצרים ואימוץ לפי הרשאות. תהליכי יישום נבדקו דרך SQLite, HTTP ודפדפן עם ספק מתוסרט. הצלחת פיתוח אוטונומי על משימות מוצר אמיתיות דורשת שער מודל נפרד. [הנדסת תוכנה](docs/REPOSITORY_ENGINEERING.md) · [יישומים מנוהלים](docs/MANAGED_APPLICATIONS.md) |
+| Skills, זיכרון ותזמונים | מיומנויות וגרסאות לפי פרויקט, אחזור טקסטואלי או היברידי ועבודה מתוזמנת שניתנת לחידוש. תרחישי הרשאות, שימור וביצוע סינתטי נבדקו בנפרד. [מיומנויות](docs/PROJECT_SKILLS.md) · [ידע](docs/KNOWLEDGE.md) · [תזמון](docs/AUTOMATIONS.md) |
+| ניתוב מודלים | בחירה מתוך מלאי והרשאות לפי משימה, זהות וגרסת מודל, חלון הקשר, חומרה ותקציב. Provider מקומי נבדק עם מודל מותקן. [התאמה לחומרה](docs/ADAPTIVE_HARDWARE.md) · [תאימות](MODEL_COMPATIBILITY.md) |
+| Coordinator ו־Workers | שני תהליכי Worker נבדקו מול PostgreSQL עם מודלים מתוסרטים. במסלול המארח, Mac אחד השלים משימות Direct עם Ollama. ריצה אחת החזירה תשובה שגויה, וריצה נפרדת החזירה נכון `19 + 8 = 27`. [ראיות תעבורה ו־Worker פיזי](docs/validation/hosted-relay-release-2026-12-03.md) |
+| למידה רציפה | ברירת המחדל מושהית. פרויקט ו־Worker שמופעלים ללמידה יכולים לנהל ניסוי אוטומטי גם כשהדפדפן סגור. המועמד נמדד ב־Coordinator, ורק אסטרטגיית מחקר כשירה יכולה להתקדם. [הפעלה, ראיות ומגבלות](docs/CONTINUOUS_LEARNING.md) |
+| הערכה ושיפור | מעבדה מובנית להשוואה זוגית, קבוצות פיתוח והערכה, ונתיב שמירת לקחים, גרסאות וביטול. המחקרים ההיסטוריים כוללים שיפור נקודתי שנעצר בעקבות רגרסיה. [הערכה דינמית](docs/DYNAMIC_EVALUATION.md) · [ניסויים מבוקרים](docs/GENERAL_IMPROVEMENT.md) |
 
 <a id="architecture"></a>
 
-## מה רץ על המחשב
+## ארכיטקטורה
 
 ```mermaid
 flowchart TD
-    ui["ממשק הדפדפן"] --> core["שירות Relay · API ומתזמן"]
-    core --> db[("SQLite · שיחות, משימות ותוצאות")]
-    core --> model["ספק תשובות · Mock או מודל מקומי"]
-    core -.-> broker["שירות ביצוע מקומי · broker"]
+    UI["ממשק Relay"] --> Local["API מקומי ומנוע ביצוע"]
+    UI --> CP["Coordinator משותף"]
+    Local --> SQLite[("SQLite פרטי · שיחות, ידע והרשאות")]
+    Local --> Gateway["Model Gateway"]
+    Local --> Broker["Broker מקומי · כלים ובידוד"]
+    CP --> PG[("PostgreSQL · תור, חכירות וראיות משותפות")]
+    CP <-->|"HTTPS · זהות מוגבלת"| Worker["Workers מורשים"]
+    Worker --> WModel["מודלים מקומיים במחשב העובד"]
+    CP <--> Learning["מנוע שיפור · מחקר וניסויים"]
+    Learning <--> Lab["המעבדה · הערכה, לקחים וגרסאות"]
 ```
 
-התקנה רגילה מפעילה את הממשק, המתזמן ומסד הנתונים. לתשובות ממודל אמיתי מחברים שרת היסק עם מודל מותקן. לפיתוח ולהפעלת יישומים מחברים גם את שירות הביצוע, שבודק אילו פעולות מורשות לפרויקט. [ארכיטקטורה](ARCHITECTURE.md) · [הרשאות וגבולות אמון](SECURITY.md)
+התקנה אישית כוללת ממשק, API, תזמון מקומי ו־SQLite. שירות הביצוע המקומי אוכף אילו כלים ופרופילי בידוד זמינים. ב־Relay משותפת ה־Coordinator מגיב לבקשות קצרות ושומר התקדמות ב־PostgreSQL. ה־Workers יוזמים חיבור לשרת ומבצעים את העבודה במחשב שלהם. מסדי הנתונים של פרויקטים פרטיים נשארים בהתקנות המקומיות. [פירוט ארכיטקטורה](ARCHITECTURE.md) · [גבולות אמון](SECURITY.md)
 
-<a id="repository-map"></a>
-<a id="reference"></a>
+### מנוע הביצוע
 
-## מדריכים לפי משימה
+```mermaid
+flowchart TD
+    Request["הודעה בפרויקט"] --> Intake["סיווג מטרה, הקשר והרשאות"]
+    Intake --> Engine{"בחירת מסלול"}
+    Engine --> Direct["מענה ישיר או מומחה"]
+    Engine --> Steps["מספר שלבים או גרף אדפטיבי"]
+    Direct --> Verify["אימות הפלט והראיות"]
+    Steps --> Verify
+    Verify --> Save["תשובה והתקדמות שמורות בשיחה"]
+```
 
-| מה רוצים לעשות | איפה מתחילים |
-|---|---|
-| <a id="models"></a>לחבר מודל מקומי | [מעבר מ־Mock ל־Ollama](docs/OPERATOR_GUIDE_HE.md#models) · [התאמה לחומרה וגיבוי בענן](docs/ADAPTIVE_HARDWARE.md) · [תאימות מודלים](MODEL_COMPATIBILITY.md) |
-| לחפש במקורות או לשמור החלטה לפרויקט | [מחקר והרשאות חיפוש](docs/INTEGRATIONS.md#web-and-cited-research) · [תוצאות בדיקות המחקר](docs/RESEARCH_CHECKPOINT.md) · [זיכרון הפרויקט](docs/KNOWLEDGE.md) |
-| <a id="engineering"></a>לבנות יישום או לבדוק שינוי בקוד | [חיבור שירות הביצוע ובחירת מסלול](docs/OPERATOR_GUIDE_HE.md#engineering) |
-| <a id="automation"></a>להפעיל תהליך חוזר | [מיומנויות, תזמונים ומעבדת שיפור](docs/OPERATOR_GUIDE_HE.md#automation) |
-| <a id="api"></a>לשלוח בקשה מקוד | [דוגמת API מקומית](docs/OPERATOR_GUIDE_HE.md#api) · [נקודות הקצה](docs/EXTENDING.md#api-entry-points) |
-| <a id="server"></a><a id="install-on-a-private-server"></a>להתקין על שרת או לגבות נתונים | [Docker Compose](docs/OPERATOR_GUIDE_HE.md#server) · [שרת Ubuntu](SERVER_SETUP.md) · [גיבוי ושחזור](BACKUP_AND_RECOVERY.md) |
-| לחבר מחשב נוסף ולשתף משימות וידע | [חיבור לסביבת RABEN המשותפת](docs/RABEN_SHARED_RELAY.md) · [Relay מבוזרת וגיבויים](docs/DISTRIBUTED_RELAY.md) · [לוח האשכול במובייל](docs/screenshots/distributed-relay-mobile-he.png) |
-| לעבוד עם Relay ב־Vercel ומחשבים מקומיים | [פתיחת Relay ב־Vercel](https://agents-system-xi.vercel.app) · [הפעלת Worker ושימוש יומיומי](docs/VERCEL_CONTROL_PLANE.md#שימוש-יומיומי-עם-worker-עצמאי) · [Relay משותפת במובייל](docs/screenshots/vercel-control-plane-mobile-he.png) |
-| לבדוק את יכולות Relay ולשחזר כישלון | [הערכה דינמית, מדדים ושחזור](docs/DYNAMIC_EVALUATION.md) · [צילום המסך במובייל](docs/screenshots/dynamic-evaluation-mobile-he.png) |
-| <a id="checks"></a>לאבחן תקלה או לבדוק מה אומת | [פתרון תקלות](docs/OPERATOR_GUIDE_HE.md#checks) · [הרצת הבדיקות](TESTING.md) · [מצב המערכת](STATUS.md) |
+Relay משתמשת בהקשר השיחה ובמדיניות הפרויקט כדי לבחור מתי להשיב ישירות, לקרוא מקורות או לבנות תוכנית. תוכנית הביצוע מציגה איזה מסלול הופעל ואילו בדיקות נשארו פתוחות. [עבודה בממשק](docs/OPERATOR_GUIDE_HE.md#what-you-can-do)
 
-במחקר אוטומטי הצ׳אט מתאים את מספר המקורות לשאלה. שאלת מזג אוויר נתמכת נבדקת תחילה ב־Open‑Meteo, לפי הרשאות הפרויקט. אם חסר אימות, הצ׳אט יכול להמשיך לקרוא ולחדד את החיפוש במסגרת ההרשאה, עד שמונה עמודים לפי הגדרת הפרויקט והשרת. בהרשאה המורחבת אפשר להחליף עד ארבע קריאות שנכשלו בניסיון לקרוא פרסומים מצוטטים אחרים. כשנדרש אימות עצמאי נוסף, הצ׳אט מציין זאת לצד הממצא המגובה. בהגדרות האינטגרציות אפשר לאפשר חיפוש נוסף ב־Mwmbl ומעקב אחרי ההפניות שמובילות למקורות.
+<details>
+<summary>איך נוצר צוות זמני ואיך בוחרים מודל וכלים</summary>
 
-English guides · [Installation](DEPLOYMENT.md) · [Architecture](ARCHITECTURE.md) · [API](docs/EXTENDING.md#api-entry-points)
+```mermaid
+flowchart TD
+    Goal["יעד ומגבלות המשימה"] --> Plan["הצעת תפקידים, מטרות ותלויות"]
+    Plan --> Compile{"בדיקת גרף ותקציב בקוד"}
+    Compile -->|תקין| Schedule["הרצת שלבים זמינים ושמירת תוצרים"]
+    Compile -->|נדחה| Fallback["מסלול קיים ומוגבל"]
+    Schedule --> Review["איחוד התרומות ובדיקת התוצאה"]
+    Fallback --> Review
+```
 
-Relay משתמש בפלטת המותג של RABEN בשתי ערכות המראה. [פלטת הצבעים והנחיות העיצוב](docs/RABEN_BRAND.md)
+```mermaid
+flowchart TD
+    Need["סוג משימה, שפה וחלון הקשר"] --> Model{"מודל זמין ותואם לתקציב?"}
+    Available["מלאי, מדדי חומרה וזהות מודל"] --> Model
+    Model -->|כן| Call["קריאה דרך Model Gateway"]
+    Model -->|אין התאמה| Stop["דחייה או חלופה מורשית"]
+    Call --> Tool{"כלי רשום ומורשה לפרויקט?"}
+    Tool -->|כן| Broker["הפעלת המתאם בהתאם לפרופיל"]
+    Tool -->|דורש אישור| Review["ביקורת מפעיל לפני ביצוע"]
+```
 
-אם מופיע דוח שגיאה, בחרו **העתקת הפרומפט** והדביקו אותו בקודקס, גם בענן. הדוח כולל את המאגר, גרסת הקוד אם השרת מספק אותה, הפעולה שנצפתה, רצף בקשות קצר והוראות שחזור עם נתוני בדיקה. קודקס בענן צריך גישה למאגר. אם הקומיט קיים רק במחשב המקומי, הדוח עדיין מספק את תיאור הכשל והקבצים הראשונים לבדיקה. אפשר לבדוק את הודעת השגיאה המקורית לפני שמחליטים לצרף אותה. [גבולות פרטיות](SECURITY.md)
+המודל מציע תפקידים וצעדים. קוד האפליקציה מחליט אילו תלות, פרופיל וכלים מותרים. פרופיל התקציב מגביל קריאות, טוקנים וזמן. [גרף אדפטיבי](docs/ADAPTIVE_WORKFLOW.md) · [ניתוב מודלים וכלים](docs/EXTENDING.md#agents-and-model-selection)
 
-קוד הממשק נמצא ב־[`frontend`](frontend). ‏[`style.css`](frontend/style.css) מגדיר את צבעי הערכות, השדות והכפתורים. ‏[`shell.js`](frontend/shell.js) ו־[`shell.css`](frontend/shell.css) מנהלים את הכניסה, סרגל הצד ומסך הכלים, ו־[`tools.css`](frontend/tools.css) מעצב את מסכי העבודה. ‏[`conversations.js`](frontend/conversations.js) ו־[`chat.css`](frontend/chat.css) מנהלים את בחירת הפרויקט והתצוגה של הצ׳אט. ‏[`chat-sources.js`](frontend/chat-sources.js) ו־[`chat-sources.css`](frontend/chat-sources.css) מציגים את המקורות.
+</details>
 
-[`orchestration/web_intent.py`](orchestration/web_intent.py) מסווג בקשות חיפוש, [`backend/chat_research.py`](backend/chat_research.py) מחבר אותן לאישורי הצ׳אט, ו־[`integrations/research.py`](integrations/research.py) אוסף מקורות ומעביר אותם ל־[`research_evidence.py`](integrations/research_evidence.py) לבדיקת התמיכה בתשובה.
+<a id="continuous-learning"></a><a id="automation"></a>
+
+## מנוע השיפור
+
+מנוע השיפור מנהל עבודה נפרדת משיחות המשתמש. הוא משתמש בראיות שנאספות בהרצות מסודרות כדי לבחור מה לבדוק, להשוות מועמד לגרסת הבסיס ולתעד את ההחלטה. בפרויקט משותף עם למידה מופעלת, Worker מורשה שמציע זמן פנוי מניע את המחזור בבקשות קצרות ל־Coordinator. מסלול הרקע מתחיל באסטרטגיות מקומיות מוגדרות עם מודל וגרסה מוצמדים. ניסויי תצורה, פיתוח תוכנה, אחזור ידע והשוואת מודלים פועלים גם במסלולים נפרדים במעבדה.
+
+```mermaid
+flowchart TD
+    State["מלאי ומצב מערכת · לקחים ומדידות"] --> Select{"יש ניסוי מתאים ומשאבים?"}
+    Select -->|כן| Hypothesis["השערה ותנאי השוואה נעולים"]
+    Select -->|אין| Wait["המתנה עד לסבב הבא"]
+    Hypothesis --> Queue["שיבוץ עבודה דרך התור"]
+    Queue --> Run["הרצת Baseline ומועמד"]
+    Run --> Judge["הערכה בלתי תלויה ושערי רגרסיה"]
+    Judge --> Record["שמירת החלטה, ראיות ולקחים"]
+    Record --> State
+    Wait --> State
+```
+
+<details>
+<summary>מחזור חיים של ניסוי, שחרור ושחזור</summary>
+
+```mermaid
+stateDiagram-v2
+    state "מועמד להשוואה" as Proposal
+    state "המתנה למשאבים" as Queued
+    state "הרצה תחת חכירה" as Running
+    state "השוואת ראיות" as Grading
+    state "נפסל או ממתין לביקורת" as Review
+    state "ראיות ולקח נשמרו" as Saved
+    [*] --> Proposal
+    Proposal --> Queued
+    Queued --> Running
+    Running --> Grading
+    Running --> Queued: ניסיון חוזר במסגרת התקציב
+    Running --> Saved: ניסיון אחרון נכשל
+    Grading --> Review
+    Review --> Saved
+```
+
+```mermaid
+flowchart TD
+    Candidate["מועמד וגרסת Baseline מוצמדות"] --> Pair["בדיקה זוגית על אותה קבוצת משימות"]
+    Pair --> Gate{"מבחנים עצמאיים, רגרסיה ותקציב"}
+    Gate -->|כשל| Veto["דחייה עם תיעוד הראיה"]
+    Gate -->|עבר| Review["החלטה לפי מדיניות שחרור"]
+    Review --> Research["Champion של ניסויי הפרויקט"]
+    Review --> Operator["ממתין לבחירת מפעיל"]
+    Operator --> Research
+```
+
+```mermaid
+flowchart TD
+    Fault["ניתוק, פקיעת חכירה או רגרסיה"] --> Where{"איפה אירע הכשל?"}
+    Where -->|הרצה| Fence["פסילת תוצאה מהחכירה הישנה"]
+    Fence --> Retry["שיבוץ מחדש כשנותר תקציב"]
+    Fence --> Failure["סגירה מתועדת כשאין עוד ניסיונות"]
+    Where -->|גרסה מאומצת| Restore["שחזור ה־Champion הקודם של המחקר"]
+    Restore --> Audit["רישום הפעולה ובדיקת הגרסה"]
+```
+
+</details>
+
+ה־Lab הקיים מפעיל ניסויי אסטרטגיה, ניסויי תצורה, השוואות מודלים ופיילוט הנדסי מוגבל. מבחני פיתוח עוזרים ליצור מועמד. הערכה עצמאית בודקת את ההשוואה, ומבחני רגרסיה יכולים לפסול גם מועמד ששיפר ציון ממוצע. מדדי איכות ומשאבים נשמרים לפי היכולת שנמדדה. כשמדיניות הפרויקט מאפשרת זאת, מועמד בתחום המאושר יכול להפוך ל־Champion של המחקר. קידום או ביטול נרשמים עם גרסה וראיות. שינויי ייצור נשארים במסלול השחרור של המפעיל. אימון משקולות, LoRA ו־Fine-Tuning נשארים במפת הדרך. [הפעלה ומדיניות למידה](docs/CONTINUOUS_LEARNING.md) · [תהליך המעבדה](docs/LAB.md)
+
+<details>
+<summary>מסך הלמידה הרציפה במובייל</summary>
+
+![לוח הלמידה במצב מושהה, עם מדיניות בחירה, ניסויים פעילים, מחשבים והיסטוריה](docs/screenshots/continuous-learning-mobile-he.png)
+
+צילום מהדפדפן מול Coordinator עם PostgreSQL זמני ופרויקט בדיקה ריק. [שחזור הצילום והבדיקה](docs/CONTINUOUS_LEARNING.md#verification)
+
+</details>
+
+<a id="distributed-workers"></a>
+
+## מחשבים מורשים ולמידה מבוזרת
+
+```mermaid
+sequenceDiagram
+    participant O as מנהל Relay
+    participant W as המחשב המצטרף
+    participant C as Coordinator
+    participant D as PostgreSQL
+    O->>C: יוצר הזמנה מוגבלת לפרויקט וסוגי עבודה
+    W->>C: מממש הזמנה ומקבל זהות Worker
+    W->>C: מדווח מלאי מודלים ויכולות חומרה
+    W->>C: מבקש עבודה מתאימה
+    C->>D: שומר חכירה וניסיון תואם
+    C-->>W: מוסר עבודה עם מגבלות ומזהה חכירה
+    W->>C: מחזיר מדדים ותוצאה מוגבלת
+    C->>D: שומר תוצאה לאחר בדיקת חכירה וזהות
+```
+
+מצרפים מחשב ממסך **Relay משותפת** או דרך Worker עצמאי. מפתח העובד מוגבל לפרויקטים ולסוגי עבודה. מדידת החומרה והמלאי מאפשרת לבדוק CPU, זיכרון, GPU או Unified Memory ותגי מודלים מותקנים. Worker שמגדיר `RELAY_WORKER_LEARNING_PROFILE` יכול להשתתף כשהלמידה מופעלת גם בפרויקט. דרישות העבודה וההרשאות נבדקות לפני חכירה. המחשב מריץ את ההיסק מקומית ויכול לעבוד כשהדפדפן סגור. [צירוף עם Companion](docs/RABEN_SHARED_RELAY.md) · [Worker עצמאי, התאמת חומרה וגיבויים](docs/DISTRIBUTED_RELAY.md#add-a-computer)
+
+| סביבת הפעלה | התאמה וצעד ראשון |
+| --- | --- |
+| `light` | מחשב חלש או מחשב פעיל ביום־יום. תקרת הפרופיל נמוכה מדרישות הניסוי הרשום הנוכחי, ולכן משימות הרקע האלה ממתינות למחשב מתאים יותר. |
+| `balanced` | למידה ברקע על מחשב המשמש גם לעבודה. הניסוי זקוק למודל מותקן עם חלון הקשר של 8,192 טוקנים ומשאבים זמינים. |
+| `dedicated` | מחשב שהוקצה למחקר. מדדו את הקיבולת בפועל. הרצות OCI במעבדה ההנדסית דורשות אכיפת משאבים מתאימה. |
+
+[תאימות והערכת קיבולת](HARDWARE_REQUIREMENTS.md) · [בדיקות חומרה](docs/SERVER_ACCEPTANCE.md) · [צילום מסך של לוח האשכול במובייל](docs/screenshots/distributed-relay-mobile-he.png)
+
+### זיכרון, ידע ומיומנויות
+
+```mermaid
+flowchart TD
+    Input["הודעה שנשמרה, מסמך או לקח מניסוי"] --> Provenance["מקור, גרסה והרשאת פרויקט"]
+    Provenance --> Private[("ידע מקומי")]
+    Private --> Retrieve["אחזור מורשה לפי משימה"]
+    Private --> Export{"רשומה נבחרה לפרסום?"}
+    Export -->|אושרה| Shared[("ידע משותף מאומת")]
+    Shared --> Retrieve
+    Retrieve --> Context["הקשר מסומן לשיחה או למיומנות"]
+```
+
+ידע מקומי נשמר לפי פרויקט וכולל מקור וגרסה. פרסום לאשכול מעביר רק רשומות ותמציות מורשות. מיומנויות הן תהליכים בגרסאות שמפעילים פעולות רשומות במסגרת מדיניות הפרויקט. לקח שנשמר מהערכה יכול לתעד תוצאה חיובית, שלילית או בלתי מכרעת. [ידע ואחזור](docs/KNOWLEDGE.md) · [גרסאות מיומנויות](docs/PROJECT_SKILLS.md) · [שיתוף ופרובננס](docs/DISTRIBUTED_RELAY.md#knowledge-synchronization-and-improvement)
+
+<a id="examples"></a><a id="engineering"></a><a id="models"></a><a id="api"></a>
+
+## דוגמאות שימוש
+
+- **מחקר**. שלחו ״מצא מקורות אמינים שמסבירים איך תנועת היבשות נמדדת כיום״. לאחר ההרצה פתחו את שורת **מקורות**, קראו את קטעי המקור והשוו אותם לטענות בתשובה. החיפוש כפוף להרשאות הפרויקט. [מקורות במחשב](docs/screenshots/chat-sources-he.png) · [הרשאות מחקר](docs/INTEGRATIONS.md#web-and-cited-research)
+- **סקירת קוד**. חברו מאגר מקומי שאושר לפרויקט ובקשו ״סקור את טיפול השגיאות בנתיב השמירה ובדוק תיקון קטן״. מסך כלי הפרויקט מציג את המקור המוצמד, התיקון, בדיקות ומסלול הביקורת. [הפעלת broker ועבודה עם Git](docs/OPERATOR_GUIDE_HE.md#engineering)
+- **השוואת דרכי עבודה**. פתחו את **הערכה דינמית**, בחרו קבוצה קבועה ובחנו Direct מול אסטרטגיה אדפטיבית. השוו מצב ביצוע בפועל, הצלחות מלאות, טוקנים וזמן. [ניסוי אסטרטגיה](docs/DYNAMIC_EVALUATION.md#strategy-experiments)
+- **חיבור מתוך קוד**. הפעילו את המופע המקומי ובצעו את דוגמת ה־API עם מפתח מפעיל מתאים. [דוגמת API](docs/OPERATOR_GUIDE_HE.md#api) · [נקודות קצה](docs/EXTENDING.md#api-entry-points)
+
+<details>
+<summary>צילומי המסכים של תוכנית ריצה והערכה</summary>
+
+![תוכנית ביצוע פתוחה בשיחת בדיקה בעברית עם תוצאות האימות](docs/screenshots/execution-plan-he.png)
+
+דוגמאות ממסכי Relay עם נתוני בדיקה. [גרף עבודה אדפטיבי](docs/screenshots/adaptive-workflow-he.png) · [הערכה דינמית במובייל](docs/screenshots/dynamic-evaluation-mobile-he.png) · [Coordinator במובייל](docs/screenshots/vercel-control-plane-mobile-he.png)
+
+</details>
+
+<a id="repository-map"></a><a id="reference"></a><a id="checks"></a>
+
+## פיתוח ומפת קוד
+
+| תחום | נקודת ההתחלה |
+| --- | --- |
+| שיחות, API והתקנה | [`backend/`](backend), [`frontend/`](frontend), [`scripts/setup`](scripts/setup) |
+| תכנון, סוכנים, כלים וניתוב | [`orchestration/`](orchestration), [`agents/`](agents), [`tools/`](tools), [`models/`](models) |
+| ביצוע תוכנה והרשאות | [`execution/`](execution), [`security/`](security), [`integrations/`](integrations) |
+| תזמון, זיכרון ולמידה מקומית | [`automation/`](automation), [`memory/`](memory), [`lab/`](lab) |
+| תור מבוזר ו־Workers | [`relay_cluster/`](relay_cluster), [`backend/control_plane.py`](backend/control_plane.py) |
+| בדיקות, CI וראיות | [`tests/`](tests), [בדיקות ב־GitHub](.github/workflows/checks.yml), [`docs/validation/`](docs/validation) |
+
+כדי לתרום, צרו ענף ממוקד, שמרו על תאימות הנתונים ובדקו את השינוי בנקודת הכניסה הרגילה. בדקו מיגרציות על מצב זמני. גרסאות של משקלים, מפתחות, ראיות פרטיות ומבחנים מוגנים נשארים מחוץ ל־Git. [הנחיות למפתחים](AGENTS.md) · [הרחבת המערכת](docs/EXTENDING.md)
+
+```sh
+.venv/bin/python -m scripts.test_offline all
+```
+
+הבדיקות המלאות דורשות סביבת Linux ותלויות נוספות לפי השער. תרחישי דפדפן, PostgreSQL, OCI ומודלים מותקנים כוללים פקודות ודרישות משלהם. [הוראות בדיקה](TESTING.md#offline-regression) · [תיעוד האימות](docs/NEXT_ITERATION_STATUS.md)
+
+<a id="roadmap"></a>
+
+## אבטחה, מגבלות ומפת דרך
+
+Relay מזהה פעולות מורשות לפי מפתח, תפקיד ופרויקט. כלי פיתוח פועלים דרך פרופיל ביצוע מוגדר. פרסום, שינוי בהרשאות, החלפת קוד הליבה ופריסה לייצור כפופים לביקורת המפעיל. תוצאות מודלים וקלטי רשת נשארים נתונים בלתי מהימנים גם כאשר מקורם ב־Worker מורשה. [אבטחה](SECURITY.md) · [גיבוי ושחזור](BACKUP_AND_RECOVERY.md)
+
+- **קיים**. עבודה בשיחה וב־API, תור מבוזר, מודלים מקומיים, תזמונים, הערכה זוגית, לקחים ולמידת רקע לפרויקטים שהפעילו אותה.
+- **נדרש אימות נוסף**. למידה ברקע לאורך זמן על כמה מחשבים פיזיים, שחזור במסד המאוחסן, וראיות הכללה על קבוצות מוגנות רחבות עם אותו מודל ואותו תקציב. מבחני תעבורה וריצה אמיתית קצרה בודקים היבטים שונים של המערכת.
+- **בהמשך**. הרחבת ניסויים לתחומי מיומנויות, כלי תוכנה וניתוב עם מדידה עצמאית. התאמת LoRA או Fine-Tuning תיבחן במסגרת חומרה, נתונים והרשאות מתאימים.
+
+[מצב נוכחי](STATUS.md) · [מפת דרך](ROADMAP.md) · [שערי קבלה פתוחים](docs/VALIDATION_BACKLOG.md) · [תיעוד באנגלית](ARCHITECTURE.md) · [עיצוב RABEN](docs/RABEN_BRAND.md)

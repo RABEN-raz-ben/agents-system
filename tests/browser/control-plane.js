@@ -44,6 +44,135 @@ async page => {
   await heading("Shared evaluation and knowledge").locator("..").getByText(project,{exact:true}).waitFor();
 
   const admin={headers:headers(FIXTURE_ADMIN_KEY)};
+  const learning=heading("Continuous learning").locator("..");
+  const learningUrl=url("cluster/projects/"+project+"/learning");
+  const learningButton=name=>learning.getByRole("button",{name,exact:true});
+  await learning.getByText("No experiment decisions yet.",{exact:true}).waitFor();
+  await learningButton("Resume learning").click();
+  await learningButton("Pause learning").waitFor();
+  check((await (await page.request.get(learningUrl,admin)).json()).policy.enabled===true,
+    "The learning policy update was not persisted");
+  await learningButton("Pause learning").click();
+  await learningButton("Resume learning").waitFor();
+  await learningButton("Enable automatic selection").click();
+  await learningButton("Require review").waitFor();
+  check((await (await page.request.get(learningUrl,admin)).json()).policy.auto_promote===true,
+    "The coordinator did not persist automatic research selection");
+  await learningButton("Require review").click();
+  await learningButton("Enable automatic selection").waitFor();
+  const paused=(await (await page.request.get(learningUrl,admin)).json());
+  check(paused.policy.enabled===false && paused.status==="paused" && paused.policy.auto_promote===false,
+    "The learning policy did not remain paused and require review");
+  await page.route(learningUrl,route=>route.fulfill({status:503,json:{detail:"fixture outage"}}),{times:1});
+  await button("Refresh").click();
+  await learning.getByText("Learning status could not be loaded.",{exact:true}).waitFor();
+  check(await learningButton("Resume learning").count()===0,"An unavailable policy retained live controls");
+  await button("Refresh").click();
+  await learningButton("Resume learning").waitFor();
+
+  // A transport fixture exercises the visual projection only. The control
+  // plane test does not manufacture evaluated outcomes in PostgreSQL.
+  const comparison={paired:8,baseline_passed:5,candidate_passed:7,gains:2,regressions:0,
+    baseline_tokens:850,candidate_tokens:1240,baseline_ms:510,candidate_ms:820};
+  const reviewable={id:"a".repeat(32),state:"reviewable",hypothesis:"Synthetic paired outcome",
+    area:"planning",model:"fixture-local",revision:"a".repeat(40),baseline:{mode:"direct"},candidate:{mode:"dynamic"},
+    evidence:"coordinator_graded_worker",
+    updated_at:"2026-01-01T08:00:00Z",metrics:{fresh:comparison},
+    phases:[{stage:"fresh",arm:"candidate",status:"succeeded",completed:2,total:2}]};
+  const rejected={...reviewable,id:"b".repeat(32),state:"rejected",hypothesis:"Synthetic regression",
+    reason:"regression",updated_at:"2025-12-31T08:00:00Z",
+    metrics:{fresh:{...comparison,candidate_passed:4,gains:0,regressions:1}}};
+  const inFlight={...reviewable,id:"c".repeat(32),state:"running",hypothesis:"Synthetic active experiment",metrics:null};
+  const lightWorker={id:"ui-light-fixture",online:true,eligible:false,hardware:{learning:{profile:"light",ready:true,
+    max_tokens:6000,max_seconds:35}}};
+  const projection={...paused,policy:{...paused.policy},experiments:[inFlight,reviewable,rejected],workers:[lightWorker]};
+  await page.route(learningUrl,route=>route.fulfill({json:projection}));
+  let promotedBody;
+  await page.route(learningUrl+"/promote",route=>{
+    promotedBody=route.request().postDataJSON();
+    projection.champion={experiment_id:reviewable.id,variant:reviewable.candidate,model:reviewable.model,revision:reviewable.revision};
+    projection.policy.generation++;
+    return route.fulfill({json:{}});
+  });
+  let rollbackBody;
+  await page.route(learningUrl+"/rollback",route=>{
+    rollbackBody=route.request().postDataJSON();
+    projection.champion=null;
+    projection.policy.generation++;
+    return route.fulfill({json:{}});
+  });
+  let retirementBody;
+  await page.route(learningUrl+"/retire",route=>{
+    retirementBody=route.request().postDataJSON();
+    projection.experiments[0]={...inFlight,state:"failed",reason:"operator_retired"};
+    projection.policy.generation++;
+    return route.fulfill({json:{}});
+  });
+  await button("Refresh").click();
+  const chart=learning.locator("figure").filter({hasText:"Recent paired results on fresh cases"});
+  await chart.getByText("4 / 8",{exact:true}).waitFor();
+  const ratio=await chart.locator(".learning-score-fill.baseline").first().evaluate(fill =>
+    fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width);
+  check(ratio>0.61 && ratio<0.64,"Hosted CSP blocked the proportional learning chart");
+  const lightweight=learning.locator(`[data-learning-worker="${lightWorker.id}"]`);
+  await lightweight.locator(":scope > summary").click();
+  await lightweight.getByText("Ready",{exact:true}).waitFor();
+  await lightweight.getByText("Requirements unmet",{exact:true}).waitFor();
+  const experiment=learning.locator(`[data-experiment="${reviewable.id}"]`);
+  await experiment.getByText(reviewable.hypothesis,{exact:true}).click();
+  await experiment.getByText("5 / 8",{exact:true}).waitFor();
+  await experiment.getByText("7 / 8",{exact:true}).waitFor();
+  await experiment.getByText("Worker responses graded by the coordinator",{exact:true}).waitFor();
+  const regression=learning.locator(`[data-experiment="${rejected.id}"]`);
+  await regression.getByText(rejected.hypothesis,{exact:true}).click();
+  await regression.getByText("Regression detected",{exact:true}).waitFor();
+  check(await regression.getByRole("button",{name:"Select for research",exact:true}).count()===0,
+    "The dashboard offered research selection for a rejected candidate");
+  const confirm=experiment.getByLabel("Use this candidate in subsequent research experiments.",{exact:true});
+  await experiment.getByRole("button",{name:"Select for research",exact:true}).click();
+  check(promotedBody===undefined && await confirm.evaluate(node=>!node.validity.valid),"Selection bypassed explicit confirmation");
+  await confirm.check();
+  await experiment.getByRole("button",{name:"Select for research",exact:true}).click();
+  await learning.getByText("Learning state updated.",{exact:true}).waitFor();
+  check(promotedBody?.generation===paused.policy.generation && promotedBody.experiment_id===reviewable.id,
+    "Research selection did not identify the experiment and current policy generation");
+  await learning.getByText("Research rollback",{exact:true}).click();
+  await learning.getByLabel("Restore the previous research selection.",{exact:true}).check();
+  await learningButton("Restore prior research selection").click();
+  await learning.getByText("Research rollback",{exact:true}).waitFor({state:"detached"});
+  check(rollbackBody?.generation===paused.policy.generation+1,"Rollback omitted the current policy generation");
+
+  const activeExperiment=learning.locator(`[data-experiment="${inFlight.id}"]`);
+  await activeExperiment.getByText(inFlight.hypothesis,{exact:true}).click();
+  await activeExperiment.getByText("Close this experiment",{exact:true}).click();
+  await activeExperiment.getByLabel("End this experiment and continue with other hypotheses.",{exact:true}).check();
+  await activeExperiment.getByRole("button",{name:"Retire experiment",exact:true}).click();
+  await activeExperiment.getByText("Retired",{exact:true}).waitFor();
+  check(retirementBody?.generation===paused.policy.generation+2 && retirementBody.experiment_id===inFlight.id,
+    "Retirement omitted the active experiment or current policy generation");
+  await page.unroute(learningUrl);
+  await page.unroute(learningUrl+"/promote");
+  await page.unroute(learningUrl+"/rollback");
+  await page.unroute(learningUrl+"/retire");
+  await shell.account("עברית");
+  await page.setViewportSize({width:390,height:844});
+  await page.emulateMedia({colorScheme:"dark"});
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark");
+  const learningHebrew=heading("למידה רציפה").locator("..");
+  await learningHebrew.getByRole("button",{name:"חידוש למידה",exact:true}).waitFor();
+  check(await learningHebrew.evaluate(node=>getComputedStyle(node).backgroundColor)==="rgb(18, 33, 61)",
+    "The learning dashboard did not use the RABEN dark surface");
+  check(await page.evaluate(()=>document.documentElement.dir==="rtl" && document.documentElement.scrollWidth<=innerWidth),
+    "The learning dashboard overflows Hebrew mobile width");
+  await page.emulateMedia({colorScheme:"light"});
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==="light");
+  if (FIXTURE_LEARNING_SCREENSHOT) {
+    await learningHebrew.screenshot({path:FIXTURE_LEARNING_SCREENSHOT,animations:"disabled"});
+  }
+  await shell.account("English");
+  await heading("Continuous learning").waitFor();
+  await page.setViewportSize({width:1280,height:720});
+
   const createPrivate=await page.request.put(url("cluster/projects/"+privateProject),admin);
   check(createPrivate.ok(),"Private test project could not be registered ("+createPrivate.status()+")");
   const workerSetup=async worker_id=>{
@@ -80,6 +209,10 @@ async page => {
   })).status()===403,"Direct browser-key requests crossed project grants");
   check([401,403].includes((await page.request.get(url("cluster/overview"),{headers:headers(browserToken)})).status()),
     "Browser key could access administrator overview");
+  check([401,403].includes((await page.request.get(learningUrl,{headers:headers(browserToken)})).status()),
+    "Browser key could read the learning control panel");
+  check([401,403].includes((await page.request.patch(learningUrl,{headers:headers(browserToken),
+    data:{enabled:true,generation:paused.policy.generation}})).status()),"Browser key could change the learning policy");
   await page.locator(".top .tool-launch").click();
   check(await page.locator("#work-tools").getByRole("button",{name:"Compute cluster",exact:true}).count()===0,
     "A member saw cluster administration");

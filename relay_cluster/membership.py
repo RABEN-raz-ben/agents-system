@@ -248,7 +248,7 @@ class Membership:
 
     @staticmethod
     def enqueue(database, member_id, project, *, browser=False, **job):
-        if job["kind"] not in KINDS - {"fixture"}:
+        if job["kind"] not in KINDS - {"fixture", "learning"}:
             raise ClusterError("invalid_input")
         client_key = matching(job.pop("request_key"), _REQUEST_KEY)
         namespace = "web:" if browser else "member:"

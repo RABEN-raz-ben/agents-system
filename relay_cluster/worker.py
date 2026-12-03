@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import os
 import re
+import signal
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ from models.hardware import NativeHardwareProbe
 
 from .client import CoordinatorClient, CoordinatorDenied, CoordinatorUnavailable, LeaseLost, WORKER_ID
 from .contracts import WORKFLOW_MODES
+from .learning_worker import PROFILES as LEARNING_PROFILES, learning_status
 from .worker_tasks import TaskRefused, eligible_model_name, execute_task, hardware_summary, local_inventory
 
 BASE = "/api/cluster/worker/"
@@ -47,6 +49,7 @@ class Settings:
     idle_poll_seconds: int = 30
     workflow: bool = False
     context_tokens: int | None = None
+    learning_profile: str = "off"
 
     @classmethod
     def from_env(cls, env=None):
@@ -60,6 +63,9 @@ class Settings:
         workflow = env.get("RELAY_WORKER_WORKFLOW", "0")
         if workflow not in {"0", "1"}:
             raise ValueError("RELAY_WORKER_WORKFLOW must be 0 or 1")
+        learning_profile = env.get("RELAY_WORKER_LEARNING_PROFILE", "off").lower()
+        if learning_profile != "off" and learning_profile not in LEARNING_PROFILES:
+            raise ValueError("RELAY_WORKER_LEARNING_PROFILE must be off, light, balanced or dedicated")
         model_url = env.get("RELAY_WORKER_MODEL_URL", cls.model_url)
         validate_inventory_target(model_url, (models[0] if models else "worker",))
         context = env.get("RELAY_WORKER_CONTEXT_TOKENS")
@@ -76,6 +82,7 @@ class Settings:
             idle_poll_seconds=_integer(env.get("RELAY_WORKER_IDLE_POLL_SECONDS", 30), 1, 30, "idle poll ceiling"),
             workflow=workflow == "1",
             context_tokens=None if context is None else _integer(context, 512, 2_000_000, "worker context limit"),
+            learning_profile=learning_profile,
         )
 
 
@@ -100,15 +107,17 @@ class Worker:
     """One worker process holds at most one active task lease."""
 
     def __init__(self, settings, client, revision, *, hardware_probe=None, inventory=local_inventory,
-                 executor=execute_task):
+                 executor=execute_task, revision_probe=None):
         self.settings = settings
         self.client = client
         self.revision = revision
         self.hardware_probe = hardware_probe or NativeHardwareProbe()
         self.inventory = inventory
         self.execute = executor
+        self.revision_probe = revision_probe
         self._inventory_stamp = None
         self._announcement = None
+        self._clean_learning_revision = revision.get("dirty") is False
 
     async def _call(self, action, body=None):
         return await self.client.call("POST", BASE + action, {} if body is None else body)
@@ -118,19 +127,41 @@ class Worker:
         if type(receipt) is not dict or receipt.get("ok") is not True:
             raise CoordinatorUnavailable("Coordinator did not confirm the worker transition")
 
+    async def _learning_revision_current(self):
+        if self.revision_probe is None:
+            return self.revision.get("dirty") is False
+        try:
+            observed = await asyncio.to_thread(self.revision_probe)
+            return observed == self.revision and observed.get("dirty") is False
+        except ValueError:
+            return False
+
     async def _heartbeat(self, *, refresh=True):
-        if self._announcement is None or (refresh and monotonic() - self._inventory_stamp >= 30):
-            hardware = hardware_summary(await asyncio.to_thread(self.hardware_probe))
-            models = await self.inventory(self.settings.model_url, self.settings.models)
+        refresh_inventory = self._announcement is None or (refresh and monotonic() - self._inventory_stamp >= 30)
+        learning = self.settings.learning_profile in LEARNING_PROFILES
+        if refresh_inventory:
+            options = {"learning_max_weight_mib": LEARNING_PROFILES[self.settings.learning_profile].weight_mib} if learning else {}
+            models = await self.inventory(self.settings.model_url, self.settings.models, **options)
             if self.settings.context_tokens is not None:
-                models = [{**model, "context_tokens": min(model["context_tokens"], self.settings.context_tokens)}
-                          if model.get("context_tokens") is not None else model for model in models]
+                models = [{**model, **{key: min(model[key], self.settings.context_tokens)
+                                      for key in ("context_tokens", "learning_context_tokens")
+                                      if model.get(key) is not None}} for model in models]
+            if learning:
+                self._clean_learning_revision = await self._learning_revision_current()
+            self._inventory_stamp = monotonic()
+        else:
+            models = self._announcement["models"]
+        if refresh_inventory or learning:
+            observed = await asyncio.to_thread(self.hardware_probe)
+            hardware = hardware_summary(observed)
             if self.settings.workflow:
                 hardware["workflow_modes"] = list(WORKFLOW_MODES)
             if self.settings.evaluator:
                 hardware["strategy_evaluation"] = True
+            if learning:
+                revision = self.revision if self._clean_learning_revision else {**self.revision, "dirty": True}
+                hardware["learning"] = learning_status(self.settings, revision, observed, hardware, models)
             self._announcement = {"revision": self.revision["sha"], "hardware": hardware, "models": models}
-            self._inventory_stamp = monotonic()
         value = await self._call("heartbeat", self._announcement)
         if (type(value) is not dict or type(value.get("active")) is not bool
                 or type(value.get("lease_seconds")) is not int or not 3 <= value["lease_seconds"] <= 900):
@@ -179,8 +210,13 @@ class Worker:
     async def _execute_task(self, task, timeout, max_tokens, **options):
         try:
             async with asyncio.timeout(timeout):
+                learning = task["kind"] == "learning"
+                if learning and not await self._learning_revision_current():
+                    raise TaskRefused("learning_revision_changed")
                 output = await self.execute(task, settings=self.settings, revision=self.revision,
                                             timeout=timeout, max_tokens=max_tokens, **options)
+                if learning and not await self._learning_revision_current():
+                    raise TaskRefused("learning_revision_changed")
             return {"success": True, "result": output}
         except TimeoutError:
             error = "task_timeout"
@@ -236,7 +272,9 @@ class Worker:
         async def progress(checkpoint):
             await self._acknowledge("checkpoint", {**lease, "checkpoint": checkpoint})
 
-        options = {"progress": progress} if task["kind"] == "workflow" else {}
+        options = {"progress": progress} if task["kind"] in {"workflow", "learning"} else {}
+        if task["kind"] == "learning":
+            options["probe"] = self.hardware_probe
         work = asyncio.create_task(self._execute_task(task, timeout, max_tokens, **options))
         renewal = asyncio.create_task(self._keepalive(lease, heartbeat["lease_seconds"],
                                                      requested_at, task["timeout_seconds"]))
@@ -256,11 +294,11 @@ class Worker:
                 pending.cancel()
             await asyncio.gather(work, renewal, return_exceptions=True)
 
-    async def serve(self, once=False):
+    async def serve(self, once=False, *, stop=None):
         failures = 0
         idle_delay = self.settings.poll_seconds
         idle_ceiling = max(self.settings.poll_seconds, self.settings.idle_poll_seconds)
-        while True:
+        while stop is None or not stop.is_set():
             try:
                 worked = await self.run_once()
                 failures = 0
@@ -278,12 +316,31 @@ class Worker:
                 idle_delay = self.settings.poll_seconds
                 failures = min(failures + 1, 6)
                 delay = min(60, 2 ** failures)
-            await asyncio.sleep(delay + uniform(0, delay / 4))
+            delay += uniform(0, delay / 4)
+            if stop is None:
+                await asyncio.sleep(delay)
+            else:
+                try:
+                    async with asyncio.timeout(delay):
+                        await stop.wait()
+                except TimeoutError:
+                    pass
 
 
 async def _run(settings, once):
     async with CoordinatorClient(settings.coordinator_url, settings.worker_id, settings.token) as client:
-        await Worker(settings, client, _checkout_revision()).serve(once=once)
+        worker = Worker(settings, client, _checkout_revision(), revision_probe=_checkout_revision)
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        try:
+            loop.add_signal_handler(signal.SIGTERM, stop.set)
+        except (NotImplementedError, RuntimeError):
+            await worker.serve(once=once)
+        else:
+            try:
+                await worker.serve(once=once, stop=stop)
+            finally:
+                loop.remove_signal_handler(signal.SIGTERM)
 
 
 def main(argv=None):

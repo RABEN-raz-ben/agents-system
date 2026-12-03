@@ -1,5 +1,9 @@
 # Status
 
+## Continuous Learning · 2026-12-03
+
+The feature branch adds an opt-in PostgreSQL research lane with Coordinator grading, lease recovery, paired comparisons, policy-controlled promotion and rollback of the project's research champion. The Compute Cluster dashboard shows progress and policy in Hebrew and English. The disposable synthetic workflow exercised both promotion and a protected regression veto. Full real-model and two-physical-host qualification remain open. [Configuration and evidence](docs/CONTINUOUS_LEARNING.md)
+
 ## Adaptive workload planning · 2026-12-03
 
 Relay has a versioned conversation graph with temporary roles, parallel and conditional work, a bounded repair path and durable checkpoints. The Laboratory can compare strategy variants and authorized Workers can share reviewed evidence through the Coordinator. One real-model smoke cohort is recorded separately from the fixture tests. [Operator guide and boundaries](docs/ADAPTIVE_WORKFLOW.md) · [Validation checkpoint](docs/validation/adaptive-workflow-2026-12-03.md)

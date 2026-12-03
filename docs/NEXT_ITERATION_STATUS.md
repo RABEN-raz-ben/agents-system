@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Continuous Learning · 2026-12-03
+
+Started from `cdfa29c6d8745613212e36e11e0cf872de22b822` on the verified `main` tree. Codex authored and exercised the scheduler, reserved research lane, Coordinator grading, Worker admission and the operator interface on disposable state. The next quality gate is one complete study with installed models on two physical Workers and a privately held evaluation cohort. The hosted migration and role update await separate release authorization. [Restart and limits](CONTINUOUS_LEARNING.md)
+
 ## Adaptive conversation execution and strategy experiments
 
 The clean upstream baseline was `2ee1d53dfce28183ffc22fd85346a2a1979f4e16`. Resume with the [validation checkpoint](validation/adaptive-workflow-2026-12-03.md) and [operator guide](ADAPTIVE_WORKFLOW.md).

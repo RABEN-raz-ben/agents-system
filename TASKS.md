@@ -1,5 +1,11 @@
 # Task ledger
 
+## Continuous Learning
+
+- [x] Drive research from authorized Worker polls, checkpoint it in PostgreSQL and expose the administrative dashboard.
+- [x] Verify paired grading, pause and restart, lease expiry, duplicate submissions, regression rejection and research promotion with synthetic contestants.
+- [ ] Qualify the complete real-model study with a protected cohort and two physical Workers. Verify the hosted migration and steady-state budget after explicit release authorization. [Learning and verification](docs/CONTINUOUS_LEARNING.md)
+
 ## Adaptive planning
 
 - Verify graph admission, parallel joins, fixed-to-dynamic compatibility, recovery and bounded refusal through the conversation integration tests.

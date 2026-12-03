@@ -7,9 +7,11 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from lab.local_inventory import inspect_inventory
+import httpx
+
+from lab.local_inventory import inspect_inventory, unique_evidence_fields, validate_inventory_target
 from models import BudgetExceeded, ModelError, RunBudget
-from models.hardware import OllamaInventory
+from models.hardware import NativeHardwareProbe, OllamaInventory
 from models.routing import load_builtin_profiles
 from models.settings import _local_model
 from scripts.benchmark import make_gateway
@@ -35,7 +37,39 @@ def eligible_model_name(name):
                 and not re.search(r"(?:^|[-._:])cloud(?:$|[-._:])", name, re.I))
 
 
-async def local_inventory(endpoint, names):
+async def _learning_model_contexts(endpoint, names):
+    """Observe advertised model context without loading weights or following redirects."""
+    if not names:
+        return {}
+    validate_inventory_target(endpoint, (names[0],))
+
+    async def query(client, name):
+        try:
+            async with asyncio.timeout(1.5):
+                async with client.stream("POST", endpoint.removesuffix("/v1") + "/api/show",
+                                         json={"model": name, "verbose": False},
+                                         headers={"Accept-Encoding": "identity"}) as response:
+                    if response.status_code != 200 or response.headers.get("content-encoding", "identity") != "identity":
+                        return name, None
+                    payload = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        if len(payload) + len(chunk) > 262_144:
+                            return name, None
+                        payload.extend(chunk)
+            info = json.loads(payload, object_pairs_hook=unique_evidence_fields)["model_info"]
+            architecture = info["general.architecture"]
+            if type(architecture) is str and re.fullmatch(r"[A-Za-z0-9_-]{1,48}", architecture):
+                return name, _bounded_positive(info.get(architecture + ".context_length"), 2_000_000)
+        except (httpx.HTTPError, TimeoutError, KeyError, ValueError, TypeError, RecursionError):
+            pass
+        return name, None
+
+    async with httpx.AsyncClient(timeout=.8, follow_redirects=False, trust_env=False,
+                                 limits=httpx.Limits(max_connections=4, max_keepalive_connections=2)) as client:
+        return dict(await asyncio.gather(*(query(client, name) for name in names)))
+
+
+async def local_inventory(endpoint, names, *, learning_max_weight_mib=None):
     """Return explicit installed zero-external-cost model pins and runtime metadata."""
     if not names:
         return []
@@ -46,6 +80,14 @@ async def local_inventory(endpoint, names):
     inventory = await OllamaInventory(endpoint)()
     quantizations = dict(inventory.quantizations)
     contexts = {model.name: model.context_tokens for model in inventory.loaded or ()}
+    learning_contexts = {}
+    if learning_max_weight_mib is not None:
+        weights = dict(inventory.weights)
+        eligible = tuple(name for name in pins if 0 < weights.get(name, 0) <= learning_max_weight_mib)
+        learning_contexts = await _learning_model_contexts(endpoint, eligible)
+        for name in eligible:
+            if learning_contexts.get(name) is None:
+                learning_contexts[name] = _bounded_positive(contexts.get(name), 2_000_000)
     catalog = {profile.name: profile for profile in load_builtin_profiles(_local_model)}
     models = []
     for name, digest in pins.items():
@@ -59,6 +101,8 @@ async def local_inventory(endpoint, names):
         model = {"provider": "local", "name": name, "digest": digest,
                  "context_tokens": _bounded_positive(contexts.get(name), 2_000_000),
                  "languages": languages, "tools": False}
+        if learning_max_weight_mib is not None:
+            model["learning_context_tokens"] = learning_contexts.get(name)
         if name in quantizations:
             model["quantization"] = quantizations[name]
         if profile and profile.version and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", profile.version):
@@ -101,7 +145,7 @@ def _assigned_model(task, settings):
     return model
 
 
-async def execute_task(task, *, settings, revision, timeout, max_tokens, progress=None):
+async def execute_task(task, *, settings, revision, timeout, max_tokens, progress=None, probe=None):
     kind = task["kind"]
     payload = task["payload"]
     if kind == "fixture":
@@ -113,6 +157,11 @@ async def execute_task(task, *, settings, revision, timeout, max_tokens, progres
         raise TaskRefused("evaluator_role_required")
     if kind == "workflow" and not settings.workflow:
         raise TaskRefused("workflow_opt_in_required")
+    if kind == "learning":
+        from .learning_worker import execute_learning
+        return await execute_learning(task, model=_assigned_model(task, settings), settings=settings,
+                                      revision=revision, timeout=timeout, max_tokens=max_tokens,
+                                      probe=probe or NativeHardwareProbe(), progress=progress)
     if kind not in {"prompt", "workflow", "evaluation"}:
         raise TaskRefused("unsupported_task")
     model = _assigned_model(task, settings)

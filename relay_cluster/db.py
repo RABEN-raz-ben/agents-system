@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import certifi
 
-SCHEMA = 5
+SCHEMA = 6
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 

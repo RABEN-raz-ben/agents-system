@@ -91,7 +91,8 @@ _QUEUE_REASON = """CASE WHEN t.status <> 'queued' THEN NULL
                          AND (t.kind<>'workflow' OR (w.hardware->'workflow_modes') ? (t.payload->>'mode'))
                          AND (t.kind<>'evaluation' OR NOT (t.payload ? 'strategy')
                               OR w.hardware->'strategy_evaluation' = 'true'::jsonb)
-                         AND ((t.kind NOT IN ('prompt','workflow') AND NOT (t.payload ? 'strategy')) OR EXISTS (
+                         AND (t.kind<>'learning' OR w.hardware->'learning'->'ready'='true'::jsonb)
+                         AND ((t.kind NOT IN ('prompt','workflow','learning') AND NOT (t.payload ? 'strategy')) OR EXISTS (
                             SELECT 1 FROM jsonb_array_elements(w.models) model
                             WHERE (t.requirements->>'model_name' IS NULL OR t.requirements->>'model_name'=model->>'name')
                               AND (t.requirements->>'model_digest' IS NULL OR t.requirements->>'model_digest'=model->>'digest')
@@ -138,7 +139,7 @@ def _reap(conn):
     )
 
 
-def _reserve(conn, project, tokens):
+def _reserve(conn, project, tokens, *, background=False):
     # Serialize reservations without requiring the runtime role to write cluster policy.
     # Each attempt consumes its allowance even after an uncertain dispatch or worker crash.
     conn.execute("SELECT pg_advisory_xact_lock(712558420205)")
@@ -151,6 +152,11 @@ def _reserve(conn, project, tokens):
                WHERE scope=%s AND day=(transaction_timestamp() AT TIME ZONE 'UTC')::date""", (key,),
         ).fetchone()
         if tokens + (prior["reserved_tokens"] if prior else 0) > ceiling:
+            return False
+    if background:
+        from .learning import reserve_background
+
+        if not reserve_background(conn, project, tokens):
             return False
     for key, _ in quotas:
         conn.execute(
@@ -460,6 +466,8 @@ class Queue:
                      AND coalesce((t.requirements->>'min_vram_mib')::int,0)<=%s
                      AND (t.kind<>'workflow' OR %s ? (t.payload->>'mode'))
                      AND (t.kind<>'evaluation' OR NOT (t.payload ? 'strategy') OR %s)
+                     AND (t.kind<>'learning' OR (%s AND EXISTS (
+                          SELECT 1 FROM learning_policies p WHERE p.project=t.project AND p.enabled)))
                      AND (
                         (t.kind NOT IN ('prompt','workflow') AND NOT (t.requirements ?| ARRAY['model_name','model_digest','context_tokens','language']))
                         OR (t.kind<>'fixture' AND EXISTS (
@@ -467,7 +475,9 @@ class Queue:
                             WHERE coalesce(t.requirements->>'model_name',m.value->>'name')=m.value->>'name'
                               AND coalesce(t.requirements->>'model_digest',m.value->>'digest')=m.value->>'digest'
                               AND (t.requirements->>'language' IS NULL OR m.value->'languages' ? (t.requirements->>'language'))
-                              AND coalesce((t.requirements->>'context_tokens')::int,0)<=coalesce((m.value->>'context_tokens')::int,0)
+                              AND coalesce((t.requirements->>'context_tokens')::int,0)<=coalesce(
+                                  CASE WHEN t.kind='learning' AND m.value ? 'learning_context_tokens'
+                                       THEN (m.value->>'learning_context_tokens')::int ELSE (m.value->>'context_tokens')::int END,0)
                         ))
                      )
                      AND t.max_tokens <= (SELECT daily_tokens FROM projects WHERE id=t.project) - coalesce((
@@ -476,11 +486,12 @@ class Queue:
                      ), 0)
                      AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.requires_id
                                      WHERE d.task_id=t.id AND p.status<>'succeeded')
-                   ORDER BY t.available_at,t.created_at,t.id LIMIT 32""",
+                   ORDER BY (t.kind='learning'),t.available_at,t.created_at,t.id LIMIT 32""",
                 (worker_id, worker["kinds"], worker["max_tokens"], worker["revision"], worker["revision"], worker_id, worker_id,
                  _available(worker, "ram_mib"), _available(worker, "vram_mib"),
                  as_json(worker["hardware"].get("workflow_modes", [])),
-                 worker["hardware"].get("strategy_evaluation") is True, as_json(worker["models"])),
+                 worker["hardware"].get("strategy_evaluation") is True,
+                 worker["hardware"].get("learning", {}).get("ready") is True, as_json(worker["models"])),
             ).fetchall()
             for candidate in rows:
                 row = conn.execute(
@@ -489,8 +500,16 @@ class Queue:
                 ).fetchone()
                 if not row:
                     continue
+                background = row["kind"] == "learning"
+                if background:
+                    # Recheck the project policy at the lease transition. A pause
+                    # and a new background lease cannot cross one another.
+                    policy = conn.execute("SELECT enabled FROM learning_policies WHERE project=%s FOR SHARE",
+                                          (row["project"],)).fetchone()
+                    if not policy or not policy["enabled"]:
+                        continue
                 options = model_options(row, worker)
-                if not options or not _reserve(conn, row["project"], row["max_tokens"]):
+                if not options or not _reserve(conn, row["project"], row["max_tokens"], background=background):
                     continue
                 model = select_model(conn, worker, row, options)
                 payload = self._context(conn, row)
@@ -510,6 +529,10 @@ class Queue:
                 return {**{key: row[key] for key in ("id", "project", "kind", "timeout_seconds", "max_tokens")},
                         "payload": payload, "model": model, "lease_token": token, "attempt": lease["attempt"],
                         "checkpoint": checkpoint}
+            if "learning" in worker["kinds"]:
+                from .learning import advance
+
+                advance(conn, self.db, worker)
         return None
 
     @staticmethod
@@ -570,6 +593,16 @@ class Queue:
                 raise ClusterError("invalid_input")
             if success and row["kind"] in {"prompt", "workflow"}:
                 _check_prompt_result(row, result)
+            if success and row["kind"] == "learning":
+                from .learning import grade_finish
+
+                current = _worker(conn, worker_id)
+                if current["revision"] != row["requirements"]["revision"] or not any(
+                    (pin["name"], pin["digest"]) == (row["requirements"]["model_name"], row["requirements"]["model_digest"])
+                    for pin in current["models"]
+                ):
+                    raise ClusterError("invalid_input")
+                result = grade_finish(conn, row, result)
             if success and row["kind"] == "evaluation":
                 from .shared import validate_receipt
                 try:
@@ -587,7 +620,8 @@ class Queue:
                         (result["model"] != model["name"] or result["model_digest"] != model["digest"]))
                         or (not model and result["evidence"] != "evaluator_controls")):
                     raise ClusterError("invalid_input")
-            retry = error == "model_unavailable" and row["attempt"] < row["max_attempts"]
+            retryable = error == "model_unavailable" or row["kind"] == "learning" and error == "learning_not_ready"
+            retry = retryable and row["attempt"] < row["max_attempts"]
             status = "queued" if retry else "succeeded" if success else "failed"
             updated = conn.execute(
                 """UPDATE tasks SET status=%s,result=%s,error=%s,terminal_hash=%s,lease_until=NULL,

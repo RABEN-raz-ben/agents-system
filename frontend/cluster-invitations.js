@@ -24,6 +24,7 @@ export function clusterInvitations(project, signal, refreshCluster, {hosted=fals
   const prompt = el("input",{type:"checkbox",checked:true});
   const evaluation = el("input",{type:"checkbox",checked:true});
   const workflow = el("input",{type:"checkbox"});
+  const learning = el("input",{type:"checkbox"});
   const submit = el("button",{type:"submit",class:"primary"},t("Create invitation","יצירת הזמנה"));
   const invitation = el("div",{class:"stack"});
   const members = el("div",{class:"stack"});
@@ -78,7 +79,8 @@ export function clusterInvitations(project, signal, refreshCluster, {hosted=fals
   const invitationForm = el("form",{class:"form stack",onsubmit:async event=>{
     event.preventDefault();
     const projects = [...new Set(projectIds.value.split(",").map(value=>value.trim()).filter(Boolean))];
-    const kinds = [prompt.checked && "prompt",evaluation.checked && "evaluation",hosted && workflow.checked && "workflow"].filter(Boolean);
+    const kinds = [prompt.checked && "prompt",evaluation.checked && "evaluation",hosted && workflow.checked && "workflow",
+      learning.checked && "learning"].filter(Boolean);
     if (!projects.length || !kinds.length) {
       status.textContent=t("Choose a project and a worker task type.","יש לבחור פרויקט וסוג משימה למחשב.");
       return;
@@ -109,7 +111,8 @@ export function clusterInvitations(project, signal, refreshCluster, {hosted=fals
     field(t("Submit tasks","שליחת משימות"),submitTasks),field(t("Share records for review","שיתוף רשומות לבדיקה"),share)),
   el("fieldset",{},el("legend",{},t("Worker capabilities","יכולות המחשב")),
     field(t("Model tasks","משימות מודל"),prompt),field(t("Evaluations","הערכות"),evaluation),
-    hosted && field(t("Relay workflows","תהליכי עבודה של Relay"),workflow)),
+    hosted && field(t("Relay workflows","תהליכי עבודה של Relay"),workflow),
+    field(t("Learning experiments","ניסויי למידה"),learning)),
   actions(submit));
 
   async function loadMembers() {

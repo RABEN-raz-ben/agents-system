@@ -105,6 +105,7 @@ def main():
     parser.add_argument("--cluster-screenshot", type=Path, help="Optional Hebrew cluster dashboard screenshot")
     parser.add_argument("--cluster-peer-screenshot", type=Path, help="Optional Hebrew companion UI screenshot using proxy fixture responses")
     parser.add_argument("--control-plane-screenshot", type=Path, help="Optional mobile Hebrew control-plane screenshot")
+    parser.add_argument("--learning-screenshot", type=Path, help="Optional Hebrew learning dashboard screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
     parser.add_argument("--application-releases", type=Path, help="Fresh directory for the two verified equipment ZIPs")
@@ -139,7 +140,7 @@ def main():
     browser = next((path for name in candidates if (path := shutil.which(name))), None)
     if not browser:
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
-    for target in (args.cluster_screenshot, args.cluster_peer_screenshot, args.control_plane_screenshot, args.dynamic_screenshot, args.mobile_screenshot, args.code_screenshot, args.quote_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
+    for target in (args.cluster_screenshot, args.cluster_peer_screenshot, args.control_plane_screenshot, args.learning_screenshot, args.dynamic_screenshot, args.mobile_screenshot, args.code_screenshot, args.quote_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
                    args.workspace_screenshot, args.application_screenshot, args.plan_screenshot, args.plan_mobile_screenshot, args.chat_sources_screenshot,
                    args.chat_sources_mobile_screenshot, args.source_preview_screenshot, args.work_tools_screenshot, args.home_mobile_screenshot):
         if target:
@@ -583,9 +584,11 @@ def main():
                     raise RuntimeError("The disposable control-plane database needs its schema migration")
             verify_flow("control-plane.js", "RELAY_CONTROL_PLANE_BROWSER_PASS",
                         FIXTURE_ADMIN_KEY=key, FIXTURE_SUFFIX=secrets.token_hex(4),
-                        FIXTURE_CONTROL_SCREENSHOT=str(args.control_plane_screenshot.resolve()) if args.control_plane_screenshot else None)
+                        FIXTURE_CONTROL_SCREENSHOT=str(args.control_plane_screenshot.resolve()) if args.control_plane_screenshot else None,
+                        FIXTURE_LEARNING_SCREENSHOT=str(args.learning_screenshot.resolve()) if args.learning_screenshot else None)
             print("Browser E2E passed: separate web account, project grants, worker targeting, queued and running state, "
-                  "persisted result after reload, and Hebrew mobile. Worker result supplied by the API test fixture.")
+                  "persisted result after reload, learning pause/resume, and Hebrew mobile. "
+                  "Worker result and paired learning outcome supplied by fixtures.")
 
         def verify_laboratory():
             if str(ROOT) not in sys.path:

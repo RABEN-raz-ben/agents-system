@@ -604,6 +604,99 @@ textarea {
 .schedule-dashboard .stack > * {
   min-width: 0;
 }
+.learning-dashboard p {
+  margin-block: 0;
+}
+.learning-overview,
+.learning-cohort {
+  min-width: 0;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  padding: clamp(12px, 2vw, 20px);
+}
+.learning-overview,
+.learning-cohort,
+.learning-scores {
+  display: grid;
+  gap: 11px;
+}
+.learning-heading,
+.learning-experiment-label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.learning-feedback:not(:empty),
+.learning-experiment-body,
+.learning-confirm {
+  margin-block: 12px 0;
+}
+.learning-feedback:not(:empty) {
+  margin-block-end: 10px;
+}
+.learning-experiment-label time {
+  color: var(--muted);
+  font-size: .82rem;
+}
+.learning-comparisons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 10px;
+}
+.learning-timeline {
+  margin: 0 0 14px;
+}
+.learning-timeline figcaption {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: .9rem;
+}
+.learning-cohort h4 {
+  margin: 0;
+}
+.learning-phases {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.learning-phases li,
+.learning-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding-block: 5px;
+}
+.learning-score {
+  grid-template-columns: auto minmax(1.5rem, 1fr) auto;
+  font-size: .88rem;
+}
+.learning-score-track,
+.learning-score-fill {
+  display: block;
+  block-size: 6px;
+  border-radius: 8px;
+  background: var(--line);
+}
+.learning-score-fill {
+  background: var(--muted);
+}
+.learning-score-fill.candidate {
+  background: var(--sea);
+}
+.learning-confirm label {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+}
+.learning-confirm input[type="checkbox"] {
+  flex: none;
+  margin-block-start: .3em;
+}
 .schedule-top {
   margin-block-end: 18px;
 }

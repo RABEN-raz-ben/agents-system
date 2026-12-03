@@ -326,7 +326,7 @@ class Peer:
         settings = Settings.from_env(env)
         revision = await asyncio.to_thread(_checkout_revision)
         async with CoordinatorClient(self.origin, settings.worker_id, settings.token, cluster_id=self.cluster_id) as client:
-            await Worker(settings, client, revision).serve()
+            await Worker(settings, client, revision, revision_probe=_checkout_revision).serve()
 
     async def supervise(self):
         try:

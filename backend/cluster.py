@@ -25,7 +25,7 @@ Limit = Annotated[int, Query(ge=1, le=50)]
 
 class WorkerGrants(Input):
     projects: Annotated[list[Project], Field(min_length=1, max_length=16)]
-    kinds: Annotated[list[Kind], Field(min_length=1, max_length=4)]
+    kinds: Annotated[list[Kind], Field(min_length=1, max_length=5)]
     max_parallel: Annotated[int, Field(strict=True, ge=1, le=4)] = 1
     max_tokens: Annotated[int, Field(strict=True, ge=1, le=96_000)] = 12_000
 
@@ -92,6 +92,19 @@ class Knowledge(Version):
     record: JsonMap
 
 
+class LearningVersion(Input):
+    generation: Annotated[int, Field(strict=True, ge=0, le=1_000_000)]
+
+
+class LearningPolicy(LearningVersion):
+    enabled: StrictBool
+    auto_promote: StrictBool | None = None
+
+
+class LearningPromotion(LearningVersion):
+    experiment_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+
+
 def _queue(request):
     return request.app.state.cluster_queue
 
@@ -153,6 +166,37 @@ def project_workers(request: Request, project: Project):
     project = _project(request, project)
     with request.app.state.cluster_db.transaction() as conn:
         return {"workers": Membership.workers(conn, project)}
+
+
+def _learning(request):
+    from relay_cluster.learning import Learning
+
+    return Learning(request.app.state.cluster_db)
+
+
+@admin.get("/projects/{project}/learning")
+def learning_status(request: Request, project: Project):
+    return _learning(request).view(_project(request, project))
+
+
+@admin.patch("/projects/{project}/learning")
+def learning_policy(request: Request, project: Project, body: LearningPolicy):
+    return _learning(request).configure(_project(request, project), **body.model_dump())
+
+
+@admin.post("/projects/{project}/learning/promote")
+def learning_promote(request: Request, project: Project, body: LearningPromotion):
+    return _learning(request).promote(_project(request, project), **body.model_dump())
+
+
+@admin.post("/projects/{project}/learning/rollback")
+def learning_rollback(request: Request, project: Project, body: LearningVersion):
+    return _learning(request).rollback(_project(request, project), body.generation)
+
+
+@admin.post("/projects/{project}/learning/retire")
+def learning_retire(request: Request, project: Project, body: LearningPromotion):
+    return _learning(request).retire(_project(request, project), **body.model_dump())
 
 
 @admin.post("/workers", status_code=201)

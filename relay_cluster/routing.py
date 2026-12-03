@@ -7,6 +7,10 @@ LEASE_SECONDS = 15
 _MODEL_FIELDS = frozenset({"model_name", "model_digest", "context_tokens", "language"})
 
 
+def model_context(pin, *, learning=False):
+    return (pin.get("learning_context_tokens", pin.get("context_tokens")) if learning else pin.get("context_tokens")) or 0
+
+
 def model_options(task, worker):
     req = task["requirements"]
     host = worker["hardware"]
@@ -23,6 +27,12 @@ def model_options(task, worker):
             return []
     if task["kind"] == "workflow" and task["payload"]["mode"] not in host.get("workflow_modes", ()):
         return []
+    learning = task["kind"] == "learning"
+    if learning:
+        capability = host.get("learning", {})
+        if (capability.get("ready") is not True or capability["max_tokens"] < task["max_tokens"]
+                or capability["max_seconds"] < task["timeout_seconds"]):
+            return []
     strategy_job = task["kind"] == "evaluation" and "strategy" in task["payload"]
     if strategy_job and host.get("strategy_evaluation") is not True:
         return []
@@ -35,7 +45,7 @@ def model_options(task, worker):
             if (not req.get("model_name") or model["name"] == req["model_name"])
             and (not req.get("model_digest") or model["digest"] == req["model_digest"])
             and (not req.get("language") or req["language"] in model.get("languages", []))
-            and (not req.get("context_tokens") or (model.get("context_tokens") or 0) >= req["context_tokens"])]
+            and model_context(model, learning=learning) >= req.get("context_tokens", 0)]
 
 
 def select_model(conn, worker, task, options):
