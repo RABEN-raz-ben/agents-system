@@ -322,7 +322,7 @@ export function executionPlan(run, events, agents, caps) {
       "ol",
       { class: "plan-steps", role: "list", "aria-label": t("Plan steps", "שלבי התוכנית") },
       plan.nodes.map((node, index) => {
-        const agent = agentName(node.agent, agents, t);
+        const agent = node.assigned_role || agentName(node.agent, agents, t);
         const status = states.get(node.id);
         const state = status === "started" && !["queued", "running"].includes(run.status)
           ? run.status : status;

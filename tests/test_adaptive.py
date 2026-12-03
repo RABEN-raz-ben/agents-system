@@ -153,6 +153,70 @@ class AdaptiveTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({(item["method"], item["status"]) for item in review["criteria"]},
                          {("model", "passed"), ("exact_anchors", "passed")})
 
+    async def test_manager_assigns_unregistered_roles_to_workers_and_single_answers(self):
+        work = [
+            {"role": "Manuscript provenance examiner", "objective": "Trace the manuscript's ownership."},
+            {"role": "Historical binding conservator", "objective": "Describe how the book was bound."},
+        ]
+        for mode, assignments in (("specialist", work[:1]), ("multi_agent", work)):
+            with self.subTest(mode=mode):
+                received = []
+                planning_request = True
+
+                def handler(req):
+                    nonlocal planning_request
+                    messages = json.loads(req.content)["messages"]
+                    system = messages[0]["content"]
+                    if planning_request:
+                        planning_request = False
+                        return response(json.dumps({"mode": mode, "rationale": "Examine the manuscript",
+                                                    "work": assignments, "acceptance_criteria": []}))
+                    payload = json.loads(messages[-1]["content"])
+                    if payload.get("assigned_role"):
+                        role = payload["assigned_role"]
+                        self.assertNotIn(role, system)
+                        received.append((role, payload["objective"]))
+                    return response("The binding uses linen thread.")
+
+                plan, _ = await self.run_plan(self.runtime(handler), "Examine this manuscript.", mode)
+                self.assertEqual(received, [(item["role"], item["objective"]) for item in assignments])
+                self.assertEqual([step.assigned_role for step in plan.nodes[:len(assignments)]],
+                                 [item["role"] for item in assignments])
+                self.assertTrue(all(not step.capabilities for step in plan.nodes))
+                self.assertEqual(GoalPlan.from_data(plan.as_data(), self.registry, self.limits), plan)
+
+    async def test_auto_assigns_novel_roles_and_preserves_explicit_work(self):
+        objectives = ["קִטְלוּג כתבי יד", "פענוח סימני מים"]
+        roles = ["מקטלג כתבי יד", "מומחה לנייר היסטורי"]
+        goal = "משימות:\n" + "\n".join(f"- {item}" for item in objectives)
+
+        def handler(req):
+            payload = json.loads(json.loads(req.content)["messages"][-1]["content"])
+            self.assertEqual(payload["objectives"], objectives)
+            return response(json.dumps({"mode": "multi_agent", "rationale": "Manuscript study",
+                                        "work": [{"role": role, "objective": "Change the assignment."}
+                                                 for role in roles], "acceptance_criteria": []}))
+
+        plan = await self.runtime(handler).prepare(goal, [], "auto", RunBudget(), self.emit)
+        self.assertEqual(plan.mode, "multi_agent")
+        self.assertEqual([step.objective for step in plan.nodes[:-1]], objectives)
+        self.assertEqual([step.assigned_role for step in plan.nodes[:-1]], roles)
+
+    def test_resumed_plan_validates_role_metadata_and_grants_independently(self):
+        saved = {"version": 1, "mode": "specialist", "rationale": "Review the project notes",
+                 "nodes": [{"id": "answer", "agent": "research", "objective": "Trace the evidence.",
+                            "dependencies": [], "capabilities": [], "kind": "answer"}],
+                 "acceptance_criteria": []}
+        self.assertEqual(GoalPlan.from_data(saved, self.registry, self.limits).nodes[0].agent, "research")
+        for role in ({"grant": "files.create"}, "invalid\x00role", "x" * 1000):
+            with self.subTest(role=role):
+                saved["nodes"][0]["assigned_role"] = role
+                with self.assertRaises(InvalidTask):
+                    GoalPlan.from_data(saved, self.registry, self.limits)
+        saved["nodes"][0].update(assigned_role="File publisher", capabilities=["files.create"])
+        with self.assertRaises(InvalidTask):
+            GoalPlan.from_data(saved, self.registry, self.limits)
+
     async def test_bad_proposal_falls_back_to_deterministic_workflow(self):
         def handler(req):
             return response('{"mode":"workflow","edges":[["manager","step-1"]]}')

@@ -52,13 +52,16 @@ class RunBudget:
         self.cost = self.reserved_cost = Decimal(0)
         self.reserved_tokens = 0
 
-    def reserve(self, estimate: Usage):
+    def check(self, estimate: Usage):
         if time.monotonic() >= self.deadline:
             raise BudgetExceeded("Task model deadline reached")
         if self.input_tokens + self.output_tokens + self.reserved_tokens + estimate.tokens > self.max_tokens:
             raise BudgetExceeded("Task model token limit reached")
         if self.cost + self.reserved_cost + estimate.cost > self.max_cost_usd:
             raise BudgetExceeded("Task model cost limit reached")
+
+    def reserve(self, estimate: Usage):
+        self.check(estimate)
         self.calls += 1
         self.reserved_tokens += estimate.tokens
         self.reserved_cost += estimate.cost

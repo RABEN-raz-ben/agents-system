@@ -101,7 +101,7 @@ export function plannedTeam(t, run, caps) {
   const cap = caps?.[run.strength];
   if (!cap || !run.plan?.nodes) return null;
   const agents = run.plan.nodes.filter(node => node.agent !== "manager" && node.kind !== "skill");
-  const assigned = new Set(agents.map(node => node.agent)).size;
+  const assigned = new Set(agents.map(node => node.assigned_role ? node.id : node.agent)).size;
   const label = strengthLabel(t, run.strength);
   const size = cap === 1
     ? t(`${assigned} of 1 sub-agent`, `${assigned} מתוך תת־סוכן אחד`)

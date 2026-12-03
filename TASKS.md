@@ -1,5 +1,13 @@
 # Task ledger
 
+## Adaptive inference
+
+- [x] Connect macOS and Linux probes, local model inventory, task routing and shared leases to model dispatch.
+- [x] Exercise zero-price admission, exact-route approval, overload, cancellation and verification retries with fixtures and HTTP mock transport.
+- [ ] Qualify real Linux GPU serving, sustained concurrency, comparative bilingual quality and an approved live free cloud request. [Operator procedure](docs/ADAPTIVE_HARDWARE.md)
+
+## Research validation
+
 Five live chat research questions passed on the same local Qwen 3.6 27B revision. Each answer has exact passages from two independently reviewed publishers. Relay used 2–12 page attempts per question. All 838 offline tests and the Chrome chat research flow passed. The broader development and transfer benchmarks remain open. [Five-question results](docs/validation/live-independent-research-2026-12-02.json)
 
 ## Current coding qualification

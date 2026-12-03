@@ -69,7 +69,7 @@ def route_goal(goal: str, registry: AgentRegistry, *, needs_memory: bool) -> Rou
             if ordered:
                 tasks = tuple(_clause(_ORDER.sub("", task, count=1)) if _ORDER.match(task) else task
                               for task in tasks)
-            if len(tasks) >= 2 and all(_ACTION.match(task) for task in tasks):
+            if len(tasks) >= 2 and all(tasks) and (heading or all(_ACTION.match(task) for task in tasks)):
                 dependent = ordered or any(_PREVIOUS_RESULT.search(task) for task in tasks[1:])
                 return RoutingDecision("workflow" if dependent else "multi_agent", tasks)
 
@@ -93,13 +93,13 @@ def route_goal(goal: str, registry: AgentRegistry, *, needs_memory: bool) -> Rou
     if len(parts) > 1 and all(_ACTION.match(part) for part in parts):
         if _PARALLEL.search(instruction):
             return RoutingDecision("multi_agent", parts)
-        # Conjoined actions warrant separate workers when their specialist domains differ.
+        # Separate actions can span known domains or require roles outside the registry.
         domains = []
         for part in parts:
             best = max(registry.ranked(part), key=lambda agent: task_affinity(agent, part))
             if task_affinity(best, part):
                 domains.append(best.id)
-        if len(set(domains)) == len(parts):
+        if len(set(domains)) == len(parts) or len(domains) < len(parts):
             ordered = any(_PREVIOUS_RESULT.search(part) for part in parts[1:])
             return RoutingDecision("workflow" if ordered else "multi_agent", parts)
 

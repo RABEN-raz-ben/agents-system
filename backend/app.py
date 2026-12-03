@@ -236,6 +236,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     @app.get("/api/session")
     async def session(request: Request):
         strategies = await broker.strategies() if broker else set()
+        await gateway.refresh_hardware()
         return {
             "role": request.state.role,
             "models": gateway.describe(),

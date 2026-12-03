@@ -1,5 +1,9 @@
 # Implementation roadmap
 
+## Adaptive inference acceptance
+
+Measure bilingual quality, first-token latency and memory at each candidate context on the target hardware. On Linux, qualify the selected GPU, installed engine and configured concurrency, then verify a free cloud dispatch with its own owner approval. Keep remote serving and multi-GPU placement behind an explicitly validated engine configuration. [Profiles and validation procedure](docs/ADAPTIVE_HARDWARE.md)
+
 ## Personal coding workflow qualification
 
 Qualify the whole-repository editing and delivery path on a frozen revision with an identified local model, a resource-enforcing worker and independent artifact checks. Next run the separate 24-task pilot, then the sealed 240-task bilingual comparison against Codex. Release to main follows a qualifying real result and CI on the exact publication revision. [Release protocol](docs/CODEX_COMPARISON.md) · [Prerequisites](docs/MODEL_EVALUATION.md)

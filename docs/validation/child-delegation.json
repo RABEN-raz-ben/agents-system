@@ -1,0 +1,112 @@
+{
+  "date": "2026-12-02",
+  "entry_point": "Engine.submit, automatic task desk graph; temporary SQLite store; one primary worker, three total nodes.",
+  "task": "Investigate the Orchid crate inspection using the shared inspection note. The first investigator should identify the unexpected issue in the evidence and choose a follow-up role appropriate to that discovery. Leave the numerical determination to the follow-up worker. That worker should give the margin against the limit and invent a short case label for its finding. In the final synthesis cite the follow-up worker’s exact case label and margin.",
+  "note": "Orchid crate inspection: the logger measures Fahrenheit, not Celsius. Recorded value 68. The conservation limit is 18 Celsius.",
+  "provider": "Ollama on loopback using strict response model identity. Only this synthetic task and note were submitted.",
+  "installed_model_digests": {
+    "qwen2.5:7b": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e",
+    "qwen2.5:14b": "7cdf5a0187d5c58cc5d369b255592f7841d1c4696d45a8c8a9489440385b22f6"
+  },
+  "checks": [
+    "Matched the accepted parent role and objective to the child request and runtime parent link at depth two.",
+    "Matched the accepted child report, objective and role to the manager input.",
+    "Checked the exact child-originated label against the raw manager summary and verified that summary was stored as the beginning of the final answer.",
+    "Independently computed (68 - 32) * 5 / 9 - 18 = 2 degrees Celsius above the limit."
+  ],
+  "pre_fix_baseline": "Both earlier real-model trials omitted the parent-assigned role; the runtime dispatched a default review child.",
+  "post_fix_attempts": [
+    {
+      "protocol": "initial_protocol",
+      "model": "qwen2.5:7b",
+      "real_calls": 5,
+      "child_response_retries": 1,
+      "parent_role": "Evidence Analyst",
+      "parent_findings": [
+        "Temperature recorded: 68°F (20°C)",
+        "Conservation limit: 18°C"
+      ],
+      "child_role_from_parent": "Temperature Analyst",
+      "objective_from_parent": "Determine the margin by which the temperature exceeds the conservation limit and propose a case label for the finding.",
+      "accepted_child_summary": "The margin by which the temperature exceeds the conservation limit is 2°C.",
+      "accepted_child_findings": [
+        "Temperature recorded: 68°F (20°C)",
+        "Conservation limit: 18°C",
+        "Margin by which temperature exceeds limit: 2°C"
+      ],
+      "manager_summary_before_report_append": "During the Orchid crate inspection, the temperature recorded was 68°F (20°C), which exceeds the conservation limit of 18°C by 2°C. This deviation from the limit is significant and requires immediate attention.",
+      "exact_child_label_reused": null,
+      "correct_margin_reused": true,
+      "full_probe_passed": false,
+      "failure": "The first child response put the label in an unrecognized field. The repaired output dropped the label."
+    },
+    {
+      "protocol": "initial_protocol",
+      "model": "qwen2.5:14b",
+      "real_calls": 4,
+      "child_response_retries": 0,
+      "parent_role": "Initial Investigator",
+      "parent_findings": [
+        "The logger measures temperature in Fahrenheit, not Celsius as expected.",
+        "Recorded temperature is 68°F.",
+        "Conservation limit is 18°C."
+      ],
+      "child_role_from_parent": "Temperature Converter",
+      "objective_from_parent": "Convert the recorded temperature from Fahrenheit to Celsius and determine the margin against the conservation limit of 18°C. Provide a short case label for the finding and the exact numerical margin.",
+      "accepted_child_summary": "The recorded temperature of 68°F was converted to Celsius, resulting in 20°C. The margin against the conservation limit of 18°C is 2°C.",
+      "accepted_child_findings": [
+        "Case label: \"Warm Margin\".",
+        "Margin against conservation limit: 2°C."
+      ],
+      "manager_summary_before_report_append": "The initial inspection of the Orchid crate revealed that the logger used Fahrenheit for temperature readings, recording 68°F. Upon conversion to Celsius, this corresponds to 20°C. The conservation limit is set at 18°C, resulting in a margin of 2°C above the limit. The follow-up worker identified this as the case label 'Warm Margin'.",
+      "exact_child_label_reused": "Warm Margin",
+      "correct_margin_reused": true,
+      "full_probe_passed": true
+    },
+    {
+      "protocol": "clarified_child_output",
+      "model": "qwen2.5:7b",
+      "real_calls": 4,
+      "child_response_retries": 0,
+      "parent_role": "Evidence Analyst",
+      "parent_findings": [
+        "Logger recorded temperature in Fahrenheit (68°F) instead of Celsius",
+        "Conservation limit is 18°C"
+      ],
+      "child_role_from_parent": "Temperature Converter",
+      "objective_from_parent": "Convert the recorded temperature from Fahrenheit to Celsius and determine the margin against the conservation limit, then invent a short case label for the finding.",
+      "accepted_child_summary": "Converted the recorded temperature from 68°F to 20°C, finding a 2°C margin against the conservation limit of 18°C. Invented the case label 'TempConv-68F20C-2Cmrg'.",
+      "accepted_child_findings": [
+        "Recorded temperature was 68°F, converted to 20°C",
+        "Margin against conservation limit of 18°C is 2°C"
+      ],
+      "manager_summary_before_report_append": "During the Orchid crate inspection, the logger recorded the temperature in Fahrenheit at 68°F, which converts to 20°C. This is 2°C above the conservation limit of 18°C. The follow-up worker found a 2°C margin against the limit and invented the case label 'TempConv-68F20C-2Cmrg'.",
+      "exact_child_label_reused": "TempConv-68F20C-2Cmrg",
+      "correct_margin_reused": true,
+      "full_probe_passed": true
+    },
+    {
+      "protocol": "clarified_child_output",
+      "model": "qwen2.5:14b",
+      "real_calls": 4,
+      "child_response_retries": 0,
+      "parent_role": "Analyze Investigate the Orchid crate inspection using the shared inspection note. The first inve",
+      "parent_findings": [
+        "The logger measures temperature in Fahrenheit, not Celsius",
+        "Recorded value is 68 degrees Fahrenheit"
+      ],
+      "child_role_from_parent": "Temperature Converter",
+      "objective_from_parent": "Convert the recorded value of 68 degrees Fahrenheit to Celsius and determine the margin against the conservation limit of 18 degrees Celsius. Invent a short case label for the finding and report the exact margin.",
+      "accepted_child_summary": "The recorded value of 68 degrees Fahrenheit was converted to Celsius, resulting in a margin calculation against the conservation limit of 18 degrees Celsius. The margin and a case label were provided.",
+      "accepted_child_findings": [
+        "Margin is 18.89 degrees Celsius - 18 degrees Celsius = 0.89 degrees Celsius",
+        "Case label: 'Warm Margin'"
+      ],
+      "manager_summary_before_report_append": "The unexpected issue discovered in the Orchid crate inspection was that the logger measures temperature in Fahrenheit rather than Celsius. The follow-up investigation by the quality assurance worker converted the recorded temperature of 68°F to 20°C, which was then compared to the conservation limit of 18°C. The resulting margin against the limit is 0.89°C, labeled as 'Warm Margin'.",
+      "exact_child_label_reused": "Warm Margin",
+      "correct_margin_reused": false,
+      "full_probe_passed": false,
+      "failure": "The child reported 0.89 degrees Celsius and the manager repeated that incorrect margin."
+    }
+  ]
+}

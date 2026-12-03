@@ -7,7 +7,8 @@ import re
 from dataclasses import dataclass
 
 from agents import Agent, AgentRegistry
-from orchestration.auto_routing import task_affinity
+from orchestration.auto_routing import route_goal, task_affinity
+from orchestration.roles import task_role
 from orchestration.strength import STRENGTH_CAPS, Strength
 
 
@@ -51,10 +52,14 @@ class Node:
     depth: int
     delegate: Node | None = None
     focus: tuple[tuple[int, str], ...] = ()
+    assigned_role: str | None = None
+    objective: str | None = None
 
     def metadata(self) -> dict:
         info = {"node_id": self.id, "agent": self.agent.id,
                 "parent_id": self.parent_id, "depth": self.depth}
+        if self.assigned_role:
+            info["assigned_role"] = self.assigned_role
         if self.focus:
             info["focus_items"] = [number for number, _ in self.focus]
         return info
@@ -83,9 +88,15 @@ def plan(prompt: str, workers: list[str] | None, registry: AgentRegistry,
         return ()
     if workers is None and strength is not None:
         ranked = sorted(registry.ranked(prompt), key=lambda role: -task_affinity(role, prompt))
-        chosen = [role for role in ranked if task_affinity(role, prompt)][:capacity]
+        matching = [role for role in ranked if task_affinity(role, prompt)]
+        objectives = route_goal(prompt, registry, needs_memory=False).objectives
+        slots = min(capacity, max(len(matching), len(objectives)))
+        chosen = ranked[:slots]
         if not chosen:
-            return ()
+            # Very short, unclassified messages can be answered by the manager.
+            if len(prompt.split()) < 3:
+                return ()
+            chosen = ranked[:1]
     elif workers is None:
         chosen = registry.ranked(prompt)[:min(2, capacity)]
     else:
@@ -109,16 +120,24 @@ def plan(prompt: str, workers: list[str] | None, registry: AgentRegistry,
                and len(taken) < limits.max_nodes
                and (strength is None or len(taken) - 1 < capacity)):
             following = next((key for key in branch[-1].delegates if key not in taken
-                              and (strength is None or task_affinity(registry[key], prompt))), None)
+                              and (workers is None or strength is None or task_affinity(registry[key], prompt))), None)
             if following is None:
                 break
             taken.add(following)
             branch.append(registry[following])
+            if workers is None:
+                break
         delegated = delegated or len(branch) > 1
         child = None
         for level in range(len(branch), 0, -1):
             node_id = f"worker-{index}" + ".1" * (level - 1)
             parent = "manager" if level == 1 else node_id.rsplit(".", 1)[0]
-            child = Node(node_id, branch[level - 1], parent, level, child, tuple(assignments[agent.id]))
+            focus = tuple(assignments[agent.id])
+            role = objective = None
+            if workers is None:
+                objective = " ".join(item for _, item in focus) or prompt
+                remit = "Review" if level > 1 else "Analyze" if index == 1 else "Evaluate alternatives for"
+                role = task_role(f"{remit} {objective}")
+            child = Node(node_id, branch[level - 1], parent, level, child, focus, role, objective)
         nodes.append(child)
     return tuple(nodes)

@@ -11,7 +11,10 @@ from decimal import Decimal
 
 import httpx
 
+from .hardware_policy import HardwarePolicy
+
 from .budget import usd
+from .cloud import CLOUD_MODES, GEMINI, CloudEndpoint, _key, load_cloud_endpoints
 from .routing import LocalModelProfile, _integer, load_profiles
 
 PROVIDERS = {"mock", "local", "external"}
@@ -19,7 +22,7 @@ PROVIDERS = {"mock", "local", "external"}
 
 def _endpoint(raw: str, *, local: bool, service: str = "") -> str:
     # Reject URL constructs with different meanings across URL/HTTP parsers.
-    if re.search(r"[\s\\?#@\x00-\x1f\x7f]", raw):
+    if not isinstance(raw, str) or re.search(r"[\s\\?#@\x00-\x1f\x7f]", raw):
         raise ValueError("Invalid provider URL")
     try:
         url = httpx.URL(raw)
@@ -27,7 +30,8 @@ def _endpoint(raw: str, *, local: bool, service: str = "") -> str:
         raise ValueError("Invalid provider URL") from None
     if not url.host or url.scheme not in ({"http", "https"} if local else {"https"}):
         raise ValueError("Invalid provider URL scheme or host")
-    if not re.fullmatch(r"(?:/[a-zA-Z0-9_-]+)*/v1/?", url.path):
+    base = str(url).rstrip("/")
+    if not re.fullmatch(r"(?:/[a-zA-Z0-9_-]+)*/v1/?", url.path) and (local or base != GEMINI):
         raise ValueError("Provider URL must be an API base ending in /v1")
     if local:
         if url.host == "localhost":
@@ -79,6 +83,10 @@ class Settings:
     local_catalog: tuple[LocalModelProfile, ...] = ()
     local_memory_mib: int = 1_000_000
     require_local_response_model: bool = False
+    cloud_mode: str = "legacy"
+    cloud_endpoints: tuple[CloudEndpoint, ...] = ()
+
+    hardware_policy: HardwarePolicy | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None):
@@ -104,14 +112,27 @@ class Settings:
         external_model = env.get("MODEL_EXTERNAL_NAME", "")
         if external_model:
             _model(external_model)
-        external_key = env.get("MODEL_EXTERNAL_KEY", "")
-        if external_key and not re.fullmatch(r"[!-~]{1,4096}", external_key):
-            raise ValueError("Invalid external provider credential")
-        input_price = usd(env.get("MODEL_EXTERNAL_INPUT_USD_PER_MTOK") or 0)
-        output_price = usd(env.get("MODEL_EXTERNAL_OUTPUT_USD_PER_MTOK") or 0)
-        if "external" in {provider, fallback, *routes.values()}:
-            if not all((external_url, external_model, external_key, input_price, output_price)):
-                raise ValueError("External provider requires an HTTPS endpoint, model, key and positive token prices")
+        external_key = _key(env.get("MODEL_EXTERNAL_KEY", ""))
+        raw_input_price = env.get("MODEL_EXTERNAL_INPUT_USD_PER_MTOK") or None
+        raw_output_price = env.get("MODEL_EXTERNAL_OUTPUT_USD_PER_MTOK") or None
+        input_price = usd(raw_input_price or 0)
+        output_price = usd(raw_output_price or 0)
+        cloud_endpoints = load_cloud_endpoints(
+            env.get("MODEL_CLOUD_ENDPOINTS", ""), env, lambda value: _endpoint(value, local=False), _model,
+        )
+        cloud_mode = env.get("MODEL_CLOUD_MODE") or ("hybrid-free" if cloud_endpoints else "legacy")
+        if cloud_mode not in CLOUD_MODES:
+            raise ValueError("Invalid cloud operating mode")
+        legacy = None
+        if external_url and external_model:
+            legacy = CloudEndpoint(
+                "legacy", external_url, external_model, external_key,
+                input_price if raw_input_price is not None else None,
+                output_price if raw_output_price is not None else None,
+            )
+        if cloud_mode == "legacy" and "external" in {provider, fallback, *routes.values()}:
+            if legacy is None or not legacy.key or legacy.price_basis in {"unknown", "unverified-zero"}:
+                raise ValueError("External provider requires an HTTPS endpoint, model, key and known token prices")
         timeout = _bounded_number(env.get("MODEL_TIMEOUT_SECONDS", 45), 0.01, 3600)
         delay = _bounded_number(env.get("MODEL_MOCK_DELAY_MS", 0), 0, 60_000) / 1_000
         catalog = load_profiles(env.get("MODEL_LOCAL_CATALOG", ""), _local_model)
@@ -122,4 +143,6 @@ class Settings:
         return cls(provider, routes, fallback, local_url, local_model,
                    external_url, external_model, external_key, input_price, output_price, timeout, delay,
                    local_models=local_models, local_catalog=catalog, local_memory_mib=memory,
-                   require_local_response_model=strict_identity == "1")
+                   require_local_response_model=strict_identity == "1",
+                   cloud_mode=cloud_mode, cloud_endpoints=cloud_endpoints + ((legacy,) if legacy else ()),
+                   hardware_policy=HardwarePolicy.from_env(env, local_url))

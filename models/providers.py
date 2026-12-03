@@ -13,6 +13,10 @@ from .budget import ModelError
 class ProviderUnavailable(ModelError):
     """The configured provider failed; an explicitly permitted fallback may run."""
 
+    def __init__(self, message, *, reason="provider", status=None, retry_after=None):
+        super().__init__(message)
+        self.reason, self.status, self.retry_after = reason, status, retry_after
+
 
 class ProviderIdentityError(ModelError):
     """A strict local response did not identify the selected model."""
@@ -53,11 +57,15 @@ async def mock_reply(agent, system, prompt, max_output, input_estimate, delay):
     excerpt = " ".join(prompt_sample.split())[:120]
     digest = hashlib.sha256(prompt.encode()).hexdigest()[:12]
     if "Response schema: agent-report-v1" in system:
-        text = json.dumps({
+        report = {
             "summary": f"Simulated {agent} report.",
             "findings": [f"Input sample: {excerpt}", f"Input fingerprint: {digest}"],
             "limitations": ["Deterministic offline fixture; no inference performed."],
-        }, ensure_ascii=False)
+        }
+        if "delegate_objective" in system:
+            report.update(delegate_role="Fixture evidence reviewer",
+                          delegate_objective="Check the input fingerprint in the parent findings.")
+        text = json.dumps(report, ensure_ascii=False)
     else:
         text = f"[Mock · {agent}] {excerpt} ({digest})"
     # Mock tokenizer defines one unit per four bytes, rounded up, reproducibly.
@@ -71,14 +79,20 @@ def _token_value(value):
     return value
 
 
-def chat_payload(model, system, prompt, max_output, *, external, json_object=False, stream=False):
+def chat_payload(model, system, prompt, max_output, *, external, json_object=False, stream=False,
+                 cloud_endpoint=None, reasoning_effort=None):
     """The exact JSON object submitted to the provider, also used for owner review."""
     payload = {
         "model": model, "stream": stream,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-        ("max_completion_tokens" if external else "max_tokens"): max_output,
+        (cloud_endpoint.token_parameter if cloud_endpoint else
+         "max_completion_tokens" if external else "max_tokens"): max_output,
     }
-    if not external and model == "qwen3.6:27b":
+    if cloud_endpoint and cloud_endpoint.free:
+        payload["provider"] = {"max_price": {"prompt": 0, "completion": 0, "request": 0}}
+    if reasoning_effort is not None:
+        payload["reasoning_effort"] = reasoning_effort
+    elif not external and model == "qwen3.6:27b":
         # Keep Relay's bounded output allowance available for the final response.
         payload["reasoning_effort"] = "none"
     if stream:
@@ -109,6 +123,54 @@ async def _event_data(response):
             elif field.startswith(b"data:"):
                 fields.append(field[5:].removeprefix(b" "))
         pending.extend(lines[-1])
+
+
+async def _json_lines(response):
+    pending = bytearray()
+    received = 0
+    async for chunk in response.aiter_bytes():
+        received += len(chunk)
+        if received > 512 * 1024:
+            raise ValueError("Model response exceeded the byte limit")
+        lines = chunk.split(b"\n")
+        for line in lines[:-1]:
+            pending.extend(line)
+            if pending.strip():
+                yield json.loads(pending, object_pairs_hook=_strict_response_fields)
+            pending.clear()
+        pending.extend(lines[-1])
+    if pending.strip():
+        yield json.loads(pending, object_pairs_hook=_strict_response_fields)
+
+
+async def _ollama_reply(response, model, max_output, input_estimate, on_delta):
+    parts = []
+    size = 0
+    async for frame in _json_lines(response):
+        if frame.get("error"):
+            raise ProviderUnavailable("Ollama interrupted the answer")
+        if frame.get("model") != model:
+            raise ProviderIdentityError("The local provider did not confirm the requested model identity")
+        fragment = frame["message"]["content"]
+        if not isinstance(fragment, str):
+            raise ValueError("Invalid response text")
+        size += len(fragment.encode("utf-8"))
+        if size > 128 * max_output:
+            raise ValueError("Invalid response text")
+        if fragment:
+            parts.append(fragment)
+            if on_delta is not None:
+                await on_delta(fragment)
+        if frame.get("done") is True:
+            text = "".join(parts)
+            finish = frame.get("done_reason")
+            if finish not in {"stop", "length"} or not text.strip():
+                break
+            if "prompt_eval_count" not in frame or "eval_count" not in frame:
+                return Reply(text, input_estimate, max_output, True, finish == "length")
+            return Reply(text, _token_value(frame["prompt_eval_count"]), _token_value(frame["eval_count"]),
+                         truncated=finish == "length")
+    raise ProviderUnavailable("Ollama returned an incomplete answer", reason="invalid_output")
 
 
 async def _stream_reply(response, model, require_response_model, max_output, input_estimate, on_delta):
@@ -153,20 +215,49 @@ async def _stream_reply(response, model, require_response_model, max_output, inp
 
 
 async def chat_reply(*, url, model, key, system, prompt, max_output, input_estimate,
-                     timeout, transport, external, json_object=False, require_response_model=False, on_delta=None):
+                     timeout, transport, external, json_object=False, require_response_model=False, on_delta=None,
+                     cloud_endpoint=None, reasoning_effort=None, ollama_context=None, ollama_keep_alive=None):
     headers = {"Accept-Encoding": "identity"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    payload = chat_payload(model, system, prompt, max_output, external=external, json_object=json_object,
-                           stream=on_delta is not None)
+    target = url + "/chat/completions"
+    if ollama_context is None:
+        payload = chat_payload(model, system, prompt, max_output, external=external, json_object=json_object,
+                               stream=on_delta is not None, cloud_endpoint=cloud_endpoint,
+                               reasoning_effort=reasoning_effort)
+    else:
+        target = url.removesuffix("/v1") + "/api/chat"
+        payload = {"model": model, "stream": on_delta is not None,
+                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                   "options": {"num_ctx": ollama_context, "num_predict": max_output}}
+        if json_object:
+            payload["format"] = "json"
+            payload["options"]["temperature"] = 0.1
+        if reasoning_effort is not None:
+            payload["think"] = reasoning_effort != "none"
+        if ollama_keep_alive is not None:
+            payload["keep_alive"] = ollama_keep_alive
     try:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False,
                                      transport=transport) as client:
-            async with client.stream("POST", url + "/chat/completions", headers=headers, json=payload) as response:
+            async with client.stream("POST", target, headers=headers, json=payload) as response:
                 if response.status_code != 200:
-                    raise ProviderUnavailable(f"Model provider returned HTTP {response.status_code}")
+                    status = response.status_code
+                    reason = {408: "timeout", 429: "rate_limit", 504: "timeout", 507: "out_of_memory"}.get(
+                        status, "provider"
+                    )
+                    if status == 500 and not external and response.headers.get("content-encoding", "identity") == "identity":
+                        async for chunk in response.aiter_bytes():
+                            if any(marker in chunk[:4096].lower() for marker in
+                                   (b"out of memory", b"requires more system memory", b"failed to allocate")):
+                                reason = "out_of_memory"
+                            break
+                    raise ProviderUnavailable(f"Model provider returned HTTP {status}", reason=reason,
+                                              status=status, retry_after=response.headers.get("Retry-After"))
                 if response.headers.get("content-encoding", "identity").lower() != "identity":
                     raise ProviderUnavailable("Unexpected model response encoding")
+                if ollama_context is not None:
+                    return await _ollama_reply(response, model, max_output, input_estimate, on_delta)
                 media_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
                 if on_delta is not None and media_type == "text/event-stream":
                     return await _stream_reply(response, model, require_response_model, max_output,
@@ -191,7 +282,9 @@ async def chat_reply(*, url, model, key, system, prompt, max_output, input_estim
             # Charge the entire reservation if a compatible server omits usage.
             return Reply(text, input_estimate, max_output, True, truncated)
         return Reply(text, _token_value(usage["prompt_tokens"]), _token_value(usage["completion_tokens"]), truncated=truncated)
+    except httpx.TimeoutException:
+        raise ProviderUnavailable("Model provider timed out", reason="timeout") from None
     except httpx.HTTPError:
         raise ProviderUnavailable("Model provider connection failed") from None
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, RecursionError):
-        raise ProviderUnavailable("Model provider returned an invalid response") from None
+        raise ProviderUnavailable("Model provider returned an invalid response", reason="invalid_output") from None

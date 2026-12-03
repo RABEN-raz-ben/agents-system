@@ -36,7 +36,7 @@ PR validation runs on ephemeral hosted runners with read-only repository permiss
 
 The operator and admin act for the same owner. Projects organize that owner's work and retrieval context. Use separate installations and OS accounts for different people or data owners. A viewer can read shared knowledge that appears in a task result. Private and agent-scoped notes stay out of the shared team synthesis.
 
-Execution strength bounds the number of delegated roles. The application validates saved conversation plans against their recorded ceiling. Each tool and broker action still requires its registered capability and any applicable approval.
+A parent supplies a bounded role and follow-up objective as untrusted text for an already scheduled child. The runtime validates both fields before dispatch. Application code selects the execution profile and its tool grants. Execution strength bounds the number of delegated workers. The application validates saved conversation plans against their recorded ceiling. Each tool and broker action still requires its registered capability and any applicable approval.
 
 ## Skill and workflow permissions
 
@@ -73,6 +73,8 @@ Workspace file operations are human-operated, bound to a project root, and refus
 Untrusted documents and prior replies can still influence factual answers. Always review consequential conclusions. An agent's proposed infrastructure change has no execution capability. External inference requires a separate interactive owner command, the displayed exact payload, an explicit spending ceiling and one-time confirmation. Regular tasks authorize zero external spend and zero external transfers. Unknown usage and interrupted requests consume their conservative reservation. A client-side estimate depends on server tokenization and configured prices. Use provider-side billing limits if enabling this optional command.
 
 Trust only locally controlled model services. For Ollama set OLLAMA_NO_CLOUD=1, select locally installed weights, and keep the inference port private. A loopback proxy administered by someone else can forward traffic. The optional container model service uses an internal network. The app's console bridge permits host access to its loopback-published port. Native and container privacy controls depend on trusted application code; use host egress policy when network isolation is required.
+
+Adaptive Ollama routes require an installed non-remote tag and check returned model identity. The trusted local daemon reports those observations. Relay leases apply within one process and use conservative memory estimates. Free cloud modes accept only classified OpenRouter free selectors, carry zero price ceilings and charge against the task token allowance. Each external request needs authorization for the selected destination and payload. The owner CLI renders both before dispatch. Transient quota and breaker state is process-local. [Adaptive inference controls](docs/ADAPTIVE_HARDWARE.md)
 
 ## Engineering execution boundary
 

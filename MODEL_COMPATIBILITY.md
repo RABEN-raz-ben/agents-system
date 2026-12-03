@@ -1,5 +1,7 @@
 # Local model compatibility and operation
 
+The optional adaptive gateway uses the [versioned model catalog and hardware profiles](docs/ADAPTIVE_HARDWARE.md). Serving profiles below still configure the container engine and its hard resource limits.
+
 The default installation uses Mock. One deployment runs one serving profile. The two Ollama profiles share the same Compose weights volume. The vLLM profile reads a separate Transformers snapshot. All three inference services listen only inside the private network and receive no Relay role keys, workspace, database or paid-provider credentials.
 
 | Profile | Host and weights | Initial resource settings | Evidence |

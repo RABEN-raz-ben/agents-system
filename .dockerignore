@@ -21,6 +21,7 @@
 !execution/repository_node_driver.cjs
 !execution/framework_node_driver.cjs
 !models/*.py
+!models/local_catalog.json
 !monitoring/*.py
 !orchestration/*.py
 !scripts/*.py

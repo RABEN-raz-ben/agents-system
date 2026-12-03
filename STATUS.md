@@ -1,5 +1,15 @@
 # Status
 
+## Adaptive inference · 2026-12-03
+
+On the local M3 Max, Relay detected 64 GiB of unified memory and selected T3 Balanced. An isolated conversation went through the authenticated API and streamed a real `qwen2.5:7b` response containing the expected word. Ollama 0.40.19 reported the model entirely on the GPU with a context of 4,096 tokens. The probe used synthetic input and a disposable database. The existing Relay database was unchanged by the private configuration update.
+
+The networkless Linux unit and integration lanes passed 851 tests in the existing local validation image. The final focused run passed 80 tests, including the owner CLI local-first handoff in MockTransport and Metal detection when the profiler omits its Metal field. The native macOS full lane reported 24 failures or errors in Linux-dependent and platform-sensitive checks. Live free cloud, real Linux GPU inference, other local models, browser and load qualification remain open. [Configuration, model tiers and validation](docs/ADAPTIVE_HARDWARE.md)
+
+A local Relay run with `qwen2.5:7b` assigned “Tactile Description Writer” and “Audio Cue Creator” for a fictional museum exhibit. Both workers returned contributions and the manager synthesized them. The run ended with `needs_review`. The description added details beyond the brief. In a separate task-engine run on the local 7B model, the investigator found a Fahrenheit reading and a Celsius conservation limit. It assigned the child the conversion and margin calculation. The child computed a 2°C exceedance and coined `TempConv-68F20C-2Cmrg`. The manager repeated both in its own synthesis. The final 14B trial also propagated the child’s result, but the child calculated 0.89°C and the manager repeated the error. [Local delegation runs](docs/validation/child-delegation.json)
+
+## Chat research
+
 Five live chat research questions passed on the same local Qwen 3.6 27B revision. Each answer has exact passages from two independently reviewed publishers. Relay used 2–12 page attempts per question. All 838 offline tests and the Chrome chat research flow passed. The broader development and transfer benchmarks remain open. [Five-question results](docs/validation/live-independent-research-2026-12-02.json)
 
 Adaptive chat research was exercised with an installed Qwen 2.5 7B planner. It chose two sources for a version lookup and eight for a five-provider comparison. Offline HTTP fixtures verified continuation past three pages, independent price corroboration, and a partial result for a single publisher. Chrome verified that six fixture sources, including the fifth and sixth inline citations, survived reload. Live multi-publisher answer quality remains an open gate. [Research setup](docs/INTEGRATIONS.md#web-and-cited-research)
