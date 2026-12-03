@@ -1,5 +1,10 @@
 # Engineering checkpoint
 
+## Distributed Relay · 2026-12-03
+
+The optional PostgreSQL Coordinator, Worker processes, verified shared context and encrypted recovery path were tested at `ecb8883ab44f819e726948faf42248f0b7ec1c9e`. Two Worker processes were verified with distinct transport fixtures, and one real installed model completed a distributed prompt. The clean offline run retained the same 24 platform-related failures/errors as the base. [Checkpoint and reproduction](validation/distributed-relay-2026-12-03.md)
+
+
 ## Dynamic Evaluation · 2026-12-03
 
 The clean tested revision is `35def7d035515d63c5f5f23227ffe8b064a07380`. Thirty generated families are wired to the laboratory. The checked evidence includes the new Chrome workflow, three authored OCI probes and a paired installed-model run. The model missed all full successes in both six-case decision arms, and all six artifact replies were rejected at intake. The local offline failures match the base revision. [Validation checkpoint](validation/dynamic-evaluation-2026-12-03.md)

@@ -1,5 +1,8 @@
 # Validation backlog for phases 8–14
 
+Distributed Relay has a disposable PostgreSQL receipt for scoped leases, sync, backup and restore. Remaining gates include Render readiness, two physical hosts with different real models, and a cross-host improvement candidate through existing protected acceptance workflows. [Scope and restart](validation/distributed-relay-2026-12-03.md)
+
+
 Dynamic Evaluation has a verified offline/browser workflow and scoped OCI and installed-model evidence. Open gates include an external unseen holdout, public HTTPS corroboration, real-model artifact acceptance and an authorized comparative run. Run output-contract improvement candidates on the same and a disjoint cohort before review. [Current receipts and blockers](validation/dynamic-evaluation-2026-12-03.md)
 
 
