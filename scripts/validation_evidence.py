@@ -180,6 +180,24 @@ def unittest_counts(data):
     return counts, passed
 
 
+def unittest_failure_ids(data):
+    # unittest's traceback headings name the test without copying its exception,
+    # subtest values, source text or any streamed fixture content.
+    pattern = re.compile(rb"^(FAIL|ERROR): (test_[A-Za-z0-9_]+) "
+                         rb"\((tests[.][A-Za-z0-9_.]+[.]\2)\)(?: |$)", re.M)
+    identifiers = []
+    for match in pattern.finditer(data):
+        name = match[3].decode("ascii")
+        module = name.split(".")[1]
+        if len(name) <= 180 and (ROOT / "tests" / f"{module}.py").is_file():
+            row = {"id": name, "outcome": match[1].decode("ascii").lower()}
+            if row not in identifiers:
+                identifiers.append(row)
+                if len(identifiers) == 20:
+                    break
+    return identifiers
+
+
 def runtime_metadata(tier, data):
     # Child commands may log arbitrary strings. Copy only the selected version components and digest.
     version = rb"([0-9]{1,4}(?:\.[0-9]{1,5}){1,3})"
@@ -396,6 +414,10 @@ def measure(tier, run_local_model=False, image=None):
                     counts, assertions_passed = (model_counts if tier == "real-model" else unittest_counts)(data)
                     receipt["counts"] = counts
                     passed = passed and assertions_passed
+                    if tier in UNITTEST_TIERS and not passed:
+                        failures = unittest_failure_ids(data)
+                        if failures:
+                            receipt["failing_tests"] = failures
                 except (KeyError, ValueError, TypeError):
                     passed = False
                     receipt["reason"] = "missing_or_invalid_result_summary"

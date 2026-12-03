@@ -139,6 +139,13 @@ jobs:
       - name: Prepare a rootless engine with delegated resource controllers
         if: matrix.tier == 'oci'
         run: |
+          docker_key="$RUNNER_TEMP/relay-docker.asc"
+          curl --fail --silent --show-error --location https://download.docker.com/linux/ubuntu/gpg --output "$docker_key"
+          fingerprint=$(gpg --batch --show-keys --with-colons "$docker_key" | awk -F: '$1 == "fpr" && !seen++ {print $10}')
+          test "$fingerprint" = 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+          sudo install -D -m 0644 "$docker_key" /etc/apt/keyrings/relay-docker.asc
+          printf 'deb [arch=%s signed-by=/etc/apt/keyrings/relay-docker.asc] https://download.docker.com/linux/ubuntu noble stable\n' "$(dpkg --print-architecture)" |
+            sudo tee /etc/apt/sources.list.d/relay-docker.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends uidmap dbus-user-session docker-ce-rootless-extras
           uid=$(id -u)
