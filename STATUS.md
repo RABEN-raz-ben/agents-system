@@ -2,7 +2,7 @@
 
 ## Local Codex browser annotations · 2026-12-03
 
-The native Relay console at `127.0.0.1:8780` serves the stylesheet policy needed by the Codex annotation overlay. HTTP checks verified the policy on the running console and the strict policy with a non-loopback Host header. All 879 offline tests passed on Linux, and Chrome passed the Markdown and quoted-reply flow. Placing a marker from Relay in the Codex desktop app is the remaining manual check. [Cursor issue](https://github.com/openai/codex/issues/36222)
+The native Relay console at `127.0.0.1:8780` serves the stylesheet policy needed by the Codex annotation overlay. HTTP checks verified the policy on the running console and the strict policy with a non-loopback Host header. All 879 offline tests passed on Linux, and Chrome passed the Markdown and quoted-reply flow. The operator selected the access-key field on the local sign-in page in the Codex desktop app and saved a comment that arrived in the Codex chat. [Cursor issue](https://github.com/openai/codex/issues/36222)
 
 ## Adaptive inference · 2026-12-03
 
