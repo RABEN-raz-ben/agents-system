@@ -1,5 +1,9 @@
 # Status
 
+## Vercel control plane · 2026-12-03
+
+The shared RABEN frontend, named browser identities and PostgreSQL Coordinator built locally as a Vercel Function. Two independent Worker processes completed routed jobs using distinct model transport fixtures, and one installed model completed a bounded Direct workflow. A hosted connection to Render and two physical hosts remain pending. [Validation](docs/validation/vercel-control-plane-2026-12-03.md) · [Setup](docs/VERCEL_CONTROL_PLANE.md)
+
 ## RABEN chat layout · 2026-12-03
 
 The Hebrew and English welcome screens place the composer directly below the heading, with starter prompts underneath and project switching in the composer toolbar. History search opens from the keyboard and filters the titles already loaded for the active project. The tools directory opens from the header, and expanded research answers show source cards in two columns when there is room, or one column on phones. Each card has its own excerpt preview when an excerpt is available. Chrome checked the layout in 416 combinations of view, language, viewport and theme. The interaction scenarios use disposable storage and Mock inference or fixture responses. [Browser scenarios](TESTING.md#chat-interface)

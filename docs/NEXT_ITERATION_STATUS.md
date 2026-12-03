@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Vercel control plane · 2026-12-03
+
+Implementation `0d8f1157eeb4002d26f05790637e4d720000bceb` built locally. Disposable PostgreSQL, two Worker processes, two Chrome flows and one real Direct model task were exercised. The 24 existing Mac Offline failures match the earlier baseline. Resume at the approved Vercel team and capped Render application role gate. [Validation and restart](validation/vercel-control-plane-2026-12-03.md)
+
 ## RABEN shared enrollment · 2026-12-03
 
 Revision `2854499dcf2641d55b03739314f6f5b0ea0ff936` passed 52 focused tests, including two independent Relay installations joining one disposable PostgreSQL Coordinator with separate grants. The same 24 baseline failures/errors remained in the Mac offline suite. Actual Render activation awaits the operator's secrets and migration approval. [Validation and handoff](validation/raben-shared-relay-2026-12-03.md)

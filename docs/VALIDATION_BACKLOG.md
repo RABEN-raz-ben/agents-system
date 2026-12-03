@@ -2,7 +2,7 @@
 
 Shared RABEN enrollment was verified using two independent companions and disposable PostgreSQL. The next operational gate is read-only probing on the existing Render database followed by the separately approved schema and HTTPS coordinator activation. [Validation and handoff](validation/raben-shared-relay-2026-12-03.md)
 
-Distributed Relay has a disposable PostgreSQL receipt for scoped leases, sync, backup and restore. Remaining gates include Render readiness, two physical hosts with different real models, and a cross-host improvement candidate through existing protected acceptance workflows. [Scope and restart](validation/distributed-relay-2026-12-03.md)
+Distributed Relay has disposable PostgreSQL receipts for scoped leases, sync, backup and restore. The hosted workbench also has a local Vercel builder result, Chrome checks, two separate transport-fixture Workers and one installed-model Direct run. Remaining gates include an approved Vercel project, Render readiness, two physical hosts with different models, and a cross-host improvement candidate through existing protected acceptance workflows. [Scope and restart](validation/vercel-control-plane-2026-12-03.md)
 
 
 Dynamic Evaluation has a verified offline/browser workflow and scoped OCI and installed-model evidence. Open gates include an external unseen holdout, public HTTPS corroboration, real-model artifact acceptance and an authorized comparative run. Run output-contract improvement candidates on the same and a disjoint cohort before review. [Current receipts and blockers](validation/dynamic-evaluation-2026-12-03.md)
