@@ -82,6 +82,8 @@ Use the existing backup and restore procedure for a failed datastore or binary/s
 
 Treat transport, inference and quality as separate results. A disposable PostgreSQL run with scripted provider responses can demonstrate worker enrollment, polling, execution, retry and persisted results. A real-model study additionally requires a named installed model, matching digest and observed calls. Promotion and a generalization claim need the independent criteria and relevant cohort size, even if the integration scenario finishes successfully.
 
+The full synthetic study exercised promotion and rollback. A short paired run on the clean implementation used `qwen2.5:7b` and scored 0/1 in both arms. The Dynamic baseline used 1,805 tokens and the raw-model candidate used 601. A protected real-model study remains open. [Revision-bound validation receipt](validation/continuous-learning-2026-12-03.md)
+
 To check the Coordinator UI on disposable PostgreSQL with an installed Chrome or Chromium and the project's browser prerequisites, run the existing `control-plane` flow. The optional [Hebrew mobile capture](screenshots/continuous-learning-mobile-he.png) shows the real interface in the paused state on a disposable project with an empty study history.
 
 ```sh

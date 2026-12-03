@@ -2,7 +2,7 @@
 
 ## Continuous Learning · 2026-12-03
 
-Started from `cdfa29c6d8745613212e36e11e0cf872de22b822` on the verified `main` tree. Codex authored and exercised the scheduler, reserved research lane, Coordinator grading, Worker admission and the operator interface on disposable state. The next quality gate is one complete study with installed models on two physical Workers and a privately held evaluation cohort. The hosted migration and role update await separate release authorization. [Restart and limits](CONTINUOUS_LEARNING.md)
+Started from `cdfa29c6d8745613212e36e11e0cf872de22b822` on the verified `main` tree. Codex authored and exercised the scheduler, reserved research lane, Coordinator grading, Worker admission and the operator interface on disposable state. Implementation `b726bf0d92996a0ab2a46bdd9f47fceed74a9d19` completed the synthetic study and scored 0/1 in both arms of a clean installed-model pair. The next quality gate is one complete study with installed models on two physical Workers and a privately held evaluation cohort. The hosted migration and role update await separate release authorization. [Validation receipt](validation/continuous-learning-2026-12-03.md) · [Restart and limits](CONTINUOUS_LEARNING.md)
 
 ## Adaptive conversation execution and strategy experiments
 
