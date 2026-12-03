@@ -31,7 +31,9 @@ async (page) => {
   await button("כניסה לסביבת העבודה").click();
   await page.setViewportSize({width: 472, height: 904});
   await page.emulateMedia({reducedMotion:"no-preference"});
-  await shell.projects();
+  await button("החלפת פרויקט").click();
+  ensure(await page.locator(".chat-project-menu > summary").evaluate(node =>
+    node.parentElement.open && node === document.activeElement), "The welcome project action did not open and focus the project picker");
   const projectFilter = page.getByRole("searchbox", {name:"סינון הפרויקטים שנטענו", exact:true});
   await projectFilter.fill("לא קיים");
   await page.getByText("לא נמצאו פרויקטים תואמים ברשימה.", {exact:true}).waitFor();
@@ -73,6 +75,8 @@ async (page) => {
     return JSON.stringify([outlineStyle, boxShadow, borderColor, backgroundColor]);
   });
   const restingFilter = await filterStyle();
+  await page.keyboard.press("Control+k");
+  ensure(await filter.evaluate(node => node === document.activeElement), "Control+K did not focus the history search");
   await filter.click();
   ensure(await filterStyle() === restingFilter, "The history filter changed appearance on click");
   await page.keyboard.press("Tab");
@@ -86,19 +90,29 @@ async (page) => {
   await filter.fill(missing.title);
   await page.getByText("לא נמצאו התאמות בשיחות שנטענו.", {exact: true}).waitFor();
   await button("שיחות נוספות").click();
+  await page.waitForFunction(() => document.querySelectorAll(".rail-history button[data-conversation]").length === 106);
   await filter.fill(longTitle);
   await page.setViewportSize({width: 472, height: 904});
-  await shell.openRail();
+  await page.locator("#relay-sidebar").waitFor({state:"hidden"});
+  await page.keyboard.press("Control+k");
+  ensure(await filter.evaluate(node => node === document.activeElement), "The history shortcut did not open and focus the drawer");
+  await page.locator("#relay-sidebar").evaluate(node =>
+    Promise.allSettled(node.getAnimations().map(animation => animation.finished)));
   const longRow = rows.filter({hasText: longTitle});
-  ensure(await longRow.locator("span").evaluate(node => {
+  const titleFit = await longRow.locator("span").evaluate(node => {
     const style = getComputedStyle(node);
     const text = node.getBoundingClientRect();
     const rail = node.closest("#relay-sidebar").getBoundingClientRect();
-    return style.direction === "ltr" && style.textOverflow === "ellipsis" && node.scrollWidth > node.clientWidth &&
-      text.left >= rail.left && text.right <= rail.right;
-  }), "A long English title overflowed the Hebrew drawer");
+    return {direction: style.direction, overflow: style.textOverflow, truncated: node.scrollWidth > node.clientWidth,
+      fits: text.left >= rail.left && text.right <= rail.right};
+  });
+  ensure(titleFit.direction === "ltr" && titleFit.overflow === "ellipsis" && titleFit.truncated && titleFit.fits,
+    `A long English title overflowed the Hebrew drawer: ${JSON.stringify(titleFit)}`);
   await filter.fill(missing.title);
-  await shell.conversation(missing.title);
+  await filter.press("ArrowDown");
+  ensure(await rows.filter({hasText: missing.title}).evaluate(node => node === document.activeElement),
+    "ArrowDown did not reach the matching history result");
+  await filter.press("Enter");
   await page.getByRole("heading", {name: missing.title, exact: true}).waitFor();
   ensure(await rows.count() === 106, "Loading more chats lost or duplicated history");
   const composer = page.getByRole("textbox", {name:"הודעה ל־Relay", exact:true});
@@ -112,6 +126,7 @@ async (page) => {
   await page.getByRole("heading", {name:missing.title, exact:true}).waitFor();
   ensure(await composer.inputValue() === unsent, "Returning from another project's tools lost the original chat or draft");
   await page.setViewportSize({width:1440, height:900});
+  await shell.openRail();
   await filter.fill("טיוטה לעיון");
   const duplicated = rows.filter({hasText: "טיוטה לעיון"});
   ensure(await duplicated.count() === 4 && await duplicated.locator("time[datetime]").count() === 4,

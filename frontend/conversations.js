@@ -16,6 +16,7 @@ import { chatError, researchPlan, updateWebReview, webActivity } from "./chat-re
 
 const active = (run) => ["queued", "running"].includes(run?.status);
 const route = (part) => encodeURIComponent(part);
+const folderIcon = "M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V8z";
 
 function lineIcon(pathData) {
   const ns = "http://www.w3.org/2000/svg";
@@ -172,17 +173,20 @@ export function conversationsPage(
   const projectName = el("bdi", {class:"chat-project-name", dir:"auto"});
   const projectMenu = el("details", { class:"chat-project-menu" },
     el("summary", {},
-      lineIcon("M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V8z"),
+      lineIcon(folderIcon),
       el("span", {class:"chat-project-heading"}, t("Projects ", "פרויקטים "), projectName)), projects, projectTools);
   const list = el("div", { class: "conversation-list" });
   const filterLabel = t("Filter loaded chats", "סינון השיחות שנטענו");
   const filter = el("input", {class:"chat-history-filter", type:"search", dir:"auto",
-    value:saved.historyFilter ?? "", placeholder:filterLabel, "aria-label":filterLabel, hidden:true});
+    value:saved.historyFilter ?? "", placeholder:t("Search recent chats", "חיפוש בשיחות האחרונות"),
+    "aria-label":filterLabel, "aria-keyshortcuts":"Control+K Meta+K", title:filterLabel});
+  const historySearch = el("div", {class:"chat-history-search"},
+    lineIcon("M15.5 15.5 21 21M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"), filter);
   const noMatches = el("p", {class:"chat-no-matches", hidden:true, role:"status"},
     t("No matches in loaded chats.", "לא נמצאו התאמות בשיחות שנטענו."));
   function filterChats() {
     saved.historyFilter = filter.value;
-    const match = filter.hidden ? "" : filter.value.trim().toLocaleLowerCase();
+    const match = filter.value.trim().toLocaleLowerCase();
     let count = 0;
     for (const row of list.children) {
       row.hidden = !row.dataset.title.toLocaleLowerCase().includes(match);
@@ -191,12 +195,24 @@ export function conversationsPage(
     noMatches.hidden = !match || count > 0;
   }
   filter.addEventListener("input", filterChats);
+  filter.addEventListener("keydown", event => {
+    if (event.isComposing || !["ArrowDown", "Enter"].includes(event.key)) return;
+    const matches = list.querySelectorAll("button:not([hidden])");
+    if (!matches.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      matches[0].focus();
+    } else if (filter.value.trim() && matches.length === 1) {
+      event.preventDefault();
+      matches[0].click();
+    }
+  });
   const thread = el("section", { class: "chat-thread" });
   const newChat = button(t("New chat", "שיחה חדשה"), safe(() => {
     closeDrawer();
     return showConversation(null, true);
   }), "chat-new");
-  newChat.prepend(el("span", { "aria-hidden": "true" }, "+"));
+  newChat.prepend(lineIcon("M12 5v14M5 12h14"));
   newChat.disabled = true;
   view.classList.add("chat-view");
   view.append(thread);
@@ -219,7 +235,16 @@ export function conversationsPage(
   );
   moreConversations.hidden = true;
   const history = el("section", { class: "chat-history", hidden: true },
-    el("h2", {}, t("Chat history", "היסטוריית שיחות")), filter, list, noMatches, moreConversations);
+    el("h2", {}, t("Chat history", "היסטוריית שיחות")), historySearch, list, noMatches, moreConversations);
+  document.addEventListener("keydown", event => {
+    if (history.hidden || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+      !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    openSidebar();
+    historyRail.scrollTop = 0;
+    filter.focus({preventScroll:true});
+    filter.select();
+  }, {signal:page.signal});
   rail.append(newChat, projectMenu);
   historyRail.append(history);
 
@@ -376,7 +401,6 @@ export function conversationsPage(
     );
     moreConversations.hidden = beforeConversation == null;
     history.hidden = choices.size === 0;
-    filter.hidden = choices.size < 6;
     filterChats();
   }
 
@@ -438,8 +462,16 @@ export function conversationsPage(
         }
       }),
     );
+    const chooseProjectLabel = t("Switch project", "החלפת פרויקט");
+    const projectDescription = projectName.textContent;
+    const currentProject = el("button", {class:"chat-compose-project", type:"button",
+      "aria-label":chooseProjectLabel, "aria-description":projectDescription,
+      title:`${chooseProjectLabel} · ${projectDescription}`, onclick:() => {
+        openSidebar();
+        projectMenu.open = true;
+        projectMenu.querySelector("summary").focus();
+      }}, lineIcon(folderIcon), el("bdi", {dir:"auto"}, project === "default" ? t("Project", "פרויקט") : projectDescription));
     const welcome = el("header", { class: "chat-welcome" },
-      el("i", {class: "mark", "aria-hidden": "true"}),
       el("h1", {}, t("How can I help?", "במה אפשר לעזור?")));
     const title = el("h1", { class: "chat-title", dir: "auto" }, conversation.title ?? "");
     if (saved.goalSeed && saved.goalSeed.id === id) {
@@ -455,10 +487,7 @@ export function conversationsPage(
       dir: "auto",
       rows: 1,
       "aria-label": t("Message Relay", "הודעה ל־Relay"),
-      placeholder: t(
-        "Message Relay",
-        "כתבו הודעה ל־Relay",
-      ),
+      placeholder: t("Ask a question or start a task", "כתבו שאלה או משימה"),
     });
     draft.value = draftState.text;
     const replies = draftState.replies ??= [];
@@ -735,6 +764,7 @@ export function conversationsPage(
       thread.classList.toggle("is-fresh", isFresh);
       welcome.hidden = !isFresh;
       starters.hidden = !isFresh;
+      currentProject.hidden = !isFresh;
       scroller.hidden = isFresh;
       title.textContent = conversation.title ?? "";
       title.hidden = !id;
@@ -950,7 +980,8 @@ export function conversationsPage(
       "form",
       {class: "form conversation-composer", onsubmit: safe(() => submitMessage())},
       replyEditor.list, draft,
-      el("div", { class: "chat-compose-controls" }, optionsGroup, sendingStatus, send, stop),
+      el("div", { class: "chat-compose-controls" },
+        el("div", {class:"chat-compose-settings"}, currentProject, optionsGroup), sendingStatus, send, stop),
       session.features?.repository ? repositoryOptions : null,
     );
     draft.addEventListener("keydown", event => {

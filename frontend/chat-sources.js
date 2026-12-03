@@ -21,6 +21,26 @@ function linkAttrs(source) {
   return {href: source.url.href, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer"};
 }
 
+function sourceLabel(source, t) {
+  return [t(`Source ${source.number}`, `מקור ${source.number}`), source.title, source.url.hostname]
+    .filter(Boolean).join(" · ");
+}
+
+function sourceCard(source, excerpts, t) {
+  const host = source.url.hostname;
+  const hasTitle = source.title && source.title !== host;
+  const alreadyQuoted = source.excerpt && excerpts.some(quote =>
+    quote.textContent.includes(source.excerpt) &&
+    [...quote.querySelectorAll(".chat-citation")].some(link => link.href === source.url.href));
+  return el("li", {}, el("a", {...linkAttrs(source), class: "chat-source-card", "aria-label": sourceLabel(source, t)},
+    el("span", {class: "chat-source-number", "aria-hidden": "true"}, source.number),
+    el("span", {class: "chat-source-description"},
+      el("strong", {dir: hasTitle ? "auto" : "ltr"}, hasTitle ? source.title : host),
+      hasTitle ? el("bdi", {class: "chat-source-domain", dir: "ltr"}, host) : null,
+      source.excerpt && !alreadyQuoted ? el("span", {class: "chat-source-excerpt", dir: "auto"}, source.excerpt) : null),
+    el("span", {class: "chat-source-outbound", "aria-hidden": "true"})));
+}
+
 function sourceDisclosure(sources, excerpts, retrieval, t) {
   const hosts = [...new Set(sources.map(source => source.url.hostname))];
   const label = sources.length === 1 ? t("1 source", "מקור אחד") : t(`${sources.length} sources`, `${sources.length} מקורות`);
@@ -30,15 +50,10 @@ function sourceDisclosure(sources, excerpts, retrieval, t) {
         el("strong", {}, label),
         el("span", {class: "chat-source-origins"},
           el("bdi", {dir: "ltr"}, hosts[0]), hosts.length > 1 ? el("bdi", {dir: "ltr"}, "+" + (hosts.length - 1)) : null))),
+    el("ol", {class: "chat-source-list", "aria-label": t("Sources", "מקורות")},
+      sources.map(source => sourceCard(source, excerpts, t))),
     excerpts.length ? el("div", {class: "chat-source-evidence"},
       el("strong", {}, t("Source excerpts", "קטעים מהמקורות")), excerpts) : null,
-    el("ol", {class: "chat-source-list", "aria-label": t("Sources", "מקורות")},
-      sources.map(source => el("li", {}, el("a", {...linkAttrs(source), class: "chat-source-card"},
-        el("span", {class: "chat-source-number", "aria-hidden": "true"}, source.number),
-        el("span", {class: "chat-source-description"},
-          el("strong", {dir: "auto"}, source.title || source.url.hostname),
-          el("bdi", {class: "chat-source-domain", dir: "ltr"}, source.url.hostname),
-          source.excerpt ? el("span", {class: "chat-source-excerpt", dir: "auto"}, source.excerpt) : null))))),
     retrieval);
 }
 
@@ -64,8 +79,7 @@ export function renderChatAnswer(content, records, t) {
     if (cited.some(source => !source)) continue;
     tail.deleteData(match.index, match[0].length);
     for (const source of cited) {
-      const label = [t(`Source ${source.number}`, `מקור ${source.number}`), source.title, source.url.hostname]
-        .filter(Boolean).join(" · ");
+      const label = sourceLabel(source, t);
       paragraph.append(" ", el("a", {...linkAttrs(source), class: "chat-citation", "aria-label": label, title: label}, source.number));
     }
   }

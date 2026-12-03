@@ -78,12 +78,18 @@ async (page) => {
   await summary.press("Enter");
   await answer.getByText(/נרשמו 17 מינים/).filter({visible:true}).first().waitFor();
   await disclosure.locator(".chat-source-retrieval").waitFor();
+  const sourceList = disclosure.locator(".chat-source-list");
+  ensure(await sourceList.evaluate(list => list.nextElementSibling?.matches(".chat-source-evidence") &&
+    list.children[1].getBoundingClientRect().top >= list.children[0].getBoundingClientRect().bottom),
+    "Mobile readers must encounter the source links in a single column before the excerpts");
   for (const source of sources) {
     await answer.locator('.chat-citation[href="' + source.url + '"]').waitFor();
     const card = disclosure.locator('.chat-source-card[href="' + source.url + '"]');
     await card.waitFor();
     ensure((await card.innerText()).includes(source.host) && (await card.innerText()).includes(source.title),
       "Expanded source lost its destination or title");
+    ensure((await card.getAttribute("aria-label")).includes(source.title) &&
+      (await card.getAttribute("aria-label")).includes(source.host), "Source link has no readable destination");
   }
   await checkSourceWidth(disclosure.locator(".chat-source-list"));
   ensure(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Expanded mobile sources overflowed");
@@ -102,6 +108,9 @@ async (page) => {
   await summary.click();
   await disclosure.locator('.chat-source-card[href="' + sources[1].url + '"]').waitFor();
   await checkSourceWidth(disclosure.locator(".chat-source-list"));
+  ensure(await sourceList.evaluate(list =>
+    Math.abs(list.children[0].getBoundingClientRect().top - list.children[1].getBoundingClientRect().top) <= 1),
+    "The two research sources should share one row when the desktop reply has room");
   async function captureSources(path) {
     await summary.evaluate(el => el.scrollIntoView({block: "start"}));
     await summary.evaluate(el => el.blur());

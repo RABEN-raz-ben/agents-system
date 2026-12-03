@@ -75,6 +75,18 @@ function workTools(t, titles, page, choose) {
   const search = el("input", {
     type: "search", dir: "auto", "aria-label": searchLabel, "aria-controls": nav.id,
     placeholder: searchLabel, oninput: filterTools,
+    onkeydown: event => {
+      if (event.isComposing || !["ArrowDown", "Enter"].includes(event.key)) return;
+      const matches = nav.querySelectorAll(".work-tool-card:not([hidden])");
+      if (!matches.length) return;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        matches[0].focus();
+      } else if (search.value.trim() && matches.length === 1) {
+        event.preventDefault();
+        matches[0].click();
+      }
+    },
   });
   const groups = [
     [t("Project work", "עבודה בפרויקט"), {
@@ -140,6 +152,7 @@ function workTools(t, titles, page, choose) {
       filterTools();
       event.currentTarget.focus({ preventScroll: true });
       dialog.showModal();
+      dialog.scrollTop = 0;
     },
   }, icon("tools"), el("span", {}, label));
   return { dialog, header };
@@ -308,6 +321,8 @@ export function createShell({
         "span",
         { class: "top-location" },
         brand(),
+        page === "conversations" ? el("span", { class: "top-fresh-location" },
+          icon("chat"), t("New chat", "שיחה חדשה")) : null,
       ),
       page === "conversations" ? titleSlot : null,
     ),

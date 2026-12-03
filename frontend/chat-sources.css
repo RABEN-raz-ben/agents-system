@@ -6,11 +6,12 @@
   display: flex;
   align-items: center;
   gap: .75rem;
-  min-block-size: 3.4rem;
-  padding: .5rem .65rem;
-  border-block-start: 1px solid var(--line);
-  border-radius: .15rem .15rem .7rem .7rem;
-  color: var(--ink);
+  min-block-size: 3.35rem;
+  padding: .55rem .8rem;
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+  background: var(--surface);
+  color: var(--heading);
   line-height: 1.25;
   cursor: pointer;
   list-style: none;
@@ -28,13 +29,14 @@
   flex: none;
 }
 .chat-sources[open] > summary::after { transform: translateY(.08rem) rotate(225deg); }
+.chat-sources > summary:hover,
 .chat-sources[open] > summary { background: var(--soft); }
 .chat-source-icon {
   display: grid;
   place-items: center;
-  inline-size: 2.1rem;
-  block-size: 2.1rem;
-  border-radius: .65rem;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: .6rem;
   background: var(--tint);
   color: var(--sea);
   flex: none;
@@ -49,74 +51,107 @@
   box-shadow: -.29rem .29rem 0 -.16rem var(--tint), -.29rem .29rem 0 -.08rem currentColor;
   transform: translate(.08rem, -.07rem);
 }
-.chat-source-heading { display: grid; gap: .2rem; min-width: 0; }
-.chat-source-heading strong { font-size: .84rem; font-weight: 650; }
+.chat-source-heading { display: grid; gap: .18rem; min-width: 0; }
+.chat-source-heading strong { font-size: .88rem; font-weight: 680; }
 .chat-source-origins {
   display: inline-flex;
   align-items: center;
-  gap: .4rem;
+  gap: .35rem;
   color: var(--muted);
   font-size: .77rem;
-  font-weight: 450;
   min-width: 0;
 }
 .chat-source-origins > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .reply-markdown .chat-source-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: .5rem;
   margin: .5rem 0 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--line);
-  border-radius: var(--panel-radius);
-  background: var(--surface);
 }
-.reply-markdown .chat-source-list > li + li { margin-block-start: 0; }
-.chat-source-list > li + li { border-block-start: 1px solid var(--line); }
-.chat-source-evidence {
-  margin-block-start: .5rem;
-  padding: .75rem .8rem;
-  border-inline-start: 2px solid var(--line);
-  border-radius: var(--control-radius);
-  background: var(--soft);
-  font-size: .9rem;
-}
-.chat-source-evidence > strong { color: var(--ink); }
-.chat-source-retrieval { color: var(--muted); font-size: .78rem; }
+.reply-markdown .chat-source-list > li { display: flex; min-inline-size: 0; margin: 0; }
 .chat-source-card {
-  display: flex;
-  align-items: flex-start;
-  gap: .7rem;
-  padding: .8rem .85rem;
-  border-radius: var(--control-radius);
-  color: var(--ink);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: start;
+  gap: .6rem;
+  width: 100%;
+  min-block-size: 3.65rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--surface);
+  color: var(--heading);
   text-decoration: none;
 }
-.chat-source-card:hover { background: var(--soft); }
-.chat-source-card:hover .chat-source-description strong { text-decoration: underline; }
+.chat-source-card:hover {
+  border-color: var(--control-line);
+  background: var(--soft);
+}
+.chat-source-card:hover strong { text-decoration: underline; text-underline-offset: .15em; }
 .chat-source-number,
 .reply-markdown .chat-citation {
   display: inline-grid;
   place-content: center;
-  box-sizing: border-box;
-  min-width: 1.3rem;
-  height: 1.3rem;
+  min-inline-size: 1.3rem;
+  block-size: 1.3rem;
   border-radius: .4rem;
-  background: var(--soft);
+  background: var(--tint);
   color: var(--sea);
-  font-size: .74rem;
-  font-weight: 650;
+  font-size: .75rem;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-decoration: none;
   line-height: 1;
 }
-.reply-markdown .chat-citation { vertical-align: .07em; }
-.reply-markdown .chat-citation:hover,
-.chat-sources > summary:hover { background: var(--soft); }
-.chat-source-description { min-width: 0; display: grid; gap: .18rem; line-height: 1.4; }
+.reply-markdown .chat-citation { vertical-align: .05em; }
+.reply-markdown .chat-citation:hover { color: var(--on-accent); background: var(--action-hover); }
+.chat-source-card:focus-visible,
+.reply-markdown .chat-citation:focus-visible { outline: 2px solid var(--sea); outline-offset: 2px; }
+.chat-source-description { min-width: 0; display: grid; gap: .2rem; line-height: 1.4; }
 .chat-source-description > * { overflow-wrap: anywhere; text-align: start; }
-.chat-source-description strong { font-size: .91rem; }
-.chat-source-domain, .chat-source-excerpt { color: var(--muted); font-size: .78rem; }
+.chat-source-description strong { font-size: .9rem; font-weight: 650; }
+.chat-source-domain,
+.chat-source-excerpt { color: var(--muted); font-size: .78rem; }
 .chat-source-domain { justify-self: start; }
 .chat-source-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.chat-source-outbound {
+  position: relative;
+  inline-size: .56rem;
+  block-size: .56rem;
+  margin: .25rem .08rem 0;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  color: var(--muted);
+}
+.chat-source-outbound::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: .67rem;
+  border-top: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transform-origin: right top;
+}
+.chat-source-evidence {
+  margin-block-start: .8rem;
+  padding-inline: .2rem;
+  color: var(--ink);
+  font-size: .91rem;
+}
+.chat-source-evidence > strong { color: var(--heading); font-size: .81rem; }
+.chat-source-evidence > blockquote {
+  margin-block: .35rem .55rem;
+  padding-inline-start: .7rem;
+  border-inline-start: 2px solid var(--control-line);
+  color: var(--ink);
+}
+.chat-source-evidence > blockquote p { margin: 0; }
+.reply-markdown .chat-source-retrieval { margin: .55rem .2rem 0; color: var(--muted); font-size: .75rem; }
 @media (pointer: coarse) {
-  .reply-markdown .chat-citation { min-width: 1.55rem; height: 1.55rem; }
+  .reply-markdown .chat-citation { min-inline-size: 1.55rem; block-size: 1.55rem; }
 }

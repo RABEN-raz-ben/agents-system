@@ -78,6 +78,7 @@ def main():
     parser.add_argument("--code-screenshot", type=Path, help="Optional Hebrew chat with a synthetic Markdown answer")
     parser.add_argument("--quote-screenshot", type=Path, help="Optional Hebrew chat with a quote attached to a draft")
     parser.add_argument("--home-screenshot", type=Path, help="Optional Hebrew chat welcome screenshot")
+    parser.add_argument("--home-mobile-screenshot", type=Path, help="Optional Hebrew chat welcome screenshot at phone width")
     parser.add_argument("--work-tools-screenshot", type=Path, help="Optional Hebrew work tools screenshot at phone width")
     parser.add_argument("--plan-screenshot", type=Path, help="Optional expanded Hebrew execution plan screenshot")
     parser.add_argument("--plan-mobile-screenshot", type=Path, help="Optional Hebrew execution plan screenshot at 390px")
@@ -111,7 +112,7 @@ def main():
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
     for target in (args.mobile_screenshot, args.code_screenshot, args.quote_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
                    args.workspace_screenshot, args.application_screenshot, args.plan_screenshot, args.plan_mobile_screenshot, args.chat_sources_screenshot,
-                   args.chat_sources_mobile_screenshot, args.work_tools_screenshot):
+                   args.chat_sources_mobile_screenshot, args.work_tools_screenshot, args.home_mobile_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="relay-ui-") as tmp, closing(
@@ -422,6 +423,7 @@ def main():
         def verify_chat():
             verify_flow("chat-shell.js", "RELAY_CHAT_SHELL_PASS", FIXTURE_ROLE_KEY=key,
                         FIXTURE_HOME_SCREENSHOT_PATH=str(args.home_screenshot.resolve()) if args.home_screenshot else None,
+                        FIXTURE_HOME_MOBILE_SCREENSHOT_PATH=str(args.home_mobile_screenshot.resolve()) if args.home_mobile_screenshot else None,
                         FIXTURE_WORK_TOOLS_SCREENSHOT_PATH=str(args.work_tools_screenshot.resolve()) if args.work_tools_screenshot else None)
             verify_history()
             verify_plan()

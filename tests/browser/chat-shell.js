@@ -82,11 +82,18 @@ async (page) => {
   await checkDepthDrag(hebrewDepth, true);
   await hebrewDepth.press("Escape");
   const screenshot = FIXTURE_HOME_SCREENSHOT_PATH;
-  if (screenshot) {
+  const mobileHomeScreenshot = FIXTURE_HOME_MOBILE_SCREENSHOT_PATH;
+  if (screenshot || mobileHomeScreenshot) {
     await page.emulateMedia({colorScheme: "light"});
+    await page.evaluate(() => document.activeElement.blur());
+    await page.mouse.move(0, 0);
     await page.setViewportSize({width: 1440, height: 900});
-    await message.focus();
-    await page.screenshot({path: screenshot});
+    if (screenshot) await page.screenshot({path: screenshot, animations: "disabled"});
+    if (mobileHomeScreenshot) {
+      await page.setViewportSize({width: 390, height: 844});
+      await page.screenshot({path: mobileHomeScreenshot, animations: "disabled"});
+      await page.setViewportSize({width: 1440, height: 900});
+    }
   }
   const starter = button("תכנון משימה");
   await starter.focus();
@@ -115,6 +122,9 @@ async (page) => {
   ensure(await toolsDirectory.getByRole("button", {name:"סביבת עבודה", exact:true}).isVisible() &&
     !(await toolsDirectory.getByRole("button", {name:"תפעול", exact:true}).isVisible()),
     "Searching work tools did not keep only matching tools available");
+  await toolSearch.press("ArrowDown");
+  ensure(await toolsDirectory.getByRole("button", {name:"סביבת עבודה", exact:true})
+    .evaluate(node => node === document.activeElement), "ArrowDown did not focus the first matching tool");
   await toolSearch.fill("אין כלי תואם");
   ensure(await toolsDirectory.getByRole("status").isVisible() &&
     (await toolsDirectory.locator(".work-tool-card:visible").count()) === 0,
@@ -124,7 +134,13 @@ async (page) => {
   await toolsDirectory.waitFor({state: "hidden"});
   ensure(await toolsLauncher.evaluate(node => node === document.activeElement) && await message.inputValue() === starterDraft,
     "Closing work tools lost focus or changed the draft");
-  await shell.navigate("סביבת עבודה");
+  await toolsLauncher.click();
+  await toolSearch.fill("");
+  await toolSearch.press("Enter");
+  ensure(await toolsDirectory.isVisible(), "Submitting an empty tool search navigated unexpectedly");
+  await toolSearch.fill("סביבת עבודה");
+  await toolSearch.press("Enter");
+  await page.locator('.shell[data-page="workspace"]').waitFor();
   const projectField = page.getByLabel("פרויקט", {exact:true});
   await projectField.fill("another-project");
   await projectField.press("Tab");
@@ -154,6 +170,13 @@ async (page) => {
   await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
   await button("הגדרות").click();
 
+  await page.setViewportSize({width: 320, height: 568});
+  await button("אפשרויות שיחה").click();
+  ensure(await page.locator("#chat-options").evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.right <= innerWidth;
+  }), "Composer options overflowed the smallest phone viewport");
+  await page.keyboard.press("Escape");
   await page.setViewportSize({width: 390, height: 844});
   // Observe motion in both directions. The visual state changes before keyboard focus is handed back.
   await page.evaluate(() => {

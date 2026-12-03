@@ -6,6 +6,8 @@
 
   async function openRail() {
     await page.locator("#relay-sidebar").waitFor({state: "attached"});
+    // A changed viewport is applied before the browser dispatches media-query change events.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     if (await page.evaluate(() => matchMedia("(max-width: 960px)").matches)) {
       if (!await page.getByRole("dialog", {name: /^(Sidebar|סרגל הצד)$/}).isVisible()) await openSidebar.click();
     } else if (await openSidebar.isVisible()) {

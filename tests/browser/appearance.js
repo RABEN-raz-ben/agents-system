@@ -75,6 +75,13 @@ async (page) => {
               const rect = control.getBoundingClientRect();
               if (rect.top < 0 || rect.bottom > innerHeight + 1) return "fresh chat controls extend below the usable viewport";
             }
+            if (innerWidth <= 680 && innerHeight >= 568) {
+              const composer = main.querySelector(".conversation-composer").getBoundingClientRect();
+              const heading = main.querySelector(".chat-welcome h1").getBoundingClientRect();
+              const starters = main.querySelector(".chat-starters").getBoundingClientRect();
+              const gap = composer.top - heading.bottom;
+              if (gap < 0 || gap > 32 || starters.top < composer.bottom) return "the phone welcome and composer are visually separated";
+            }
           }
           const colors = getComputedStyle(root);
           if (!colors.colorScheme.includes(theme)) return "native controls use the wrong theme";

@@ -1,5 +1,9 @@
 # Status
 
+## RABEN chat layout · 2026-12-03
+
+The Hebrew and English welcome screens place the composer directly below the heading, with starter prompts underneath and project switching in the composer toolbar. History search opens from the keyboard and filters the titles already loaded for the active project. The tools directory opens from the header, and expanded research answers show source links followed by the supporting excerpts. Chrome checked the layout in 416 combinations of view, language, viewport and theme. The interaction scenarios use disposable storage and Mock inference or fixture responses. [Browser scenarios](TESTING.md#chat-interface)
+
 ## Conversation verification retry · 2026-12-03
 
 When a conversation answer fails only the language check, Relay retries with the user's request and the conversation context that fits the local route. The retry leaves out the rejected answer and checks the new response under the same language rules. A regression fixture exercises a 4,096-token Ollama route, preserves the recent turn and verifies that the stronger local model receives the retry.
