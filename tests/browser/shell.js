@@ -1,7 +1,7 @@
 (page) => {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const openSidebar = button(/^(Open sidebar|פתיחת סרגל הצד)$/);
-  const workTools = button(/^(Work tools|כלי עבודה)$/);
+  const workTools = page.locator(".top .tool-launch");
   const settings = button(/^(Settings|הגדרות)$/);
 
   async function openRail() {
@@ -18,9 +18,18 @@
     await target.waitFor();
   }
   async function navigate(name) {
-    const target = button(name);
-    await reveal(target, workTools);
-    await target.click();
+    if (name === "Conversations" || name === "שיחות") {
+      await openRail();
+      await page.locator("#relay-sidebar").getByRole("button", {name, exact: true}).click();
+      return;
+    }
+    const directory = page.locator("#work-tools");
+    if (!await directory.isVisible()) {
+      const closeSidebar = page.locator(".drawer-open .rail-head .icon-button");
+      if (await closeSidebar.isVisible()) await closeSidebar.click();
+      await workTools.click();
+    }
+    await directory.getByRole("button", {name, exact: true}).click();
   }
   async function account(name) {
     const target = button(name);
@@ -39,13 +48,13 @@
   async function projects() {
     await openRail();
     // Loading an unsaved project automatically expands this section.
-    await page.locator(".chat-projects select").waitFor({state: "attached"});
-    await details(/^(Projects|פרויקטים)(?:$|\s)/);
+    await page.locator(".chat-project-choices").waitFor({state: "attached"});
+    const summary = page.locator(".chat-project-menu > summary");
+    if (!await summary.evaluate(node => node.parentElement.open)) await summary.click();
   }
   async function savedProject(value) {
-    const picker = page.getByRole("combobox", { name: /^(Saved projects|פרויקטים שמורים)/ });
     await projects();
-    await picker.selectOption(value);
+    await page.locator(`.chat-project-choice[data-project="${value}"]`).click();
   }
   async function conversation(title) {
     const target = page.locator("button[data-conversation]").filter({ hasText: title });

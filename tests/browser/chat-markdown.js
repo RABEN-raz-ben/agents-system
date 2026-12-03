@@ -108,6 +108,9 @@ async (page) => {
   await checkTokenOrder();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {origin: new URL(page.url()).origin});
   const sent = page.locator(".user-message").filter({hasText: question}).first();
+  const sentActions = sent.locator(".message-actions");
+  ensure(await sentActions.evaluate(node => node.getBoundingClientRect().top >=
+    node.previousElementSibling.getBoundingClientRect().bottom), "Message actions still overlay the user bubble");
   await sent.hover();
   await sent.getByRole("button", {name:"העתקת הודעה"}).press("Enter");
   ensure(await page.evaluate(() => navigator.clipboard.readText()) === question, "Sent message copy changed the text");
@@ -121,6 +124,22 @@ async (page) => {
   }
   await page.setViewportSize({width: 390, height: 844});
   await checkTokenOrder();
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", {enabled:true, maxTouchPoints:5});
+  const sentToggle = sent.getByRole("button", {name:"פעולות להודעה"});
+  const sentCopy = sent.getByRole("button", {name:"העתקת הודעה"});
+  await sentToggle.waitFor();
+  ensure(!await sentCopy.isVisible(), "The phone copy action starts expanded");
+  await sentToggle.click();
+  await sentCopy.waitFor();
+  await sentCopy.press("Escape");
+  ensure(!await sentCopy.isVisible() && await sentToggle.evaluate(node => node === document.activeElement),
+    "Closing message actions did not restore focus");
+  await sentToggle.click();
+  await message.click();
+  ensure(!await sentCopy.isVisible(), "Tapping outside did not hide message actions");
+  await touch.send("Emulation.setTouchEmulationEnabled", {enabled:false});
+  await touch.detach();
   const mobileScreenshot = FIXTURE_MOBILE_SCREENSHOT_PATH;
   if (mobileScreenshot) {
     await block.scrollIntoViewIfNeeded();

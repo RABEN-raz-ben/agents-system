@@ -7,6 +7,7 @@ async (page) => {
   const rail = page.locator(".rail-history");
   const rows = rail.locator("button[data-conversation]");
   const first = "history-fixture", sibling = "history-sibling";
+  const longTitle = "English conversation title ".repeat(3).trim();
   const create = async (path, data) => {
     const res = await page.request.post(new URL("/api/" + path, page.url()).href, {
       headers: {Authorization: "Bearer " + FIXTURE_ROLE_KEY}, data,
@@ -16,10 +17,11 @@ async (page) => {
   };
   await create("projects", {id: first, title: "היסטוריית שיחות"});
   await create("projects", {id: sibling, title: "פרויקט נוסף"});
+  for (let i = 0; i < 5; i++) await create("projects", {id: "history-choice-" + i, title: "פרויקט בדיקה " + i});
   const records = [];
   for (let i = 0; i < 106; i++) {
     records.push(await create("projects/" + first + "/conversations", {
-      title: i >= 102 ? "טיוטה לעיון" : "פגישת צוות " + i.toString().padStart(3, "0"),
+      title: i >= 102 ? "טיוטה לעיון" : i === 101 ? longTitle : "פגישת צוות " + i.toString().padStart(3, "0"),
     }));
   }
   for (let i = 0; i < 6; i++) await create("projects/" + sibling + "/conversations", {title: "סקירה " + i});
@@ -27,15 +29,38 @@ async (page) => {
   await page.setViewportSize({width: 1440, height: 900});
   await page.getByLabel("מפתח גישה", {exact: true}).fill(FIXTURE_ROLE_KEY);
   await button("כניסה לסביבת העבודה").click();
+  await page.setViewportSize({width: 472, height: 904});
+  await shell.projects();
+  const projectFilter = page.getByRole("searchbox", {name:"סינון הפרויקטים שנטענו", exact:true});
+  await projectFilter.fill("לא קיים");
+  await page.getByText("לא נמצאו פרויקטים תואמים ברשימה.", {exact:true}).waitFor();
+  await projectFilter.fill(first);
   await shell.savedProject(first);
+  await shell.projects();
+  ensure(await page.locator(".chat-project-choice[aria-current=true]").getAttribute("data-project") === first,
+    "The active project is missing from the picker");
+  await page.locator(".chat-project-menu > summary").click();
+  await page.setViewportSize({width: 1440, height: 900});
   await filter.waitFor();
   ensure(await rows.count() === 100, "Chat history did not begin with the first page");
   const loadedIds = await rows.evaluateAll(buttons => buttons.map(node => node.dataset.conversation));
-  const missing = records.find(record => !loadedIds.includes(record.id) && record.title !== "טיוטה לעיון");
+  const missing = records.find(record => !loadedIds.includes(record.id) && record.title.startsWith("פגישת צוות"));
   ensure(missing, "Fixture did not provide a unique unloaded chat");
   await filter.fill(missing.title);
   await page.getByText("לא נמצאו התאמות בשיחות שנטענו.", {exact: true}).waitFor();
   await button("שיחות נוספות").click();
+  await filter.fill(longTitle);
+  await page.setViewportSize({width: 472, height: 904});
+  await shell.openRail();
+  const longRow = rows.filter({hasText: longTitle});
+  ensure(await longRow.locator("span").evaluate(node => {
+    const style = getComputedStyle(node);
+    const text = node.getBoundingClientRect();
+    const rail = node.closest("#relay-sidebar").getBoundingClientRect();
+    return style.direction === "ltr" && style.textOverflow === "ellipsis" && node.scrollWidth > node.clientWidth &&
+      text.left >= rail.left && text.right <= rail.right;
+  }), "A long English title overflowed the Hebrew drawer");
+  await filter.fill(missing.title);
   await shell.conversation(missing.title);
   await page.getByRole("heading", {name: missing.title, exact: true}).waitFor();
   ensure(await rows.count() === 106, "Loading more chats lost or duplicated history");

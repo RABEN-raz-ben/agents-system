@@ -4,7 +4,7 @@ import { clearReports, reportError, reportFailedRun, requestContext } from "./er
 import { strengthPicker } from "./strength.js";
 import { toolOptions } from "./tool-panels.js";
 import { el, field, panel, actions, button, facts } from "./dom.js";
-import { brand, createShell, resetNavigation } from "./shell.js";
+import { brand, createShell } from "./shell.js";
 import { executionTree } from "./activity.js";
 import { recipesPage } from "./recipes.js";
 import { knowledgePage, operationsPage } from "./resources.js";
@@ -138,7 +138,6 @@ function logout() {
   goalDrafts.clear();
   sectionTarget = null;
   lastChatProject = null;
-  resetNavigation();
   project = "default";
   page = "tasks";
   render();
@@ -289,7 +288,6 @@ function choose(next, target, goalSeed) {
   }
   page = next;
   sectionTarget = (next === "operations" || next === "tools") ? target : null;
-  if (next === "conversations") resetNavigation();
   render();
   focusDestination();
 }

@@ -2,7 +2,7 @@
 
 ## Chat interface
 
-The chat browser flow covers the Codex error prompt, clipboard and manual-copy fallback, masked request paths, JavaScript errors, rejected promises and cancellation. It also checks inline sign-in errors, the first editable draft, and recovery when a message is saved but its response is lost. The history scenario switches projects from a tool on a narrow screen and returns to the original conversation and draft. Run `.venv/bin/python tests/browser/run.py --flow chat-history` to check that signing out also clears the key, history filter and unsent draft before a second operator opens the same thread.
+The chat browser flow covers the Codex error prompt, clipboard and manual-copy fallback, masked request paths, JavaScript errors, rejected promises and cancellation. It also checks the tools directory, inline sign-in errors, the first editable draft, and recovery when a message is saved but its response is lost. The history scenario filters the project picker and checks long English titles in the Hebrew mobile drawer. It switches projects from a tool and returns to the original conversation and draft. Run `.venv/bin/python tests/browser/run.py --flow chat-history` to check that signing out also clears the key, history filter and unsent draft before a second operator opens the same thread.
 
 Run `.venv/bin/python tests/browser/run.py --flow chat-streaming` to verify that a Hebrew fragment appears while the fixture provider is paused. The browser reloads the partial answer, releases the provider, checks the final Markdown in the same bubble, and cancels a second reply.
 

@@ -44,6 +44,7 @@ async (page) => {
   await button("Start goal").click();
   await page.locator(".assistant-message").first().waitFor();
   const msg = page.locator(".user-message").first();
+  await msg.hover();
   await button("Save to memory", msg).click();
   const saved = button("Saved to project memory", msg);
   await saved.waitFor();

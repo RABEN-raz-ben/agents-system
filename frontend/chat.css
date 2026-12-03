@@ -43,6 +43,17 @@
 }
 .chat-project-menu > summary::-webkit-details-marker { display:none; }
 .chat-project-menu > summary:hover { background:var(--soft); }
+.chat-project-heading { display:grid; gap:.05rem; min-width:0; }
+.chat-project-name {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  text-align:match-parent;
+  color:var(--muted);
+  font-size:.76rem;
+  font-weight:450;
+}
+.chat-project-name:empty { display:none; }
 .chat-project-menu > summary::after {
   content: "";
   width: .36rem;
@@ -51,6 +62,7 @@
   border-block-end: 1.5px solid var(--muted);
   transform: rotate(45deg);
   margin-inline-start: auto;
+  flex:none;
 }
 [dir="rtl"] .chat-project-menu > summary::after { transform:rotate(-45deg); }
 .chat-project-menu[open] > summary::after { rotate:180deg; }
@@ -108,9 +120,45 @@
   font-weight:400;
 }
 
-.chat-projects select {
-  width: 100%;
-  margin-block-start: .3rem;
+.chat-projects > input {
+  width:100%;
+  margin-block-end:.35rem;
+}
+.chat-projects > input:placeholder-shown { direction:inherit; text-align:start; }
+.chat-project-choices {
+  display:grid;
+  grid-template-columns:minmax(0, 1fr);
+  gap:.15rem;
+  max-block-size:min(32dvh, 16rem);
+  overflow:auto;
+  scrollbar-width:thin;
+}
+.chat-project-choice {
+  display:flex;
+  align-items:center;
+  gap:.4rem;
+  justify-content:space-between;
+  min-block-size:2.5rem;
+  min-width:0;
+  padding:.4rem .55rem;
+  border:1px solid transparent;
+  border-radius:.55rem;
+  background:transparent;
+  text-align:start;
+  font-size:.86rem;
+}
+.chat-project-choice bdi {
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.chat-project-choice:hover { background:var(--soft); }
+.chat-project-choice[aria-current="true"] {
+  border-color:var(--line);
+  background:var(--tint);
+  color:var(--sea);
+  font-weight:650;
 }
 
 .chat-projects .conversation-create {
@@ -128,6 +176,7 @@
 
 .chat-history .conversation-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: .1rem;
   max-height: 38dvh;
   overflow-y: auto;
@@ -137,6 +186,7 @@
 .chat-history .item {
   display: block;
   width: 100%;
+  min-width: 0;
   padding: .5rem .6rem;
   border: 0;
   border-radius: .6rem;
@@ -149,6 +199,7 @@
 
 .chat-history .item span {
   display: block;
+  text-align: match-parent;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -192,7 +243,7 @@
 .chat-thread .transcript {
   display: flex;
   flex-direction: column;
-  gap: 1.65rem;
+  gap: 1.25rem;
 }
 
 .chat-thread .message {
@@ -206,28 +257,58 @@
   position: relative;
   align-self: flex-end;
   max-width: min(88%, 38rem);
+  padding: 0;
+  background: transparent;
+}
+
+.user-message-bubble {
   padding: .65rem 1.05rem;
-  padding-inline-end: 2.7rem;
   border-radius: 1.2rem;
   color: var(--ink);
   background: var(--soft);
 }
 
-.user-message .copy-message {
-  position: absolute;
-  inset-inline-end: .2rem;
-  inset-block-start: .2rem;
+.message-actions,
+.message-action-buttons {
+  display: flex;
+  gap: .15rem;
+  align-items: center;
+}
+.message-actions {
+  margin-block-start: .18rem;
+}
+.user-message .message-actions {
+  justify-content: flex-end;
+  padding-inline-end: .25rem;
+}
+.message-actions .message-action {
   display: grid;
   place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
+  width: 2rem;
+  height: 2rem;
   padding: 0;
-  color: var(--ink);
+  color: var(--muted);
   background: transparent;
   border: 0;
+  border-radius: .55rem;
 }
+.message-actions .message-action:not(:disabled):hover {
+  color:var(--ink);
+  background:var(--soft);
+}
+.message-memory[data-saved] .chat-icon { color:var(--sea); fill:var(--tint); }
+.message-actions .message-actions-toggle { display:none; }
 @media (hover: hover) and (pointer: fine) {
-  .user-message:not(:hover):not(:focus-within) .copy-message { opacity: 0; }
+  .message:not(:hover):not(:focus-within) .message-action-buttons {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .message-actions .message-action { width:44px; height:44px; }
+  .message-actions .message-actions-toggle { display:grid; }
+  .message-actions-toggle[aria-expanded="false"] + .message-action-buttons { display:none; }
+  .chat-project-choice { min-block-size:44px; }
 }
 
 .chat-thread .assistant-message {
@@ -999,13 +1080,3 @@ details.plan-criteria > summary { padding-block: .4rem; }
   font-size: .82rem;
 }
 .chat-review-notice { padding:.28rem .6rem; font-size:.83rem; }
-
-.message-memory button {
-  font: inherit;
-  font-size: .8rem;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  padding: .25rem 0;
-}
-.message-memory button:not(:disabled):hover { text-decoration: underline; }

@@ -33,7 +33,7 @@ function copyMessageButton(message) {
   const label = t("Copy message", "העתקת הודעה");
   const icon = el("i", {class:"copy-icon", "aria-hidden":"true"});
   let feedback;
-  const copy = el("button", {type:"button", class:"copy-message", title:label, "aria-label":label,
+  const copy = el("button", {type:"button", class:"message-action copy-message", title:label, "aria-label":label,
     onclick:async () => {
       const parts = (message.replies ?? []).flatMap(({quote, comment}) => [quote, comment]);
       const content = [...parts, message.content].filter(Boolean).join("\n\n");
@@ -55,6 +55,26 @@ function copyMessageButton(message) {
       notify(t("Could not copy the message", "העתקת ההודעה נכשלה"));
     }}, icon);
   return copy;
+}
+
+function messageActions(message, memory) {
+  const label = t("Message actions", "פעולות להודעה");
+  const group = el("div", {class:"message-action-buttons", id:`message-actions-${message.id}`},
+    copyMessageButton(message), memory);
+  const toggle = el("button", {type:"button", class:"message-action message-actions-toggle",
+    title:label, "aria-label":label, "aria-controls":group.id, "aria-expanded":false,
+    onclick: () => {
+      const opening = toggle.getAttribute("aria-expanded") === "false";
+      const previous = toggle.closest(".transcript").querySelector('.message-actions-toggle[aria-expanded="true"]');
+      previous?.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-expanded", String(opening));
+    }}, lineIcon("M4 12h.01M12 12h.01M20 12h.01"));
+  return el("div", {class:"message-actions", onkeydown: event => {
+    if (event.key !== "Escape" || toggle.getAttribute("aria-expanded") !== "true") return;
+    event.stopPropagation();
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.focus();
+  }}, toggle, group);
 }
 
 async function readEvents(path, cursor, signal, receive) {
@@ -136,10 +156,11 @@ export function conversationsPage(
   const read = (path, signal = page.signal) =>
     api(path, "GET", undefined, signal);
   const projects = el("div", { class: "chat-projects" });
+  const projectName = el("bdi", {class:"chat-project-name", dir:"auto"});
   const projectMenu = el("details", { class:"chat-project-menu" },
     el("summary", {},
       lineIcon("M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V8z"),
-      t("Projects", "פרויקטים")), projects, projectTools);
+      el("span", {class:"chat-project-heading"}, t("Projects ", "פרויקטים "), projectName)), projects, projectTools);
   const list = el("div", { class: "conversation-list" });
   const filterLabel = t("Filter loaded chats", "סינון השיחות שנטענו");
   const filter = el("input", {class:"chat-history-filter", type:"search", dir:"auto",
@@ -201,9 +222,15 @@ export function conversationsPage(
       }
       if (page.signal.aborted) return;
     }
-    const picker = el("select", {
-      onchange: (event) => chooseProject(event.target.value),
-    });
+    projectName.textContent = selectedProject?.title ?? project;
+    projectName.title = projectName.textContent;
+    const picker = el("div", {class:"chat-project-choices", role:"group",
+      "aria-label":t("Saved projects", "פרויקטים שמורים")});
+    const searchLabel = t("Filter loaded projects", "סינון הפרויקטים שנטענו");
+    const search = el("input", {type:"search", dir:"auto", placeholder:searchLabel,
+      "aria-label":searchLabel, oninput: () => renderProjectPicker()});
+    const noMatches = el("p", {class:"chat-no-matches", role:"status", hidden:true},
+      t("No matches in loaded projects.", "לא נמצאו פרויקטים תואמים ברשימה."));
     let after = pageItems.length === 100 ? pageItems.at(-1).id : null;
     const moreProjects = button(
       t("More projects", "פרויקטים נוספים"),
@@ -222,17 +249,21 @@ export function conversationsPage(
     );
     function renderProjectPicker() {
       const choices = new Map(pageItems.map((item) => [item.id, item]));
-      if (selectedProject) choices.set(project, selectedProject);
-      picker.replaceChildren(
-        ...[...choices.values()].map((item) =>
-          el("option", { value: item.id, dir: "auto" }, item.title),
-        ),
-      );
-      if (!selectedProject)
-        picker.prepend(
-          el("option", { value: project, disabled: true }, project),
-        );
-      picker.value = project;
+      if (selectedProject) choices.delete(project);
+      const ordered = selectedProject ? [selectedProject, ...choices.values()] : [...choices.values()];
+      search.hidden = ordered.length <= 5 && after == null;
+      const query = search.value.trim().toLocaleLowerCase();
+      const matches = ordered.filter(item =>
+        [item.title, item.id].some(value => value.toLocaleLowerCase().includes(query)));
+      picker.replaceChildren(...matches.map(item => {
+        const current = item.id === project;
+        return el("button", {type:"button", class:"chat-project-choice", title:item.title,
+          "data-project":item.id, "aria-current":current ? "true" : null,
+          onclick: () => { if (!current) chooseProject(item.id); }},
+          el("bdi", {dir:"auto"}, item.title),
+          current ? lineIcon("m5 12 4 4L19 6") : null);
+      }));
+      noMatches.hidden = !query || matches.length > 0;
       moreProjects.hidden = after == null;
     }
     renderProjectPicker();
@@ -274,7 +305,7 @@ export function conversationsPage(
       ),
     );
     projects.replaceChildren(
-      field(t("Saved projects", "פרויקטים שמורים"), picker),
+      search, picker, noMatches,
       actions(moreProjects),
       create,
     );
@@ -368,6 +399,12 @@ export function conversationsPage(
       class: "transcript",
       "aria-label": t("Messages", "הודעות"),
     });
+    document.addEventListener("click", event => {
+      const expanded = messages.querySelector('.message-actions-toggle[aria-expanded="true"]');
+      if (expanded && !expanded.parentElement.contains(event.target)) {
+        expanded.setAttribute("aria-expanded", "false");
+      }
+    }, {signal:request.signal});
     const older = button(
       t("Older messages", "הודעות קודמות"),
       safe(async () => {
@@ -638,18 +675,23 @@ export function conversationsPage(
           const preview = assistant && runPanels.get(message.run_id)?.finishAnswer();
           node = preview || el("li", {class:"message " + (assistant ? "assistant-message" : "user-message")});
           node.dataset.messageId = message.id;
-          node.replaceChildren(el("strong", {}, assistant ? "Relay" : t("You", "אתם")));
+          const speaker = el("strong", {}, assistant ? "Relay" : t("You", "אתם"));
+          node.replaceChildren(speaker);
           if (assistant) {
             node.append(renderChatAnswer(message.content, allRuns.get(message.run_id)?.web_sources, t));
           } else {
+            const bubble = el("div", {class:"user-message-bubble"});
             for (const {quote, comment} of message.replies ?? []) {
-              node.append(el("div", {class:"message-reply"}, quotedPassage(quote, t),
+              bubble.append(el("div", {class:"message-reply"}, quotedPassage(quote, t),
                 comment && el("div", {class:"message-quote-comment", dir:"auto"}, comment)));
             }
-            if (message.content) node.append(el("div", {class:"message-text", dir:"auto"}, message.content));
-            node.append(copyMessageButton(message));
+            if (message.content) bubble.append(el("div", {class:"message-text", dir:"auto"}, message.content));
+            node.append(bubble);
           }
-          if (session.features?.conversation_memory) node.append(messageMemory(project, id, message, request.signal));
+          const memory = session.features?.conversation_memory ? messageMemory(
+            project, id, message, request.signal, lineIcon("M6 4h12v16l-6-4-6 4z"),
+          ) : null;
+          node.append(messageActions(message, memory));
           if (!preview && animate && message.id > lastMessageId) {
             node.classList.add("new-message");
             node.addEventListener("animationend", () => node.classList.remove("new-message"), {once:true});

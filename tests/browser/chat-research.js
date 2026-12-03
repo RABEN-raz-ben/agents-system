@@ -52,16 +52,19 @@ async (page) => {
       "Activity moved composer focus or changed the draft at " + host);
   }
   const answer = page.locator(".assistant-message").last();
-  await answer.getByText(/נרשמו 17 מינים/).first().waitFor();
+  await answer.locator(".reply-markdown > p").first().waitFor();
   await activity.waitFor({state:"hidden"});
   const disclosure = answer.locator("details.chat-sources");
   const summary = disclosure.locator("summary");
   await summary.waitFor();
   ensure(!await disclosure.evaluate(el => el.open), "Sources expanded automatically");
-  for (const source of sources) await answer.locator('.chat-citation[href="' + source.url + '"]').waitFor();
+  ensure(!await disclosure.locator(".chat-source-retrieval").isVisible(), "Retrieval metadata appeared outside the closed sources");
   await summary.focus();
   await summary.press("Enter");
+  await answer.getByText(/נרשמו 17 מינים/).filter({visible:true}).first().waitFor();
+  await disclosure.locator(".chat-source-retrieval").waitFor();
   for (const source of sources) {
+    await answer.locator('.chat-citation[href="' + source.url + '"]').waitFor();
     const card = disclosure.locator('.chat-source-card[href="' + source.url + '"]');
     await card.waitFor();
     ensure((await card.innerText()).includes(source.host) && (await card.innerText()).includes(source.title),
@@ -102,17 +105,28 @@ async (page) => {
   await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
   await draft.fill("כמה גולים ברצלונה קיבלה במשחק האחרון?");
   await draft.press("Enter");
-  const match = page.locator(".assistant-message").last();
-  await match.getByText(/ספגה שני שערים/).first().waitFor();
-  ensure((await match.innerText()).includes("אימות הממצא בפרסום עצמאי נוסף"), "The single-source match must disclose missing corroboration");
-  ensure((await match.innerText()).includes("30 בנובמבר") && (await match.innerText()).includes("סביליה"),
-    "The football answer omitted the match date or opponent");
-  await match.locator('.chat-citation[href="https://sport.example.org/match"]').waitFor();
+  async function checkFallbackMatch() {
+    const citation = '.chat-citation[href="https://sport.example.org/match"]';
+    const match = page.locator(".assistant-message").filter({has: page.locator(citation)}).last();
+    await match.locator(".reply-markdown > p").filter({hasText: "אימות הממצא בפרסום עצמאי נוסף"}).waitFor();
+    const listing = match.locator(".chat-sources");
+    const excerpt = listing.getByText(/ספגה שני שערים/).first();
+    await listing.locator("summary").waitFor();
+    ensure(!await excerpt.isVisible(), "The unverified match excerpt was expanded by default");
+    await listing.locator("summary").click();
+    await excerpt.waitFor();
+    ensure((await excerpt.innerText()).includes("30 בנובמבר") && (await excerpt.innerText()).includes("סביליה"),
+      "The available match excerpt lost its date or opponent");
+    await listing.locator(citation).waitFor();
+  }
+  await checkFallbackMatch();
   await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
   await draft.fill("תמצא מתחרים לאפליקציה קודקס");
   await draft.press("Enter");
   const competitor = page.locator(".assistant-message").last();
-  await competitor.getByText(/Claude Code/).first().waitFor();
+  await competitor.locator(".reply-markdown > p").first().waitFor();
+  await competitor.locator(".chat-sources summary").click();
+  await competitor.getByText(/Claude Code/).filter({visible:true}).first().waitFor();
   await competitor.locator('.chat-citation[href="https://raw.githubusercontent.com/anthropics/claude-code/main/README.md"]').waitFor();
   await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
   const ferryQuestion = "Check online for current ferry prices and travel times between Northport and Harbor Point.";
@@ -122,7 +136,12 @@ async (page) => {
     const reply = page.locator(".assistant-message").last();
     const listing = reply.locator("details.chat-sources");
     await listing.locator("summary").waitFor();
+    await reply.locator(".reply-markdown > p").filter({hasText: "I could not verify a complete answer from these sources."}).waitFor();
+    const excerpts = listing.locator(".chat-source-evidence > blockquote");
+    ensure(await excerpts.count() > 0, "The failed verification lost its source excerpts");
+    ensure(!await excerpts.first().isVisible(), "Raw excerpts were visible before opening sources");
     await listing.locator("summary").click();
+    await excerpts.first().waitFor();
     const cards = listing.locator("a.chat-source-card");
     ensure(await cards.count() === 6, "Research reply did not retain all six evidence cards");
     for (const number of [5, 6]) {
@@ -166,14 +185,14 @@ async (page) => {
   const replacement = "כמה גולים ברצלונה קיבלה במשחק האחרון?";
   await draft.fill(replacement);
   await draft.press("Enter");
-  await page.locator(".assistant-message").last().getByText(/ספגה שני שערים/).first().waitFor();
+  await checkFallbackMatch();
   await page.reload();
   await signIn();
   await shell.savedProject(project);
   await shell.conversation(prompt);
   await page.locator(".user-message").filter({hasText:replacement}).waitFor();
   ensure(!await failedBubbles.count() && !await retry.count(), "A superseded failed turn returned after reload");
-  await page.locator(".assistant-message").getByText(/נרשמו 17 מינים/).first().waitFor();
+  await page.locator(".assistant-message").first().locator(".chat-sources summary").waitFor();
   await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
   await shell.account("English");
   await page.locator(".assistant-message").first().locator("summary").getByText(/2 sources/i).waitFor();

@@ -21,20 +21,23 @@ function linkAttrs(source) {
   return {href: source.url.href, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer"};
 }
 
-function sourceDisclosure(sources, t) {
+function sourceDisclosure(sources, excerpts, retrieval, t) {
   const hosts = [...new Set(sources.map(source => source.url.hostname))];
   const label = sources.length === 1 ? t("1 source", "מקור אחד") : t(`${sources.length} sources`, `${sources.length} מקורות`);
-  return el("details", {class: "chat-sources"},
+  return el("details", {class: "chat-sources", dir: document.documentElement.dir || "ltr"},
     el("summary", {}, el("span", {class: "chat-source-icon", "aria-hidden": "true"}),
       el("span", {}, label), el("span", {class: "chat-source-origins"},
         el("bdi", {dir: "ltr"}, hosts[0]), hosts.length > 1 ? el("bdi", {dir: "ltr"}, "+" + (hosts.length - 1)) : null)),
+    excerpts.length ? el("div", {class: "chat-source-evidence"},
+      el("strong", {}, t("Source excerpts", "קטעים מהמקורות")), excerpts) : null,
     el("ol", {class: "chat-source-list", "aria-label": t("Sources", "מקורות")},
       sources.map(source => el("li", {}, el("a", {...linkAttrs(source), class: "chat-source-card"},
         el("span", {class: "chat-source-number", "aria-hidden": "true"}, source.number),
         el("span", {class: "chat-source-description"},
           el("bdi", {class: "chat-source-domain", dir: "ltr"}, source.url.hostname),
           el("strong", {dir: "auto"}, source.title || source.url.hostname),
-          source.excerpt ? el("span", {class: "chat-source-excerpt", dir: "auto"}, source.excerpt) : null))))));
+          source.excerpt ? el("span", {class: "chat-source-excerpt", dir: "auto"}, source.excerpt) : null))))),
+    retrieval);
 }
 
 export function renderChatAnswer(content, records, t) {
@@ -47,6 +50,7 @@ export function renderChatAnswer(content, records, t) {
   if (sources.size !== records.length || list?.tagName !== "UL" ||
       !["מקורות", "Sources"].includes(heading?.textContent) || list.children.length !== sources.size ||
       !records.every((source, i) => list.children[i].querySelector("a")?.href === sources.get(source.id)?.url.href)) return body;
+  const retrieval = heading.previousElementSibling;
   heading.remove();
   list.remove();
   for (const paragraph of body.querySelectorAll("p")) {
@@ -63,7 +67,16 @@ export function renderChatAnswer(content, records, t) {
       paragraph.append(" ", el("a", {...linkAttrs(source), class: "chat-citation", "aria-label": label, title: label}, source.number));
     }
   }
-  const result = document.createDocumentFragment();
-  result.append(body, sourceDisclosure([...sources.values()], t));
-  return result;
+  // With a matched research receipt, top-level quotes are generated source
+  // excerpts. Keep the answer, including supported findings and caveats, visible.
+  const excerpts = [...body.children].filter(node => node.tagName === "BLOCKQUOTE");
+  const excerptLabel = [...body.children].find(node =>
+    node.tagName === "P" && ["קטעים מהמקורות", "Source excerpts"].includes(node.textContent));
+  excerptLabel?.remove();
+  const retrievalNote = retrieval?.tagName === "P" &&
+    /^(?:המקורות נבדקו לאחרונה ב־|Most recent source retrieval: )\d{4}-\d{2}-\d{2} \(UTC\)\.$/.test(retrieval.textContent)
+      ? retrieval : null;
+  if (retrievalNote) retrievalNote.classList.add("chat-source-retrieval");
+  body.append(sourceDisclosure([...sources.values()], excerpts, retrievalNote, t));
+  return body;
 }
