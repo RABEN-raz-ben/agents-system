@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## RABEN shared enrollment · 2026-12-03
+
+Revision `2854499dcf2641d55b03739314f6f5b0ea0ff936` passed 52 focused tests, including two independent Relay installations joining one disposable PostgreSQL Coordinator with separate grants. The same 24 baseline failures/errors remained in the Mac offline suite. Actual Render activation awaits the operator's secrets and migration approval. [Validation and handoff](validation/raben-shared-relay-2026-12-03.md)
+
 ## Distributed Relay · 2026-12-03
 
 The optional PostgreSQL Coordinator, Worker processes, verified shared context and encrypted recovery path were tested at `ecb8883ab44f819e726948faf42248f0b7ec1c9e`. Two Worker processes were verified with distinct transport fixtures, and one real installed model completed a distributed prompt. The clean offline run retained the same 24 platform-related failures/errors as the base. [Checkpoint and reproduction](validation/distributed-relay-2026-12-03.md)

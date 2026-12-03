@@ -1,5 +1,7 @@
 # Validation backlog for phases 8–14
 
+Shared RABEN enrollment was verified using two independent companions and disposable PostgreSQL. The next operational gate is read-only probing on the existing Render database followed by the separately approved schema and HTTPS coordinator activation. [Validation and handoff](validation/raben-shared-relay-2026-12-03.md)
+
 Distributed Relay has a disposable PostgreSQL receipt for scoped leases, sync, backup and restore. Remaining gates include Render readiness, two physical hosts with different real models, and a cross-host improvement candidate through existing protected acceptance workflows. [Scope and restart](validation/distributed-relay-2026-12-03.md)
 
 
