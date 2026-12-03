@@ -218,3 +218,7 @@ Open research acceptance work includes grading fresh answers against contemporan
 ## Dynamic Evaluation
 
 The next evaluation gates are independent protected structures, wider live research and artifact model performance. Reuse the exact cohort for comparison, then run a disjoint cohort. [Evaluation commands](docs/DYNAMIC_EVALUATION.md)
+
+## Distributed Relay
+
+Qualify approved mixed physical hosts, vendor failover and a reviewed cross-host improvement candidate using an independently evaluated fresh cohort. [Distributed commands](docs/DISTRIBUTED_RELAY.md)

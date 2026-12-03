@@ -74,3 +74,7 @@ See [status](STATUS.md) for the foundation audit and field validation evidence.
 ## Dynamic Evaluation
 
 Dynamic evaluation implements thirty public synthetic test families and a paired local baseline. Track qualification for independent holdouts, broader live sources, representative real-model artifact work, and comparative delivery. [Dynamic evaluation](docs/DYNAMIC_EVALUATION.md)
+
+## Distributed Relay
+
+Distributed Relay has a PostgreSQL Coordinator, explicit task graphs, reviewed shared evidence, offline staging and encrypted provider-portable backups. Mixed physical host, researched model escalation and automated cross-host candidate qualification remain separate gates. [Distributed operation](docs/DISTRIBUTED_RELAY.md)

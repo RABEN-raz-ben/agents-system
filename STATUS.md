@@ -285,3 +285,7 @@ Next acceptance step: use a representative bilingual evaluation set on the exist
 ## Dynamic Evaluation
 
 Dynamic Evaluation adds private seeded runs, artifact checks, and paired measurements. Public synthetic control passes and local model results describe different actors. [Dynamic evaluation coverage](docs/DYNAMIC_EVALUATION.md#family-status)
+
+## Distributed Relay
+
+The optional Coordinator keeps lease and project-wide state in PostgreSQL. Existing local Relay remains available through a database outage. [Distributed verification](docs/DISTRIBUTED_RELAY.md#test-entry-points)

@@ -19,6 +19,7 @@ const paths = {
   integrations: "m8 7 9 9 M9 9l-4 4a4 4 0 0 0 6 6l4-4 M14 8l3-3 M18 12l3-3",
   research: "M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14 M15 15l6 6",
   laboratory: "M9 3h6 M10 3v6L4 19q-1 2 1 2h14q2 0 1-2L14 9V3 M7 15h10",
+  cluster: "M3 4h7v6H3z M14 4h7v6h-7z M8 15h8v5H8z M6.5 10v2h11v-2 M12 12v3",
   operations: "M2 12h5l3-7 4 14 3-7h5",
   compose:
     "M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6 M16 4l4 4 M9 15l4-1 8-8-3-3-8 8z",
@@ -105,6 +106,7 @@ function workTools(t, titles, page, choose) {
       agents: t("See agent roles, models, and tools.", "צפייה בתפקידים, במודלים ובכלים של הסוכנים."),
       integrations: t("Manage external services and connected providers.", "ניהול שירותים חיצוניים וספקים מחוברים."),
       laboratory: t("Run evaluations and inspect their results.", "הרצת הערכות ובדיקת התוצאות שלהן."),
+      cluster: t("Manage connected workers, model inventory, and shared tasks.", "ניהול מחשבים מחוברים, מודלים ומשימות משותפות."),
       operations: t("Check service health and operational activity.", "בדיקת מצב השירות והפעילות התפעולית."),
     }],
   ];

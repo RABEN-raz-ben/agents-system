@@ -65,6 +65,8 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         load_env()
         env = os.environ
     access = Access(env)
+    from relay_cluster.db import Database
+    cluster_database = Database.from_env(env)
     data = Path(env.get("DATA_DIR", ".data")).resolve()
     gateway = Gateway.from_env(env)
     socket_path = env.get("RELAY_EXECUTION_SOCKET")
@@ -90,7 +92,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     research_limits = ResearchLimits.from_env(env)
 
     @asynccontextmanager
-    async def lifespan(app):
+    async def local_lifespan(app):
         with InstanceLock(data):
             store = Store(data / "workbench.sqlite3")
             try:
@@ -153,6 +155,15 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             finally:
                 store.close()
 
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            async with local_lifespan(app):
+                yield
+        finally:
+            if cluster_database is not None:
+                await run_in_threadpool(cluster_database.close)
+
     app = FastAPI(
         title="Relay · Personal AI Workbench",
         version="0.1.0",
@@ -161,10 +172,15 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         openapi_url=None,
         lifespan=lifespan,
     )
-    app.add_middleware(Ingress, access=access, mac_login_path=mac_login_path)
+    app.add_middleware(Ingress, access=access, mac_login_path=mac_login_path, worker_api=cluster_database is not None)
+    if cluster_database is not None:
+        from backend.cluster import install
+        install(app, cluster_database)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):
+        if getattr(request.scope.get("route"), "path", "").startswith("/api/cluster/"):
+            return JSONResponse({"detail": "Invalid cluster request", "code": "invalid_input"}, 422)
         return JSONResponse(
             {
                 "detail": "Invalid request fields",
@@ -253,7 +269,8 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                          "repository": "repository" in strategies, "application": "application" in strategies,
                          "development": "repository" in strategies, "integrations": True,
                          "memory": True, "automations": True, "workspace": True,
-                         "lab_reviews": request.state.role == "admin", "lab_dashboard": request.state.role == "admin"},
+                         "lab_reviews": request.state.role == "admin", "lab_dashboard": request.state.role == "admin",
+                         "cluster": cluster_database is not None and request.state.role == "admin"},
         }
 
     def review_snapshot():

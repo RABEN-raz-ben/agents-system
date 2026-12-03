@@ -1,0 +1,142 @@
+"""Bounded, side-effect-free workload contracts shared by coordinators."""
+
+import hashlib
+import json
+import re
+
+from .db import ClusterError
+
+KINDS = frozenset({"prompt", "evaluation", "fixture"})
+KEY = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
+SHA = r"[0-9a-f]{40}"
+DIGEST = r"(?:sha256:)?[0-9a-f]{64}"
+MODEL = r"[A-Za-z0-9][A-Za-z0-9._:-]{0,119}"
+OUTCOMES = frozenset({"succeeded", "failed", "cancelled"})
+PROFILES = frozenset({"pr", "quick", "standard", "deep", "release"})
+
+
+def matching(value, pattern):
+    if type(value) is not str or re.fullmatch(pattern, value, flags=re.ASCII) is None:
+        raise ClusterError("invalid_input")
+    return value
+
+
+def bounded(value, low, high):
+    if type(value) is not int or not low <= value <= high:
+        raise ClusterError("invalid_input")
+    return value
+
+
+def text(value, limit):
+    if type(value) is not str or not value.strip() or "\0" in value:
+        raise ClusterError("invalid_input")
+    try:
+        if len(value.encode()) <= limit:
+            return value
+    except UnicodeError:
+        pass
+    raise ClusterError("invalid_input")
+
+
+def json_object(value, limit=32768):
+    if type(value) is not dict:
+        raise ClusterError("invalid_input")
+    try:
+        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+        # PostgreSQL refuses U+0000 in JSONB. Check the serialized representation in addition to text inputs.
+        if len(raw) > limit or b"\\u0000" in raw:
+            raise ValueError
+        return raw
+    except (ValueError, TypeError, UnicodeError, RecursionError):
+        raise ClusterError("invalid_input") from None
+
+
+def identity(value):
+    return hashlib.sha256(json_object(value, 65536)).hexdigest()
+
+
+def inventory(hardware, models, revision):
+    mandatory = {"cpu_cores", "ram_mib", "vram_mib", "os", "arch"}
+    if (type(hardware) is not dict or not mandatory <= hardware.keys()
+            or hardware.keys() - (mandatory | {"available_ram_mib", "available_vram_mib", "load_percent"})
+            or type(models) is not list or len(models) > 24):
+        raise ClusterError("invalid_input")
+    for key in ("os", "arch"):
+        matching(hardware[key], KEY)
+    bounded(hardware["cpu_cores"], 1, 2048)
+    for key in ("ram_mib", "vram_mib", "available_ram_mib", "available_vram_mib"):
+        if hardware.get(key) is not None:
+            bounded(hardware[key], 0, 16_777_216)
+    if hardware.get("load_percent") is not None:
+        bounded(hardware["load_percent"], 0, 100)
+    pins = set()
+    required = {"provider", "name", "digest"}
+    optional = {"context_tokens", "quantization", "languages", "tools", "version"}
+    clean = []
+    for item in models:
+        if (type(item) is not dict or not required <= item.keys() <= required | optional or item["provider"] != "local"):
+            raise ClusterError("invalid_input")
+        name = matching(item["name"], MODEL)
+        if name in pins or re.search(r"(?:^|[-._:])cloud(?:$|[-._:])", name, re.I):
+            raise ClusterError("invalid_input")
+        pins.add(name)
+        digest = "sha256:" + matching(item["digest"], DIGEST).removeprefix("sha256:")
+        if item.get("context_tokens") is not None:
+            bounded(item["context_tokens"], 1, 10_000_000)
+        for key in ("quantization", "version"):
+            if item.get(key) is not None:
+                matching(item[key], KEY)
+        languages = item.get("languages", [])
+        if (type(languages) is not list or len(languages) > 12
+                or not all(type(lang) is str and re.fullmatch(r"[a-z]{2,3}", lang) for lang in languages)):
+            raise ClusterError("invalid_input")
+        if "tools" in item and type(item["tools"]) is not bool:
+            raise ClusterError("invalid_input")
+        clean.append({**item, "digest": digest})
+    return dict(hardware), clean, matching(revision, SHA)
+
+
+def workload(kind, payload, requirements):
+    if type(kind) is not str or kind not in KINDS or type(payload) is not dict:
+        raise ClusterError("invalid_input")
+    requirements = requirements if requirements is not None else {}
+    numeric = {"context_tokens": 10_000_000, "min_ram_mib": 16_777_216, "min_vram_mib": 16_777_216, "benchmark_family": 30}
+    patterns = {"model_name": MODEL, "model_digest": DIGEST, "revision": SHA, "language": r"[a-z]{2,3}", "worker_id": KEY}
+    if type(requirements) is not dict or requirements.keys() - (numeric.keys() | patterns.keys()):
+        raise ClusterError("invalid_input")
+    requirements = dict(requirements)
+    for key, value in requirements.items():
+        if key in numeric:
+            bounded(value, 1, numeric[key])
+        else:
+            matching(value, patterns[key])
+    if "model_digest" in requirements:
+        requirements["model_digest"] = "sha256:" + requirements["model_digest"].removeprefix("sha256:")
+    if kind == "prompt":
+        if not {"prompt"} <= payload.keys() <= {"prompt", "memory_query", "include_dependencies"}:
+            raise ClusterError("invalid_input")
+        text(payload["prompt"], 12000)
+        if "memory_query" in payload:
+            text(payload["memory_query"], 480)
+        if "include_dependencies" in payload and type(payload["include_dependencies"]) is not bool:
+            raise ClusterError("invalid_input")
+    elif kind == "evaluation":
+        if (set(payload) != {"profile", "family_ids", "seed"} or type(payload["profile"]) is not str
+                or payload["profile"] not in PROFILES or type(payload["family_ids"]) is not list
+                or len(payload["family_ids"]) > 30):
+            raise ClusterError("invalid_input")
+        matching(payload["seed"], r"[A-Za-z0-9_-]{1,64}")
+        for family in payload["family_ids"]:
+            bounded(family, 1, 30)
+        if len(set(payload["family_ids"])) != len(payload["family_ids"]):
+            raise ClusterError("invalid_input")
+    else:
+        if set(payload) != {"value"}:
+            raise ClusterError("invalid_input")
+        bounded(payload["value"], -1_000_000, 1_000_000)
+    return dict(payload), requirements
+
+
+def as_json(value):
+    from psycopg.types.json import Jsonb
+    return Jsonb(value)

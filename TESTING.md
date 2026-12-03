@@ -406,3 +406,7 @@ The regression suite covers scheduler readiness after failed state publication, 
 ## Dynamic Evaluation
 
 The dynamic evaluator's tests run in the existing offline lanes. Use `python tests/browser/run.py --flow dynamic-evaluation` for the new admin UI and reviewed workflow. Set `RELAY_DYNAMIC_TEST_IMAGE` for the explicitly approved OCI probes. [Reproduction and coverage](docs/DYNAMIC_EVALUATION.md#files-and-verification)
+
+## Distributed Relay
+
+The shared coordinator tests use disposable PostgreSQL via `python -m scripts.cluster_test_database`, including independent worker processes, sync recovery and encrypted backup restore. [Exact commands](docs/DISTRIBUTED_RELAY.md#test-entry-points)

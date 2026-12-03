@@ -87,6 +87,7 @@ flowchart TD
 | <a id="automation"></a>להפעיל תהליך חוזר | [מיומנויות, תזמונים ומעבדת שיפור](docs/OPERATOR_GUIDE_HE.md#automation) |
 | <a id="api"></a>לשלוח בקשה מקוד | [דוגמת API מקומית](docs/OPERATOR_GUIDE_HE.md#api) · [נקודות הקצה](docs/EXTENDING.md#api-entry-points) |
 | <a id="server"></a><a id="install-on-a-private-server"></a>להתקין על שרת או לגבות נתונים | [Docker Compose](docs/OPERATOR_GUIDE_HE.md#server) · [שרת Ubuntu](SERVER_SETUP.md) · [גיבוי ושחזור](BACKUP_AND_RECOVERY.md) |
+| לחבר מחשב נוסף ולשתף משימות וידע | [Relay מבוזרת, חיבור Render וגיבויים](docs/DISTRIBUTED_RELAY.md) · [לוח האשכול במובייל](docs/screenshots/distributed-relay-mobile-he.png) |
 | לבדוק את יכולות Relay ולשחזר כישלון | [הערכה דינמית, מדדים ושחזור](docs/DYNAMIC_EVALUATION.md) · [צילום המסך במובייל](docs/screenshots/dynamic-evaluation-mobile-he.png) |
 | <a id="checks"></a>לאבחן תקלה או לבדוק מה אומת | [פתרון תקלות](docs/OPERATOR_GUIDE_HE.md#checks) · [הרצת הבדיקות](TESTING.md) · [מצב המערכת](STATUS.md) |
 

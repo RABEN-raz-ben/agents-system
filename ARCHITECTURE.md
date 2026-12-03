@@ -232,3 +232,7 @@ If a supervised task exits before it can record a terminal state, readiness and 
 ## Dynamic Evaluation
 
 The private Laboratory runs seeded cohorts through the existing model gateway or an explicitly selected OCI runtime. Its read-only projection feeds the administrator dashboard. [Execution and data flow](docs/DYNAMIC_EVALUATION.md)
+
+## Distributed Relay
+
+The optional PostgreSQL Coordinator arbitrates scoped worker leases, shared knowledge and published evaluation evidence. The workbench and private evaluator retain their local SQLite stores. [Distributed data flow](docs/DISTRIBUTED_RELAY.md)

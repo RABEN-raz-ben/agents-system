@@ -153,6 +153,15 @@ jobs:
           assert all(row["outcome"] in {"pass", "blocked"} for row in rows)
           print(report["metrics"]["overall"]["outcomes"])
           PYTHON
+      - name: Test two workers and restore through disposable PostgreSQL
+        if: matrix.tier == 'integration'
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql gnupg
+          .venv/bin/python -m pip install -r requirements-cluster.txt
+          export RELAY_TEST_PG_BIN="$(pg_config --bindir)"
+          .venv/bin/python -m scripts.cluster_test_database .venv/bin/python -m unittest -v \
+            tests.test_cluster_postgres tests.test_cluster_shared tests.test_cluster_process
       - name: Retain this tier's receipt
         if: ${{ !cancelled() && (steps.validate.outcome == 'success' || steps.validate.outcome == 'failure') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

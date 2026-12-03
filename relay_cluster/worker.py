@@ -1,0 +1,256 @@
+"""Run an enrolled Relay Worker against the coordinator API."""
+
+import argparse
+import asyncio
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from random import uniform
+from time import monotonic
+
+from lab.local_inventory import validate_inventory_target
+from models import BudgetExceeded, ModelError
+from models.hardware import NativeHardwareProbe
+
+from .client import CoordinatorClient, CoordinatorDenied, CoordinatorUnavailable, LeaseLost, WORKER_ID
+from .worker_tasks import TaskRefused, eligible_model_name, execute_task, hardware_summary, local_inventory
+
+BASE = "/api/cluster/worker/"
+_SHA = re.compile(r"[a-f0-9]{40}\Z")
+_LEASE = re.compile(r"[A-Za-z0-9_-]{16,160}\Z")
+_TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}\Z")
+
+
+def _integer(raw, minimum, maximum, label):
+    if isinstance(raw, str) and re.fullmatch(r"[0-9]{1,8}", raw):
+        raw = int(raw)
+    if type(raw) is not int or not minimum <= raw <= maximum:
+        raise ValueError("Invalid " + label)
+    return raw
+
+
+@dataclass(frozen=True)
+class Settings:
+    coordinator_url: str
+    worker_id: str
+    token: str = field(repr=False)
+    model_url: str = "http://127.0.0.1:11434/v1"
+    models: tuple[str, ...] = ()
+    evaluator: bool = False
+    poll_seconds: int = 3
+    case_seconds: int = 120
+    max_tokens: int = 24_000
+
+    @classmethod
+    def from_env(cls, env=None):
+        env = os.environ if env is None else env
+        models = tuple(name.strip() for name in env.get("RELAY_WORKER_MODELS", "").split(",") if name.strip())
+        if len(models) > 8 or len(models) != len(set(models)) or not all(map(eligible_model_name, models)):
+            raise ValueError("Choose up to eight unique installed local model names")
+        evaluator = env.get("RELAY_WORKER_EVALUATOR", "0")
+        if evaluator not in {"0", "1"}:
+            raise ValueError("RELAY_WORKER_EVALUATOR must be 0 or 1")
+        model_url = env.get("RELAY_WORKER_MODEL_URL", cls.model_url)
+        validate_inventory_target(model_url, (models[0] if models else "worker",))
+        return cls(
+            env.get("RELAY_COORDINATOR_URL", ""),
+            env.get("RELAY_WORKER_ID", ""),
+            env.get("RELAY_WORKER_TOKEN", ""),
+            model_url=model_url,
+            models=models,
+            evaluator=evaluator == "1",
+            poll_seconds=_integer(env.get("RELAY_WORKER_POLL_SECONDS", 3), 1, 30, "poll interval"),
+            case_seconds=_integer(env.get("RELAY_WORKER_CASE_SECONDS", 120), 1, 600, "worker timeout"),
+            max_tokens=_integer(env.get("RELAY_WORKER_MAX_TOKENS", 24_000), 1, 100_000, "worker model budget"),
+        )
+
+
+def _checkout_revision():
+    root = Path(__file__).resolve().parents[1]
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
+                              check=True, timeout=4).stdout.strip()
+
+    try:
+        sha = git("rev-parse", "HEAD")
+        dirty = bool(git("status", "--porcelain"))
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("The worker requires an identifiable Relay checkout") from None
+    if not _SHA.fullmatch(sha):
+        raise ValueError("The worker checkout does not have a complete Git revision")
+    return {"sha": sha, "dirty": dirty}
+
+
+class Worker:
+    """One worker process holds at most one active task lease."""
+
+    def __init__(self, settings, client, revision, *, hardware_probe=None, inventory=local_inventory,
+                 executor=execute_task):
+        self.settings = settings
+        self.client = client
+        self.revision = revision
+        self.hardware_probe = hardware_probe or NativeHardwareProbe()
+        self.inventory = inventory
+        self.execute = executor
+        self._inventory_stamp = None
+        self._announcement = None
+
+    async def _call(self, action, body=None):
+        return await self.client.call("POST", BASE + action, {} if body is None else body)
+
+    async def _acknowledge(self, action, body):
+        receipt = await self._call(action, body)
+        if type(receipt) is not dict or receipt.get("ok") is not True:
+            raise CoordinatorUnavailable("Coordinator did not confirm the worker transition")
+
+    async def _heartbeat(self, *, refresh=True):
+        if self._announcement is None or (refresh and monotonic() - self._inventory_stamp >= 30):
+            hardware = hardware_summary(await asyncio.to_thread(self.hardware_probe))
+            models = await self.inventory(self.settings.model_url, self.settings.models)
+            self._announcement = {"revision": self.revision["sha"], "hardware": hardware, "models": models}
+            self._inventory_stamp = monotonic()
+        value = await self._call("heartbeat", self._announcement)
+        if (type(value) is not dict or type(value.get("active")) is not bool
+                or type(value.get("lease_seconds")) is not int or not 3 <= value["lease_seconds"] <= 900):
+            raise CoordinatorUnavailable("Coordinator heartbeat response is incompatible")
+        return value
+
+    @staticmethod
+    def _lease(task):
+        if (type(task) is not dict or not {"id", "project", "kind", "payload", "model", "lease_token",
+                                          "attempt", "timeout_seconds", "max_tokens", "checkpoint"} <= task.keys()
+                or not isinstance(task["id"], str) or not _TASK_ID.fullmatch(task["id"])
+                or not isinstance(task["lease_token"], str) or not _LEASE.fullmatch(task["lease_token"])
+                or type(task["payload"]) is not dict
+                or type(task["timeout_seconds"]) is not int or not 1 <= task["timeout_seconds"] <= 1800
+                or type(task["max_tokens"]) is not int or not 0 <= task["max_tokens"] <= 1_000_000):
+            raise CoordinatorUnavailable("Coordinator returned an incompatible task lease")
+        return {"task_id": task["id"], "lease_token": task["lease_token"]}
+
+    async def _keepalive(self, lease, interval):
+        while True:
+            await asyncio.sleep(interval)
+            receipt = await self._heartbeat(refresh=False)
+            if not receipt["active"]:
+                raise LeaseLost("Worker paused")
+            await self._acknowledge("renew", lease)
+
+    async def _execute_task(self, task, timeout, max_tokens):
+        try:
+            async with asyncio.timeout(timeout):
+                output = await self.execute(task, settings=self.settings, revision=self.revision,
+                                            timeout=timeout, max_tokens=max_tokens)
+            return {"success": True, "result": output}
+        except TimeoutError:
+            error = "task_timeout"
+        except BudgetExceeded:
+            error = "budget_exhausted"
+        except ModelError:
+            error = "model_unavailable"
+        except TaskRefused as exc:
+            value = str(exc)
+            error = value if re.fullmatch(r"[a-z][a-z_]{0,63}", value) else "task_refused"
+        except (ValueError, KeyError, OSError, RecursionError):
+            error = "worker_task_error"
+        return {"success": False, "result": {}, "error": error}
+
+    async def _finish(self, lease, result):
+        completion = {**lease, **result}
+        for retry in range(3):
+            try:
+                # Same immutable payload and lease on every retry. Never execute again on ambiguity.
+                await self._acknowledge("finish", completion)
+                return True
+            except LeaseLost:
+                return False
+            except CoordinatorUnavailable:
+                if retry == 2:
+                    raise
+                await asyncio.sleep((retry + 1) / 4)
+
+    async def run_once(self):
+        heartbeat = await self._heartbeat()
+        if not heartbeat["active"]:
+            return False
+        requested_at = monotonic()
+        reply = await self._call("claim")
+        if type(reply) is not dict or "task" not in reply:
+            raise CoordinatorUnavailable("Coordinator claim response is incompatible")
+        task = reply["task"]
+        if task is None:
+            return False
+        lease = self._lease(task)
+        try:
+            await self._acknowledge("checkpoint", {**lease, "checkpoint": {"phase": "running"}})
+        except LeaseLost:
+            return False
+        # Leave time for the terminal receipt to cross the network before the
+        # PostgreSQL attempt deadline. No synchronized worker wall clock needed.
+        remaining = task["timeout_seconds"] - (monotonic() - requested_at) - .5
+        if remaining <= 0:
+            return await self._finish(lease, {"success": False, "result": {}, "error": "task_timeout"})
+        timeout = min(self.settings.case_seconds, remaining)
+        max_tokens = min(self.settings.max_tokens, task["max_tokens"])
+        work = asyncio.create_task(self._execute_task(task, timeout, max_tokens))
+        renewal = asyncio.create_task(self._keepalive(lease, max(.25, heartbeat["lease_seconds"] / 3)))
+        try:
+            done, _ = await asyncio.wait((work, renewal), return_when=asyncio.FIRST_COMPLETED)
+            if renewal in done:
+                # A timed-out network request is indistinguishable from losing coordinator authority.
+                renewal.result()
+                raise LeaseLost("Lease could not be renewed")
+            renewal.cancel()
+            await asyncio.gather(renewal, return_exceptions=True)
+            return await self._finish(lease, work.result())
+        except LeaseLost:
+            return False
+        finally:
+            for pending in (work, renewal):
+                pending.cancel()
+            await asyncio.gather(work, renewal, return_exceptions=True)
+
+    async def serve(self, once=False):
+        failures = 0
+        while True:
+            try:
+                worked = await self.run_once()
+                failures = 0
+                if once:
+                    return
+                delay = self.settings.poll_seconds if not worked else .25
+            except CoordinatorUnavailable:
+                if once:
+                    raise
+                failures = min(failures + 1, 6)
+                delay = min(60, 2 ** failures)
+            await asyncio.sleep(delay + uniform(0, delay / 4))
+
+
+async def _run(settings, once):
+    async with CoordinatorClient(settings.coordinator_url, settings.worker_id, settings.token) as client:
+        await Worker(settings, client, _checkout_revision()).serve(once=once)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--once", action="store_true", help="Register, poll and process up to one available task")
+    opts = parser.parse_args(argv)
+    try:
+        settings = Settings.from_env()
+        if not WORKER_ID.fullmatch(settings.worker_id):
+            raise ValueError("Supply a valid RELAY_WORKER_ID")
+        asyncio.run(_run(settings, opts.once))
+    except KeyboardInterrupt:
+        return 130
+    except (CoordinatorDenied, CoordinatorUnavailable, LeaseLost, ValueError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

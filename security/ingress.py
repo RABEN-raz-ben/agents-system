@@ -2,6 +2,8 @@
 
 import asyncio
 from collections import OrderedDict
+import ipaddress
+import re
 import time
 
 from fastapi import HTTPException, Request
@@ -63,10 +65,30 @@ class Windows:
         return count < maximum
 
 
+_WORKER_PATHS = frozenset(
+    "/api/cluster/worker/" + action for action in ("heartbeat", "claim", "renew", "checkpoint", "finish")
+)
+_WORKER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+_WORKER_AUTH = re.compile(r"Bearer [A-Za-z0-9_-]{32,160}")
+
+
+def _secure_worker_transport(request):
+    if request.url.scheme == "https":
+        return True
+    if request.url.scheme != "http" or request.client is None:
+        return False
+    try:
+        return (ipaddress.ip_address(request.client.host).is_loopback
+                and ipaddress.ip_address(request.url.hostname).is_loopback)
+    except ValueError:
+        return False
+
+
 class Ingress:
     limit = 384 * 1024
 
-    def __init__(self, app, access, mac_login_path=None):
+    def __init__(self, app, access, mac_login_path=None, *, worker_api=False):
+        self.worker_api = worker_api
         self.app = app
         self.access = access
         self.windows = Windows()
@@ -115,11 +137,20 @@ class Ingress:
         if path.startswith("/api/"):
             peer = request.client.host if request.client else "local"
             auth = request.headers.getlist("authorization")
-            role = self.access.identify(auth[0]) if len(auth) == 1 else None
-            if (not role and self.mac_login_path is not None and len(auth) == 1
-                    and auth[0].startswith("Bearer mac.") and mac_login.local_request(request)
-                    and mac_login.valid_session(self.mac_login_path, auth[0], self.access.keys["operator"])):
-                role = "operator"
+            worker_request = self.worker_api and path in _WORKER_PATHS
+            if worker_request:
+                if not _secure_worker_transport(request):
+                    return await reject(403, "Secure worker connection required")
+                identities = request.headers.getlist("x-relay-worker")
+                # The route authenticates this candidate identity against PostgreSQL.
+                role = ("worker" if len(auth) == len(identities) == 1
+                        and _WORKER_AUTH.fullmatch(auth[0]) and _WORKER_ID.fullmatch(identities[0]) else None)
+            else:
+                role = self.access.identify(auth[0]) if len(auth) == 1 else None
+                if (not role and self.mac_login_path is not None and len(auth) == 1
+                        and auth[0].startswith("Bearer mac.") and mac_login.local_request(request)
+                        and mac_login.valid_session(self.mac_login_path, auth[0], self.access.keys["operator"])):
+                    role = "operator"
             if not self.windows.allowed((peer, role), 360 if role else 20):
                 return await reject(429, "Request limit reached. Retry in one minute.")
             if not role:
@@ -128,7 +159,7 @@ class Ingress:
             if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
                 if not _same_origin(request):
                     return await reject(403, "Cross-origin request denied")
-                body = await _bounded_body(receive, reject, self.limit)
+                body = await _bounded_body(receive, reject, min(self.limit, 128 * 1024) if worker_request else self.limit)
                 if body is None:
                     return
                 original_receive = receive

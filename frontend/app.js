@@ -13,6 +13,7 @@ import { integrationsPage } from "./integrations.js";
 import { researchPage } from "./research.js";
 import { automationsPage } from "./automations.js";
 import { laboratoryPage } from "./laboratory.js";
+import { clusterPage } from "./cluster.js";
 import { skillsPage } from "./skills.js";
 import { projectTools } from "./project-tools.js";
 import { workspacePage } from "./workspace.js";
@@ -55,6 +56,7 @@ const pages = () => ({
     research: t("Research", "מחקר"),
   }),
   ...(session.role === "admin" && session.features?.lab_dashboard && { laboratory:t("Laboratory","מעבדה") }),
+  ...(session.role === "admin" && session.features?.cluster && { cluster:t("Compute cluster","אשכול מחשוב") }),
   operations: t("Operations", "תפעול"),
 });
 export function notify(message) {
@@ -365,6 +367,7 @@ function render() {
   }
   if (page === "agents") agentsPage(view);
   if (page === "laboratory") disposePage = laboratoryPage(view);
+  if (page === "cluster") disposePage = clusterPage(view,project);
   if (page === "skills") disposePage = skillsPage(view,state);
   if (page === "knowledge") disposePage = knowledgePage(view, state);
   if (page === "recipes") safe(() => recipesPage(view, state))();

@@ -159,3 +159,7 @@ The systemd installation runs from root-owned release files. Only the administra
 ## Dynamic Evaluation
 
 The evaluator retains private oracles. The dashboard receives a bounded scalar export. Protected submissions require separate evaluator credentials and filesystem access, and executable submissions require a reviewed immutable OCI image. [Evaluation trust boundary](docs/DYNAMIC_EVALUATION.md#evaluation-criteria-and-trust-boundary)
+
+## Distributed Relay
+
+Distributed workers receive distinct scoped credentials and verify the coordinator over TLS. The coordinator owns PostgreSQL access and fenced leases. Evaluation publication and knowledge review require the administrator. [Distributed trust boundary](docs/DISTRIBUTED_RELAY.md#routing-and-shared-work)
