@@ -102,11 +102,16 @@ async (page) => {
   await summary.click();
   await disclosure.locator('.chat-source-card[href="' + sources[1].url + '"]').waitFor();
   await checkSourceWidth(disclosure.locator(".chat-source-list"));
-  const screenshot = FIXTURE_SOURCES_SCREENSHOT;
-  if (screenshot) {
-    await summary.scrollIntoViewIfNeeded();
+  async function captureSources(path) {
+    await summary.evaluate(el => el.scrollIntoView({block: "start"}));
     await summary.evaluate(el => el.blur());
-    await page.screenshot({path: screenshot, animations:"disabled", style:"#notice {visibility:hidden}"});
+    await page.screenshot({path, animations:"disabled", style:"#notice {visibility:hidden}"});
+  }
+  if (FIXTURE_SOURCES_SCREENSHOT) await captureSources(FIXTURE_SOURCES_SCREENSHOT);
+  if (FIXTURE_SOURCES_MOBILE_SCREENSHOT) {
+    await page.setViewportSize({width:390, height:844});
+    await captureSources(FIXTURE_SOURCES_MOBILE_SCREENSHOT);
+    await page.setViewportSize({width:1280, height:920});
   }
   await page.locator("#relay-sidebar").waitFor({state:"visible"});
   await shell.navigate("אינטגרציות");

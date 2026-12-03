@@ -2,21 +2,28 @@
    their own stylesheets. All surfaces use the resolved appearance palette. */
 :root {
   color-scheme: light;
-  --ink: #162824;
-  --muted: #506560;
-  --rail: #eef4f2;
-  --paper: #f9fbfa;
+  /* RABEN appearance contract: docs/RABEN_BRAND.md */
+  --ink: #12213D;
+  --heading: #071A3A;
+  --muted: #52627A;
+  --rail: #EAF2FF;
+  --paper: #F6F9FF;
   --surface: #ffffff;
-  --soft: #edf3f1;
-  --tint: #ddefe7;
-  --line: #d4e1dd;
-  --sea: #126049;
-  --brand: #114936;
+  --soft: #EFF5FF;
+  --tint: #EAF2FF;
+  --line: #D9E3F2;
+  --control-line: #7B8BA5;
+  --sea: #124AC2;
+  --action: #155EEF;
+  --action-hover: #124AC2;
+  --brand: #071A3A;
+  --cyan: #13C8F3;
   --on-accent: #ffffff;
+  --scrim: rgb(7 26 58 / 42%);
   --panel-radius: 1rem;
   --control-radius: .7rem;
-  --elevation: 0 2px 4px rgb(18 58 46 / 4%), 0 12px 32px rgb(18 58 46 / 6%);
-  --elevation-popover: 0 8px 32px rgb(18 58 46 / 15%);
+  --elevation: 0 2px 4px rgb(7 26 58 / 4%), 0 12px 32px rgb(7 26 58 / 6%);
+  --elevation-popover: 0 8px 32px rgb(7 26 58 / 15%);
   --danger: #973c30;
   --danger-bg: #fae9e6;
   --warn: #735812;
@@ -28,17 +35,17 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #e4efeb;
-  --muted: #a6b9b3;
-  --rail: #172421;
-  --paper: #101b18;
-  --surface: #1c2b27;
-  --soft: #263732;
-  --tint: #234238;
-  --line: #354b43;
-  --sea: #a2e2c5;
-  --brand: #115640;
-  --on-accent: #122d23;
+  --ink: #EAF2FF;
+  --heading: #F6F9FF;
+  --muted: #AFBED5;
+  --rail: #0C1F40;
+  --paper: #071A3A;
+  --surface: #12213D;
+  --soft: #1C3154;
+  --tint: #1C3867;
+  --line: #32486B;
+  --sea: #A9C7FF;
+  --scrim: rgb(0 0 0 / 48%);
   --elevation: 0 2px 4px rgb(0 0 0 / 14%), 0 12px 32px rgb(0 0 0 / 16%);
   --elevation-popover: 0 8px 32px rgb(0 0 0 / 30%);
   --danger: #f4b1a6;
@@ -51,6 +58,9 @@
 }
 body {
   margin: 0;
+}
+:where(h1, h2, h3, h4) {
+  color: var(--heading);
 }
 button,
 input,
@@ -74,7 +84,7 @@ summary:focus-visible {
   outline-offset: 2px;
 }
 button {
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--control-radius);
   background: var(--surface);
   color: var(--ink);
@@ -82,12 +92,16 @@ button {
   font-weight: 600;
 }
 button:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--sea) 40%, var(--line));
+  border-color: var(--sea);
 }
 button.primary {
-  background: var(--sea);
+  background: var(--action);
   color: var(--on-accent);
-  border-color: var(--sea);
+  border-color: var(--action);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--action-hover);
+  border-color: var(--action-hover);
 }
 button.danger {
   color: var(--danger);
@@ -137,7 +151,7 @@ label {
 input,
 textarea,
 select {
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--surface);
   color: var(--ink);
   border-radius: var(--control-radius);
@@ -478,8 +492,8 @@ textarea {
 }
 .knowledge-switch [aria-pressed="true"] {
   color: var(--on-accent);
-  background: var(--sea);
-  border-color: var(--sea);
+  background: var(--action);
+  border-color: var(--action);
 }
 .memory-layout {
   align-items: start;
@@ -804,7 +818,7 @@ textarea {
 
 .skill-controls { border: 0; margin: 0; padding: 0; min-width: 0; }
 
-.skip-link { position: fixed; inset-inline-start: .75rem; top: .5rem; z-index: 20; padding: .7rem 1rem; background: white; color: #132c2a; transform: translateY(-170%); }
+.skip-link { position: fixed; inset-inline-start: .75rem; top: .5rem; z-index: 20; padding: .7rem 1rem; background: var(--surface); color: var(--sea); transform: translateY(-170%); }
 .skip-link:focus { transform: none; }
 .content:focus { outline: none; }
 .workspace-goal textarea { min-height: 5rem; }

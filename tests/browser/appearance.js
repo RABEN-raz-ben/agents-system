@@ -24,6 +24,26 @@ async (page) => {
   const button = name => page.getByRole("button", {name, exact: true});
   let views = 0;
 
+  const previewContext = await page.context().browser().newContext();
+  try {
+    const preview = await previewContext.newPage();
+    await preview.route("**/app.js", route => route.abort());
+    await preview.addInitScript(() => localStorage.setItem("relay-theme", "dark"));
+    await preview.emulateMedia({colorScheme: "light"});
+    await preview.goto(page.url());
+    await preview.reload();
+    const earlyAppearance = await preview.evaluate(() => {
+      const root = document.documentElement;
+      return [root.dataset.theme, getComputedStyle(root).backgroundColor,
+        document.querySelector('meta[name="theme-color"]').content];
+    });
+    if (earlyAppearance.join("|") !== "dark|rgb(7, 26, 58)|#071A3A")
+      throw Error(`Incorrect RABEN appearance before app startup: ${earlyAppearance.join(" | ")}`);
+  } finally {
+    await previewContext.close();
+    await page.bringToFront();
+  }
+
   async function sweep(id, lang) {
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
@@ -58,8 +78,17 @@ async (page) => {
           }
           const colors = getComputedStyle(root);
           if (!colors.colorScheme.includes(theme)) return "native controls use the wrong theme";
+          const light = theme === "light";
+          const canvas = light ? "#F6F9FF" : "#071A3A";
+          const canvasRgb = light ? "rgb(246, 249, 255)" : "rgb(7, 26, 58)";
+          if (colors.backgroundColor !== canvasRgb) return "incorrect RABEN canvas color";
           const browserChrome = document.querySelector('meta[name="theme-color"]').content;
-          if (browserChrome !== colors.getPropertyValue("--paper").trim()) return "browser chrome and page canvas use different colors";
+          if (browserChrome !== canvas) return "browser chrome and page canvas use different colors";
+          if (id === "login" || id === "conversations") {
+            const heading = main.querySelector("h1");
+            const headingRgb = light ? "rgb(7, 26, 58)" : "rgb(246, 249, 255)";
+            if (!heading || getComputedStyle(heading).color !== headingRgb) return "incorrect RABEN heading color";
+          }
           for (const node of main.querySelectorAll("button, input, textarea, select, summary, h1, h2, dd, .report")) {
             if (!node.checkVisibility()) continue;
             const bounds = node.getBoundingClientRect();
@@ -80,6 +109,18 @@ async (page) => {
     await page.locator("#access-key").waitFor();
     await sweep("login", lang);
   }
+  await page.setViewportSize({width: 1440, height: 960});
+  await page.emulateMedia({colorScheme: "light"});
+  const signIn = button("Open workbench");
+  const defaultColors = await signIn.evaluate(node => {
+    const {backgroundColor, color} = getComputedStyle(node);
+    return {backgroundColor, color};
+  });
+  if (defaultColors.backgroundColor !== "rgb(21, 94, 239)" || defaultColors.color !== "rgb(255, 255, 255)")
+    throw Error(`Incorrect RABEN primary action colors: ${JSON.stringify(defaultColors)}`);
+  await signIn.hover();
+  await page.waitForFunction(node => getComputedStyle(node).backgroundColor === "rgb(18, 74, 194)",
+    await signIn.elementHandle(), {timeout: 3000});
   await button("עברית").click();
   await page.locator("#access-key").fill(FIXTURE_ROLE_KEY);
   await button("כניסה לסביבת העבודה").click();

@@ -194,6 +194,9 @@ async (page) => {
     const {left, right, top, bottom} = node.getBoundingClientRect();
     return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight && node.scrollWidth === node.clientWidth;
   }), "The tools directory overflows the mobile viewport");
+  if (FIXTURE_WORK_TOOLS_SCREENSHOT_PATH) {
+    await page.screenshot({path: FIXTURE_WORK_TOOLS_SCREENSHOT_PATH, animations: "disabled"});
+  }
   await page.keyboard.press("Escape");
   await toolsDirectory.waitFor({state: "hidden"});
   ensure(await toolsLauncher.evaluate(node => document.activeElement === node),

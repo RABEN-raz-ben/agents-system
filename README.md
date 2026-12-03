@@ -89,6 +89,8 @@ flowchart TD
 
 English guides · [Installation](DEPLOYMENT.md) · [Architecture](ARCHITECTURE.md) · [API](docs/EXTENDING.md#api-entry-points)
 
+Relay משתמש בפלטת המותג של RABEN בשתי ערכות המראה. [פלטת הצבעים והנחיות העיצוב](docs/RABEN_BRAND.md)
+
 אם מופיע דוח שגיאה, בחרו **העתקת הפרומפט** והדביקו אותו בקודקס, גם בענן. הדוח כולל את המאגר, גרסת הקוד אם השרת מספק אותה, הפעולה שנצפתה, רצף בקשות קצר והוראות שחזור עם נתוני בדיקה. קודקס בענן צריך גישה למאגר. אם הקומיט קיים רק במחשב המקומי, הדוח עדיין מספק את תיאור הכשל והקבצים הראשונים לבדיקה. אפשר לבדוק את הודעת השגיאה המקורית לפני שמחליטים לצרף אותה. [גבולות פרטיות](SECURITY.md)
 
 קוד הממשק נמצא ב־[`frontend`](frontend). ‏[`style.css`](frontend/style.css) מגדיר את צבעי הערכות, השדות והכפתורים. ‏[`shell.js`](frontend/shell.js) ו־[`shell.css`](frontend/shell.css) מנהלים את הכניסה, סרגל הצד ומסך הכלים, ו־[`tools.css`](frontend/tools.css) מעצב את מסכי העבודה. ‏[`conversations.js`](frontend/conversations.js) ו־[`chat.css`](frontend/chat.css) מנהלים את בחירת הפרויקט והתצוגה של הצ׳אט. ‏[`chat-sources.js`](frontend/chat-sources.js) ו־[`chat-sources.css`](frontend/chat-sources.css) מציגים את המקורות.

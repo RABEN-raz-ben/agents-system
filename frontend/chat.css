@@ -803,7 +803,7 @@ details.plan-criteria > summary { padding-block: .4rem; }
 }
 
 .chat-welcome h1 {
-  color: var(--ink);
+  color: var(--heading);
   margin: 0;
   font-size: clamp(1.8rem, 3.2vw, 2.55rem);
   line-height: 1.18;
@@ -844,7 +844,7 @@ details.plan-criteria > summary { padding-block: .4rem; }
   gap: .15rem;
   margin: 0;
   padding: .55rem .65rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 1.3rem;
   background: var(--surface);
   box-shadow: var(--elevation);
@@ -852,7 +852,7 @@ details.plan-criteria > summary { padding-block: .4rem; }
 }
 
 .chat-dock .conversation-composer:focus-within {
-  border-color: color-mix(in srgb, var(--sea) 52%, var(--line));
+  border-color: var(--sea);
 }
 
 .conversation-composer > textarea {
@@ -1000,8 +1000,11 @@ details.plan-criteria > summary { padding-block: .4rem; }
   border: 0;
   border-radius: .78rem;
   color: var(--on-accent);
-  background: var(--sea);
+  background: var(--action);
   font: 1.45rem/1 system-ui, sans-serif;
+}
+.chat-send:hover:not(:disabled) {
+  background: var(--action-hover);
 }
 
 .chat-send:disabled {

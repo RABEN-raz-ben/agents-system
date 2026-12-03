@@ -109,7 +109,7 @@
   min-block-size: 2.5rem;
   border: 1px solid transparent;
   border-radius: .72rem;
-  background: var(--sea);
+  background: var(--action);
   color: var(--on-accent);
   padding: .55rem .9rem;
   font-size: .875rem;
@@ -121,7 +121,7 @@
   display: none;
 }
 .tool-action > summary:hover {
-  background: color-mix(in srgb, var(--sea) 90%, var(--ink));
+  background: var(--action-hover);
 }
 .tool-action > summary::before {
   content: "";

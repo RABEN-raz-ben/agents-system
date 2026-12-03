@@ -47,12 +47,12 @@
   line-height: 1;
   font-weight: 760;
   letter-spacing: -.055em;
-  color: var(--ink);
+  color: var(--heading);
 }
 .mark {
   width: 32px;
   height: 32px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--brand) 78%, #7baa95), var(--brand) 72%);
+  background: linear-gradient(145deg, var(--action-hover), var(--brand) 74%);
   border-radius: 31%;
   box-shadow: inset 0 1px rgb(255 255 255 / 14%), 0 1px 2px rgb(0 0 0 / 12%);
   display: inline-block;
@@ -65,7 +65,7 @@
   position: absolute;
   height: 14%;
   border-radius: 999px;
-  background: #f2fff9;
+  background: var(--on-accent);
   left: 24%;
   transform: skewY(-25deg);
 }
@@ -76,6 +76,7 @@
 .mark::after {
   width: 35%;
   top: 55%;
+  background: var(--cyan);
 }
 .rail-body {
   min-height: 0;
@@ -160,7 +161,7 @@
   box-shadow: var(--elevation-popover);
 }
 .work-tools::backdrop {
-  background: rgb(11 24 21 / 42%);
+  background: var(--scrim);
   backdrop-filter: blur(3px);
 }
 body:has(.work-tools[open]) { overflow: hidden; }
@@ -538,7 +539,7 @@ summary {
   .sidebar-shade {
     position: fixed;
     inset: 0;
-    background: rgb(11 24 21 / 42%);
+    background: var(--scrim);
     z-index: 19;
   }
   body:has(.drawer-open) {

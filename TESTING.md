@@ -18,6 +18,8 @@ Run `.venv/bin/python -m unittest tests.test_web_intent tests.test_chat_research
 
 Run `.venv/bin/python tests/browser/run.py --flow chat` for first-send recovery, keyboard navigation, tool search, responsive history, themes and Markdown rendering. The code fixture checks syntax colors, exact Unicode clipboard text, literal HTML and the direction of Python containing Hebrew identifiers. Use `--flow appearance` to check for clipped or overlapping controls and mismatched theme colors in Hebrew and English across eight viewport sizes, including landscape and a shortened phone viewport, in both color schemes. The full runner also exercises task, conversation, integration, memory, scheduling, workspace, repository, development, managed application and skill workflows using disposable state. Use `--flow dashboards` for the console through workspace scenarios.
 
+The appearance flow checks the [RABEN palette](docs/RABEN_BRAND.md) at runtime, including the page and browser chrome on a reload before the app module starts. To refresh the README captures, use `--work-tools-screenshot` with the chat flow and `--chat-sources-screenshot` or `--chat-sources-mobile-screenshot` with the chat-research flow. Each flag accepts an output path.
+
 ## Phase 14 Cloud qualification
 
 Use the twelve-scenario matrix for commands and independent pass conditions. The component suites use disposable state. The website fixture also runs real Chromium against the actual static delivery frame. The live website gate grades the bytes returned from Relay independently. Managed application tests exercise private HTTP and actual SQLite with a scripted design. Only an independently graded output from an installed, identified model counts for autonomous delivery.
