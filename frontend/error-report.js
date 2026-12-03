@@ -12,7 +12,7 @@ const routes = new Set(("session agents projects tasks history events conversati
   "derive draft run ingest quick-save from-conversation repository refresh read deletion-requests").split(" "));
 const screens = new Set(("login workspace tools tasks conversations agents skills knowledge recipes " +
   "automations integrations research laboratory operations").split(" "));
-const modes = new Set("auto direct specialist multi_agent workflow engineering repository application research skill".split(" "));
+const modes = new Set("auto direct specialist multi_agent workflow dynamic engineering repository application research skill".split(" "));
 const strengths = new Set("instant weak medium deep strong".split(" "));
 const traceWindow = 45000;
 const publicDetails = new Set([
@@ -23,7 +23,7 @@ const publicDetails = new Set([
 ]);
 const errorTypes = new Set(["Error", "TypeError", "SyntaxError", "ReferenceError", "RangeError", "NetworkError",
   "TimeoutError", "SecurityError", "QuotaExceededError"]);
-const publicCodes = new Set(("model_unavailable budget_exhausted deadline attempt_limit verification_failed invalid_plan denied " +
+const publicCodes = new Set(("model_unavailable budget_exhausted deadline attempt_limit verification_failed workflow_stalled invalid_plan denied " +
   "model_error execution_failed broker_unavailable sandbox_unavailable parser_unavailable credential_unavailable " +
   "approval_required capability_denied destination_denied invalidated conflict limit busy disabled queue_full " +
   "research_unavailable research_search_unavailable research_sports_unavailable research_weather_unavailable " +

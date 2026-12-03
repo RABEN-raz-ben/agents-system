@@ -12,7 +12,7 @@ from .store import checked_limit, decoded, identifier, now, packed, text_field
 
 ACTIVE = {"queued", "running"}
 TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
-MODES = {"auto", "direct", "specialist", "multi_agent", "workflow"}
+MODES = {"auto", "direct", "specialist", "multi_agent", "workflow", "dynamic"}
 MAX_DISPATCHES = 3
 MAX_NODE_ATTEMPTS = 4
 INTERRUPTED = {"code": "interrupted", "message": "Execution was interrupted", "retryable": True}
@@ -191,10 +191,12 @@ class ConversationStore:
     def _run(self, project, conversation, run_id):
         data = decoded(self._run_row(project, conversation, run_id), "plan", "result", "error", "usage")
         data.pop("sequence")
+        if data.pop("dynamic_requested"):
+            data["mode"] = "dynamic"
         data["project"] = project
         if self._db.execute("SELECT 1 FROM engineering_conversation_runs WHERE run_id=?", (run_id,)).fetchone():
             data["strategy"] = "engineering"
-        elif data["plan"] and data["plan"].get("strategy") in {"repository", "application", "skill", "research"}:
+        elif data["plan"] and data["plan"].get("strategy") in ("repository", "application", "skill", "research"):
             data["strategy"] = data["plan"]["strategy"]
         data["resumable"] = self._resumable(data, self._latest(conversation)["id"])
         self._partial_answer(data)
@@ -241,7 +243,8 @@ class ConversationStore:
             latest = self._latest(conversation)
             data["runs"] = []
             for row in self._db.execute(f"""
-                SELECT id,status,mode,strength,error,dispatches,created_at,updated_at,
+                SELECT id,status,CASE WHEN dynamic_requested THEN 'dynamic' ELSE mode END AS mode,
+                    strength,error,dispatches,created_at,updated_at,
                     json_extract(plan,'$.strategy') AS plan_strategy,
                     CASE WHEN status='completed' AND json_extract(plan,'$.strategy')='research'
                          THEN json_extract(result,'$.sources') END AS web_sources,
@@ -378,8 +381,9 @@ class ConversationStore:
                 raise ConversationConflict("Finish or cancel the active conversation run before sending another message")
             self._db.execute("""
                 INSERT INTO conversation_runs(id,conversation,mode,status,usage,max_tokens,dispatches,
-                    created_at,updated_at,plan,strength) VALUES(?,?,?,'queued','{}',?,1,?,?,?,?)
-            """, (run_id, conversation, mode, max_tokens, timestamp, timestamp, packed(plan) if plan else None, strength))
+                    created_at,updated_at,plan,strength,dynamic_requested) VALUES(?,?,?,'queued','{}',?,1,?,?,?,?,?)
+            """, (run_id, conversation, "workflow" if mode == "dynamic" else mode, max_tokens, timestamp,
+                  timestamp, packed(plan) if plan else None, strength, int(mode == "dynamic")))
             if engineering:
                 self._db.execute("INSERT INTO engineering_conversation_runs VALUES(?)", (run_id,))
             self._db.execute("""
@@ -445,6 +449,34 @@ class ConversationStore:
                 raise RuntimeError("Run plan could not be published")
             self._event(run_id, "run.planned", {"mode": plan["mode"], "nodes": len(plan["nodes"])})
 
+    def claim_replan(self, run_id, node_id):
+        with self._store._write():
+            if self._db.execute("""
+                SELECT 1 FROM conversation_run_events WHERE run_id=? AND kind='run.replan_requested'
+            """, (run_id,)).fetchone():
+                return False
+            self._event(run_id, "run.replan_requested", {"node_id": node_id})
+            return True
+
+    def revise_plan(self, run_id, before, after, detail):
+        with self._store._write():
+            update = self._db.execute("""
+                UPDATE conversation_runs SET plan=?, updated_at=?
+                WHERE id=? AND status='running' AND plan=?
+            """, (packed(after), now(), run_id, packed(before)))
+            if not update.rowcount:
+                raise RuntimeError("Saved plan changed before revision")
+            self._event(run_id, "run.replanned", detail)
+
+    def skip_node(self, run_id, node_id, agent, data):
+        with self._store._write():
+            self._db.execute("""
+                INSERT INTO conversation_run_steps(run_id,node_id,attempts,checkpoint) VALUES(?,?,1,?)
+                ON CONFLICT(run_id,node_id) DO UPDATE SET checkpoint=excluded.checkpoint
+                WHERE checkpoint IS NULL
+            """, (run_id, identifier(node_id), packed(data, maximum=131_072)))
+            self._event(run_id, "node.skipped", {"node_id": node_id, "agent": agent})
+
     def begin_node(self, run_id, node_id, agent):
         with self._store._write():
             row = self._db.execute("""
@@ -457,14 +489,15 @@ class ConversationStore:
             self._event(run_id, "node.started", {"node_id": node_id, "agent": agent, "attempt": row["attempts"]})
             return row["attempts"]
 
-    def checkpoint(self, run_id, node_id, agent, data):
+    def checkpoint(self, run_id, node_id, agent, data, *, event="node.completed"):
         with self._store._write():
             update = self._db.execute("""
                 UPDATE conversation_run_steps SET checkpoint=? WHERE run_id=? AND node_id=? AND checkpoint IS NULL
             """, (packed(data, maximum=131_072), run_id, node_id))
             if not update.rowcount:
                 raise RuntimeError("Run checkpoint could not be published")
-            self._event(run_id, "node.completed", {"node_id": node_id, "agent": agent})
+            if event:
+                self._event(run_id, event, {"node_id": node_id, "agent": agent})
 
     def skill_checkpoint(self, project, conversation, run_id, pin):
         """Recover completed work even if the underlying project or active skill has since changed."""

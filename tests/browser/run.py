@@ -93,6 +93,7 @@ def main():
     parser.add_argument("--work-tools-screenshot", type=Path, help="Optional Hebrew work tools screenshot at phone width")
     parser.add_argument("--plan-screenshot", type=Path, help="Optional expanded Hebrew execution plan screenshot")
     parser.add_argument("--plan-mobile-screenshot", type=Path, help="Optional Hebrew execution plan screenshot at 390px")
+    parser.add_argument("--adaptive-plan-screenshot", type=Path, help="Optional Hebrew adaptive workflow screenshot")
     parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
     parser.add_argument("--chat-sources-screenshot", type=Path, help="Optional Hebrew chat with expanded cited sources")
     parser.add_argument("--source-preview-screenshot", type=Path, help="Optional Hebrew chat with a source preview open")
@@ -489,8 +490,9 @@ def main():
         def verify_plan():
             verify_flow("chat-plan.js", "RELAY_PLAN_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
                         FIXTURE_PLAN_SCREENSHOT=str(args.plan_screenshot.resolve()) if args.plan_screenshot else None,
-                        FIXTURE_MOBILE_PLAN_SCREENSHOT=str(args.plan_mobile_screenshot.resolve()) if args.plan_mobile_screenshot else None)
-            print("Chrome E2E passed: bilingual execution plan, recorded steps, independent verification, keyboard "
+                        FIXTURE_MOBILE_PLAN_SCREENSHOT=str(args.plan_mobile_screenshot.resolve()) if args.plan_mobile_screenshot else None,
+                        FIXTURE_ADAPTIVE_PLAN_SCREENSHOT=str(args.adaptive_plan_screenshot.resolve()) if args.adaptive_plan_screenshot else None)
+            print("Chrome E2E passed: bilingual execution plan, adaptive recovery, recorded steps, independent verification, keyboard "
                   "disclosures, per-turn history and mobile light/dark layouts (synthetic saved-run responses).")
 
         def verify_markdown():
@@ -519,7 +521,12 @@ def main():
                   "and first-send recovery (real API, injected 503 and Mock inference).")
 
         def verify_dynamic_evaluation():
+            candidate = root / "strategy-candidate.json"
+            candidate.write_text(json.dumps({"hypothesis": "Synthetic private candidate hypothesis", "settings": {
+                "max_agents": 2, "max_parallel": 1, "max_replans": 0, "independent_review": True,
+            }}), encoding="utf-8")
             for command in (["dynamic", "--profile", "standard", "--seed", "browser"],
+                            ["dynamic-strategy-propose", "--candidate", str(candidate)],
                             ["dynamic-export", str(dynamic_reviews)]):
                 subprocess.check_output([sys.executable, "-m", "lab", "--home",
                                          str(root / "dynamic-lab"), *command], cwd=ROOT,

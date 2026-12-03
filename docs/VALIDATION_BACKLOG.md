@@ -1,5 +1,13 @@
 # Validation backlog for phases 8–14
 
+## Adaptive strategy gates
+
+| Capability | State | Gate |
+| --- | --- | --- |
+| Graph compilation, durable execution and recovery | VERIFIED with scripted model transport | Run `tests.test_dynamic_workflow` and `tests.test_dynamic_conversation`. |
+| Generalization and efficiency improvement | OPEN | Use preregistered paired development, fresh and regression queues on a pinned installed model. Require shared coverage and preserve fallback rates and all failed attempts. |
+| Cross-host generalization and production activation | OPEN | Exercise two independently enrolled hosts with shared review and then qualify an approved change separately for each selected model/hardware class. |
+
 Shared RABEN enrollment was verified using two independent companions and disposable PostgreSQL. The next operational gate is read-only probing on the existing Render database followed by the separately approved schema and HTTPS coordinator activation. [Validation and handoff](validation/raben-shared-relay-2026-12-03.md)
 
 Distributed Relay has disposable PostgreSQL receipts for scoped leases, sync, backup and restore. The hosted workbench also has a local Vercel builder result, Chrome checks, two separate transport-fixture Workers and one installed-model Direct run. Remaining gates include an approved Vercel project, Render readiness, two physical hosts with different models, and a cross-host improvement candidate through existing protected acceptance workflows. [Scope and restart](validation/vercel-control-plane-2026-12-03.md)

@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 
 from .retrieval import index_terms, rank
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 MAX_NOTES = 256
 # Project/actor identifiers are portable URL and directory components.
 SLUG = re.compile(r"[\w][\w.-]{0,63}", re.UNICODE)
@@ -38,6 +38,8 @@ ADAPTIVE_COLUMN = ("ALTER TABLE chat_search_policy ADD COLUMN adaptive_research 
                    "DEFAULT 0 CHECK(adaptive_research IN (0,1))")
 FOLLOW_LINKS_COLUMN = ("ALTER TABLE chat_search_policy ADD COLUMN follow_links INTEGER NOT NULL "
                        "DEFAULT 0 CHECK(follow_links IN (0,1))")
+DYNAMIC_MODE_COLUMN = ("ALTER TABLE conversation_runs ADD COLUMN dynamic_requested INTEGER NOT NULL "
+                       "DEFAULT 0 CHECK(dynamic_requested IN (0,1) AND (dynamic_requested=0 OR mode='workflow'))")
 REPLIES_COLUMN = "ALTER TABLE conversation_messages ADD COLUMN replies TEXT"
 STRENGTH_COLUMN = ("ALTER TABLE conversation_runs ADD COLUMN strength TEXT "
                    "CHECK(strength IN ('weak','medium','strong'))")
@@ -144,6 +146,8 @@ def check_schema(connection):
             expected.execute(ADAPTIVE_COLUMN)
         if version >= 15:
             expected.execute(SECONDARY_COLUMN)
+        if version >= 16:
+            expected.execute(DYNAMIC_MODE_COLUMN)
         if [tuple(row) for row in connection.execute(query)] != expected.execute(query).fetchall():
             raise ValueError("Database schema does not match the application release")
     return version
@@ -249,6 +253,8 @@ class Store:
                     self._db.execute(ADAPTIVE_COLUMN)
                 if 1 <= version < 15:
                     self._db.execute(SECONDARY_COLUMN)
+                if 1 <= version < 16:
+                    self._db.execute(DYNAMIC_MODE_COLUMN)
                 if 1 <= version < SCHEMA_VERSION:
                     self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 check_schema(self._db)

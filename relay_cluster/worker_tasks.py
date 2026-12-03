@@ -13,8 +13,10 @@ from models.hardware import OllamaInventory
 from models.routing import load_builtin_profiles
 from models.settings import _local_model
 from scripts.benchmark import make_gateway
+from strategy_contract import DynamicStrategy
 
-from .contracts import WORKFLOW_MODES
+from .contracts import WORKFLOW_MODES, strategy_variant
+from .db import ClusterError
 
 _MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,119}\Z")
 _DIGEST = re.compile(r"sha256:[a-f0-9]{64}\Z")
@@ -204,20 +206,26 @@ async def _workflow(payload, model, settings, timeout, max_tokens, progress):
     if outcome["simulated"]:
         raise TaskRefused("wrong_model_receipt")
     plan = record["plan"]
+    nodes = len(plan["nodes"])
+    execution = {"requested_mode": mode, "mode": plan["mode"], "nodes": nodes}
+    finishing = {"phase": "finishing", "mode": plan["mode"], "nodes": nodes, "completed_nodes": nodes}
+    if plan["mode"] == "dynamic":
+        outcomes = [(step["checkpoint"] or {}).get("workflow_outcome") for step in record["steps"].values()]
+        execution.update(revision=plan["revision"], agents=sum(node["kind"] != "synthesis" for node in plan["nodes"]),
+                         failed_nodes=outcomes.count("failed"), skipped_nodes=outcomes.count("skipped"))
+        finishing["revision"] = plan["revision"]
     result = {"answer": outcome["answer"], "usage": budget.snapshot(), "model_digest": model["digest"],
-              "estimated": any(call["estimated"] for call in calls), "truncated": False,
-              "execution": {"requested_mode": mode, "mode": plan["mode"], "nodes": len(plan["nodes"])}}
+              "estimated": any(call["estimated"] for call in calls), "truncated": False, "execution": execution}
     result = await _model_result(result, model, settings, budget)
     if progress:
-        await progress({"phase": "finishing", "mode": plan["mode"], "nodes": len(plan["nodes"]),
-                        "completed_nodes": len(plan["nodes"])})
+        await progress(finishing)
     return result
 
 
 async def _evaluation(payload, model, settings, revision, timeout, max_tokens):
     # Only an administrator-approved evaluator worker imports evaluator code.
     from lab.dynamic.adapters import LocalSolver
-    from lab.dynamic.cohort import PROFILES, generate, normalize_seed
+    from lab.dynamic.cohort import PROFILES, families, generate, normalize_seed
     from lab.dynamic.runner import Limits, OFFLINE, evaluate
     from lab.state import LabLedger
 
@@ -229,15 +237,28 @@ async def _evaluation(payload, model, settings, revision, timeout, max_tokens):
             or not isinstance(seed, str)):
         raise TaskRefused("invalid_evaluation")
     seed = normalize_seed(seed)
-    cases = generate(profile, seed, family_ids=tuple(family_ids))
     seconds = max(1, int(timeout))
     tokens = max(1, max_tokens)
     limits = Limits(seconds=seconds, case_seconds=min(seconds, 25), tokens=tokens,
                     case_tokens=min(tokens, 12_000), parallel=1)
     config = {"mode": "model" if model else "controls"}
+    strategy = None
+    if "strategy" in payload:
+        if model is None:
+            raise TaskRefused("model_required")
+        try:
+            variant = strategy_variant(payload["strategy"])
+        except ClusterError:
+            raise TaskRefused("invalid_evaluation") from None
+        config.update(mode=variant["mode"], strategy=variant["settings"])
+        if not family_ids:
+            family_ids = [family.number for family in families() if family.lane == "structured"]
+        if variant["settings"] is not None:
+            strategy = DynamicStrategy.from_data(variant["settings"])
+    cases = generate(profile, seed, family_ids=tuple(family_ids))
     solve = None
     if model:
-        solve = LocalSolver(model["name"], settings.model_url, "model", limits)
+        solve = LocalSolver(model["name"], settings.model_url, config["mode"], limits, strategy=strategy)
         config.update(model=model["name"], digest=model["digest"])
 
     async def pinned():

@@ -1,5 +1,9 @@
 # Architecture
 
+## Adaptive conversation execution
+
+The existing conversation orchestrator compiles model suggestions into a versioned, bounded DAG. Its scheduler persists each contribution and can apply one validated repair revision to the pending graph. The same detached conversation service runs this mode on enrolled Workers. The Laboratory scores preregistered variants through the existing grader and the Coordinator stores reviewed, project-scoped evidence. [Execution, contracts and file map](docs/ADAPTIVE_WORKFLOW.md)
+
 ## Adaptive inference
 
 The gateway shares one resource controller across agents in a serving process. `models/hardware.py` probes the host and trusted local inventory, `models/resources.py` selects limits and admits leases, and `models/routing.py` reads capability and artifact profiles. Native Ollama requests carry explicit context and output limits. Role selection and verification remain in the orchestrator. `models/cloud.py` gates the approved destination, price class, account-origin quota and circuit state before dispatch. [Configuration and provider boundaries](docs/ADAPTIVE_HARDWARE.md)

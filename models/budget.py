@@ -51,8 +51,14 @@ class RunBudget:
         self.input_tokens = self.output_tokens = self.calls = self.uncertain_calls = 0
         self.cost = self.reserved_cost = Decimal(0)
         self.reserved_tokens = 0
+        self.max_calls = None
+
+    def limit_calls(self, limit: int):
+        self.max_calls = limit if self.max_calls is None else min(self.max_calls, limit)
 
     def check(self, estimate: Usage):
+        if self.max_calls is not None and self.calls >= self.max_calls:
+            raise BudgetExceeded("Task model call limit reached")
         if time.monotonic() >= self.deadline:
             raise BudgetExceeded("Task model deadline reached")
         if self.input_tokens + self.output_tokens + self.reserved_tokens + estimate.tokens > self.max_tokens:

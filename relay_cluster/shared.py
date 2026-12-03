@@ -7,6 +7,10 @@ import re
 
 from memory.retrieval import tokens
 from memory.scope import PROJECT_ID
+from strategy_contract import EVALUATION_MODES
+
+from .contracts import strategy_variant
+from .db import ClusterError
 
 
 SHARED_SCHEMA = """
@@ -115,9 +119,12 @@ def _identity(project, actor=None, item=None):
 
 
 def validate_receipt(receipt):
-    _fields(receipt, {"id", "revision", "dirty", "generator", "evaluator", "cohort", "evidence", "ended_at",
-                      "mode", "model", "model_digest", "budget", "constraints", "hardware", "node",
-                      "outcomes", "families", "calls", "tokens", "wall_ms"})
+    fields = {"id", "revision", "dirty", "generator", "evaluator", "cohort", "evidence", "ended_at",
+              "mode", "model", "model_digest", "budget", "constraints", "hardware", "node",
+              "outcomes", "families", "calls", "tokens", "wall_ms"}
+    if type(receipt) is dict and "strategy" in receipt:
+        fields.update({"strategy", "observed_modes"})
+    _fields(receipt, fields)
     if (not _match(receipt["id"], RUN_ID) or not _match(receipt["revision"], REVISION)
             or type(receipt["dirty"]) is not bool or not _match(receipt["generator"], LABEL)
             or not _match(receipt["evaluator"], LABEL) or not _match(receipt["cohort"], SHA256)
@@ -134,6 +141,13 @@ def validate_receipt(receipt):
             raise ValueError("Measured evidence requires an identified model")
     else:
         raise ValueError("Only reviewed dynamic evaluation evidence can be shared")
+    if "strategy" in receipt:
+        try:
+            variant = strategy_variant(receipt["strategy"])
+        except ClusterError:
+            raise ValueError("Invalid strategy evidence") from None
+        if evidence != MEASURED or variant != receipt["strategy"] or mode != variant["mode"]:
+            raise ValueError("Strategy evidence requires a matching measured variant")
     budget = receipt["budget"]
     limits = {"seconds": 28_800, "case_seconds": 300, "tokens": 10_000_000, "case_tokens": 96_000, "parallel": 4}
     _fields(budget, {*limits, "cost_usd"})
@@ -167,6 +181,11 @@ def validate_receipt(receipt):
             or not _int(receipt["calls"], 0, 10_000) or not _int(receipt["tokens"], 0, 50_000_000)
             or not _int(receipt["wall_ms"], 0, 172_800_000)):
         raise ValueError("Inconsistent evaluation summary")
+    if "strategy" in receipt:
+        observed = receipt["observed_modes"]
+        if (type(observed) is not dict or not set(observed) <= set(EVALUATION_MODES)
+                or not all(_int(count, 1, 300) for count in observed.values()) or sum(observed.values()) > totals["sample"]):
+            raise ValueError("Invalid observed execution modes")
     return receipt
 
 
@@ -195,6 +214,10 @@ def _summary(receipt):
     scored = sum(outcomes.get(key, 0) for key in SCORED)
     passed = outcomes.get("pass", 0)
     return {"sample": sum(outcomes.values()), "scored": scored, "passed": passed, "success_rate": passed / scored if scored else None}
+
+
+def _coverage(receipt):
+    return {family: (row["sample"], row["scored"]) for family, row in receipt["families"].items()}
 
 
 class SharedStore:
@@ -230,6 +253,7 @@ class SharedStore:
             linked = SharedStore._evaluation(conn, project, proof["source_id"])
             if (not linked or linked["digest"] != proof["digest"] or linked["body"]["revision"] != proof["revision"]
                     or linked["body"]["dirty"] or linked["body"]["evidence"] != MEASURED
+                    or "strategy" in linked["body"]
                     or not linked["body"]["outcomes"].get("pass")):
                 raise ValueError("Verified claim lacks matching measured evidence in this project")
 
@@ -357,13 +381,27 @@ class SharedStore:
         base, candidate = first["body"], second["body"]
         if any(base[key] != candidate[key] for key in ("cohort", "generator", "evaluator", "evidence", "budget", "constraints")):
             raise SharedConflict("Incomparable evaluation cohorts or conditions")
-        conditions = ("node", "hardware", "model", "model_digest", "mode", "revision", "dirty")
-        return {
-            "before": dict(_summary(base), id=before, **{key: base[key] for key in conditions}),
-            "after": dict(_summary(candidate), id=after, **{key: candidate[key] for key in conditions}),
+        conditions = ("node", "hardware", "model", "model_digest", "revision", "dirty")
+        variant_comparison = "strategy" in base or "strategy" in candidate
+        if variant_comparison:
+            if "strategy" not in base or "strategy" not in candidate:
+                raise SharedConflict("Comparing strategies requires both versioned strategy receipts")
+            summary_fields = conditions + ("mode", "strategy", "observed_modes", "calls", "tokens", "wall_ms")
+        else:
+            conditions += ("mode",)
+            summary_fields = conditions
+        comparison = {
+            "before": dict(_summary(base), id=before, **{key: base[key] for key in summary_fields}),
+            "after": dict(_summary(candidate), id=after, **{key: candidate[key] for key in summary_fields}),
             "different_conditions": [key for key in conditions if base[key] != candidate[key]],
-            "comparison": "aggregate", "cohort": base["cohort"],
+            "comparison": "strategy_aggregate" if variant_comparison else "aggregate", "cohort": base["cohort"],
         }
+        if variant_comparison:
+            # Published aggregates permit inspection, while paired evidence and review live in the Laboratory.
+            comparison["same_conditions"] = bool(base["node"] and not base["dirty"] and not candidate["dirty"]
+                                                  and not comparison["different_conditions"])
+            comparison["same_coverage"] = _coverage(base) == _coverage(candidate)
+        return comparison
 
     def lookup(self, project, query, limit=4, *, conn=None):
         """Retrieve current verified knowledge scoped to a trusted task's project."""

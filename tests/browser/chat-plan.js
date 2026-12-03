@@ -25,6 +25,34 @@ async (page) => {
   const reviewed = {...completed, id: "c".repeat(32), result: {verification: {status: "needs_review", criteria: [
     {...criteria[3], status: "failed", detail: reason}, criteria[0],
   ]}}};
+  const assignment = {reason: "Recover a missing observation independently.",
+    success: "Identify the time attached to the fallback observation.", max_output_tokens: 240};
+  const dynamic = {id: "d".repeat(32), status: "completed", mode: "dynamic",
+    steps: {
+      "step-1": {attempts: 2, checkpoint: {workflow_outcome: "failed"}},
+      "repair-1": {attempts: 1, checkpoint: {}},
+      "step-2": {attempts: 1, checkpoint: {}},
+      "step-3": {attempts: 1, checkpoint: {workflow_outcome: "skipped"}},
+      synthesis: {attempts: 1, checkpoint: {}},
+    },
+    plan: {version: 2, mode: "dynamic", revision: 1, strategy: {max_parallel: 2},
+      rationale: "Keep the coverage requirement for the observation time.", acceptance_criteria: [],
+      nodes: [
+        {...step, id: "step-1", purpose: "contribution", assignment,
+          objective: "Check when the coastal station last reported."},
+        {...step, id: "repair-1", assigned_role: "Observation fallback analyst", purpose: "repair",
+          objective: "Find the observation time in the sensor log.", dependencies: ["step-1"],
+          assignment, trigger: {dependency: "step-1", outcome: "failure"}},
+        {...step, id: "step-2", assigned_role: "בודק השוואת טמפרטורות", purpose: "contribution", assignment,
+          objective: "Compare the readings from two independent stations."},
+        {...step, id: "step-3", assigned_role: "Archived readings analyst", purpose: "repair", assignment,
+          objective: "Consult archived temperatures if the comparison fails.", dependencies: ["step-2"],
+          trigger: {dependency: "step-2", outcome: "failure"}},
+        {id: "synthesis", agent: "manager", objective: "Synthesize the supported workflow evidence.",
+          capabilities: [], dependencies: ["step-1", "repair-1", "step-2", "step-3"]},
+      ]},
+    usage: {calls: 4, total_tokens: 1350},
+  };
   const messages = [
     {id: 1, role: "user", run_id: completed.id, content: title},
     {id: 2, role: "assistant", run_id: completed.id, content: "עדיין נדרש אימות של מקור הנתונים ומועד העדכון."},
@@ -39,14 +67,19 @@ async (page) => {
   await page.route(path, route => route.fulfill({json: {...room, next_cursor: null, messages, runs}}));
   let releaseStream;
   const holdStream = new Promise(resolve => { releaseStream = resolve; });
-  for (const run of [completed, reviewed, failed]) {
+  for (const run of [completed, reviewed, failed, dynamic]) {
     const runPath = path + "/runs/" + run.id;
     await page.route(runPath, route => route.fulfill({json: run}));
     const event = run === failed ? {id: 1, kind: "node.failed", detail: {node_id: "source"}}
       : {id: 1, kind: "node.completed", detail: {node_id: "weather"}};
+    const events = run === dynamic ? [
+      {id: 1, kind: "run.replanned", detail: {revision: 1, node_id: "step-1", reason: "A required contribution failed."}},
+      {id: 2, kind: "model.call", detail: {node_id: "repair-1", model: "fixture-model", input_tokens: 40, output_tokens: 32}},
+    ] : [event];
     await page.route(runPath + "/stream?*", async route => {
       if (run === completed) await holdStream;
-      await route.fulfill({contentType: "text/event-stream", body: "data: " + JSON.stringify(event) + "\n\n"});
+      await route.fulfill({contentType: "text/event-stream",
+        body: events.map(item => "data: " + JSON.stringify(item) + "\n\n").join("")});
     });
   }
   const errors = [];
@@ -133,11 +166,13 @@ async (page) => {
     await page.locator(".assistant-message").scrollIntoViewIfNeeded();
     await page.screenshot({path: mobileScreenshot});
   }
-  runs.push(reviewed, failed);
+  runs.push(reviewed, dynamic, failed);
   messages.push(
     {id: 3, role: "user", run_id: reviewed.id, content: "Can you check its observation time?"},
     {id: 4, role: "assistant", run_id: reviewed.id, content: reason},
-    {id: 5, role: "user", run_id: failed.id, content: "Try retrieving a newer observation."},
+    {id: 5, role: "user", run_id: dynamic.id, content: "Check the fallback observation as a separate step."},
+    {id: 6, role: "assistant", run_id: dynamic.id, content: "The fallback source recorded an observation time."},
+    {id: 7, role: "user", run_id: failed.id, content: "Try retrieving a newer observation."},
   );
   await shell.account("English");
   const reportDialog = page.getByRole("dialog", {name:"Error report for Codex"});
@@ -146,16 +181,16 @@ async (page) => {
   await reportDialog.getByRole("button", {name:"Close"}).click();
   await shell.conversation(title);
   await panelFor(failed).waitFor();
-  for (const [index, run] of runs.entries()) {
+  for (const run of runs) {
     const turn = await panelFor(run).evaluate(node => [
       node.previousElementSibling?.textContent, node.nextElementSibling?.textContent,
     ]);
-    ensure(turn[0]?.includes(messages[index * 2].content) &&
-      (index === 2 || turn[1]?.includes(messages[index * 2 + 1].content)),
+    const messagesInTurn = messages.filter(message => message.run_id === run.id);
+    ensure(messagesInTurn.every((message, index) => turn[index]?.includes(message.content)),
       "A saved plan was attached to another turn");
   }
-  await shell.plan();
   const failedPlan = panelFor(failed).locator(".chat-run-details");
+  await keyboardOpen(failedPlan, failedPlan.locator(":scope > summary"));
   await failedPlan.locator('.plan-steps > li[data-state="failed"]').getByText("Failed", {exact: true}).waitFor();
   const count = failedPlan.getByRole("progressbar", {name: "Plan completion"});
   ensure(await count.getAttribute("aria-valuenow") === "1" && await count.getAttribute("aria-valuemax") === "2",
@@ -164,6 +199,22 @@ async (page) => {
   ensure(await failedPlan.getByText(failed.plan.nodes[1].objective, {exact: true}).evaluate(node =>
     getComputedStyle(node).direction === "rtl"), "Hebrew objective inherited English layout direction");
   await fits(failedPlan);
+  const dynamicPlan = panelFor(dynamic).locator(".chat-run-details");
+  await keyboardOpen(dynamicPlan, dynamicPlan.locator(":scope > summary"));
+  await dynamicPlan.getByText("Adaptive workflow", {exact: true}).waitFor();
+  await dynamicPlan.getByText("Revision 2 · A required contribution failed.", {exact: true}).waitFor();
+  await dynamicPlan.getByText("Parallel limit 2 · Model calls 4 · Tokens 1350", {exact: true}).waitFor();
+  const dynamicNodes = dynamicPlan.locator(".plan-steps > li");
+  await dynamicNodes.nth(0).getByText("Failed", {exact: true}).waitFor();
+  await dynamicNodes.nth(3).getByText("Skipped", {exact: true}).waitFor();
+  const recovery = dynamicNodes.nth(1).locator("details.plan-assignment");
+  await dynamicNodes.nth(1).locator(".plan-step-heading strong")
+    .filter({hasText: "Observation fallback analyst"}).waitFor();
+  await keyboardOpen(recovery, recovery.getByText("Recovery", {exact: true}));
+  await recovery.getByText(assignment.reason, {exact: true}).waitFor();
+  await recovery.getByText("Runs if step fails 1", {exact: true}).waitFor();
+  await recovery.getByText("Models · fixture-model", {exact: true}).waitFor();
+  await fits(dynamicPlan);
   const reviewedPlan = panelFor(reviewed).locator(".chat-run-details");
   await keyboardOpen(reviewedPlan, reviewedPlan.locator(":scope > summary"));
   const reviewedChecks = reviewedPlan.locator("details.plan-criteria");
@@ -181,6 +232,17 @@ async (page) => {
   await keyboardOpen(checks, checksSummary);
   await fits();
   await shell.account("עברית");
+  if (FIXTURE_ADAPTIVE_PLAN_SCREENSHOT) {
+    await page.setViewportSize({width: 820, height: 1080});
+    await shell.conversation(title);
+    const toggle = dynamicPlan.locator(":scope > summary");
+    if (!await isOpen(dynamicPlan)) await keyboardOpen(dynamicPlan, toggle);
+    await dynamicPlan.getByText("תהליך אדפטיבי", {exact: true}).waitFor();
+    const summary = recovery.getByText("התאוששות", {exact: true});
+    if (!await isOpen(recovery)) await keyboardOpen(recovery, summary);
+    await dynamicPlan.locator(".plan-mode").click();
+    await dynamicPlan.screenshot({path: FIXTURE_ADAPTIVE_PLAN_SCREENSHOT, animations: "disabled"});
+  }
   await shell.account("יציאה");
   ensure(!errors.length, "Execution plan raised JavaScript errors: " + errors.join(" | "));
   return "RELAY_PLAN_BROWSER_PASS";

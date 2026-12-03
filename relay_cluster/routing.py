@@ -23,7 +23,10 @@ def model_options(task, worker):
             return []
     if task["kind"] == "workflow" and task["payload"]["mode"] not in host.get("workflow_modes", ()):
         return []
-    use_model = task["kind"] in {"prompt", "workflow"} or bool(req.keys() & _MODEL_FIELDS)
+    strategy_job = task["kind"] == "evaluation" and "strategy" in task["payload"]
+    if strategy_job and host.get("strategy_evaluation") is not True:
+        return []
+    use_model = strategy_job or task["kind"] in {"prompt", "workflow"} or bool(req.keys() & _MODEL_FIELDS)
     if not use_model:
         return [None]
     if task["kind"] == "fixture":
@@ -45,7 +48,7 @@ def select_model(conn, worker, task, options):
         """SELECT body FROM evaluations
            WHERE project=%s AND body->>'node'=%s AND body->>'revision'=%s
              AND body->>'evidence'='local_model' AND body->>'mode'='model'
-             AND body->>'dirty'='false'
+             AND body->>'dirty'='false' AND NOT (body ? 'strategy')
            ORDER BY received_at DESC LIMIT 30""",
         (task["project"], worker["id"], worker["revision"]),
     ).fetchall()

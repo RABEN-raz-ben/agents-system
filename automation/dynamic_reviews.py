@@ -9,6 +9,8 @@ import stat
 
 from .triggers import instant
 
+from strategy_contract import DynamicStrategy, EVALUATION_MODES
+
 MAX_BYTES = 196_608
 MAX_RUNS = 12
 _ID = r"[a-f0-9]{32}"
@@ -35,9 +37,10 @@ def _score(row):
 
 
 def _run(run):
-    if (type(run) is not dict or set(run) != {"id", "profile", "evidence", "state", "seed", "revision", "model", "mode",
-                                             "timestamp", "overall", "groups", "seconds", "calls", "tokens", "cost_usd",
-                                             "issues", "paired"}
+    fields = {"id", "profile", "evidence", "state", "seed", "revision", "model", "mode", "timestamp",
+              "overall", "groups", "seconds", "calls", "tokens", "cost_usd", "issues", "paired"}
+    if (type(run) is not dict or not fields <= run.keys() or run.keys() - (fields | {"proposal"})
+            or "proposal" in run and (run["mode"] != "dynamic" or not _match(run["proposal"], _ID))
             or not _match(run["id"], _ID) or not _match(run["seed"], _CODE)
             or not _match(run["revision"], r"[a-f0-9]{40}")
             or run["profile"] not in {"pr", "quick", "standard", "deep", "release"}
@@ -76,15 +79,50 @@ def _run(run):
         raise ValueError("Invalid dynamic comparison")
 
 
+def _strategy(candidate):
+    fields = {"id", "digest", "source", "settings", "trials"}
+    if (type(candidate) is not dict or candidate.keys() != fields or not _match(candidate["id"], _ID)
+            or not _match(candidate["digest"], r"[a-f0-9]{64}")
+            or candidate["source"] not in ("local_adviser", "graded_signals", "operator")
+            or type(candidate["trials"]) is not list or len(candidate["trials"]) > 3):
+        raise ValueError("Invalid strategy proposal summary")
+    DynamicStrategy.from_data(candidate["settings"])
+    for trial in candidate["trials"]:
+        comparisons = {"development", "fresh", "regressions"}
+        if (type(trial) is not dict or trial.keys() != {
+            "id", "state", "reason", "baseline", "model", "revision", "comparisons",
+        } or not _match(trial["id"], _ID) or not _match(trial["revision"], r"[a-f0-9]{40}")
+                or trial["baseline"] not in EVALUATION_MODES
+                or not _match(trial["model"], r"[A-Za-z0-9][A-Za-z0-9._:-]{0,119}")
+                or trial["state"] not in ("running", "interrupted", "blocked", "rejected", "inconclusive", "reviewable")
+                or trial["reason"] is not None and not _match(trial["reason"], _CODE)
+                or type(trial["comparisons"]) is not dict
+                or trial["comparisons"].keys() not in (set(), comparisons)):
+            raise ValueError("Invalid strategy experiment summary")
+        for record in trial["comparisons"].values():
+            totals = ("paired", "gains", "regressions")
+            if (type(record) is not dict or record.keys() != {*totals, "baseline", "candidate"}
+                    or not all(_count(record[key]) for key in totals)
+                    or not record["gains"] + record["regressions"] <= record["paired"] <= 300):
+                raise ValueError("Invalid strategy comparison summary")
+            _score(record["baseline"])
+            _score(record["candidate"])
+
+
 def validate(document):
-    if (type(document) is not dict or set(document) != {"version", "runs"}
+    if (type(document) is not dict or not {"version", "runs"} <= document.keys()
+            or document.keys() - {"version", "runs", "strategies"}
             or type(document["version"]) is not int or document["version"] != 1
             or type(document["runs"]) is not list or len(document["runs"]) > MAX_RUNS):
         raise ValueError("Invalid dynamic evaluation projection")
+    strategies = document.get("strategies", [])
+    if type(strategies) is not list or len(strategies) > MAX_RUNS:
+        raise ValueError("Invalid strategy summary list")
+    for candidate in strategies:
+        _strategy(candidate)
     for run in document["runs"]:
         _run(run)
     return document
-
 
 def read_dynamic(path):
     path = Path(path)

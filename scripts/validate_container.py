@@ -60,6 +60,7 @@ def main():
         print("BLOCKED: Docker Compose plugin unavailable", file=sys.stderr)
         return 2
 
+    print("RELAY_CONTAINER_STAGE compose_limits", flush=True)
     validate_limits(env)
     with TemporaryDirectory(prefix="relay-container-validation-") as work:
         iid = Path(work) / "app-image"
@@ -68,8 +69,10 @@ def main():
         ca = Path("/etc/ssl/certs/ca-certificates.crt")
         if ca.is_file():
             command.extend(["--secret", f"id=build_ca,src={ca}"])
+        print("RELAY_CONTAINER_STAGE image_build", flush=True)
         subprocess.run([*command, "."], cwd=ROOT, env=env, check=True)
         image = iid.read_text().strip()
+        print("RELAY_CONTAINER_STAGE persistence_restore", flush=True)
         rehearse_restore(["--run", "--image", image], validation_env=env)
         engine_version = info.stdout.decode("ascii").strip().removeprefix("v")
         compose_version = compose.stdout.decode("ascii").strip().removeprefix("v")

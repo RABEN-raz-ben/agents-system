@@ -56,3 +56,9 @@ class Case:
     difficulty: str
     expected: dict
     rubric: dict[str, str]
+
+
+@dataclass(frozen=True)
+class ContestantReply:
+    text: str
+    execution: dict

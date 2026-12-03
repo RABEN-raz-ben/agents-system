@@ -17,6 +17,8 @@ from memory.continuity import compact
 from memory.store import packed
 from models import BudgetExceeded, ModelError, ProviderIdentityError, ProviderUnavailable, RunBudget
 from orchestration.capacity import EngineUnavailable, JobCapacity
+from orchestration.adaptive import DYNAMIC_MODEL_CALLS
+from orchestration.dynamic_workflow import DynamicGoalPlan, checkpoint_outcome, terminal_checkpoint
 from orchestration.goals import GoalPlan
 from orchestration.strength import STRENGTH_CAPS
 from orchestration.planning import InvalidTask
@@ -76,6 +78,10 @@ class _Dispatch:
     timeout_seconds: float | None = None
 
 
+class WorkflowStalled(InvalidTask):
+    pass
+
+
 def _failure(error):
     if isinstance(error, BaseExceptionGroup):
         # TaskGroup can interrupt siblings on a hard failure. Prefer the hard cause if present.
@@ -92,6 +98,7 @@ def _failure(error):
         (TimeoutError, "deadline", "Run reached its execution deadline", True),
         (AttemptLimit, "attempt_limit", "A step reached its lifetime attempt limit", False),
         (InvalidReport, "verification_failed", "The model response could not be verified", True),
+        (WorkflowStalled, "workflow_stalled", "The adaptive workflow could not resolve a required dependency", False),
         (InvalidTask, "invalid_plan", "The saved plan is incompatible with current execution policy", False),
         (PermissionError, "denied", "Run capability denied", False),
         (ModelError, "model_error", "The selected model could not complete the request", False),
@@ -295,8 +302,15 @@ class ConversationRuns:
                     if remaining <= 0:
                         raise BudgetExceeded("The engineering run used its cumulative execution time")
                     timeout = min(timeout, remaining)
+                elif record["mode"] == "dynamic" or (record.get("plan") or {}).get("mode") == "dynamic":
+                    remaining = self.limits.timeout_seconds - record["usage"].get("elapsed_ms", 0) / 1000
+                    if remaining <= 0:
+                        raise BudgetExceeded("The adaptive workflow used its cumulative execution time")
+                    timeout = min(timeout, remaining)
                 budget = DurableBudget(record, self.limits, lambda usage: self.store.set_usage(run_id, usage),
                                        token_ceiling=job.token_ceiling, timeout_seconds=timeout)
+                if record["mode"] == "dynamic":
+                    budget.limit_calls(DYNAMIC_MODEL_CALLS)
                 async with asyncio.timeout(timeout):
                     result = await self._execute(record, budget, retrieve_memory=job.token_ceiling is None)
                 self.store.finish(run_id, "completed", result=result, usage=budget.snapshot())
@@ -415,16 +429,15 @@ class ConversationRuns:
         else:
             plan = parse_plan(record["plan"])
         emit("run.stage", {"stage": "act"})
-        pending = [step for step in plan.nodes if step.id not in checkpoints]
-        while pending:
-            ready = [step for step in pending if all(key in checkpoints for key in step.dependencies)]
-            if not ready:
-                raise InvalidTask("No actionable step in the saved execution plan")
-            async with asyncio.TaskGroup() as group:
-                for step in ready:
-                    group.create_task(self._execute_node(runner, record, plan, step, goal, context, budget, checkpoints,
-                                                         emit, memory, reference, publish))
-            pending = [step for step in pending if step.id not in checkpoints]
+        async def execute(step, active_plan):
+            await self._execute_node(runner, record, active_plan, step, goal, context, budget, checkpoints,
+                                     emit, memory, reference, publish)
+
+        if isinstance(plan, DynamicGoalPlan):
+            budget.limit_calls(DYNAMIC_MODEL_CALLS)
+            plan = await self._execute_graph(record, plan, goal, budget, checkpoints, emit, execute)
+        else:
+            await self._execute_fixed(plan, checkpoints, execute)
         result = checkpoints[plan.nodes[-1].id]
         if not isinstance(result.get("answer"), str) or not result["answer"].strip():
             raise InvalidReport("Final step did not provide a verified answer")
@@ -436,6 +449,76 @@ class ConversationRuns:
             result = dict(result, compacted={"before_message": compaction["before_message"],
                                               "excerpts": len(compaction["excerpts"])})
         return result
+
+    @staticmethod
+    async def _execute_fixed(plan, checkpoints, execute):
+        pending = [step for step in plan.nodes if step.id not in checkpoints]
+        while pending:
+            ready = [step for step in pending if all(key in checkpoints for key in step.dependencies)]
+            if not ready:
+                raise InvalidTask("No actionable step in the saved execution plan")
+            async with asyncio.TaskGroup() as group:
+                for step in ready:
+                    group.create_task(execute(step, plan))
+            pending = [step for step in pending if step.id not in checkpoints]
+
+    async def _execute_graph(self, record, plan, goal, budget, checkpoints, emit, execute):
+        run_id = record["id"]
+
+        async def run_step(step, active_plan):
+            try:
+                await execute(step, active_plan)
+            except (AttemptLimit, ProviderUnavailable, InvalidReport):
+                if step.kind != "specialist":
+                    raise
+                marker = terminal_checkpoint("failed")
+                self.store.checkpoint(run_id, step.id, step.agent, marker, event=None)
+                checkpoints[step.id] = marker
+
+        while plan.nodes[-1].id not in checkpoints:
+            can_replan = (plan.revision < min(plan.strategy.max_replans, self.limits.max_retries)
+                          and 1 < len(plan.nodes) < self.limits.max_nodes)
+            if can_replan:
+                covered = {step.trigger.dependency for step in plan.nodes if step.trigger
+                           and step.trigger.outcome == "failure"}
+                failures = [step for step in plan.nodes if step.purpose != "repair" and step.id not in covered
+                            and step.id in checkpoints and checkpoint_outcome(checkpoints[step.id]) == "failed"]
+                if failures and self.store.claim_replan(run_id, failures[0].id):
+                    previous = plan
+                    failed = failures[0]
+                    revised = await self.orchestrator.replan(
+                        plan, failed, goal, checkpoints, budget, emit, strength=record.get("strength"))
+                    if revised is not None:
+                        self.store.revise_plan(run_id, previous.as_data(), revised.as_data(),
+                                               {"revision": revised.revision, "node_id": failed.id,
+                                                "reason": "A required contribution failed."})
+                        plan = revised
+                        emit("run.stage", {"stage": "correct", "node_id": failed.id})
+                    else:
+                        emit("run.replan_rejected", {"node_id": failed.id})
+            ready = []
+            skipped = False
+            for step in plan.nodes:
+                if step.id in checkpoints:
+                    continue
+                action = plan.action(step, checkpoints)
+                if action == "run":
+                    ready.append(step)
+                elif action == "skip":
+                    marker = terminal_checkpoint("skipped")
+                    self.store.skip_node(run_id, step.id, step.agent, marker)
+                    checkpoints[step.id] = marker
+                    skipped = True
+            if not ready and not skipped:
+                emit("run.stalled", {"reason": "No admissible step can advance the workflow."})
+                raise WorkflowStalled("No admissible step can advance the workflow")
+            resources = self.orchestrator.gateway.resources
+            parallel = min(plan.strategy.max_parallel, max(1, resources.parallelism)) if resources else plan.strategy.max_parallel
+            if ready:
+                async with asyncio.TaskGroup() as group:
+                    for step in ready[:parallel]:
+                        group.create_task(run_step(step, plan))
+        return plan
 
     async def _execute_node(self, runner, record, plan, step, goal, context, budget, checkpoints, emit, memory, reference, publish):
         run_id = record["id"]

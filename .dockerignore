@@ -1,6 +1,11 @@
 # Send only the runtime sources and bundled UI to the image builder.
 **
 !requirements.txt
+!strategy_contract.py
+!relay_cluster/*.py
+!relay_cluster/*.sql
+!lab/*.py
+!lab/dynamic/*.py
 !infrastructure/pip-bootstrap.txt
 !agents/*.py
 !agents/profiles.json

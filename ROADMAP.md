@@ -1,5 +1,9 @@
 # Implementation roadmap
 
+## Adaptive workflow and strategy acceptance
+
+Measure graph admission, fallback, final correctness, sample coverage and resource use on paired held-out tasks across approved local model and hardware classes. Qualify published lessons between two physical hosts before drawing generalization conclusions. [Local and shared workflow](docs/ADAPTIVE_WORKFLOW.md)
+
 ## Adaptive inference acceptance
 
 Measure bilingual quality, first-token latency and memory at each candidate context on the target hardware. On Linux, qualify the selected GPU, installed engine and configured concurrency, then verify a free cloud dispatch with its own owner approval. Keep remote serving and multi-GPU placement behind an explicitly validated engine configuration. [Profiles and validation procedure](docs/ADAPTIVE_HARDWARE.md)

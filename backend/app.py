@@ -56,6 +56,7 @@ from orchestration.strength import STRENGTH_CAPS
 from scripts.config import ROOT, load_env
 from security.ingress import Access, Ingress, administrator, writer
 from security.integration_vault import Vault
+from strategy_contract import DynamicStrategy
 from tools.registry import ToolRegistry
 
 
@@ -92,6 +93,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     )
 
     chat_limits = replace(limits, max_depth=4)
+    dynamic_strategy = DynamicStrategy.from_env(env)
     research_limits = ResearchLimits.from_env(env)
 
     @asynccontextmanager
@@ -121,7 +123,8 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 app.state.memory = MemoryService(store, env, broker)
                 app.state.skills = SkillService(store)
                 app.state.conversation_runs = ConversationRuns(
-                    store, AdaptiveRun(registry, gateway, tools, chat_limits), chat_limits, capacity=capacity,
+                    store, AdaptiveRun(registry, gateway, tools, chat_limits, strategy=dynamic_strategy),
+                    chat_limits, capacity=capacity,
                     engineering=engineering, repository=repository, application=application, memory=app.state.memory,
                     skills=app.state.skills, integrations=app.state.integrations)
                 app.state.automation_disabled = automation_disabled
@@ -329,6 +332,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                 raise HTTPException(503, "Dynamic evaluation summary unavailable") from None
         schedules = app.state.automation_store
         return JSONResponse({"configured": bool(evaluation_file), "runs": snapshot["runs"] if snapshot else [],
+                             "strategies": snapshot.get("strategies", []) if snapshot else [],
                              "automation_enabled": schedules.global_enabled(),
                              "schedules": schedules.dynamic_schedule_status()},
                             headers={"Cache-Control": "no-store"})

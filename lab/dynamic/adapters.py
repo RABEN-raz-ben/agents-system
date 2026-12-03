@@ -2,12 +2,11 @@
 
 from backend.local_conversation import MAX_PROMPT_CHARS, run_detached_conversation
 from models import BudgetExceeded, ModelError
+from strategy_contract import EVALUATION_MODES as MODES, DynamicStrategy, SINGLE_AGENT_STRATEGY
 from scripts.benchmark import make_gateway
 
 from .cohort import canonical
-from .contract import AdapterUnavailable
-
-MODES = ("model", "direct", "specialist", "multi_agent", "auto")
+from .contract import AdapterUnavailable, ContestantReply
 
 
 def public_prompt(task):
@@ -23,9 +22,12 @@ def public_prompt(task):
 
 
 class LocalSolver:
-    def __init__(self, model, url, mode, limits):
+    def __init__(self, model, url, mode, limits, *, strategy=None):
         if mode not in MODES:
             raise ValueError("Unknown dynamic evaluation mode")
+        if strategy is not None and (mode != "dynamic" or not isinstance(strategy, DynamicStrategy)):
+            raise ValueError("Only dynamic mode accepts a validated strategy")
+        self.strategy = SINGLE_AGENT_STRATEGY if mode == "single_agent" else strategy
         self.gateway = make_gateway("local", model, url, limits.case_seconds, env={})
         self.mode = mode
         self.limits = limits
@@ -38,10 +40,15 @@ class LocalSolver:
                 prompt=prompt, allow_external=False, budget=budget,
                 max_output_tokens=min(4096 if task.lane == "artifact" else 2048, max(1, budget.max_tokens // 3)),
             )
-            return reply.text
+            return ContestantReply(reply.text, {"mode": "model", "agents": 0, "retry_attempts": 0, "plan_revisions": 0,
+                                                "estimated_tokens": reply.estimated})
         if len(prompt) > MAX_PROMPT_CHARS:
             raise AdapterUnavailable("conversation_payload_limit")
-        record, _ = await run_detached_conversation(self.gateway, prompt, self.mode, budget, title=task.id)
+        mode = "dynamic" if self.mode == "single_agent" else self.mode
+        options = {"strategy": self.strategy} if self.strategy is not None else {}
+        record, model_events = await run_detached_conversation(
+            self.gateway, prompt, mode, budget, title=task.id, read_model_events=True, **options,
+        )
         if record["status"] != "completed":
             code = (record["error"] or {}).get("code")
             if code == "deadline":
@@ -49,4 +56,14 @@ class LocalSolver:
             if code == "budget_exhausted":
                 raise BudgetExceeded("Task model budget exhausted")
             raise ModelError("Relay conversation did not complete")
-        return (record["result"] or {}).get("answer", "")
+        plan = record["plan"] or {}
+        steps = record["steps"]
+        execution = {
+            "mode": plan.get("mode", mode),
+            "agents": sum(step["attempts"] > 0 for step in steps.values()),
+            "retry_attempts": sum(max(0, step["attempts"] - 1) for step in steps.values()),
+            "plan_revisions": plan.get("revision", 0),
+            "estimated_tokens": (len(model_events) != budget.calls or
+                                 any(event.get("estimated", True) for event in model_events)),
+        }
+        return ContestantReply((record["result"] or {}).get("answer", ""), execution)

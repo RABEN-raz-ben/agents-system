@@ -15,7 +15,7 @@ from models import BudgetExceeded, ModelError, RunBudget
 from monitoring.report import measure_host, resources
 
 from .cohort import GENERATOR_VERSION, coverage, digest
-from .contract import AdapterUnavailable, CandidateSubmissionError, PublicTask
+from .contract import AdapterUnavailable, CandidateSubmissionError, ContestantReply, PublicTask
 from .grading import checks_grade, harness_controls, structured_grade
 from .results import diagnostics, summarize
 
@@ -48,12 +48,13 @@ def revision():
     return {"sha": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain"))}
 
 
-def _row(case, outcome, reason=None, seconds=0, budget=None, dimensions=None):
+def _row(case, outcome, reason=None, seconds=0, budget=None, dimensions=None, execution=None):
     usage = budget.snapshot() if budget else {}
     return {
         "id": case.public.id, "family": case.family.number, "slug": case.family.slug, "category": case.family.category,
         "difficulty": case.difficulty, "language": case.public.language, "lane": case.public.lane,
         "outcome": outcome, "reason": reason, "seconds": round(seconds, 5), "dimensions": dimensions or {},
+        **({"execution": execution} if execution is not None else {}),
         "calls": usage.get("calls", 0), "tokens": usage.get("total_tokens", 0),
         "uncertain_calls": usage.get("uncertain_calls", 0), "cost_usd": usage.get("cost_usd", 0),
     }
@@ -77,12 +78,15 @@ async def _evaluate(case, solve, artifact, budget, timeout, unavailable, artifac
         return _row(case, "blocked", artifact_unavailable or "artifact_sandbox_required")
     if case.public.lane not in {"structured", "artifact"}:
         return _row(case, "blocked", "lane_adapter_required")
+    execution = None
     try:
         async with asyncio.timeout(timeout):
             # Take a fresh JSON-compatible copy. This adapter receives no private Case or Draft.
             public = case.public
             reply = await solve(PublicTask(public.id, public.prompt, json.loads(json.dumps(public.inputs)),
                                            public.language, public.lane), budget)
+            if isinstance(reply, ContestantReply):
+                execution, reply = reply.execution, reply.text
             if case.public.lane == "artifact":
                 checks = await artifact(case, reply, max(.01, timeout - (monotonic() - started)))
                 grade = checks_grade(case, checks)
@@ -94,7 +98,7 @@ async def _evaluate(case, solve, artifact, budget, timeout, unavailable, artifac
         dimensions = dict.fromkeys((case.rubric.get(key, "correctness") for key in criteria), 0.0)
         dimensions.update(grade.dimensions)
         return _row(case, "pass" if grade.passed else "fail", grade.reason,
-                    monotonic() - started, budget, dimensions)
+                    monotonic() - started, budget, dimensions, execution)
     except CandidateSubmissionError:
         return _row(case, "fail", "invalid_artifact_submission", monotonic() - started, budget)
     except AdapterUnavailable as exc:

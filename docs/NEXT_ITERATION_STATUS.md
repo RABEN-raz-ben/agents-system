@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Adaptive conversation execution and strategy experiments
+
+The clean upstream baseline was `2ee1d53dfce28183ffc22fd85346a2a1979f4e16`. Resume with the [validation checkpoint](validation/adaptive-workflow-2026-12-03.md) and [operator guide](ADAPTIVE_WORKFLOW.md).
+
 ## Vercel control plane · 2026-12-03
 
 Implementation `0d8f1157eeb4002d26f05790637e4d720000bceb` built locally. Disposable PostgreSQL, two Worker processes, two Chrome flows and one real Direct model task were exercised. The 24 existing Mac Offline failures match the earlier baseline. Resume at the approved Vercel team and capped Render application role gate. [Validation and restart](validation/vercel-control-plane-2026-12-03.md)

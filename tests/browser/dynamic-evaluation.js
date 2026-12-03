@@ -20,6 +20,10 @@ async page => {
   const evidence = await dynamic.innerText();
   ensure(evidence.includes("Evaluator controls") && evidence.includes("20/20")
     && evidence.includes("OCI sandbox required"),"Dynamic projection lost scored or blocked outcomes");
+  const proposal = dynamic.locator("details[data-strategy-proposal]");
+  await proposal.locator(":scope > summary").click();
+  ensure((await proposal.innerText()).includes("Awaiting an experiment.")
+    && !(await proposal.innerText()).includes("Synthetic private candidate hypothesis"),"Candidate summary scope changed");
   await dynamic.getByText("Operator run command",{exact:true}).click();
   await dynamic.getByLabel("Profile",{exact:true}).selectOption("deep");
   ensure((await dynamic.innerText()).includes("dynamic --profile deep"),"Profile run command did not update");
@@ -30,12 +34,13 @@ async page => {
   await page.setViewportSize({width:390,height:844});
   const run = heading("הערכה דינמית").locator("..").locator("details[data-dynamic-run]");
   await run.locator(":scope > summary").click();
+  await heading("הערכה דינמית").locator("..").locator("details[data-strategy-proposal] > summary").click();
   ensure(await page.evaluate(()=>document.documentElement.dir==="rtl" && document.documentElement.scrollWidth<=innerWidth),
     "Expanded Hebrew evaluation overflows on mobile");
   if (FIXTURE_DYNAMIC_SCREENSHOT) {
-    await page.setViewportSize({width:390,height:1200});
+    await page.setViewportSize({width:390,height:1480});
     await page.evaluate(()=>document.activeElement?.blur());
-    await heading("הערכה דינמית").locator("..").screenshot({path:FIXTURE_DYNAMIC_SCREENSHOT,animations:"disabled"});
+    await heading("הערכה דינמית").locator("..").screenshot({path:FIXTURE_DYNAMIC_SCREENSHOT,animations:"disabled",style:".skip-link{visibility:hidden}"});
   }
   ensure(calls.length && calls.every(method=>method==="GET"),"Unexpected evaluation dashboard mutation");
   for (const key of [FIXTURE_OPERATOR_KEY,FIXTURE_VIEWER_KEY]){

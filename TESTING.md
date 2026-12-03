@@ -1,5 +1,18 @@
 # Verification
 
+## Adaptive conversation and strategy tests
+
+```sh
+.venv/bin/python -m unittest -v tests.test_dynamic_workflow tests.test_dynamic_conversation tests.test_strategy_evolution
+.venv/bin/python tests/browser/run.py --flow plan --adaptive-plan-screenshot docs/screenshots/adaptive-workflow-he.png
+.venv/bin/python tests/browser/run.py --flow dynamic-evaluation
+.venv/bin/python -m scripts.test_offline all --with-postgres
+```
+
+The integration lane uses disposable PostgreSQL, OpenSSL and GnuPG for cluster enrollment, TLS and encrypted backup/restore. Set `RELAY_TEST_PG_BIN` when `initdb` is outside PATH. The ordinary offline lanes require all assigned tests to run. The separate `oci` receipt requires an enforcing engine and the immutable execution fixture image. The installed-model cluster proof stays a separate opt-in `cluster-model` lane with disposable PostgreSQL, `RELAY_CONTROL_MODEL_PROOF` set to an installed model and zero external spend.
+
+The adaptive conversation fixture runs the real scheduler, SQLite and model transport protocol with scripted responses. The Browser flow uses synthetic events and saved checkpoints. The strategy tests exercise candidate review and private grading paths with synthetic inputs. Model quality and cross-machine generalization have separate gates. [Adaptive comparison and reproduction](docs/validation/adaptive-workflow-2026-12-03.md)
+
 ## Chat interface
 
 The chat browser flow covers the Codex error prompt, clipboard and manual-copy fallback, masked request paths, JavaScript errors, rejected promises and cancellation. It also checks the tools directory, inline sign-in errors, the first editable draft, and recovery when a message is saved but its response is lost. The history scenario filters the project picker and checks long English titles in the Hebrew mobile drawer. It switches projects from a tool and returns to the original conversation and draft. Run `.venv/bin/python tests/browser/run.py --flow chat-history` to check that signing out also clears the key, history filter and unsent draft before a second operator opens the same thread.

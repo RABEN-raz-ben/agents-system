@@ -57,6 +57,10 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends poppler-utils
           fi
+      - name: Prepare disposable PostgreSQL binaries
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql gnupg
+          echo "RELAY_TEST_PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
       - name: Run each revision's offline suite in a fresh worktree
         id: earlier
         env:
@@ -101,7 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tier: [unit, integration, browser, container]
+        tier: [unit, integration, browser, container, oci]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -127,11 +131,24 @@ jobs:
           cp tests/browser/package{,-lock}.json "$RUNNER_TEMP/relay-browser/"
           npm ci --prefix "$RUNNER_TEMP/relay-browser" --ignore-scripts --no-audit --no-fund
           echo "$RUNNER_TEMP/relay-browser/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Prepare disposable PostgreSQL binaries and crypto tools
+        if: matrix.tier == 'integration'
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql gnupg
+          echo "RELAY_TEST_PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
+      - name: Build the pinned execution fixture image
+        if: matrix.tier == 'oci'
+        run: |
+          docker build --target execution --iidfile "$RUNNER_TEMP/relay-execution.iid" -f infrastructure/Execution.Dockerfile .
+          echo "RELAY_EXECUTION_IMAGE=$(cat "$RUNNER_TEMP/relay-execution.iid")" >> "$GITHUB_ENV"
       - name: Run validation and write the sanitized receipt
         id: validate
         env:
           TIER: ${{ matrix.tier }}
-        run: .venv/bin/python -m scripts.validation_evidence "$TIER" --output "$RUNNER_TEMP/relay-$TIER.json"
+        run: |
+          args=()
+          if [[ "$TIER" == oci ]]; then args+=(--image "$RELAY_EXECUTION_IMAGE"); fi
+          .venv/bin/python -m scripts.validation_evidence "$TIER" --output "$RUNNER_TEMP/relay-$TIER.json" "${args[@]}"
       - name: Run eight change-focused evaluator controls
         if: matrix.tier == 'unit' && github.event_name == 'pull_request'
         shell: bash
@@ -153,16 +170,6 @@ jobs:
           assert all(row["outcome"] in {"pass", "blocked"} for row in rows)
           print(report["metrics"]["overall"]["outcomes"])
           PYTHON
-      - name: Test two workers and restore through disposable PostgreSQL
-        if: matrix.tier == 'integration'
-        shell: bash
-        run: |
-          sudo apt-get install -y --no-install-recommends postgresql gnupg
-          .venv/bin/python -m pip install -r requirements-cluster.txt
-          export RELAY_TEST_PG_BIN="$(pg_config --bindir)"
-          .venv/bin/python -m scripts.cluster_test_database .venv/bin/python -m unittest -v \
-            tests.test_cluster_postgres tests.test_cluster_shared tests.test_cluster_process tests.test_cluster_join_process \
-            tests.test_cluster_membership tests.test_control_identity tests.test_control_plane
       - name: Test the hosted workbench in Chrome with disposable PostgreSQL
         if: matrix.tier == 'browser'
         shell: bash

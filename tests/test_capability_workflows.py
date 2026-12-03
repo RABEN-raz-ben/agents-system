@@ -23,6 +23,7 @@ class CapabilityMigrationTests(unittest.TestCase):
             with closing(Store(path)):
                 pass
             with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE conversation_runs DROP COLUMN dynamic_requested")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN secondary_search")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN adaptive_research")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN follow_links")
@@ -40,6 +41,7 @@ class CapabilityMigrationTests(unittest.TestCase):
             with closing(Store(path)):
                 pass
             with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE conversation_runs DROP COLUMN dynamic_requested")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN secondary_search")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN adaptive_research")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN follow_links")
@@ -56,6 +58,7 @@ class CapabilityMigrationTests(unittest.TestCase):
             with closing(Store(path)):
                 pass
             with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE conversation_runs DROP COLUMN dynamic_requested")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN secondary_search")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN adaptive_research")
                 previous.execute("INSERT INTO chat_search_policy VALUES('default', 1, 1)")
@@ -72,6 +75,7 @@ class CapabilityMigrationTests(unittest.TestCase):
             with closing(Store(path)):
                 pass
             with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE conversation_runs DROP COLUMN dynamic_requested")
                 previous.execute("ALTER TABLE chat_search_policy DROP COLUMN secondary_search")
                 previous.execute("INSERT INTO chat_search_policy VALUES('default', 1, 1, 1)")
                 previous.execute("PRAGMA user_version=14")
@@ -89,6 +93,7 @@ class CapabilityMigrationTests(unittest.TestCase):
                 old = history.create_run("default", chat, "Existing task", "auto", 1600, actor="operator")
                 history.finish(old["id"], "cancelled")
             with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE conversation_runs DROP COLUMN dynamic_requested")
                 previous.execute("DROP TABLE chat_search_policy")
                 previous.execute("ALTER TABLE conversation_runs DROP COLUMN strength")
                 previous.execute("PRAGMA user_version=8")
@@ -110,6 +115,7 @@ class CapabilityMigrationTests(unittest.TestCase):
                 old = before.conversations.create_run("default", chat, "Earlier", "auto", 1600, actor="operator")
                 before.conversations.finish(old["id"], "cancelled")
             with closing(sqlite3.connect(path)) as previous, previous:
+                previous.execute("ALTER TABLE conversation_runs DROP COLUMN dynamic_requested")
                 previous.execute("DROP TABLE chat_search_policy")
                 previous.execute("ALTER TABLE conversation_runs DROP COLUMN strength")
                 previous.execute(STRENGTH_COLUMN)
