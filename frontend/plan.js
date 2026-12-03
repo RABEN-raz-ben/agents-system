@@ -32,6 +32,10 @@ const builtInText = new Map([
     "Specialists work in sequence before synthesis.",
     "הסוכנים המומחים עובדים לפי סדר השלבים, ואז המנהל מסכם את הממצאים.",
   ],
+  ["Synthesize the supported workflow evidence.", "סכם את הממצאים שיש להם ביסוס."],
+  ["A required contribution failed.", "שלב נדרש נכשל."],
+  ["Adaptive planning could not construct an admissible graph.", "התכנון האדפטיבי לא מצא תוכנית שעומדת במגבלות."],
+  ["No admissible step can advance the workflow.", "אין שלב מורשה שיכול לקדם את התוכנית."],
   ["Answer the current request.", "ענה לבקשה הנוכחית."],
   [
     "Address the goal using your specialty.",
@@ -109,6 +113,7 @@ export const modeLabels = () => ({
   specialist: t("Single specialist", "סוכן מומחה יחיד"),
   multi_agent: t("Multi-agent", "שיתוף פעולה בין סוכנים"),
   workflow: t("Multi-stage workflow", "תהליך רב־שלבי"),
+  dynamic: t("Adaptive workflow", "תהליך אדפטיבי"),
   engineering: t("Software engineering", "הנדסת תוכנה"),
   repository: t("Repository engineering", "הנדסת מאגר קוד"),
   application: t("Managed application", "יישום מנוהל"),
@@ -150,7 +155,8 @@ function nodeStates(run, events) {
       states.set(id, run.status === "running" ? "started" : run.status);
       continue;
     }
-    if (step.checkpoint != null) states.set(id, "completed");
+    if (step.checkpoint != null)
+      states.set(id, step.checkpoint.workflow_outcome || "completed");
   }
   return states;
 }
@@ -279,6 +285,53 @@ function evidence(sources) {
   );
 }
 
+function workflowActivity(run, events) {
+  const additions = [];
+  const replans = events.filter(event => event.kind === "run.replanned");
+  if (run.plan.revision) {
+    const reason = replans.at(-1)?.detail.reason;
+    additions.push(el("p", { class: "plan-team" },
+      t("Revision", "גרסה"), " ", String(run.plan.revision + 1),
+      reason ? [" · ", el("bdi", {}, localizeBuiltIn(reason))] : null));
+  }
+  const calls = events.filter(event => event.kind === "model.call");
+  const tokens = calls.reduce((sum, { detail }) =>
+    sum + (detail.input_tokens || 0) + (detail.output_tokens || 0), 0);
+  const totalCalls = Math.max(run.usage?.calls ?? 0, calls.length);
+  const totalTokens = Math.max(run.usage?.total_tokens ?? 0, tokens);
+  additions.push(el("p", { class: "plan-team" },
+    t("Parallel limit", "מגבלת מקביליות"), " ", String(run.plan.strategy.max_parallel),
+    totalCalls ? [" · ", t("Model calls", "קריאות למודל"), " ", String(totalCalls)] : null,
+    totalTokens ? [" · ", t("Tokens", "טוקנים"), " ", String(totalTokens)] : null));
+  const stalled = events.findLast(event => event.kind === "run.stalled")?.detail.reason;
+  if (stalled) additions.push(el("p", { class: "plan-rationale" }, localizeBuiltIn(stalled)));
+  return additions;
+}
+
+function workflowAssignment(node, run, events, named) {
+  if (!node.assignment) return null;
+  const kind = {
+    contribution: t("Contribution", "תרומה"),
+    review: t("Independent review", "ביקורת נפרדת"),
+    repair: t("Recovery", "התאוששות"),
+  };
+  const models = [...new Set(events.filter(({ kind, detail }) =>
+    kind === "model.call" && detail.node_id === node.id && detail.model).map(event => event.detail.model))];
+  const attempts = Math.max(run.steps?.[node.id]?.attempts ?? 0,
+    ...events.filter(({ kind, detail }) => kind === "node.started" && detail.node_id === node.id)
+      .map(event => event.detail.attempt ?? 0));
+  const when = node.trigger?.outcome === "failure" ? t("Runs if step fails", "מופעל אם השלב נכשל")
+    : t("Runs if step succeeds", "מופעל אם השלב מצליח");
+  return el("details", { class: "plan-assignment", "data-plan-section": "assignment-" + node.id },
+    el("summary", {}, kind[node.purpose]),
+    el("p", { dir: "auto" }, node.assignment.reason),
+    el("p", {}, t("Expected evidence", "ממצא נדרש"), " · ", el("bdi", {}, node.assignment.success)),
+    node.trigger ? el("p", {}, when, " ", el("bdi", {}, named.get(node.trigger.dependency))) : null,
+    models.length ? el("p", {}, t("Models", "מודלים"), " · ", el("bdi", { class: "break" }, models.join(", "))) : null,
+    el("p", {}, t("Max output tokens", "מגבלת טוקנים לתשובה"), " ", String(node.assignment.max_output_tokens),
+      attempts > 1 ? [" · ", t("Attempts", "ניסיונות"), " ", String(attempts)] : null));
+}
+
 export function executionPlan(run, events, agents, caps) {
   if (!run.plan)
     return el(
@@ -288,10 +341,15 @@ export function executionPlan(run, events, agents, caps) {
     );
 
   const { plan } = run;
+  const dynamic = plan.mode === "dynamic" && plan.version === 2;
   const states = nodeStates(run, events);
-  const completed = plan.nodes.filter(
-    (node) => states.get(node.id) === "completed",
-  ).length;
+  const completeStates = dynamic ? ["completed", "failed", "skipped"] : ["completed"];
+  const completed = plan.nodes.filter(node => completeStates.includes(states.get(node.id))).length;
+  const progress = dynamic
+    ? t(`${completed} of ${plan.nodes.length} finished`, `${completed} מתוך ${plan.nodes.length} הסתיימו`)
+    : t(`${completed} of ${plan.nodes.length} complete`, `${completed} מתוך ${plan.nodes.length} הושלמו`);
+  const fallback = run.mode === "dynamic" && !dynamic
+    ? events.findLast(event => event.kind === "plan.fallback")?.detail.reason : null;
   const named = new Map(
     plan.nodes.map((node, index) => [node.id, String(index + 1)]),
   );
@@ -300,6 +358,8 @@ export function executionPlan(run, events, agents, caps) {
     completed: t("Done", "הושלם"),
     retry: t("Retrying", "מנסה שוב"),
     failed: t("Failed", "נכשל"),
+    skipped: t("Skipped", "דולג"),
+    blocked: t("Blocked", "חסום"),
     cancelled: t("Stopped", "נעצר"),
     interrupted: t("Interrupted", "נקטע"),
   };
@@ -313,9 +373,10 @@ export function executionPlan(run, events, agents, caps) {
           class: "plan-count", role: "progressbar",
           "aria-label": t("Plan completion", "התקדמות התוכנית"),
           "aria-valuemin": 0, "aria-valuenow": completed, "aria-valuemax": plan.nodes.length,
-        }, t(`${completed} of ${plan.nodes.length} complete`, `${completed} מתוך ${plan.nodes.length} הושלמו`)) : null,
+        }, progress) : null,
       ),
-      plannedTeam(t, run, caps),
+      dynamic ? workflowActivity(run, events) : plannedTeam(t, run, caps),
+      fallback ? el("p", { class: "plan-rationale" }, localizeBuiltIn(fallback)) : null,
       plan.rationale ? el("p", { class: "plan-rationale", dir: "auto" }, rationaleText(plan.rationale)) : null,
     ),
     el(
@@ -325,7 +386,7 @@ export function executionPlan(run, events, agents, caps) {
         const agent = node.assigned_role || agentName(node.agent, agents, t);
         const status = states.get(node.id);
         const state = status === "started" && !["queued", "running"].includes(run.status)
-          ? run.status : status;
+          ? run.status : status ?? (dynamic && run.error?.code === "workflow_stalled" ? "blocked" : null);
         return el(
           "li",
           { "data-state": state || "pending" },
@@ -363,6 +424,7 @@ export function executionPlan(run, events, agents, caps) {
                   node.capabilities.map((name) => el("li", { dir: "ltr" }, name)),
                 )
               : null,
+            dynamic ? workflowAssignment(node, run, events, named) : null,
           ),
         );
       }),

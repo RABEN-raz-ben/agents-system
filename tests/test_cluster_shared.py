@@ -2,6 +2,8 @@ import copy
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -10,11 +12,13 @@ from uuid import uuid4
 
 import httpx
 
+from strategy_contract import DynamicStrategy
 from memory.store import Store
 from relay_cluster.shared import (MEASURED, SharedConflict, SharedStore, content_digest,
                                   validate_knowledge, validate_receipt)
 from relay_cluster.transfer import (AdminTransfer, Outbox, TransferRejected, TransferUnavailable, project_dynamic_receipt,
-                                    project_lab_lesson, project_ledger_receipt, project_local_note)
+                                    project_lab_lesson, project_ledger_receipt, project_local_note,
+                                    project_strategy_lesson)
 
 
 DATE = "2026-12-03T09:00:00Z"
@@ -43,6 +47,18 @@ def specimen(run=None, evidence="evaluator_controls"):
     }
 
 
+def strategy_spec(mode):
+    return {"version": 1, "mode": mode, "settings": DynamicStrategy().as_data() if mode == "dynamic" else None}
+
+
+def strategy_specimen(mode, run=None, node="worker-one"):
+    report = specimen(run=run or uuid4().hex, evidence=MEASURED)
+    report["inputs"]["config"].update(mode=mode, strategy=strategy_spec(mode)["settings"])
+    report["rows"][0]["execution"] = {"mode": mode}
+    report["rows"][1]["execution"] = {"mode": SENTINEL}
+    return project_dynamic_receipt(report, node=node)
+
+
 def knowledge(feedback=None):
     return {"kind": "lesson" if feedback else "observation",
             "verification": "verified" if feedback else "unverified",
@@ -62,6 +78,25 @@ def operation(record=None):
 
 
 class SharedProjectionTests(unittest.TestCase):
+    def test_hosted_strategy_contract_does_not_import_worker_runtime(self):
+        startup = """
+import sys
+
+class WorkerRuntimeExcluded:
+    def find_spec(self, fullname, *args):
+        if fullname.split(".", 1)[0] in {"agents", "execution", "models", "tools", "orchestration"}:
+            raise ModuleNotFoundError(fullname)
+
+sys.meta_path.insert(0, WorkerRuntimeExcluded())
+from app import app
+assert app.state.control_plane
+from relay_cluster.contracts import strategy_variant
+assert strategy_variant({"version": 1, "mode": "model", "settings": None})["mode"] == "model"
+"""
+        result = subprocess.run([sys.executable, "-c", startup], cwd=Path(__file__).resolve().parents[1],
+                                capture_output=True, text=True, timeout=10, env={"PATH": os.defpath})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_projects_only_allowlisted_evaluation_counts(self):
         report = specimen()
         projected = project_dynamic_receipt(report, node="worker-one")
@@ -78,6 +113,23 @@ class SharedProjectionTests(unittest.TestCase):
         report["inputs"]["constraints"]["public_network"] = True
         with self.assertRaises(ValueError):
             project_dynamic_receipt(report)
+
+    def test_strategy_projection_exports_only_versioned_settings_of_measured_runs(self):
+        baseline, candidate = (strategy_specimen(mode) for mode in ("model", "dynamic"))
+        self.assertEqual(baseline["strategy"], strategy_spec("model"))
+        self.assertEqual(candidate["strategy"], strategy_spec("dynamic"))
+        self.assertEqual(candidate["observed_modes"], {"dynamic": 1})
+        with self.assertRaisesRegex(ValueError, "observed"):
+            validate_receipt({**candidate, "observed_modes": {"dynamic": 10}})
+        self.assertNotIn(SENTINEL, json.dumps(candidate))
+        with self.assertRaisesRegex(ValueError, "matching"):
+            validate_receipt({**candidate, "mode": "model"})
+        changed = {**candidate["strategy"]["settings"], "tools": ["write"]}
+        with self.assertRaisesRegex(ValueError, "strategy"):
+            validate_receipt({**candidate, "strategy": {**candidate["strategy"], "settings": changed}})
+        with self.assertRaisesRegex(ValueError, "matching"):
+            synthetic = project_dynamic_receipt(specimen())
+            validate_receipt({**synthetic, "strategy": strategy_spec("dynamic"), "observed_modes": {}})
 
     def test_protected_kind_and_unverified_model_rejected(self):
         report = specimen(evidence=MEASURED)
@@ -111,6 +163,63 @@ class SharedProjectionTests(unittest.TestCase):
             fake["setting"]["candidate"] = 100
             with self.assertRaises(ValueError):
                 project_lab_lesson(Ledger(), "d" * 32, "routing", revision="a" * 40)
+
+    def test_strategy_lesson_regrades_registered_arms_and_excludes_private_rows(self):
+        from lab.dynamic.runner import KIND
+        from lab.dynamic.strategy import EXPERIMENT_KIND, POLICY_VERSION, REGRESSION_FAMILIES
+
+        class Ledger:
+            items = {}
+
+            def inspect(self, run):
+                return self.items[run]
+
+        ledger = Ledger()
+        experiment = uuid4().hex
+        plan = {"version": POLICY_VERSION, "queues": {}, "variants": {}}
+        checkpoints = []
+        for stage in ("development", "fresh", "regressions"):
+            cohort = content_digest(stage)
+            seed = SENTINEL + stage
+            plan["queues"][stage] = {"public_cohort": cohort, "seed": seed, "profile": "quick"}
+            numbers = REGRESSION_FAMILIES if stage == "regressions" else range(1, 25)
+            for arm, mode in (("baseline", "model"), ("candidate", "dynamic")):
+                run_id = uuid4().hex
+                report = specimen(run_id, MEASURED)
+                inputs = report["inputs"]
+                inputs.update(profile="quick", cohort=cohort, seed=seed, family_order=list(numbers),
+                              case_hashes=[content_digest([stage, number]) for number in numbers])
+                inputs["config"].update(mode=mode, strategy=strategy_spec(mode)["settings"])
+                plan["variants"][arm] = inputs["config"]
+                plan.update(constraints=inputs["constraints"], budget_per_arm=inputs["budget"], revision=inputs["revision"])
+                report["rows"] = []
+                for number in numbers:
+                    passed = stage == "regressions" or arm == "candidate" or number > 6
+                    report["rows"].append({
+                        "id": f"{SENTINEL}-{stage}-{number}", "family": number, "outcome": "pass" if passed else "fail",
+                        "dimensions": {"security": float(passed)}, "calls": 1, "uncertain_calls": 0,
+                        "tokens": 20, "seconds": 1, "cost_usd": 0,
+                        "execution": {"mode": mode, "agents": int(mode == "dynamic"), "retry_attempts": 0,
+                                      "plan_revisions": 0, "estimated_tokens": False},
+                    })
+                checkpoints.append({"step": f"{stage}-{arm}", "evidence": {"run_id": run_id, "state": "finished"}})
+                ledger.items[run_id] = {"kind": KIND, "status": "completed", "result": report}
+        ledger.items[experiment] = {
+            "kind": EXPERIMENT_KIND, "status": "completed", "completed_at": DATE, "inputs": plan,
+            "result": {"plan": plan, "state": "reviewable", "reason": "repeatable_quality_gain"},
+            "checkpoints": checkpoints,
+        }
+        lesson = project_strategy_lesson(ledger, experiment, node="worker-one")
+        self.assertEqual(lesson["verification"], "verified")
+        self.assertIn("Fresh had 24 pairs, 6 gains and 0 regressions", lesson["body"])
+        self.assertEqual(lesson["provenance"]["revision"], plan["revision"]["sha"])
+        self.assertNotIn(SENTINEL, json.dumps(lesson))
+        report["rows"][0].update(outcome="fail", dimensions={"security": 0})
+        with self.assertRaisesRegex(ValueError, "Regraded"):
+            project_strategy_lesson(ledger, experiment)
+        report["inputs"]["seed"] = "wrong-registered-seed"
+        with self.assertRaisesRegex(ValueError, "registered"):
+            project_strategy_lesson(ledger, experiment)
 
     def test_only_explicitly_selected_shared_notes_can_leave_local_store(self):
         with TemporaryDirectory() as tmp:
@@ -225,6 +334,28 @@ class SharedPostgresTests(unittest.TestCase):
         self.assertEqual(self.first.evaluations(self.foreign), [])
         with self.assertRaises(KeyError):
             self.first.compare_evaluations(self.foreign, before["id"], after["id"])
+
+    def test_workers_share_strategy_evidence_without_pooling_incomparable_arms(self):
+        baseline = strategy_specimen("model")
+        candidate = strategy_specimen("dynamic")
+        second_host = strategy_specimen("dynamic", node="worker-two")
+        self.first.put_feedback(self.project, baseline, "admin")
+        self.second.put_feedback(self.project, candidate, "admin")
+        self.second.put_feedback(self.project, second_host, "admin")
+        compared = self.first.compare_evaluations(self.project, baseline["id"], candidate["id"])
+        self.assertEqual(compared["comparison"], "strategy_aggregate")
+        self.assertIs(compared["same_conditions"], True)
+        self.assertIs(compared["same_coverage"], True)
+        self.assertEqual(compared["after"]["strategy"], strategy_spec("dynamic"))
+        self.assertEqual(compared["after"]["tokens"], candidate["tokens"])
+        different = self.first.compare_evaluations(self.project, baseline["id"], second_host["id"])
+        self.assertIs(different["same_conditions"], False)
+        self.assertIn("node", different["different_conditions"])
+        with self.assertRaises(KeyError):
+            self.first.compare_evaluations(self.foreign, baseline["id"], candidate["id"])
+        with self.assertRaises(ValueError):
+            self.second.put_knowledge(self.project, "promote-unpaired", knowledge(candidate), 0, "admin")
+        self.assertEqual(self.second.lookup(self.project, "checkpoint"), [])
 
     def test_knowledge_verification_scope_conflict_correction_and_retraction(self):
         receipt = project_dynamic_receipt(specimen(run=uuid4().hex, evidence=MEASURED))

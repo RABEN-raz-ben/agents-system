@@ -61,11 +61,11 @@ def temporary_database(*, tls=None):
             subprocess.run([*ctl, "-w", "-m", "fast", "stop"], capture_output=True, timeout=20)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--migrate", action="store_true", help="Initialize the newly created test database before launching the command")
     parser.add_argument("command", nargs=argparse.REMAINDER)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.command:
         parser.error("pass a test command to run inside the disposable database scope")
     try:

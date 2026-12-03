@@ -121,6 +121,8 @@ class Worker:
             models = await self.inventory(self.settings.model_url, self.settings.models)
             if self.settings.workflow:
                 hardware["workflow_modes"] = list(WORKFLOW_MODES)
+            if self.settings.evaluator:
+                hardware["strategy_evaluation"] = True
             self._announcement = {"revision": self.revision["sha"], "hardware": hardware, "models": models}
             self._inventory_stamp = monotonic()
         value = await self._call("heartbeat", self._announcement)

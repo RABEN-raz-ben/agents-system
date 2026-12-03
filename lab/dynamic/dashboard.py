@@ -43,13 +43,52 @@ def snapshot(ledger):
             "id": entry["id"], "timestamp": entry["created_at"], "profile": inputs["profile"], "seed": inputs["seed"],
             "evidence": inputs["evidence"], "state": result.get("state", entry["status"]),
             "revision": inputs["revision"]["sha"], "mode": inputs["config"]["mode"], "model": inputs["config"].get("model"),
+            **({"proposal": inputs["config"]["proposal_id"]} if "proposal_id" in inputs["config"] else {}),
             "overall": _score(overall), "groups": {key: {group: _score(scores) for group, scores in values.items()}
                                                    for key, values in metrics.get("groups", {}).items()},
             "seconds": result.get("wall_seconds", 0), "calls": overall.get("calls", 0), "tokens": overall.get("tokens", 0),
             "cost_usd": overall.get("cost_usd", 0), "paired": comparable,
             "issues": [{key: row[key] for key in ("id", "family", "slug", "outcome", "reason")} for row in issues[:20]],
         })
-    return validate({"version": 1, "runs": exported[::-1]})
+    return validate({"version": 1, "runs": exported[::-1], "strategies": _strategies(ledger)})
+
+
+
+def _strategies(ledger):
+    from .strategy import EXPERIMENT_KIND, PROPOSAL_KIND
+
+    candidates = ledger.db.execute(
+        "SELECT id,result FROM runs WHERE kind=? AND status='completed' ORDER BY created_at DESC,id DESC LIMIT ?",
+        (PROPOSAL_KIND, MAX_RUNS),
+    ).fetchall()
+    projected = []
+    for row in candidates:
+        candidate = json.loads(row["result"])
+        experiments = ledger.db.execute(
+            "SELECT id,inputs,result,status FROM runs WHERE kind=? AND json_extract(inputs,'$.proposal_id')=? "
+            "ORDER BY created_at DESC,id DESC LIMIT 3",
+            (EXPERIMENT_KIND, row["id"]),
+        ).fetchall()
+        trials = []
+        for stored in experiments:
+            result = json.loads(stored["result"] or "{}")
+            inputs = json.loads(stored["inputs"])
+            config = inputs["variants"]["baseline"]
+            comparisons = {}
+            for stage, effect in result.get("comparisons", {}).items():
+                comparisons[stage] = {
+                    "paired": effect["paired"], "gains": len(effect["gains"]),
+                    "regressions": len(effect["regressions"]), "baseline": _score(effect["baseline"]),
+                    "candidate": _score(effect["candidate"]),
+                }
+            trials.append({
+                "id": stored["id"], "state": result.get("state", stored["status"]), "reason": result.get("reason"),
+                "baseline": config["mode"], "model": config["model"], "revision": inputs["revision"]["sha"],
+                "comparisons": comparisons,
+            })
+        projected.append({"id": row["id"], "digest": candidate["digest"], "source": candidate["source"],
+                          "settings": candidate["settings"], "trials": trials})
+    return projected
 
 
 def export(ledger, path):

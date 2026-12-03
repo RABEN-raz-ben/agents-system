@@ -31,7 +31,8 @@ def metrics(rows):
         if row["outcome"] in SCORED:
             for dimension in row["dimensions"]:
                 by_dimension[dimension].append(row["dimensions"][dimension])
-    return {
+    executions = [row["execution"] for row in rows if "execution" in row]
+    result = {
         "sample": len(rows), "scored": scored, "passed": passed, "outcomes": dict(outcomes),
         "success_rate": round(passed / scored, 6) if scored else None, "wilson_95": _wilson(passed, scored),
         "partial": {key: {"mean": round(mean(values), 6), "n": len(values)}
@@ -41,6 +42,15 @@ def metrics(rows):
         "calls": sum(row["calls"] for row in rows), "tokens": sum(row["tokens"] for row in rows),
         "cost_usd": round(costs, 8), "cost_per_success_usd": round(costs / passed, 8) if passed else None,
     }
+    if executions:
+        result["execution"] = {
+            "observed": len(executions), "modes": dict(Counter(row["mode"] for row in executions)),
+            "agents": sum(row["agents"] for row in executions),
+            "retry_attempts": sum(row["retry_attempts"] for row in executions),
+            "plan_revisions": sum(row["plan_revisions"] for row in executions),
+            "estimated_token_rows": sum(row["estimated_tokens"] for row in executions),
+        }
+    return result
 
 
 def summarize(rows):

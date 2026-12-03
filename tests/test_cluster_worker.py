@@ -114,6 +114,15 @@ class WorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(finish, {"task_id": "task1", "lease_token": "B" * 40,
                                   "success": True, "result": {"value": 45}})
 
+    async def test_strategy_capability_is_announced_only_by_opted_in_evaluators(self):
+        replies = {"heartbeat": {"active": True, "lease_seconds": 30}, "claim": {"task": None}}
+        await self.run_fixture(lambda action, _: replies[action])
+        self.assertNotIn("strategy_evaluation", self.calls[0][1]["hardware"])
+        self.calls.clear()
+        self.settings = replace(self.settings, evaluator=True)
+        await self.run_fixture(lambda action, _: replies[action])
+        self.assertIs(self.calls[0][1]["hardware"]["strategy_evaluation"], True)
+
     async def test_stale_lease_before_start_skips_execution(self):
         execute = AsyncMock()
         replies = {"heartbeat": {"active": True, "lease_seconds": 30}, "claim": {"task": task()},
@@ -258,6 +267,50 @@ class WorkerExecutionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ClusterError):
             _check_workflow_checkpoint(job, {**checkpoints[-1], "answer": "private intermediate output"})
 
+    async def test_dynamic_workflow_runs_on_pinned_transport_with_sanitized_progress(self):
+        plan = {"rationale": "Orchard care and signage are separate deliverables.", "work": [
+            {"key": "care", "role": "Orchard horticultural specialist", "objective": "Describe orchard care",
+             "reason": "Review plant maintenance.", "success": "Give usable orchard care steps."},
+            {"key": "signs", "role": "Visitor signage editor", "objective": "Describe orchard signs",
+             "reason": "Review visitor-facing information.", "success": "Give a sample sign."},
+        ]}
+        planner = []
+
+        async def respond(request):
+            self.assertEqual(request.url.host, "127.0.0.1")
+            body = json.loads(request.content)
+            self.assertEqual(body["model"], PIN["name"])
+            is_planner = "Return a JSON object {rationale, work}" in body["messages"][0]["content"]
+            if is_planner:
+                planner.append(request)
+            else:
+                await asyncio.sleep(.06)
+            answer = json.dumps(plan) if is_planner else "The fictional orchard needs mulch and a welcome sign."
+            return httpx.Response(200, json={
+                "model": PIN["name"], "usage": {"prompt_tokens": 50, "completion_tokens": 20},
+                "choices": [{"message": {"content": answer}, "finish_reason": "stop"}],
+            })
+
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local", "MODEL_LOCAL_NAME": PIN["name"],
+                                   "MODEL_LOCAL_REQUIRE_RESPONSE_MODEL": "1"},
+                                   transport=httpx.MockTransport(respond))
+        job = task(kind="workflow", model=PIN, payload={"mode": "dynamic",
+                   "prompt": "Describe orchard care and orchard signs for a fictional design."})
+        progress = AsyncMock()
+        with patch("relay_cluster.worker_tasks._verify_pin", new_callable=AsyncMock, return_value=True), \
+                patch("relay_cluster.worker_tasks.make_gateway", return_value=gateway):
+            result = await execute_task(job, settings=replace(self.settings, workflow=True), revision=REVISION,
+                                        timeout=5, max_tokens=24_000, progress=progress)
+        self.assertEqual(len(planner), 1)
+        self.assertEqual(result["execution"], {"requested_mode": "dynamic", "mode": "dynamic", "nodes": 3,
+                                               "revision": 0, "agents": 2, "failed_nodes": 0, "skipped_nodes": 0})
+        self.assertNotIn("horticultural specialist", json.dumps(result))
+        checkpoints = [call.args[0] for call in progress.await_args_list]
+        self.assertEqual(checkpoints[-1], {"phase": "finishing", "mode": "dynamic", "nodes": 3,
+                                           "completed_nodes": 3, "revision": 0})
+        for checkpoint in checkpoints:
+            _check_workflow_checkpoint(job, checkpoint)
+
     async def test_workflow_denies_unapproved_mode_and_host_inputs(self):
         job = task(kind="workflow", model=PIN, payload={"prompt": "Approved text", "mode": "repository"})
         with patch("relay_cluster.worker_tasks._verify_pin", new_callable=AsyncMock, return_value=True), \
@@ -303,6 +356,35 @@ class WorkerExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["node"], settings.worker_id)
         for key in ("seed", "rows", "expected", "rubric", "oracle_commitment"):
             self.assertNotIn(key, json.dumps(result))
+
+    async def test_strategy_evaluation_dispatches_requested_variant_without_evaluator_inputs(self):
+        from lab.dynamic.contract import ContestantReply
+        from strategy_contract import DynamicStrategy
+
+        settings = replace(self.settings, evaluator=True)
+        strategy = DynamicStrategy(max_agents=2, max_parallel=1).as_data()
+        variant = {"version": 1, "mode": "dynamic", "settings": strategy}
+        job = task(kind="evaluation", model=PIN,
+                   payload={"profile": "quick", "family_ids": [1], "seed": "synthetic-seed", "strategy": variant})
+        solver = AsyncMock(return_value=ContestantReply("{}", {"mode": "dynamic", "agents": 1,
+                                 "retry_attempts": 0, "plan_revisions": 0, "estimated_tokens": False}))
+        with patch("relay_cluster.worker_tasks._verify_pin", new_callable=AsyncMock, return_value=True) as pin, \
+                patch("lab.dynamic.adapters.LocalSolver", return_value=solver) as factory:
+            result = await execute_task(job, settings=settings, revision=REVISION, timeout=5, max_tokens=3000)
+        self.assertEqual(result["strategy"], variant)
+        self.assertEqual(result["observed_modes"], {"dynamic": 6})
+        self.assertEqual(result["outcomes"], {"fail": 6})
+        self.assertEqual(pin.await_count, 2)
+        self.assertEqual(factory.call_args.args[2], "dynamic")
+        self.assertEqual(factory.call_args.kwargs["strategy"].as_data(), strategy)
+        self.assertEqual(solver.await_count, 6)
+        for call in solver.await_args_list:
+            public_task, _ = call.args
+            self.assertFalse(hasattr(public_task, "expected"))
+            self.assertFalse(hasattr(public_task, "rubric"))
+        self.assertNotIn("synthetic-seed", json.dumps(result))
+        with self.assertRaisesRegex(TaskRefused, "model_required"):
+            await execute_task({**job, "model": None}, settings=settings, revision=REVISION, timeout=5, max_tokens=3000)
 
     async def test_inventory_uses_installed_pins_and_catalog_languages(self):
         installed = Inventory(installed=(PIN["name"],), loaded=(ResidentModel(PIN["name"], 4000, None, 4096),),

@@ -47,6 +47,7 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
   let stateRevision=0;
   let dataRevision=0;
   let stopPolling;
+  let projectReads=Promise.resolve();
 
   function call(path,method="GET",body) {
     const prefix=hosted ? admin ? "cluster/" : "cluster/member/" : "cluster-peer/";
@@ -196,9 +197,13 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
     const valid=()=>!life.signal.aborted && current===dataRevision;
     content.replaceChildren(empty("Loading shared project…","טוען את הפרויקט המשותף…"));
     try {
-      const [knowledge,evaluations,tasks,workers]=await Promise.all([
-        call(path+"/knowledge"),call(path+"/evaluations"),call(path+"/tasks"),call(path+"/workers"),
-      ]);
+      // Switching projects can queue another set of reads while the coordinator's
+      // previous requests still hold its bounded connection pool.
+      await projectReads;
+      if (!valid()) return;
+      const reads=[call(path+"/knowledge"),call(path+"/evaluations"),call(path+"/tasks"),call(path+"/workers")];
+      projectReads=Promise.allSettled(reads);
+      const [knowledge,evaluations,tasks,workers]=await Promise.all(reads);
       if (!valid()) return;
       const knowledgePanel=panel(t("Shared knowledge","ידע משותף"),...(knowledge.knowledge.length
           ? knowledge.knowledge.map(knowledgeCard) : [empty("No shared knowledge yet.","אין עדיין ידע משותף.")])),
@@ -330,25 +335,55 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
       record.scope && el("p",{class:"muted"},record.scope));
   }
 
+  const strategyLabels = () => ({
+    model: t("Direct model", "מודל ישיר"),
+    direct: t("Direct response", "תשובה ישירה"),
+    single_agent: t("One dynamic agent", "סוכן דינמי אחד"),
+    specialist: t("Specialist", "סוכן מתמחה"),
+    multi_agent: t("Multi-agent", "ריבוי סוכנים"),
+    workflow: t("Fixed workflow", "תהליך קבוע"),
+    dynamic: t("Adaptive workflow", "תהליך אדפטיבי"),
+  });
+
+  function strategyDetails(strategy) {
+    if (!strategy) return [];
+    const limits = strategy.settings;
+    return [
+      pair("Strategy", "אסטרטגיה", strategyLabels()[strategy.mode]),
+      ...(limits ? [
+        pair("Agent limit", "מגבלת סוכנים", limits.max_agents),
+        pair("Parallel limit", "מגבלת מקביליות", limits.max_parallel),
+        pair("Replan limit", "מגבלת תכנון מחדש", limits.max_replans),
+        pair("Independent review", "ביקורת עצמאית", limits.independent_review ? t("Enabled", "פעילה") : t("Disabled", "כבויה")),
+      ] : []),
+    ];
+  }
+
   function evaluationCard(row) {
     const body=row.body || {};
     const grade=row.summary || {};
     return el("details",{class:"note"},el("summary",{},body.model || t("Evaluator controls","בקרות הבודק")," · ",el("bdi",{},short(row.id))),
-      facts([pair("Passed / scored","הצלחה / נבדקו",grade.scored!=null ? grade.passed+"/"+grade.scored : "—"),
+      facts([...strategyDetails(body.strategy),pair("Passed / scored","הצלחה / נבדקו",grade.scored!=null ? grade.passed+"/"+grade.scored : "—"),
         pair("Worker","מחשב",body.node),pair("Evidence","סוג ראיות",body.evidence),
         pair("Git revision","גרסת Git",short(body.revision)),pair("Completed","הושלמה",time(body.ended_at))]));
   }
 
   function evaluationComparison(path,rows,valid) {
     const chooser=selected=>el("select",{},rows.map((row,i)=>el("option",{value:row.id,selected:i===selected},
-      [row.body?.model || t("Evaluator controls","בקרות הבודק"),row.body?.node,short(row.id)].filter(Boolean).join(" · "))));
+      [strategyLabels()[row.body?.strategy?.mode],row.body?.model || t("Evaluator controls","בקרות הבודק"),row.body?.node,short(row.id)].filter(Boolean).join(" · "))));
     const before=chooser(1);
     const after=chooser(0);
     const status=el("div",{class:"stack",role:"status"});
     const resultBox=(name,row)=>panel(name,facts([
+      ...strategyDetails(row.strategy),
       pair("Passed / scored","הצלחה / נבדקו",row.passed+"/"+row.scored),
       pair("Model","מודל",row.model),pair("Worker","מחשב",row.node),
       pair("Git revision","גרסת Git",short(row.revision)),
+      pair("Model calls","קריאות למודל",row.calls),
+      pair("Total tokens","סה״כ טוקנים",row.tokens),
+      pair("Time (ms)","זמן (מ״ש)",row.wall_ms),
+      pair("Observed modes","מצבי ביצוע בפועל",Object.entries(row.observed_modes || {})
+        .map(([mode,count])=>(strategyLabels()[mode] || mode)+" ("+count+")").join(", ")),
     ]));
     const submit=el("button",{type:"submit"},t("Compare evaluations","השוואת הערכות"));
     return el("details",{class:"note"},
@@ -367,6 +402,10 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
           if (!valid()) return;
           status.replaceChildren(el("div",{class:"schedule-dashboard"},
             resultBox(t("Baseline","בסיס להשוואה"),result.before),resultBox(t("Candidate","מועמדת"),result.after)),
+            result.comparison==="strategy_aggregate" && result.same_conditions ? el("p",{class:"muted"},
+              t("Matching model, worker, revision and evaluation conditions", "אותם מודל, מחשב, גרסה ותנאי הערכה")) : "",
+            result.comparison==="strategy_aggregate" && result.same_coverage===false ? el("p",{class:"muted"},
+              t("Different scoring coverage", "כיסוי דירוג שונה")) : "",
             result.different_conditions?.length ? el("p",{class:"muted"},
               t("Different run conditions","תנאי הרצה שונים")," · ",result.different_conditions.join(", ")) : "");
         } catch (error) {
@@ -402,8 +441,16 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
         const answer=result?.answer ?? result?.text;
         output.replaceChildren(el("pre",{class:"break shared-result",dir:"auto"},typeof answer==="string" ? answer : JSON.stringify(result,null,2)));
         if (result?.execution) output.append(facts([
-            pair("Execution strategy","אסטרטגיית ביצוע",result.execution.mode),
-            pair("Requested strategy","אסטרטגיה שנבחרה",result.execution.requested_mode),
+            pair("Execution strategy","אסטרטגיית ביצוע",strategyLabels()[result.execution.mode]),
+            pair("Requested strategy","אסטרטגיה שנבחרה",strategyLabels()[result.execution.requested_mode]),
+            pair("Steps","שלבים",result.execution.nodes),
+            pair("Dynamic agents","סוכנים דינמיים",result.execution.agents),
+            pair("Plan revisions","שינויי תוכנית",result.execution.revision),
+            pair("Failed steps","שלבים שנכשלו",result.execution.failed_nodes),
+            pair("Skipped steps","שלבים שדולגו",result.execution.skipped_nodes),
+            pair("Model calls","קריאות למודל",result.usage?.calls),
+            pair("Total tokens","סה״כ טוקנים",result.usage?.total_tokens),
+            pair("Time (ms)","זמן (מ״ש)",result.usage?.elapsed_ms),
         ]));
       } catch (error) {
         if (!valid()) return;
@@ -430,6 +477,10 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
       facts([pair("Worker","מחשב",row.worker_id),...(hosted ? [
         pair("Model","מודל",row.model),pair("Attempt","ניסיון",row.attempt),
         ...(phase ? [pair("Progress","התקדמות",t(...phase))] : []),
+        ...(row.execution_progress ? [
+          pair("Settled steps","שלבים שהסתיימו",row.execution_progress.completed_nodes+"/"+row.execution_progress.nodes),
+          pair("Plan revisions","שינויי תוכנית",row.execution_progress.revision),
+        ] : []),
         ...(row.error ? [pair("Status code","קוד מצב",row.error)] : []),
       ] : []),pair("Updated","עודכן",time(row.updated_at))]),
       actions(row.status==="succeeded" && read,
@@ -441,7 +492,12 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
     const formState=unsent.get(project) || {
       kind:draft?.body.kind,mode:draft?.body.payload.mode,profile:draft?.body.payload.profile,seed:draft?.seed,
       prompt:draft?.body.payload.prompt,worker:draft?.body.requirements?.worker_id,model:draft?.body.requirements?.model_digest,
-      memory:draft?.body.payload.memory_query,
+      memory:draft?.body.payload.memory_query, experiment:draft?.body.payload.strategy?.mode,
+      budget:draft?.body.max_tokens, timeout:draft?.body.timeout_seconds,
+      maxAgents:draft?.body.payload.strategy?.settings?.max_agents,
+      maxParallel:draft?.body.payload.strategy?.settings?.max_parallel,
+      maxReplans:draft?.body.payload.strategy?.settings?.max_replans,
+      independentReview:draft?.body.payload.strategy?.settings?.independent_review,
     };
     const kind=el("select",{"aria-label":t("Shared task type","סוג משימה משותפת")},
       (hosted ? ["prompt","workflow","evaluation"] : ["prompt","evaluation"])
@@ -459,8 +515,36 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
       ["direct",t("Direct","ישירה")],
       ["specialist",t("Specialist","סוכן מתמחה")],
       ["multi_agent",t("Multi-Agent","ריבוי סוכנים")],
+      ["dynamic",strategyLabels().dynamic],
     ].map(([value,label])=>el("option",{value,selected:value===formState.mode},label)));
     const modeField=field(t("Execution strategy","אסטרטגיית ביצוע"),mode);
+    const experiment = el("select",{},[
+      el("option",{value:""},t("Standard evaluation","הערכה רגילה")),
+      ...Object.entries(strategyLabels()).map(([value,label])=>
+        el("option",{value,selected:value===formState.experiment},label)),
+    ]);
+    const experimentField = field(t("Evaluation strategy","אסטרטגיה להערכה"),experiment);
+    const number = (value, min, max) => el("input",{type:"number",min,max,step:1,value,required:true});
+    const agents = number(formState.maxAgents ?? 3,1,4);
+    const parallel = number(formState.maxParallel ?? 2,1,4);
+    const replans = number(formState.maxReplans ?? 1,0,1);
+    const review = el("input",{type:"checkbox",checked:formState.independentReview ?? true});
+    const strategyControls = el("div",{class:"stack"},
+      field(t("Agent limit","מגבלת סוכנים"),agents),
+      field(t("Parallel limit","מגבלת מקביליות"),parallel),
+      field(t("Replan limit","מגבלת תכנון מחדש"),replans),
+      el("label",{class:"shared-task-consent"},review,t("Independent review","ביקורת עצמאית")));
+    const experimentEnabled = () => hosted && admin && kind.value==="evaluation" && Boolean(experiment.value);
+    const budget = number(formState.budget ?? 12000,1,96000);
+    const timeout = number(formState.timeout ?? 120,5,900);
+    const budgetFields = el("div",{class:"stack"},
+      field(t("Token budget","תקציב טוקנים"),budget),field(t("Time limit (seconds)","מגבלת זמן בשניות"),timeout));
+    const budgetEnabled = () => hosted && (experimentEnabled() || (kind.value==="workflow" && mode.value==="dynamic"));
+    const updateBudget = () => {
+      budgetFields.hidden=!budgetEnabled();
+      budget.disabled=timeout.disabled=budgetFields.hidden;
+      budget.max=workers.find(row=>row.id===worker.value)?.max_tokens || 96000;
+    };
     const profile=el("select",{},[
       ["quick",t("Quick","מהירה")],
       ...(admin && hosted ? [
@@ -481,7 +565,8 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
     const result=el("p",{role:"status"});
     function updateModels(previous=model.value,{retain=false}={}) {
       const allowed=workers.filter(row=>(!worker.value || row.id===worker.value) &&
-        (kind.value!=="workflow" || row.hardware?.workflow_modes?.includes(mode.value)));
+        (kind.value!=="workflow" || row.hardware?.workflow_modes?.includes(mode.value)) &&
+        (!experimentEnabled() || row.hardware?.strategy_evaluation===true));
       const models=new Map(allowed.flatMap(row=>row.models || [])
         .filter(item=>typeof item.digest==="string" && typeof item.name==="string")
         .map(item=>[item.digest,item.name]));
@@ -503,18 +588,25 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
       profileField.hidden=!isEvaluation;
       seedField.hidden=!isEvaluation;
       seed.disabled=!isEvaluation;
+      experimentField.hidden=!isEvaluation;
+      strategyControls.hidden=!(experimentEnabled() && experiment.value==="dynamic");
+      for (const control of [agents,parallel,replans,review]) control.disabled=strategyControls.hidden;
+      updateBudget();
       updateModels();
     };
     kind.addEventListener("change",toggle);
     kind.addEventListener("change",rememberForm);
-    worker.addEventListener("change",()=>{updateModels();rememberForm();});
-    mode.addEventListener("change",()=>{updateModels();rememberForm();});
+    worker.addEventListener("change",()=>{updateBudget();updateModels();rememberForm();});
+    mode.addEventListener("change",()=>{updateBudget();updateModels();rememberForm();});
+    experiment.addEventListener("change",()=>{toggle();rememberForm();});
     toggle();
     updateModels(formState.model,{retain:true});
     function rememberForm() {
       if (!hosted) return;
       unsent.set(project,{kind:kind.value,mode:mode.value,profile:profile.value,seed:seed.value,
-        prompt:prompt.value,worker:worker.value,model:model.value,memory:memory.value});
+        prompt:prompt.value,worker:worker.value,model:model.value,memory:memory.value,
+        experiment:experiment.value,maxAgents:agents.value,maxParallel:parallel.value,maxReplans:replans.value,
+        independentReview:review.checked,budget:budget.value,timeout:timeout.value});
     }
     return el("form",{class:"form stack",oninput:rememberForm,onsubmit:async event=>{
       event.preventDefault();
@@ -529,11 +621,34 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
         return;
       }
       const requirements={...(model.value && {model_digest:model.value}),...(worker.value && {worker_id:worker.value})};
+      if (experimentEnabled()) {
+        const selectedWorker=workers.find(row=>row.id===worker.value && row.hardware?.strategy_evaluation===true);
+        const selectedModel=selectedWorker?.models?.find(item=>item.digest===model.value);
+        if (!selectedModel || !selectedWorker.revision || !seed.value) {
+          result.textContent=t("Select an evaluator computer, its model and a cohort seed.",
+            "יש לבחור מחשב הערכה, את המודל המותקן בו ומזהה לקבוצת המבחנים.");
+          return;
+        }
+        if (experiment.value==="dynamic" && Number(parallel.value)>Number(agents.value)) {
+          result.textContent=t("The parallel limit cannot exceed the agent limit.",
+            "מגבלת המקביליות לא יכולה להיות גדולה ממספר הסוכנים.");
+          parallel.focus();
+          return;
+        }
+        payload.strategy={version:1,mode:experiment.value,settings:experiment.value==="dynamic" ? {
+          max_agents:Number(agents.value),max_parallel:Number(parallel.value),max_replans:Number(replans.value),
+          independent_review:review.checked,
+        } : null};
+        requirements.model_name=selectedModel.name;
+        requirements.revision=selectedWorker.revision;
+      }
       const chosenSeed=hosted && kind.value==="evaluation" ? seed.value : "";
-      const key=JSON.stringify([kind.value,payload,requirements,chosenSeed]);
+      const limits=budgetEnabled() ? {max_tokens:Number(budget.value),timeout_seconds:Number(timeout.value)} : {};
+      if (experimentEnabled()) limits.max_attempts=1;
+      const key=JSON.stringify([kind.value,payload,requirements,chosenSeed,limits]);
       if (draft?.key!==key) {
         if (kind.value==="evaluation") payload.seed=chosenSeed || makeKey();
-        draft={key,seed:chosenSeed,body:{request_key:makeKey(),kind:kind.value,payload,requirements}};
+        draft={key,seed:chosenSeed,body:{request_key:makeKey(),kind:kind.value,payload,requirements,...limits}};
         drafts.set(project,draft);
       }
       submit.disabled=true;
@@ -561,7 +676,8 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
               "לא התקבל אישור לשליחה. ניסיון חוזר לאותו קלט ישתמש באותה בקשת שליחה.");
       } finally { if (valid()) submit.disabled=false; }
     }},field(t("Shared task type","סוג משימה משותפת"),kind),promptField,modeField,hosted && memoryField,
-    hosted && [profileField,seedField,field(t("Target worker","מחשב לביצוע"),worker)],modelField,
+    hosted && [profileField,seedField,field(t("Target worker","מחשב לביצוע"),worker)],
+    hosted && admin && [experimentField,strategyControls],hosted && budgetFields,modelField,
     hosted ? el("label",{class:"shared-task-consent"},confirm,consent) : field(consent,confirm),actions(submit),result);
   }
 

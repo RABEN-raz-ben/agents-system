@@ -1,5 +1,9 @@
 # Security model
 
+## Adaptive graph and evaluation authority
+
+The original goal, trusted acceptance checks, registry, hardware limits and operator configuration bound every graph proposal. A model-created role is untrusted job data. Only the registered, opt-in project memory read can be proposed in this graph. Code, external requests, credentials and mutable integrations remain behind their existing execution boundaries. Candidate scores and approved lessons are separate from runtime configuration. The Coordinator receives bounded evidence with exact Worker and model provenance. [Adaptive trust boundaries](docs/ADAPTIVE_WORKFLOW.md)
+
 ## Pinned checkouts, external delivery and evaluation
 
 A browser or model may select a project-scoped catalog name and commit. The operator provisions the local bare mirror, immutable job image and registered check profile. Attaching a repository, selecting working files and publishing source require separate, parameter-bound reviews. Assume source, dependency manifests and test output are untrusted. Runtime acceptance for project code requires resource-enforcing OCI. Git publication obtains the cumulative adopted patch from the broker and verifies the original commit and resulting tree. Remote credentials stay in the integration service. Use a fresh branch for each transfer and reconcile an ambiguous write with a read. An evaluator owns the protected cases and checks in an isolated trust domain. Digest checks bind the retained bytes to the recorded observations. Attribution depends on the trusted evaluator and runtime. [Repository boundary](docs/REPOSITORY_ENGINEERING.md) · [GitHub acceptance](docs/INTEGRATIONS.md) · [Evaluation trust](docs/CODEX_COMPARISON.md)

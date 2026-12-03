@@ -4,10 +4,14 @@ import hashlib
 import json
 import re
 
+from strategy_contract import DynamicStrategy, EVALUATION_MODES
+
 from .db import ClusterError
 
 KINDS = frozenset({"prompt", "workflow", "evaluation", "fixture"})
-WORKFLOW_MODES = ("direct", "specialist", "multi_agent")
+WORKFLOW_MODES = ("direct", "specialist", "multi_agent", "dynamic")
+DYNAMIC_WORKFLOW_NODES = 6
+DYNAMIC_WORKFLOW_REVISIONS = DynamicStrategy().max_replans
 KEY = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"(?:sha256:)?[0-9a-f]{64}"
@@ -59,7 +63,8 @@ def identity(value):
 def inventory(hardware, models, revision):
     mandatory = {"cpu_cores", "ram_mib", "vram_mib", "os", "arch"}
     if (type(hardware) is not dict or not mandatory <= hardware.keys()
-            or hardware.keys() - (mandatory | {"available_ram_mib", "available_vram_mib", "load_percent", "workflow_modes"})
+            or hardware.keys() - (mandatory | {"available_ram_mib", "available_vram_mib", "load_percent", "workflow_modes",
+                                               "strategy_evaluation"})
             or type(models) is not list or len(models) > 24):
         raise ClusterError("invalid_input")
     for key in ("os", "arch"):
@@ -70,6 +75,8 @@ def inventory(hardware, models, revision):
             bounded(hardware[key], 0, 16_777_216)
     if hardware.get("load_percent") is not None:
         bounded(hardware["load_percent"], 0, 100)
+    if "strategy_evaluation" in hardware and type(hardware["strategy_evaluation"]) is not bool:
+        raise ClusterError("invalid_input")
     modes = hardware.get("workflow_modes", [])
     if (type(modes) is not list or len(modes) > len(WORKFLOW_MODES)
             or any(type(mode) is not str or mode not in WORKFLOW_MODES for mode in modes)
@@ -102,6 +109,25 @@ def inventory(hardware, models, revision):
     return dict(hardware), clean, matching(revision, SHA)
 
 
+def strategy_variant(value):
+    """Versioned, declarative settings accepted as an evaluator input or receipt."""
+    if (type(value) is not dict or set(value) != {"version", "mode", "settings"}
+            or type(value["version"]) is not int or value["version"] != 1
+            or value["mode"] not in EVALUATION_MODES):
+        raise ClusterError("invalid_input")
+    if value["mode"] != "dynamic":
+        if value["settings"] is not None:
+            raise ClusterError("invalid_input")
+        return dict(value)
+    if type(value["settings"]) is not dict:
+        raise ClusterError("invalid_input")
+    try:
+        settings = DynamicStrategy.from_data(value["settings"]).as_data()
+    except (TypeError, ValueError):
+        raise ClusterError("invalid_input") from None
+    return {**value, "settings": settings}
+
+
 def workload(kind, payload, requirements):
     if type(kind) is not str or kind not in KINDS or type(payload) is not dict:
         raise ClusterError("invalid_input")
@@ -130,7 +156,8 @@ def workload(kind, payload, requirements):
         if "include_dependencies" in payload and type(payload["include_dependencies"]) is not bool:
             raise ClusterError("invalid_input")
     elif kind == "evaluation":
-        if (set(payload) != {"profile", "family_ids", "seed"} or type(payload["profile"]) is not str
+        basic_fields = {"profile", "family_ids", "seed"}
+        if (not basic_fields <= payload.keys() <= basic_fields | {"strategy"} or type(payload["profile"]) is not str
                 or payload["profile"] not in PROFILES or type(payload["family_ids"]) is not list
                 or len(payload["family_ids"]) > 30):
             raise ClusterError("invalid_input")
@@ -139,6 +166,10 @@ def workload(kind, payload, requirements):
             bounded(family, 1, 30)
         if len(set(payload["family_ids"])) != len(payload["family_ids"]):
             raise ClusterError("invalid_input")
+        if "strategy" in payload:
+            if not {"model_name", "model_digest", "revision"} <= requirements.keys():
+                raise ClusterError("invalid_input")
+            payload = {**payload, "strategy": strategy_variant(payload["strategy"])}
     else:
         if set(payload) != {"value"}:
             raise ClusterError("invalid_input")

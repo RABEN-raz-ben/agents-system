@@ -27,6 +27,9 @@ COPY requirements.txt .
 RUN --mount=type=secret,id=build_ca,target=/etc/ssl/certs/ca-certificates.crt \
     PIP_CERT=/etc/ssl/certs/ca-certificates.crt pip install --no-cache-dir -r requirements.txt \
     && useradd --uid 10001 --create-home relay && install -d -m 0700 -o relay -g relay /data
+COPY strategy_contract.py .
+COPY relay_cluster relay_cluster
+COPY lab lab
 COPY backend backend
 COPY security security
 COPY monitoring monitoring

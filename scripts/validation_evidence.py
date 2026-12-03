@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL = "qwen2.5:7b"
 COMMANDS = {
     "unit": ["-m", "scripts.test_offline", "unit"],
-    "integration": ["-m", "scripts.test_offline", "integration"],
+    "integration": ["-m", "scripts.test_offline", "integration", "--with-postgres"],
     "repository-fixture": ["-m", "unittest", "-v", "tests.test_repository_workflow.RepositoryWorkflowTests"],
     "managed-application": ["-m", "unittest", "-v", "tests.test_app_schema", "tests.test_app_runtime",
                             "tests.test_app_server", "tests.test_app_package", "tests.test_application_approvals",
@@ -125,7 +125,7 @@ def gate_environment():
     # Keep platform tooling, registry trust and managed proxies. Relay never needs
     # the caller's provider keys, role tokens, routing, database, or eval settings.
     names = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "XDG_RUNTIME_DIR", "DOCKER_CONFIG",
-             "PLAYWRIGHT_BROWSERS_PATH", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
+             "PLAYWRIGHT_BROWSERS_PATH", "RELAY_TEST_PG_BIN", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
              "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
     return {key: os.environ[key] for key in names if key in os.environ}
 
@@ -178,6 +178,24 @@ def unittest_counts(data):
         counts[name] = int(value)
     passed = match[2] == b"OK" and counts["run"] > 0 and not any(counts[k] for k in ("skipped", "errors", "failures"))
     return counts, passed
+
+
+def unittest_failure_ids(data):
+    # unittest's traceback headings name the test without copying its exception,
+    # subtest values, source text or any streamed fixture content.
+    pattern = re.compile(rb"^(FAIL|ERROR): (test_[A-Za-z0-9_]+) "
+                         rb"\((tests[.][A-Za-z0-9_.]+[.]\2)\)(?: |$)", re.M)
+    identifiers = []
+    for match in pattern.finditer(data):
+        name = match[3].decode("ascii")
+        module = name.split(".")[1]
+        if len(name) <= 180 and (ROOT / "tests" / f"{module}.py").is_file():
+            row = {"id": name, "outcome": match[1].decode("ascii").lower()}
+            if row not in identifiers:
+                identifiers.append(row)
+                if len(identifiers) == 20:
+                    break
+    return identifiers
 
 
 def runtime_metadata(tier, data):
@@ -314,7 +332,8 @@ def oci_environment(image):
     socket = next((path for path in sockets if path.is_socket()), sockets[0])
     sandbox = ContainerSandbox(image=image, socket_path=str(socket))
     sandbox.check_available()
-    return {"RELAY_TEST_DOCKER_SOCKET": str(socket), "RELAY_TEST_PARSER_IMAGE": image, "RELAY_LAB_TEST_IMAGE": image}
+    return {"RELAY_TEST_DOCKER_SOCKET": str(socket), "RELAY_TEST_PARSER_IMAGE": image,
+            "RELAY_LAB_TEST_IMAGE": image, "RELAY_DYNAMIC_TEST_IMAGE": image}
 
 
 def measure(tier, run_local_model=False, image=None):
@@ -380,6 +399,10 @@ def measure(tier, run_local_model=False, image=None):
         receipt["exit_code"] = code
         if tier == "browser" and code == 1:
             receipt.update(browser_failure_metadata(data))
+        if tier == "container" and code:
+            stages = re.findall(rb"^RELAY_CONTAINER_STAGE (compose_limits|image_build|persistence_restore)$", data, re.M)
+            if stages:
+                receipt["container_failure_stage"] = stages[-1].decode("ascii")
         if code is None:
             status, receipt["reason"] = "FAILED", "test_timeout"
         elif code == 2 and tier in {"browser", "container"}:
@@ -391,6 +414,10 @@ def measure(tier, run_local_model=False, image=None):
                     counts, assertions_passed = (model_counts if tier == "real-model" else unittest_counts)(data)
                     receipt["counts"] = counts
                     passed = passed and assertions_passed
+                    if tier in UNITTEST_TIERS and not passed:
+                        failures = unittest_failure_ids(data)
+                        if failures:
+                            receipt["failing_tests"] = failures
                 except (KeyError, ValueError, TypeError):
                     passed = False
                     receipt["reason"] = "missing_or_invalid_result_summary"

@@ -7,8 +7,8 @@ import json
 import secrets
 from uuid import uuid4
 
-from .contracts import (KEY, KINDS, OUTCOMES, WORKFLOW_MODES, as_json, bounded, identity, inventory, json_object, matching,
-                        text, workload)
+from .contracts import (DYNAMIC_WORKFLOW_NODES, DYNAMIC_WORKFLOW_REVISIONS, KEY, KINDS, OUTCOMES, WORKFLOW_MODES,
+                        as_json, bounded, identity, inventory, json_object, matching, text, workload)
 from .db import ClusterError
 from .routing import LEASE_SECONDS, ONLINE_SECONDS, model_options, select_model
 
@@ -66,6 +66,8 @@ def _task_view(row):
     view["progress"] = phase if row["status"] == "leased" and phase in (
         "running", "planned", "working", "finishing",
     ) else None
+    if row["kind"] == "workflow" and view["progress"] and checkpoint.get("mode") == "dynamic":
+        view["execution_progress"] = {key: checkpoint[key] for key in ("mode", "nodes", "completed_nodes", "revision")}
     view["model"] = (row.get("selected_model") or {}).get("name")
     view["waiting_reason"] = None
     if row["status"] == "queued":
@@ -87,7 +89,9 @@ _QUEUE_REASON = """CASE WHEN t.status <> 'queued' THEN NULL
                          AND (t.requirements->>'worker_id' IS NULL OR t.requirements->>'worker_id'=w.id)
                          AND (t.requirements->>'revision' IS NULL OR t.requirements->>'revision'=w.revision)
                          AND (t.kind<>'workflow' OR (w.hardware->'workflow_modes') ? (t.payload->>'mode'))
-                         AND (t.kind NOT IN ('prompt','workflow') OR EXISTS (
+                         AND (t.kind<>'evaluation' OR NOT (t.payload ? 'strategy')
+                              OR w.hardware->'strategy_evaluation' = 'true'::jsonb)
+                         AND ((t.kind NOT IN ('prompt','workflow') AND NOT (t.payload ? 'strategy')) OR EXISTS (
                             SELECT 1 FROM jsonb_array_elements(w.models) model
                             WHERE (t.requirements->>'model_name' IS NULL OR t.requirements->>'model_name'=model->>'name')
                               AND (t.requirements->>'model_digest' IS NULL OR t.requirements->>'model_digest'=model->>'digest')
@@ -158,10 +162,15 @@ def _reserve(conn, project, tokens):
 
 
 def _workflow_nodes(requested, reported, nodes):
-    if reported not in WORKFLOW_MODES[:WORKFLOW_MODES.index(requested) + 1]:
+    allowed = WORKFLOW_MODES[:WORKFLOW_MODES.index(requested) + 1]
+    if requested == "dynamic":
+        allowed += ("workflow",)
+    if reported not in allowed:
         raise ClusterError("invalid_input")
-    if reported == "multi_agent":
+    if reported in ("multi_agent", "workflow"):
         return bounded(nodes, 3, 4)
+    if reported == "dynamic" and nodes != 1:
+        return bounded(nodes, 3, DYNAMIC_WORKFLOW_NODES)
     return bounded(nodes, 1, 1)
 
 
@@ -169,8 +178,11 @@ def _check_workflow_checkpoint(task, checkpoint):
     phase = checkpoint.get("phase")
     if checkpoint == {"phase": "running"}:
         return
-    if (phase not in ("planned", "working", "finishing")
-            or set(checkpoint) != {"phase", "mode", "nodes", "completed_nodes"}):
+    fields = {"phase", "mode", "nodes", "completed_nodes"}
+    dynamic = checkpoint.get("mode") == "dynamic"
+    if dynamic:
+        fields.add("revision")
+    if phase not in ("planned", "working", "finishing") or set(checkpoint) != fields:
         raise ClusterError("invalid_input")
     nodes = _workflow_nodes(task["payload"]["mode"], checkpoint["mode"], checkpoint["nodes"])
     if phase == "planned":
@@ -179,6 +191,15 @@ def _check_workflow_checkpoint(task, checkpoint):
         bounded(checkpoint["completed_nodes"], 1, nodes - 1)
     else:
         bounded(checkpoint["completed_nodes"], nodes, nodes)
+    if dynamic:
+        revision = bounded(checkpoint["revision"], 0, DYNAMIC_WORKFLOW_REVISIONS)
+        previous = task.get("checkpoint") or {}
+        if previous.get("mode") == "dynamic" and (
+            revision < previous["revision"] or nodes < previous["nodes"]
+            or nodes != previous["nodes"] + revision - previous["revision"]
+            or checkpoint["completed_nodes"] < previous["completed_nodes"]
+        ):
+            raise ClusterError("invalid_input")
 
 
 def _check_prompt_result(task, result):
@@ -200,11 +221,26 @@ def _check_prompt_result(task, result):
     if task["kind"] == "workflow":
         execution = result["execution"]
         requested = task["payload"]["mode"]
-        if (type(execution) is not dict or set(execution) != {"requested_mode", "mode", "nodes"}
-                or execution["requested_mode"] != requested
-                or result["truncated"]):
+        if type(execution) is not dict:
             raise ClusterError("invalid_input")
-        _workflow_nodes(requested, execution["mode"], execution["nodes"])
+        fields = {"requested_mode", "mode", "nodes"}
+        dynamic = execution.get("mode") == "dynamic"
+        if dynamic:
+            fields.update({"revision", "agents", "failed_nodes", "skipped_nodes"})
+        if set(execution) != fields or execution["requested_mode"] != requested or result["truncated"]:
+            raise ClusterError("invalid_input")
+        nodes = _workflow_nodes(requested, execution["mode"], execution["nodes"])
+        if dynamic:
+            bounded(execution["revision"], 0, DYNAMIC_WORKFLOW_REVISIONS)
+            agents = max(1, nodes - 1)
+            bounded(execution["agents"], agents, agents)
+            for key in ("failed_nodes", "skipped_nodes"):
+                bounded(execution[key], 0, agents)
+            checkpoint = task.get("checkpoint") or {}
+            if (execution["failed_nodes"] + execution["skipped_nodes"] > agents
+                    or any(execution[key] != checkpoint.get(key) for key in ("mode", "nodes", "revision"))
+                    or checkpoint.get("phase") != "finishing"):
+                raise ClusterError("invalid_input")
 
 
 class Queue:
@@ -422,6 +458,7 @@ class Queue:
                      AND coalesce((t.requirements->>'min_ram_mib')::int,0)<=%s
                      AND coalesce((t.requirements->>'min_vram_mib')::int,0)<=%s
                      AND (t.kind<>'workflow' OR %s ? (t.payload->>'mode'))
+                     AND (t.kind<>'evaluation' OR NOT (t.payload ? 'strategy') OR %s)
                      AND (
                         (t.kind NOT IN ('prompt','workflow') AND NOT (t.requirements ?| ARRAY['model_name','model_digest','context_tokens','language']))
                         OR (t.kind<>'fixture' AND EXISTS (
@@ -441,7 +478,8 @@ class Queue:
                    ORDER BY t.available_at,t.created_at,t.id LIMIT 32""",
                 (worker_id, worker["kinds"], worker["max_tokens"], worker["revision"], worker["revision"], worker_id, worker_id,
                  _available(worker, "ram_mib"), _available(worker, "vram_mib"),
-                 as_json(worker["hardware"].get("workflow_modes", [])), as_json(worker["models"])),
+                 as_json(worker["hardware"].get("workflow_modes", [])),
+                 worker["hardware"].get("strategy_evaluation") is True, as_json(worker["models"])),
             ).fetchall()
             for candidate in rows:
                 row = conn.execute(
@@ -538,7 +576,11 @@ class Queue:
                 except (ValueError, TypeError, RecursionError):
                     raise ClusterError("invalid_input") from None
                 model = row["selected_model"]
+                variant = row["payload"].get("strategy")
                 if (result["node"] != worker_id or result["revision"] != _worker(conn, worker_id)["revision"]
+                        or result.get("strategy") != variant
+                        or (variant and (model is None or result["budget"]["tokens"] > row["max_tokens"]
+                                         or result["budget"]["seconds"] > row["timeout_seconds"]))
                         or set(result["families"]) - {str(item) for item in row["payload"]["family_ids"] or range(1, 31)}
                         or (model and
                         (result["model"] != model["name"] or result["model_digest"] != model["digest"]))

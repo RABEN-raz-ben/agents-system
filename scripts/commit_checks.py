@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+from shlex import join
 import subprocess
 import sys
 import tempfile
@@ -63,8 +64,8 @@ def check_snapshot():
         print(f"{tier} {receipt['status']} for {receipt['commit_sha']} ({counts.get('run', 0)} tests)", flush=True)
         if receipt["status"] != "VERIFIED":
             failed = True
-            print(f"Reproduce on this revision with .venv/bin/python -m scripts.test_offline {tier}.",
-                  file=sys.stderr)
+            command = join([".venv/bin/python", *receipt["command"][1:]])
+            print(f"Reproduce on this revision with {command}.", file=sys.stderr)
     return int(failed)
 
 

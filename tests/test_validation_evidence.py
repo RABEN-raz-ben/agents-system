@@ -68,6 +68,18 @@ class ValidationEvidenceTests(unittest.TestCase):
             with self.subTest(code=code, data=data), patch.object(evidence, "run_gate", return_value=(code, data)):
                 self.assertEqual(evidence.measure("unit")["status"], "FAILED")
 
+    def test_failure_receipt_keeps_only_known_test_identifiers(self):
+        test_id = "tests.test_validation_evidence.ValidationEvidenceTests.test_failure_receipt_keeps_only_known_test_identifiers"
+        data = (f"FAIL: {test_id.rsplit('.', 1)[-1]} ({test_id}) (key='PRIVATE_VALUE')\n"
+                "ERROR: test_unknown (tests.fake_module.Fake.test_unknown)\n"
+                "AssertionError: PRIVATE_TRACEBACK\nRan 1 test in 0.1s\n\nFAILED (failures=1)\n").encode()
+        with patch.object(evidence, "run_gate", return_value=(1, data)):
+            receipt = evidence.measure("integration")
+        self.assertEqual(receipt["status"], "FAILED")
+        self.assertEqual(receipt["failing_tests"], [{"id": test_id, "outcome": "fail"}])
+        self.assertNotIn("PRIVATE_", json.dumps(receipt))
+        self.assertNotIn("fake_module", json.dumps(receipt))
+
     def test_managed_worker_prerequisite_and_fixture_provenance(self):
         with patch.object(evidence.platform, "system", return_value="Darwin"), patch.object(evidence, "run_gate") as run:
             receipt = evidence.measure("managed-application")

@@ -28,6 +28,56 @@ const blockers = {
 const title = (catalog, key) => catalog[key] ? t(...catalog[key]) : key;
 const code = value => el("bdi",{dir:"ltr",class:"code break"},value);
 
+
+const trialStates = {
+  ...outcomes,
+  rejected:["Rejected","נדחה"], inconclusive:["Inconclusive","הראיות אינן מספיקות"],
+  reviewable:["Ready for operator review","מוכן לביקורת מפעיל"],
+};
+const trialReasons = {
+  ...blockers,
+  model_identity_changed:["Model identity changed","זהות המודל השתנתה"],
+  incomplete_or_unconfirmed_evidence:["Incomplete or unconfirmed evidence","ראיות חסרות או לא מאומתות"],
+  regression:["Regression observed","זוהתה נסיגה"],
+  required_controls_failed:["Required checks failed","בדיקות חובה נכשלו"],
+  sample_too_small:["Sample too small","המדגם קטן מדי"],
+  repeatable_quality_gain:["Repeated quality gain","שיפור איכות חוזר"],
+  repeatable_token_savings:["Repeated token savings","חיסכון חוזר בטוקנים"],
+  benefit_not_established:["Benefit unproven","לא הוכח יתרון"],
+  revision_changed:["Git revision changed","גרסת Git השתנתה"],
+  dynamic_execution_not_observed:["No dynamic execution observed","לא נצפה ביצוע דינמי"],
+};
+const trialStages = {
+  development:["Development","פיתוח"], fresh:["Fresh cases","מקרים חדשים"], regressions:["Regression controls","בדיקות רגרסיה"],
+};
+const strategySources = {
+  local_adviser:["Local model","מודל מקומי"], graded_signals:["Graded runs","הרצות שנבדקו"], operator:["Operator","מפעיל"],
+};
+
+function strategyView(candidates) {
+  if (!candidates.length) return null;
+  return el("section",{},el("h4",{},t("Experimental strategies","אסטרטגיות ניסיוניות")),
+    candidates.map(candidate=>el("details",{class:"note","data-strategy-proposal":candidate.id},
+      el("summary",{},code(candidate.digest.slice(0,12))," · ",title(strategySources,candidate.source)),
+      facts([
+        [t("Worker cap","מגבלת סוכנים"),candidate.settings.max_agents],
+        [t("Parallel cap","מגבלת מקביליות"),candidate.settings.max_parallel],
+        [t("Replan cap","מגבלת שינויי תוכנית"),candidate.settings.max_replans],
+        [t("Independent review available","ביקורת עצמאית זמינה"),candidate.settings.independent_review ? t("Yes","כן") : t("No","לא")],
+      ]),
+      candidate.trials.length ? candidate.trials.map(trial=>el("details",{class:"note"},
+        el("summary",{},title(trialStates,trial.state)," · ",code(trial.baseline)," · ",code(trial.model)),
+        facts([
+          ...(trial.reason ? [[t("Finding","ממצא"),title(trialReasons,trial.reason)]] : []),
+          [t("Git revision","גרסת Git"),trial.revision],
+          ...Object.entries(trial.comparisons).map(([stage,result])=>[
+            title(trialStages,stage),
+            t("Baseline ","בסיס ")+score(result.baseline)+t(", candidate ",", מועמד ")+score(result.candidate)
+              +t(", paired ",", זוגות ")+result.paired+t(", losses ",", נסיגות ")+result.regressions,
+          ]),
+        ]))) : el("p",{class:"muted"},t("Awaiting an experiment.","ממתינה לניסוי.")))));
+}
+
 export async function loadDynamicEvaluation(target, signal) {
   try {
     const data = await api("lab/dynamic","GET",undefined,signal);
@@ -80,8 +130,9 @@ export async function loadDynamicEvaluation(target, signal) {
           title(outcomes,issue.outcome)," · ",title(blockers,issue.reason))))) : null,
       el("details",{class:"note"},el("summary",{},t("Replay this case queue","שחזור רשימת המשימות")),
         el("code",{class:"break",dir:"ltr"},"python -m lab --home /path/to/private-lab dynamic --replay "+row.id
-          +(row.model ? " --model "+row.model+" --mode "+row.mode : "")))));
-    target.replaceChildren(panel(t("Dynamic evaluation","הערכה דינמית"),control,...schedules,
+          +(row.model ? " --model "+row.model+" --mode "+row.mode : "")
++(row.proposal ? " --strategy "+row.proposal : "")))));
+    target.replaceChildren(panel(t("Dynamic evaluation","הערכה דינמית"),control,...schedules,strategyView(data.strategies || []),
       ...(runs.length ? runs : [el("p",{class:"muted"},data.configured ? t("No exported runs yet.","טרם יוצאו הרצות.") :
         t("The operator has not configured the evaluation export.","המפעיל עדיין לא הגדיר ייצוא הערכות."))])));
   } catch {

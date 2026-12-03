@@ -36,7 +36,7 @@ LAB_DIR="$(mktemp -d)/evaluation"
 
 Omitting the seed chooses a new random seed. Reusing a seed and the same generator version and selection arguments recreates the queue. `--replay` retrieves the exact recorded family order, including selections that originally used historical failures. `--family 5` confines a run to one family and can be repeated. The generator balances language and difficulty across a cohort, rotates difficulty within a family in longer cohorts, checks draft contracts, and rejects duplicate input hashes. Repeated task structures remain public synthetic tasks. Use an independently authored cohort to measure generalization.
 
-Specify `--model qwen2.5:7b` to enable an already installed model through the approved loopback Ollama endpoint. Modes are `model`, `direct`, `specialist`, `multi_agent`, and `auto`. All use the same task text. Relay modes use a disposable conversation with the standard runtime, built-in registry and routing policy. Production projects, integrations, credentials, and external fallback are outside this evaluation. Raw generated replies are discarded after grading. The recorded configuration includes the verified local model digest. An unavailable or unverified digest blocks the lane.
+Specify `--model qwen2.5:7b` to enable an already installed model through the approved loopback Ollama endpoint. Modes include raw `model`, Relay `direct`, assigned `specialist`, parallel `multi_agent`, fixed-topology `workflow`, and `auto`. `dynamic` runs the validated adaptive graph. `single_agent` permits one task-assigned execution agent and disables the optional independent reviewer and replanning. Planning and required verification still use model calls. All use the same task text. Relay modes use a disposable conversation with the standard runtime, built-in registry and routing policy. Production projects, integrations, credentials, and external fallback are outside this evaluation. Raw generated replies are discarded after grading. The recorded configuration includes the verified local model digest. An unavailable or unverified digest blocks the lane.
 
 ```sh
 .venv/bin/python -m lab --home "$LAB_DIR" dynamic --profile quick --family 5 --seed reasoning-pair \
@@ -105,6 +105,33 @@ Give only the printed question to the contestant. The graded JSON object has `st
 
 Use `dynamic-diagnose` to reproduce scored misses and obtain bounded proposals from the existing Laboratory classifier. The classifier reports observed symptoms and repeated failures. Root cause needs a separate reproduction. Use the reviewed Laboratory proposal, configuration, or candidate-worktree workflows for changes, then compare both contestants on the original queue and another disjoint queue with `dynamic-compare … --fresh-before RUN --fresh-after RUN`. This records evidence for operator review. It grants no permission to write the evaluator, modify acceptance criteria, stage, merge or deploy. A protected holdout is an additional independent gate.
 
+### Strategy experiments
+
+Use an observed run with recurring signals, or give the Laboratory a candidate JSON file. Proposal intake accepts only a short hypothesis and four execution settings. An optional named installed adviser receives aggregate signal counts. Both paths record an experimental candidate in the private ledger and retain its settings digest.
+
+```json
+{
+  "hypothesis": "A smaller team may preserve quality and reduce token use.",
+  "settings": {"max_agents": 2, "max_parallel": 1, "max_replans": 0, "independent_review": true}
+}
+```
+
+```sh
+.venv/bin/python -m lab --home "$LAB_DIR" dynamic-strategy-propose --candidate /absolute/private/candidate.json
+.venv/bin/python -m lab --home "$LAB_DIR" dynamic-strategy-propose --from-run EVALUATION_ID
+.venv/bin/python -m lab --home "$LAB_DIR" dynamic-strategy-run PROPOSAL_ID --baseline workflow \
+  --model APPROVED_INSTALLED_MODEL --profile standard --seconds 600 --tokens 240000
+.venv/bin/python -m lab --home "$LAB_DIR" dynamic-export /absolute/review-feed/dynamic.json
+```
+
+Use the `dynamic` incumbent to isolate individual settings such as serial scheduling, reduced team size or disabled replanning. Use `single_agent` to compare against a single task-assigned contributor. `independent_review` controls whether the optional independent reviewer can be scheduled. The final verifier and operator-owned criteria stay in force. Candidate settings cannot add permissions or exceed runtime limits.
+
+The experiment preregisters both variants and three disjoint synthetic queues before dispatch. Development and fresh cohorts use the same case family catalog with independent seeds. Both variants also run the required security, budget and recovery controls. Each queue uses the same pinned model weights, release and hardware, disposable conversation state, total and per-case caps, and one case at a time. The incumbent runs first on one broad cohort and second on the other. Limits quoted by the CLI apply to each of six arms. A quick comparison is exploratory and must fit the operator's local resource limits. Include artifacts only by supplying a preinstalled enforcing OCI image, using the same trusted graders and isolated broker as a regular evaluation.
+
+The lab keeps each arm's receipt and rejects repeat registration under the same variants, revision, profile, limits and isolation configuration. Cancelling a trial interrupts it and preserves completed receipts. The strategy decision requires at least 24 scored pairs in each broad cohort, observed dynamic execution, confirmed model identity, no case or security regression and passing required controls. Review eligibility requires a repeatable task success gain or a statistically supported median token reduction of at least 10% across both cohorts. Estimated token rows cannot establish that reduction. Reviewable outcomes remain scoped to the measured conditions. A separate protected evaluation with new task structures is the independent generalization check before an operator considers adoption.
+
+The existing Laboratory page shows version digests, bounded settings, experiment state and paired scores. Exact settings, run receipts and the hypothesis remain in the lab record and can be inspected using `status --run`. The experiment leaves runtime settings at their current values. After separate approval, the operator can apply the reviewed limits through the [local runtime configuration](ADAPTIVE_WORKFLOW.md) and restore the previous values to roll back. Code candidate and rollback workflows retain their existing privileged, separately reviewed paths.
+
 ## Family status
 
 All 30 generators support Hebrew, English and three difficulty levels. **Structured** means independently scored answers to synthetic records. **OCI** means executable artifact grader present. An actual OCI control is specifically identified below. Model evidence is scoped to the sample actually run.
@@ -153,7 +180,7 @@ Register a new numbered `Family` in the appropriate catalog. Its generator recei
 | Families and selection | `lab/dynamic/cohort.py`, `reasoning.py`, `research_cases.py`, `artifact_cases.py`, `system_cases.py` |
 | Dispatch and grading | `lab/dynamic/runner.py`, `grading.py`, `adapters.py`, `artifacts/verify.py` |
 | Independent lanes | `lab/dynamic/protected.py`, `live.py` |
-| History, improvement and dashboard | `lab/state.py`, `lab/dynamic/results.py`, `dashboard.py`, `frontend/dynamic-evaluation.js` |
+| History, improvement and dashboard | `lab/state.py`, `lab/dynamic/results.py`, `strategy.py`, `dashboard.py`, `frontend/dynamic-evaluation.js` |
 
 ```sh
 .venv/bin/python -m scripts.test_offline unit

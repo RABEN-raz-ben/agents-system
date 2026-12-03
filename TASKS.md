@@ -1,5 +1,11 @@
 # Task ledger
 
+## Adaptive planning
+
+- Verify graph admission, parallel joins, fixed-to-dynamic compatibility, recovery and bounded refusal through the conversation integration tests.
+- Run the Laboratory on pinned local models for development, fresh and regression queues. Retain strategy coverage, case-level quality and actual graph selection.
+- Rehearse the shared strategy comparison and review export with two independently enrolled machines and a disposable PostgreSQL Coordinator. [Commands and boundaries](docs/ADAPTIVE_WORKFLOW.md)
+
 ## Adaptive inference
 
 - [x] Connect macOS and Linux probes, local model inventory, task routing and shared leases to model dispatch.

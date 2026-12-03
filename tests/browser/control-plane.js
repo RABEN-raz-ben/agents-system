@@ -141,5 +141,35 @@ async page => {
   await button("שליחה לתור המשותף").click();
   check((await posted).postDataJSON().requirements.model_digest===expected.digest,"Model choice did not pin the selected digest");
   await page.getByText("המשימה המשותפת הועברה לתור.",{exact:true}).waitFor();
+  const evaluator=await page.request.post(url("cluster/workers"),{
+    ...admin,data:{worker_id:"ui-evaluator-"+FIXTURE_SUFFIX,projects:[project],kinds:["evaluation"],max_tokens:16000},
+  });
+  check(evaluator.ok(),"Fixture evaluator could not be enrolled");
+  const evaluationWorker=await evaluator.json();
+  const evalRevision="c".repeat(40);
+  await workerRequest(evaluationWorker,"heartbeat",{
+    hardware:{cpu_cores:4,ram_mib:16384,vram_mib:0,os:"synthetic",arch:"arm64",strategy_evaluation:true},
+    models:[expected],revision:evalRevision,
+  });
+  await page.evaluate(()=>localStorage.setItem("relay-language","en"));
+  await page.reload();
+  await signIn(FIXTURE_ADMIN_KEY);
+  await page.getByRole("combobox",{name:"Shared project",exact:true}).selectOption(project);
+  await page.getByRole("combobox",{name:"Shared task type",exact:true}).selectOption("evaluation");
+  await page.getByRole("combobox",{name:"Evaluation strategy",exact:true}).selectOption("dynamic");
+  await page.getByLabel("Evaluation seed",{exact:true}).fill("shared-cohort");
+  await page.getByRole("combobox",{name:"Target worker",exact:true}).selectOption(evaluationWorker.id);
+  await page.getByRole("combobox",{name:"Shared worker model",exact:true}).selectOption(expected.digest);
+  await page.getByLabel("Agent limit",{exact:true}).fill("2");
+  await page.getByLabel("Parallel limit",{exact:true}).fill("1");
+  await page.getByLabel("Token budget",{exact:true}).fill("14000");
+  await page.getByLabel("Share this task input with eligible workers.",{exact:true}).check();
+  await button("Queue shared task").click();
+  await page.getByText("Shared task queued.",{exact:true}).waitFor();
+  const {task:trial}=await workerRequest(evaluationWorker,"claim",{});
+  check(trial?.payload?.strategy?.mode==="dynamic" && trial.payload.strategy.settings.max_parallel===1
+        && trial.payload.seed==="shared-cohort" && trial.max_tokens===14000 && trial.model.digest===expected.digest,
+        "The shared strategy did not preserve the selected limits, cohort or installed model");
+
   return "RELAY_CONTROL_PLANE_BROWSER_PASS";
 };

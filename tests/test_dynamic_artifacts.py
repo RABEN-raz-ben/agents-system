@@ -196,7 +196,8 @@ class DynamicArtifactTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("RELAY_DYNAMIC_TEST_IMAGE"), "preinstalled enforcing OCI image required")
     def test_real_loopback_observer_and_candidate_uid(self):
         case = specimen(16, "easy")
-        sandbox = ContainerSandbox(image=os.environ["RELAY_DYNAMIC_TEST_IMAGE"], profile="python")
+        sandbox = ContainerSandbox(image=os.environ["RELAY_DYNAMIC_TEST_IMAGE"],
+                                   socket_path=os.environ.get("RELAY_TEST_DOCKER_SOCKET"), profile="python")
         sandbox.check_available()
         supplied = """import json
 import os
@@ -223,7 +224,8 @@ print(json.dumps({"items": items}))
     @unittest.skipUnless(os.environ.get("RELAY_DYNAMIC_TEST_IMAGE"), "preinstalled enforcing OCI image required")
     def test_real_app_browser_and_persistence(self):
         case = specimen(11, "easy")
-        sandbox = ContainerSandbox(image=os.environ["RELAY_DYNAMIC_TEST_IMAGE"], profile="web")
+        sandbox = ContainerSandbox(image=os.environ["RELAY_DYNAMIC_TEST_IMAGE"],
+                                   socket_path=os.environ.get("RELAY_TEST_DOCKER_SOCKET"), profile="web")
         sandbox.check_available()
         solution = """import json
 from pathlib import Path
@@ -280,7 +282,8 @@ HTTPServer((os.environ["HOST"], int(os.environ["PORT"])), Handler).serve_forever
     def test_real_isolated_repair_rejects_unfixed_starter(self):
         case = specimen(12, "medium")
         path, = case.public.inputs["editable_files"]
-        sandbox = ContainerSandbox(image=os.environ["RELAY_DYNAMIC_TEST_IMAGE"], profile="python")
+        sandbox = ContainerSandbox(image=os.environ["RELAY_DYNAMIC_TEST_IMAGE"],
+                                   socket_path=os.environ.get("RELAY_TEST_DOCKER_SOCKET"), profile="python")
         sandbox.check_available()
         repaired = "def quote(start, end):\n    return (end - start) % 1440\n"
         answer = json.dumps({"files": {path: repaired}})

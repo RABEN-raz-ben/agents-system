@@ -25,6 +25,7 @@ def add_commands(sub):
     dynamic.add_argument("--model", help="Exact installed model name")
     dynamic.add_argument("--model-url", default="http://127.0.0.1:11434/v1")
     dynamic.add_argument("--mode", choices=MODES, default="model")
+    dynamic.add_argument("--strategy", metavar="PROPOSAL_ID", help="Use a recorded candidate in dynamic mode")
     dynamic.add_argument("--seconds", type=int, default=120)
     dynamic.add_argument("--case-seconds", type=int, default=25)
     dynamic.add_argument("--tokens", type=int, default=72_000)
@@ -44,6 +45,26 @@ def add_commands(sub):
     compare.add_argument("after")
     compare.add_argument("--fresh-before", help="Baseline run on a separately generated queue")
     compare.add_argument("--fresh-after", help="Candidate run on that same fresh queue")
+    candidate = sub.add_parser("dynamic-strategy-propose", help="Record a constrained experimental strategy")
+    source = candidate.add_mutually_exclusive_group(required=True)
+    source.add_argument("--candidate", type=Path, help="JSON document with hypothesis and settings")
+    source.add_argument("--from-run", help="Diagnose recurring signals from a completed evaluation")
+    candidate.add_argument("--adviser-model", help="Use an exact installed local model with --from-run")
+    candidate.add_argument("--model-url", default="http://127.0.0.1:11434/v1")
+    trial = sub.add_parser("dynamic-strategy-run", help="Run a preregistered paired strategy experiment")
+    trial.add_argument("proposal")
+    trial.add_argument("--baseline", choices=MODES, default="auto")
+    trial.add_argument("--profile", choices=("quick", "standard", "deep"), default="quick")
+    trial.add_argument("--model", required=True, help="Exact installed model for both variants")
+    trial.add_argument("--model-url", default="http://127.0.0.1:11434/v1")
+    trial.add_argument("--seed", help="Record a reproduction seed before either variant runs")
+    trial.add_argument("--seconds", type=int, default=120, help="Deadline per evaluation arm")
+    trial.add_argument("--case-seconds", type=int, default=25)
+    trial.add_argument("--tokens", type=int, default=72_000, help="Token ceiling per evaluation arm")
+    trial.add_argument("--case-tokens", type=int, default=12_000)
+    trial.add_argument("--gpu", action="store_true")
+    trial.add_argument("--engine", choices=("docker", "podman"), default="docker")
+    trial.add_argument("--image", help="Preinstalled immutable OCI image to include artifact cases")
     diagnosis = sub.add_parser("dynamic-diagnose", help="Show reproduction commands and existing lab proposals")
     diagnosis.add_argument("run")
     for command in ("dynamic-holdout-packet", "dynamic-holdout-grade"):
@@ -72,6 +93,22 @@ def _complete(ledger, run):
 
 
 async def dispatch(ledger, args):
+    if args.command == "dynamic-strategy-propose":
+        from .protected import _read
+        from .strategy import propose
+        return await propose(ledger, candidate=_read(args.candidate) if args.candidate else None,
+                             from_run=args.from_run, model=args.adviser_model, model_url=args.model_url)
+    if args.command == "dynamic-strategy-run":
+        from .strategy import blocked_preflight, experiment
+        validate_inventory_target(args.model_url, (args.model,))
+        artifact, reason = await _artifact_adapter(args.image, args.engine)
+        if reason:
+            return blocked_preflight(ledger, proposal_id=args.proposal, baseline=args.baseline,
+                                     model=args.model, reason=reason)
+        limits = Limits(args.seconds, args.case_seconds, args.tokens, args.case_tokens)
+        return await experiment(ledger, proposal_id=args.proposal, baseline=args.baseline, profile=args.profile,
+                                model=args.model, model_url=args.model_url, limits=limits, seed=args.seed, gpu=args.gpu,
+                                artifact=artifact, constraints=_constraints(args.image, args.engine))
     if args.command == "dynamic-export":
         from .dashboard import export
         return export(ledger, args.destination)
@@ -123,9 +160,31 @@ async def dispatch(ledger, args):
     return await run_dynamic(ledger, args)
 
 
+def _constraints(image, engine):
+    return {"external_spend_usd": 0, "public_network": False, "artifact_image": image,
+            "artifact_engine": engine if image else None}
+
+
+async def _artifact_adapter(image, engine):
+    if not image:
+        return None, None
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
+        raise ValueError("Artifact execution requires an immutable image ID")
+    from execution.sandbox import ContainerSandbox, SandboxError
+    from .artifacts.verify import artifact_adapter
+    sandbox = ContainerSandbox(image=image, engine=engine, profile="web")
+    try:
+        await asyncio.to_thread(sandbox.check_available)
+    except SandboxError:
+        return None, "artifact_sandbox_unavailable"
+    return artifact_adapter(sandbox), None
+
+
 async def run_dynamic(ledger, args):
     if args.resume and args.replay:
         raise ValueError("Choose resume or replay")
+    if args.strategy and (not args.model or args.mode != "dynamic"):
+        raise ValueError("A strategy candidate requires an installed model and dynamic mode")
     from_run = args.resume or args.replay
     selection = None
     profile, seed = args.profile, args.seed
@@ -146,31 +205,26 @@ async def run_dynamic(ledger, args):
     limits = Limits(args.seconds, args.case_seconds, args.tokens, args.case_tokens, args.parallel)
     config = {"mode": "controls"}
     unavailable = solve = identity_check = artifact = artifact_unavailable = None
-    constraints = {"external_spend_usd": 0, "public_network": False, "artifact_image": args.image,
-                   "artifact_engine": args.engine if args.image else None}
+    constraints = _constraints(args.image, args.engine)
     if args.model:
         validate_inventory_target(args.model_url, (args.model,))
         pins, reason = await asyncio.to_thread(inspect_inventory, args.model_url, (args.model,))
         config = {"mode": args.mode, "model": args.model, "digest": pins.get(args.model)}
+        strategy = None
+        if args.strategy:
+            from strategy_contract import DynamicStrategy
+            from .strategy import load_proposal
+            strategy = DynamicStrategy.from_data(load_proposal(ledger, args.strategy)["settings"])
+            config["strategy"] = strategy.as_data()
+            config["proposal_id"] = args.strategy
         if not pins:
             unavailable = reason
         else:
-            solve = LocalSolver(args.model, args.model_url, args.mode, limits)
+            solve = LocalSolver(args.model, args.model_url, args.mode, limits, strategy=strategy)
             async def identity_check():
                 current, _ = await asyncio.to_thread(inspect_inventory, args.model_url, (args.model,))
                 return current == pins
-            if args.image:
-                if not re.fullmatch(r"sha256:[a-f0-9]{64}", args.image):
-                    raise ValueError("Artifact execution requires an immutable image ID")
-                from execution.sandbox import ContainerSandbox, SandboxError
-                from .artifacts.verify import artifact_adapter
-                sandbox = ContainerSandbox(image=args.image, engine=args.engine, profile="web")
-                try:
-                    await asyncio.to_thread(sandbox.check_available)
-                except SandboxError:
-                    artifact_unavailable = "artifact_sandbox_unavailable"
-                else:
-                    artifact = artifact_adapter(sandbox)
+            artifact, artifact_unavailable = await _artifact_adapter(args.image, args.engine)
     if args.model and not solve:
         async def solve(task, budget):
             raise AssertionError("Missing local inventory must block before dispatch")

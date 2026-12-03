@@ -188,6 +188,37 @@ class QueuePostgresTests(unittest.TestCase):
             self.queue.finish(*args, True, {**result, "model_digest": "sha256:" + "d" * 64})
         self.assertEqual(self.queue.finish(*args, True, result), {"ok": True, "status": "succeeded"})
 
+    def test_dynamic_workflow_reports_fenced_revision_and_outcomes(self):
+        model = {"provider": "local", "name": "coder:8b", "digest": "sha256:" + "f" * 64}
+        worker = self.worker(kinds=("workflow",), models=[model])
+        hw = {"cpu_cores": 2, "ram_mib": 8192, "vram_mib": 0, "os": "Linux", "arch": "arm64",
+              "workflow_modes": ["dynamic"]}
+        self.queue.heartbeat(worker, hw, [model], REV)
+        task = self.queue.enqueue(self.project, "adaptive-workflow", "workflow",
+                                  {"mode": "dynamic", "prompt": "Compare and review two synthetic orchard records."})
+        lease = self.queue.claim(worker)
+        self.assertEqual(task["id"], lease["id"])
+        args = (worker, task["id"], lease["lease_token"])
+        first = {"phase": "working", "mode": "dynamic", "revision": 0, "nodes": 3, "completed_nodes": 1}
+        revised = {**first, "revision": 1, "nodes": 4, "completed_nodes": 2}
+        self.queue.checkpoint(*args, first)
+        self.queue.checkpoint(*args, revised)
+        self.assertEqual(self.queue.task(self.project, task["id"])["execution_progress"], {
+            "mode": "dynamic", "revision": 1, "nodes": 4, "completed_nodes": 2,
+        })
+        with self.assertRaisesRegex(ClusterError, "invalid_input"):
+            self.queue.checkpoint(*args, first)
+        with self.assertRaisesRegex(ClusterError, "invalid_input"):
+            self.queue.checkpoint(*args, {**revised, "revision": 2})
+        self.queue.checkpoint(*args, {**revised, "phase": "finishing", "completed_nodes": 4})
+        execution = {"requested_mode": "dynamic", "mode": "dynamic", "nodes": 4, "revision": 1,
+                     "agents": 3, "failed_nodes": 1, "skipped_nodes": 0}
+        result = {"answer": "Synthetic orchard summary", "usage": {"input_tokens": 8, "output_tokens": 7, "cost_usd": 0},
+                  "model_digest": model["digest"], "estimated": False, "truncated": False, "execution": execution}
+        with self.assertRaisesRegex(ClusterError, "invalid_input"):
+            self.queue.finish(*args, True, {**result, "execution": {**execution, "revision": 0}})
+        self.assertEqual(self.queue.finish(*args, True, result), {"ok": True, "status": "succeeded"})
+
     def test_project_budget_is_atomic_with_separate_workers(self):
         project = self.project + "-quota"
         self.queue.register_project(project, daily_tokens=4)
@@ -237,6 +268,42 @@ class QueuePostgresTests(unittest.TestCase):
                 self.assertEqual(result, investigate(shared, self.project, run, "admin"))
         self.assertTrue(all(row["body"]["verification"] == "unverified" for row in shared.knowledge(self.project)))
         self.assertEqual(shared.lookup(self.project, "prompt routing resource"), [])
+
+    def test_strategy_arm_lease_requires_pinned_model_revision_and_worker_capability(self):
+        from relay_cluster.shared import SharedStore
+        from tests.test_cluster_shared import strategy_spec, strategy_specimen
+
+        candidate = strategy_specimen("dynamic")
+        model = {"provider": "local", "name": candidate["model"], "digest": candidate["model_digest"]}
+        unaware = self.worker(kinds=("evaluation",), models=[model])
+        evaluator = self.worker(kinds=("evaluation",), models=[model])
+        payload = {"profile": "quick", "family_ids": [1, 7], "seed": "synthetic", "strategy": strategy_spec("dynamic")}
+        requirements = {"model_name": model["name"], "model_digest": model["digest"], "revision": REV}
+        with self.assertRaisesRegex(ClusterError, "invalid_input"):
+            self.queue.enqueue(self.project, "no-pin", "evaluation", payload)
+        with self.assertRaisesRegex(ClusterError, "invalid_input"):
+            self.queue.enqueue(self.project, "no-tools", "evaluation", {
+                **payload, "strategy": {**payload["strategy"], "settings": {"tools": ["terminal"]}},
+            }, requirements)
+        queued = self.queue.enqueue(self.project, "strategy-arm", "evaluation", payload, requirements, max_tokens=12_000)
+        self.assertIsNone(self.queue.claim(unaware))
+        self.assertEqual(self.queue.task(self.project, queued["id"])["waiting_reason"], "no_eligible_worker")
+        hardware = {"cpu_cores": 2, "ram_mib": 8192, "vram_mib": 0,
+                    "os": "Linux", "arch": "arm64", "strategy_evaluation": True}
+        self.queue.heartbeat(evaluator, hardware, [model], REV)
+        lease = self.queue.claim(evaluator)
+        self.assertEqual(lease["payload"], payload)
+        self.assertEqual(lease["model"], model)
+        receipt = {**candidate, "node": evaluator, "revision": REV}
+        args = (evaluator, lease["id"], lease["lease_token"], True)
+        with self.assertRaisesRegex(ClusterError, "invalid_input"):
+            self.queue.finish(*args, {**receipt, "mode": "direct", "strategy": strategy_spec("direct")})
+        with self.assertRaisesRegex(ClusterError, "invalid_input"):
+            self.queue.finish(*args, {**receipt, "budget": {**receipt["budget"], "tokens": 12_001}})
+        self.assertEqual(self.queue.finish(*args, receipt), {"ok": True, "status": "succeeded"})
+        shared = SharedStore(self.db)
+        self.assertEqual(shared.evaluations(self.project), [])
+        self.assertEqual(shared.put_feedback(self.project, receipt, "admin")["body"]["strategy"], payload["strategy"])
 
     def test_evaluation_replay_preserves_public_queue_and_explicit_scope(self):
         worker = self.worker(kinds=("evaluation",))

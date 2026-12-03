@@ -1,5 +1,9 @@
 # Status
 
+## Adaptive workload planning · 2026-12-03
+
+Relay has a versioned conversation graph with temporary roles, parallel and conditional work, a bounded repair path and durable checkpoints. The Laboratory can compare strategy variants and authorized Workers can share reviewed evidence through the Coordinator. One real-model smoke cohort is recorded separately from the fixture tests. [Operator guide and boundaries](docs/ADAPTIVE_WORKFLOW.md) · [Validation checkpoint](docs/validation/adaptive-workflow-2026-12-03.md)
+
 ## Vercel control plane · 2026-12-03
 
 The shared RABEN frontend, named browser identities and PostgreSQL Coordinator built locally as a Vercel Function. Two independent Worker processes completed routed jobs using distinct model transport fixtures, and one installed model completed a bounded Direct workflow. A hosted connection to Render and two physical hosts remain pending. [Validation](docs/validation/vercel-control-plane-2026-12-03.md) · [Setup](docs/VERCEL_CONTROL_PLANE.md)

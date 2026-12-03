@@ -1221,7 +1221,8 @@ export function conversationsPage(
               }
               await readEvents(path, cursor, signal, async (event) => {
                 if (!attached() || event.id <= cursor) return;
-                if ((event.kind === "run.planned" && !runRecord.plan) || event.kind === "research.review") {
+                if ((event.kind === "run.planned" && !runRecord.plan) || event.kind === "run.replanned" ||
+                    event.kind === "research.review") {
                   const planned = await read(path, signal);
                   if (!attached()) return;
                   runRecord = planned;

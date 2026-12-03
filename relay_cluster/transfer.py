@@ -14,6 +14,7 @@ import httpx
 
 from lab.state import LabLedger, private_directory
 from memory.conversations import PROJECT_ID
+from strategy_contract import EVALUATION_MODES
 from .client import coordinator_origin
 from .shared import (
     ID, MEASURED, REVISION, RUN_ID, SCORED, SHA256, SharedConflict, SYNTHETIC,
@@ -76,6 +77,10 @@ def project_dynamic_receipt(report, *, node=None):
             "hardware": hardware, "outcomes": dict(outcomes), "families": dict(families),
             "calls": calls, "tokens": measured_tokens, "wall_ms": round(1000 * report["wall_seconds"]),
         }
+        if "strategy" in config:
+            receipt["strategy"] = {"version": 1, "mode": config["mode"], "settings": config["strategy"]}
+            observed = (row.get("execution", {}).get("mode") for row in rows)
+            receipt["observed_modes"] = dict(Counter(mode for mode in observed if mode in EVALUATION_MODES))
     except (KeyError, TypeError, OverflowError):
         raise ValueError("Malformed local evaluation evidence") from None
     return validate_receipt(receipt)
@@ -162,6 +167,67 @@ def project_lab_lesson(ledger, run_id, family, revision=None):
         "scope": "Registered planner probes; legacy revision supplied by reviewer" if not pinned else "Registered planner probes",
         "provenance": {"source": "lab-lesson", "source_id": run_id, "digest": content_digest(measured),
                        "observed_at": item["completed_at"], "revision": selected},
+    })
+
+
+def project_strategy_lesson(ledger, run_id, *, node=None):
+    """Reopen and regrade a registered experiment before sharing a scoped lesson."""
+    from lab.dynamic.strategy import EXPERIMENT_KIND, POLICY_VERSION, assess, complete_evaluation
+
+    if not _match(run_id, RUN_ID):
+        raise ValueError("Choose an exact strategy experiment")
+    item = ledger.inspect(run_id)
+    plan, saved = item["inputs"], item["result"]
+    if (item["kind"] != EXPERIMENT_KIND or item["status"] != "completed"
+            or type(plan) is not dict or type(saved) is not dict
+            or saved.get("plan") != plan or plan.get("version") != POLICY_VERSION or saved.get("state") != "reviewable"):
+        raise ValueError("Strategy experiment did not qualify for review")
+    checkpoints = {step["step"]: step["evidence"] for step in item["checkpoints"]}
+    stages = ("development", "fresh", "regressions")
+    pairs = []
+    receipts = {}
+    for stage in stages:
+        queue = plan["queues"][stage]
+        runs = []
+        receipts[stage] = []
+        for arm in ("baseline", "candidate"):
+            step = checkpoints.get(f"{stage}-{arm}", {})
+            if step.get("state") != "finished" or not _match(step.get("run_id"), RUN_ID):
+                raise ValueError("Missing completed preregistered strategy arm")
+            run = complete_evaluation(ledger, step["run_id"])
+            inputs = run["inputs"]
+            expected = {"cohort": queue["public_cohort"], "seed": queue["seed"], "profile": queue["profile"],
+                        "config": plan["variants"][arm], "constraints": plan["constraints"],
+                        "budget": plan["budget_per_arm"], "revision": plan["revision"]}
+            if run["run_id"] != step["run_id"] or any(inputs.get(key) != value for key, value in expected.items()):
+                raise ValueError("Experiment evidence differs from the registered strategy arm")
+            runs.append(run)
+            receipts[stage].append(project_dynamic_receipt(run, node=node))
+        pairs.append(runs)
+    result = assess(*pairs)
+    if result["state"] != "reviewable" or result["reason"] != saved.get("reason"):
+        raise ValueError("Regraded experiment did not confirm the review result")
+
+    base, candidate = receipts["development"]
+    hardware = candidate["hardware"]
+    scope = f'{candidate["model"]} on {hardware["system"]}/{hardware["machine"]}'
+    if hardware["ram_mib"] is not None:
+        scope += f' with {hardware["ram_mib"]} MiB RAM'
+    lines = [
+        f'Incumbent and candidate settings {canonical([base["strategy"], candidate["strategy"]])}',
+        f'Model weights {candidate["model_digest"]}',
+        f'The evaluation found {result["reason"].replace("_", " ")}. Adoption requires operator approval.',
+    ]
+    for stage, report in result["comparisons"].items():
+        before, after = receipts[stage]
+        lines.append(f'{stage.capitalize()} had {report["paired"]} pairs, {len(report["gains"])} gains and '
+                     f'{len(report["regressions"])} regressions. The evaluation IDs are {before["id"]} and {after["id"]}.')
+    proof = {"experiment": run_id, "version": POLICY_VERSION, "arms": receipts, "reason": result["reason"]}
+    return validate_knowledge({
+        "kind": "lesson", "verification": "verified", "title": "Reviewed Relay strategy experiment",
+        "body": "\n".join(lines), "scope": scope,
+        "provenance": {"source": "lab-lesson", "source_id": run_id, "digest": content_digest(proof),
+                       "observed_at": item["completed_at"], "revision": candidate["revision"]},
     })
 
 
@@ -340,6 +406,11 @@ def main(argv=None):
     lesson.add_argument("family", choices=("routing", "workflow"))
     lesson.add_argument("--lab-home", required=True, type=Path)
     lesson.add_argument("--revision")
+    strategy_lesson = sub.add_parser("stage-strategy-lesson")
+    strategy_lesson.add_argument("project")
+    strategy_lesson.add_argument("run")
+    strategy_lesson.add_argument("--lab-home", required=True, type=Path)
+    strategy_lesson.add_argument("--node")
     sub.add_parser("status")
     discard = sub.add_parser("drop")
     discard.add_argument("id")
@@ -363,6 +434,10 @@ def main(argv=None):
             elif args.command == "stage-note":
                 record = project_local_note(args.sqlite, args.from_project, args.note)
                 kind, item, version = "knowledge", args.note, args.expected_version
+            elif args.command == "stage-strategy-lesson":
+                with LabLedger(args.lab_home) as ledger:
+                    record = project_strategy_lesson(ledger, args.run, node=args.node)
+                kind, item, version = "knowledge", args.run + "-strategy", 0
             else:
                 with LabLedger(args.lab_home) as ledger:
                     record = project_lab_lesson(ledger, args.run, args.family, args.revision)

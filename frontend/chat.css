@@ -727,6 +727,8 @@ details.plan-criteria .plan-check-title::after,
   border-radius: 50%;
   background: currentColor;
 }
+.plan-steps [data-state="skipped"] > .plan-marker { border-style: dashed; }
+.plan-steps [data-state="blocked"] > .plan-marker { color: var(--warn); border-color: currentColor; }
 .plan-steps [data-state="retry"] > .plan-marker { border: 2px dotted var(--warn); }
 .plan-steps :is([data-state="failed"], [data-state="interrupted"]) > .plan-marker {
   border-color: transparent;
@@ -738,6 +740,9 @@ details.plan-criteria .plan-check-title::after,
   width: .45rem;
   border-block-start: 2px solid currentColor;
 }
+.plan-assignment { margin-block-start: .4rem; color: var(--muted); font-size: .84rem; }
+.plan-assignment summary { width: fit-content; cursor: pointer; color: var(--ink); }
+.plan-assignment p { width: fit-content; max-width: 100%; margin: .2rem 0 0; overflow-wrap: anywhere; }
 .plan-capabilities {
   display: flex;
   flex-wrap: wrap;

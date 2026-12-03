@@ -13,10 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # Use names relative to the tests package, matching unittest's case IDs.
 SELECTORS = {
     "unit": {
-        "test_push_commits",
+        "test_push_commits", "test_strategy_evolution.StrategyContractTests",
         "test_cluster_worker", "test_cluster_peer", "test_cluster_shared.SharedProjectionTests",
         "test_cluster_postgres.ClusterConfigTests",
-        "test_dynamic_families", "test_dynamic_system_cases", "test_dynamic_evaluation.GeneratorTests",
+        "test_dynamic_workflow", "test_dynamic_families", "test_dynamic_system_cases", "test_dynamic_evaluation.GeneratorTests",
         "test_dynamic_evaluation.GradeTests", "test_dynamic_artifacts",
         "test_research_evidence",
         "test_web_intent", "test_sports_research", "test_research_links",
@@ -38,6 +38,7 @@ SELECTORS = {
         "test_research_workflow",
         "test_cluster_api", "test_cluster_postgres", "test_cluster_shared", "test_cluster_process", "test_cluster_join_process",
         "test_cluster_membership", "test_control_identity", "test_control_plane",
+        "test_dynamic_conversation", "test_strategy_evolution.StrategyExperimentTests",
         "test_dynamic_evaluation", "test_dynamic_live",
         "test_commit_checks",
         "test_research_privacy",
@@ -67,7 +68,11 @@ SELECTORS = {
     "container": {
         "test_lab_workspace.WorkspaceTests.test_actual_isolated_retrieval",
         "test_memory_ingestion.OCIParserAcceptance",
+        "test_dynamic_artifacts.DynamicArtifactTests.test_real_loopback_observer_and_candidate_uid",
+        "test_dynamic_artifacts.DynamicArtifactTests.test_real_app_browser_and_persistence",
+        "test_dynamic_artifacts.DynamicArtifactTests.test_real_isolated_repair_rejects_unfixed_starter",
     },
+    "cluster-model": {"test_cluster_process.ClusterProcessTests.test_control_plane_with_one_installed_model"},
 }
 
 
@@ -124,11 +129,18 @@ def discover_lanes():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("lane", choices=["unit", "integration", "all", "container"],
+    parser.add_argument("lane", choices=["unit", "integration", "all", "container", "cluster-model"],
                         help="all runs both offline lanes; container requires two pinned local image IDs")
+    parser.add_argument("--with-postgres", action="store_true",
+                        help="Run integration against a freshly initialized local PostgreSQL")
     args = parser.parse_args(argv)
+    if args.with_postgres:
+        if args.lane not in {"all", "integration"}:
+            parser.error("--with-postgres requires integration or all")
+        from scripts.cluster_test_database import main as run_with_postgres
+        return run_with_postgres([sys.executable, "-m", "scripts.test_offline", args.lane])
     if args.lane == "container":
-        for variable in ("RELAY_LAB_TEST_IMAGE", "RELAY_TEST_PARSER_IMAGE"):
+        for variable in ("RELAY_LAB_TEST_IMAGE", "RELAY_TEST_PARSER_IMAGE", "RELAY_DYNAMIC_TEST_IMAGE"):
             if not re.fullmatch(r"sha256:[0-9a-f]{64}", os.environ.get(variable, "")):
                 parser.exit(2, f"Set {variable} to the full SHA-256 ID of an installed image.\n")
     try:
