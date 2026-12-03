@@ -11,6 +11,7 @@ from unittest.mock import patch
 import httpx
 
 from backend.app import create_app
+from backend.build_info import source_checkout
 from backend.runtime import InstanceLock
 from memory.store import Store
 from models import Gateway
@@ -61,6 +62,20 @@ class APITests(unittest.IsolatedAsyncioTestCase):
                 spec["components"]["securitySchemes"]["roleKey"]["scheme"], "bearer"
             )
             self.assertEqual(spec["paths"]["/healthz"]["get"]["security"], [])
+
+    async def test_checkout_diagnostics_are_available_only_in_the_authenticated_session(self):
+        commit = "f" * 40
+        self.assertEqual(source_checkout(Path(self.directory.name)), {})
+        async with self.server() as client:
+            for checkout in ({}, {"commit": commit, "tracked_changes": True}):
+                with patch("backend.app.source_checkout", return_value=checkout) as lookup:
+                    denied = await client.get("/api/session")
+                    self.assertEqual(denied.status_code, 401)
+                    self.assertNotIn("report_build", denied.json())
+                    lookup.assert_not_called()
+                    session = await client.get("/api/session", headers=self.auth())
+                    self.assertEqual(session.status_code, 200)
+                    self.assertEqual(session.json()["report_build"], {"version": "0.1.0", **checkout})
 
     async def new_conversation(self, client, project="lab"):
         response = await client.post("/api/projects", json={"id": project, "title": "מעבדה"}, headers=self.auth())

@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from agents import AgentRegistry
 from automation.actions import AutomationActions
@@ -18,6 +19,7 @@ from automation.runner import AutomationRunner
 from automation.state import AutomationError, AutomationStore, utc_now
 from automation.webhooks import router as automation_webhooks
 from backend.automations import controls as automation_controls, router as automation_api
+from backend.build_info import source_checkout
 from backend.conversation_runs import ConversationRuns
 from backend.conversations import router as conversations
 from backend.engineering import router as engineering_api
@@ -239,6 +241,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         await gateway.refresh_hardware()
         return {
             "role": request.state.role,
+            "report_build": {"version": app.version, **await run_in_threadpool(source_checkout, ROOT)},
             "models": gateway.describe(),
             "limits": asdict(limits),
             "execution_strength": {"default": "medium", "caps": STRENGTH_CAPS},

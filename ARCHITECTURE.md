@@ -12,6 +12,8 @@ Public research runs inside the existing conversation and integration workers. T
 
 The browser error reporter in `frontend/error-report.js` listens for uncaught exceptions, rejected promises and asset load failures. The shared API client records bounded request outcomes in the tab by screen and action. Run views supply known execution settings and timestamps, and the chat watcher describes where live updates failed when reconnect attempts are exhausted. A transport failure and a failed run record are separate observations. The operator can copy the report for manual sharing.
 
+The copied report names the Relay repository, relevant source paths and how to reproduce the failure with disposable data. The authenticated session response provides the service version and, when available, a cached checkout observation from `backend/build_info.py`. The report labels that observation as a server-reported checkout commit. Packaged builds can omit the commit. The chat-streaming fixture checks the report's source and reproduction context on an interrupted stream. [Browser scenarios](TESTING.md#chat-interface)
+
 ## Phase 14 integration boundaries
 
 The workspace calls the project conversation API with an operator-authored goal. A small bilingual recognizer can route explicit delivery requests into an existing engineering, managed application or repository strategy. The API checks the broker's advertised project capability before dispatch. Conversation admission, budget accounting, staged adoption and administrator approvals still apply. The ordinary planner handles other goals, including requests to explain how to build something. Explicit mode selection remains available.

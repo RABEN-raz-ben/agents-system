@@ -8,6 +8,8 @@ Research refinements require reviewed query text. Source prose and model output 
 
 Workbench error prompts are assembled in browser memory. The default uses masked API paths, HTTP outcomes and durations, recognized execution settings, browser family and major version, and local source locations. The recent request trail stores metadata only and is cleared at sign-out. Query strings, request and response bodies, and arbitrary error text are excluded from the default report. The operator can separately include a bounded original error message and inspect it before copying. Treat that optional text as private workspace data.
 
+Authenticated diagnostic context uses the service version, a validated Git commit when available, a tracked-change flag, the session role and the default provider family. Git remotes, branch names, file diffs, model names and service addresses stay outside the report. The repository reference is a fixed public project URL. The operator chooses where to share the copied text.
+
 ## Phase 14 independent review
 
 | Finding | Control and remaining exposure |

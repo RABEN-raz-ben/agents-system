@@ -1,6 +1,6 @@
 import loginKeyLimit from "./login-key-limit.js";
 import { pairing, hasMacLogin, macLoginProof, forgetMacLogin } from "./mac-login.js";
-import { clearReports, rememberRequest, reportError, reportFailedRun, requestContext, responseDiagnostics } from "./error-report.js";
+import { clearReports, rememberRequest, reportError, reportFailedRun, requestContext, responseDiagnostics, setReportSession } from "./error-report.js";
 import { strengthPicker } from "./strength.js";
 import { toolOptions } from "./tool-panels.js";
 import { el, field, panel, actions, button, facts } from "./dom.js";
@@ -213,6 +213,7 @@ function login() {
         const useMac = event.submitter === quick;
         let proof;
         setBusy(true);
+        setReportSession(null);
         error.hidden = true;
         status.hidden = true;
         submit.textContent = t("Connecting…", "מתבצעת כניסה…");
@@ -227,6 +228,7 @@ function login() {
           }
           token = key.value.trim();
           const info = await api("session");
+          setReportSession(info);
           agents = await api("agents");
           session = info;
           page = pages().conversations ? "conversations" : session.features?.workspace ? "workspace" : "tasks";

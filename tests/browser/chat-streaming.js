@@ -38,6 +38,17 @@ async (page) => {
   await dialog.waitFor();
   await page.waitForFunction(() => document.querySelector(".error-report textarea")?.value.includes("Consecutive failures: 3"));
   const diagnostic = await dialog.getByRole("textbox").inputValue();
+  const session = await page.request.get(new URL("/api/session", page.url()).href,
+    {headers:{Authorization:"Bearer " + FIXTURE_ROLE_KEY}});
+  const {report_build:build} = await session.json();
+  if (!diagnostic.includes("https://github.com/RABEN-raz-ben/agents-system") ||
+      !diagnostic.includes("backend/conversations.py") || !diagnostic.includes("TESTING.md") ||
+      !diagnostic.includes("tests/browser/run.py --flow chat-streaming") ||
+      !diagnostic.includes("Relay " + build.version) ||
+      !(build.commit ? diagnostic.includes(build.commit) : diagnostic.includes("קומיט השרת אינו זמין בדוח הזה")) ||
+      diagnostic.includes(prompt) || diagnostic.includes(FIXTURE_ROLE_KEY) ||
+      diagnostic.includes(new URL(page.url()).origin))
+    throw Error("The copied report is missing its standalone source and reproduction context or exposed local data");
   if (streamFailures !== 3 || !diagnostic.includes("GET /api/projects/{id}/conversations/{id}/runs/{id}/stream") ||
       !diagnostic.includes("HTTP 503") || !diagnostic.includes("SyntaxError · HTTP 200") ||
       !diagnostic.includes("Decoding an event as JSON") || !diagnostic.includes("text/event-stream") ||
