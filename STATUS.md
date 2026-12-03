@@ -2,7 +2,7 @@
 
 ## RABEN chat layout · 2026-12-03
 
-The Hebrew and English welcome screens place the composer directly below the heading, with starter prompts underneath and project switching in the composer toolbar. History search opens from the keyboard and filters the titles already loaded for the active project. The tools directory opens from the header, and expanded research answers show source links followed by the supporting excerpts. Chrome checked the layout in 416 combinations of view, language, viewport and theme. The interaction scenarios use disposable storage and Mock inference or fixture responses. [Browser scenarios](TESTING.md#chat-interface)
+The Hebrew and English welcome screens place the composer directly below the heading, with starter prompts underneath and project switching in the composer toolbar. History search opens from the keyboard and filters the titles already loaded for the active project. The tools directory opens from the header, and expanded research answers show source cards in two columns when there is room, or one column on phones. Each card has its own excerpt preview when an excerpt is available. Chrome checked the layout in 416 combinations of view, language, viewport and theme. The interaction scenarios use disposable storage and Mock inference or fixture responses. [Browser scenarios](TESTING.md#chat-interface)
 
 ## Conversation verification retry · 2026-12-03
 
@@ -25,6 +25,8 @@ The networkless Linux unit and integration lanes passed 851 tests in the existin
 A local Relay run with `qwen2.5:7b` assigned “Tactile Description Writer” and “Audio Cue Creator” for a fictional museum exhibit. Both workers returned contributions and the manager synthesized them. The run ended with `needs_review`. The description added details beyond the brief. In a separate task-engine run on the local 7B model, the investigator found a Fahrenheit reading and a Celsius conservation limit. It assigned the child the conversion and margin calculation. The child computed a 2°C exceedance and coined `TempConv-68F20C-2Cmrg`. The manager repeated both in its own synthesis. The final 14B trial also propagated the child’s result, but the child calculated 0.89°C and the manager repeated the error. [Local delegation runs](docs/validation/child-delegation.json)
 
 ## Chat research
+
+The expanded source list shows each site's domain and page title. Hover, keyboard focus and the adjacent preview control reveal the available excerpt. The source link opens in a new tab. Chrome verified those interactions, citation mapping and reload on `b019bd2` using synthetic sources. [Browser scenarios](TESTING.md#chat-interface)
 
 Codex authored the local routing fix from `01eb5c1`, which already includes the Gan Yavne rain route in `22fbdae`. In Codex Cloud, 191 unit and 696 integration tests passed. Disposable chat API tests exercise Hebrew and English local turns against a deliberately over-eager classifier, approval-scoped news and weather, and follow-ups that carry only the prior public query. They check relevant dated evidence, partial findings and exhausted searches. Chromium 156 passed the chat research and streaming flows with Mock inference and fixture web responses. Live providers and real-model behavior on this revision remain open gates. [Commands and fixture scope](TESTING.md)
 

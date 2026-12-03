@@ -84,6 +84,7 @@ def main():
     parser.add_argument("--plan-mobile-screenshot", type=Path, help="Optional Hebrew execution plan screenshot at 390px")
     parser.add_argument("--screenshot", type=Path, help="Optional completed Hebrew conversation screenshot")
     parser.add_argument("--chat-sources-screenshot", type=Path, help="Optional Hebrew chat with expanded cited sources")
+    parser.add_argument("--source-preview-screenshot", type=Path, help="Optional Hebrew chat with a source preview open")
     parser.add_argument("--chat-sources-mobile-screenshot", type=Path, help="Optional Hebrew chat with cited sources at phone width")
     parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
@@ -112,7 +113,7 @@ def main():
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
     for target in (args.mobile_screenshot, args.code_screenshot, args.quote_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
                    args.workspace_screenshot, args.application_screenshot, args.plan_screenshot, args.plan_mobile_screenshot, args.chat_sources_screenshot,
-                   args.chat_sources_mobile_screenshot, args.work_tools_screenshot, args.home_mobile_screenshot):
+                   args.chat_sources_mobile_screenshot, args.source_preview_screenshot, args.work_tools_screenshot, args.home_mobile_screenshot):
         if target:
             target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="relay-ui-") as tmp, closing(
@@ -383,6 +384,7 @@ def main():
         def verify_chat_research():
             verify_flow("chat-research.js", "RELAY_CHAT_RESEARCH_PASS", FIXTURE_ROLE_KEY=key,
                         FIXTURE_SOURCES_SCREENSHOT=str(args.chat_sources_screenshot.resolve()) if args.chat_sources_screenshot else None,
+                        FIXTURE_SOURCE_PREVIEW_SCREENSHOT=str(args.source_preview_screenshot.resolve()) if args.source_preview_screenshot else None,
                         FIXTURE_SOURCES_MOBILE_SCREENSHOT=str(args.chat_sources_mobile_screenshot.resolve()) if args.chat_sources_mobile_screenshot else None)
             open_chrome(fresh=True)
             verify_flow("chat-routing.js", "RELAY_CHAT_ROUTING_PASS", FIXTURE_ROLE_KEY=key)
