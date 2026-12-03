@@ -1,5 +1,10 @@
 # Engineering checkpoint
 
+## Dynamic Evaluation · 2026-12-03
+
+The clean tested revision is `35def7d035515d63c5f5f23227ffe8b064a07380`. Thirty generated families are wired to the laboratory. The checked evidence includes the new Chrome workflow, three authored OCI probes and a paired installed-model run. The model missed all full successes in both six-case decision arms, and all six artifact replies were rejected at intake. The local offline failures match the base revision. [Validation checkpoint](validation/dynamic-evaluation-2026-12-03.md)
+
+
 ## Pinned repository and paired evaluator candidate · 2026-12-02
 
 The initial Cloud checkout was clean at `0ec18890d4427a9ccef61a6ee8b0ef5403f1432c`. Feature work starts at the verified upstream main `de87cab3fdb224621c66b174c0fb78b73ec73be8`. A Git mirror of that revision yielded 648 entries over seven pages with the same tree and blob identities. The separate evaluator holds the pilot and final manifests. Their SHA-256 commitments are `b018b2f10603a082b24734701d18ee3e88db92dbf2f37e601f96f626b54a81ed` and `02c875f4cef7ab8f8eb60a06d30e867087070916582c0dfb8841432ddd2abfac`. Codex authored and exercised the implementation. No live comparative outcome has been established.

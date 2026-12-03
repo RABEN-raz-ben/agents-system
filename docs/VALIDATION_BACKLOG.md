@@ -1,5 +1,8 @@
 # Validation backlog for phases 8–14
 
+Dynamic Evaluation has a verified offline/browser workflow and scoped OCI and installed-model evidence. Open gates include an external unseen holdout, public HTTPS corroboration, real-model artifact acceptance and an authorized comparative run. Run output-contract improvement candidates on the same and a disjoint cohort before review. [Current receipts and blockers](validation/dynamic-evaluation-2026-12-03.md)
+
+
 The coding replacement candidate requires independent outcomes on one pinned revision. Run the installed model through website, CRM and repository checks, prove delivery to the approved temporary GitHub branch, then run the blinded pilot and final paired cohort. Current Cloud runtime qualification is blocked by unavailable local inference and cgroup enforcement. The Codex CLI comparison also needs a permitted connection through its existing account. [Combined delivery checks](MODEL_EVALUATION.md#qualify-delivery-with-one-identified-local-model) · [Comparative criteria](CODEX_COMPARISON.md)
 
 The public-research gate uses a separate evaluator, an installed identified local model and a working approved source transport. Preserve the initial failed runs and grade both revisions on the same dated questions. [Cohort criteria and run commands](../BENCHMARK_GUIDE.md#compare-public-source-questions-through-chat)
