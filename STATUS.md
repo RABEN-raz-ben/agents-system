@@ -18,6 +18,8 @@ A local Relay run with `qwen2.5:7b` assigned “Tactile Description Writer” an
 
 ## Chat research
 
+Codex authored the local routing fix from `01eb5c1`, which already includes the Gan Yavne rain route in `22fbdae`. In Codex Cloud, 191 unit and 696 integration tests passed. Disposable chat API tests exercise Hebrew and English local turns against a deliberately over-eager classifier, approval-scoped news and weather, and follow-ups that carry only the prior public query. They check relevant dated evidence, partial findings and exhausted searches. Chromium 156 passed the chat research and streaming flows with Mock inference and fixture web responses. Live providers and real-model behavior on this revision remain open gates. [Commands and fixture scope](TESTING.md)
+
 Five live chat research questions passed on the same local Qwen 3.6 27B revision. Each answer has exact passages from two independently reviewed publishers. Relay used 2–12 page attempts per question. All 838 offline tests and the Chrome chat research flow passed. The broader development and transfer benchmarks remain open. [Five-question results](docs/validation/live-independent-research-2026-12-02.json)
 
 Adaptive chat research was exercised with an installed Qwen 2.5 7B planner. It chose two sources for a version lookup and eight for a five-provider comparison. Offline HTTP fixtures verified continuation past three pages, independent price corroboration, and a partial result for a single publisher. Chrome verified that six fixture sources, including the fifth and sixth inline citations, survived reload. Live multi-publisher answer quality remains an open gate. [Research setup](docs/INTEGRATIONS.md#web-and-cited-research)

@@ -42,6 +42,48 @@ class ResearchEvidenceTests(unittest.TestCase):
         del claim["corroboration"]
         self.assertEqual(assess(question, [a, b], [claim], require_corroboration=True)["status"], "partial")
 
+    def test_news_and_weather_check_subject_day_and_kind_before_using_a_passage(self):
+        from integrations.research_relevance import live_passage, live_topic
+
+        for documentary in ("Find sources on the history of BBC News", "Search for how rain forms",
+                            "Look up the film Rain", "Read https://example.org/news/today"):
+            self.assertIsNone(live_topic(documentary))
+        today = DAY.isoformat()
+        report = source(1, "Northport opened its ferry terminal.", published_at=today)
+        self.assertEqual(live_passage("Latest news about Northport", report, DAY), report["excerpt"])
+        for wrong in (dict(report, updated_at=today, published_at="2017-01-01"),
+                      dict(report, excerpt="Southport opened its ferry terminal."),
+                      dict(report, excerpt="Northport opened the terminal in 1982."),
+                      dict(report, url="https://en.wikipedia.org/wiki/Northport"),
+                      dict(report, title="Northport (television series)")):
+            self.assertIsNone(live_passage("Latest news about Northport", wrong, DAY))
+
+        for query, passage, acceptable in (
+            ("Weather in Ashdod today?", "Ashdod should reach 20 °C tomorrow.", False),
+            ("Weather in Ashdod tomorrow?", "Ashdod should reach 20 °C tomorrow.", True),
+            ("Weather in Ashdod tomorrow?", "Ashdod should reach 20 °C on 2025-02-15.", True),
+            ("Weather in Ashdod today?", "Ashdod is usually around 20 °C.", False),
+            ("Weather in Ashdod today?", "Ashdod is currently 20 °C.", True),
+            ("מה המזג אוויר באשדוד היום?", "באשדוד היום צפויות 20 מעלות.", True),
+            ("Did it rain in Ashdod today?", "Today in Ashdod it reached 20 °C.", False),
+        ):
+            with self.subTest(query=query, passage=passage):
+                row = dict(report, excerpt=passage)
+                self.assertEqual(live_passage(query, row, DAY), passage if acceptable else None)
+
+    def test_current_lookup_matches_the_requested_subject_on_the_read_page(self):
+        from integrations.research_relevance import discovery_match
+
+        query = "What are the current opening hours of Cedar Observatory?"
+        self.assertFalse(discovery_match(query, source(1, "Cedar Cafe opening hours are ten to six.")))
+        self.assertTrue(discovery_match(query, source(1, "Cedar Observatory opens at ten.")))
+        query = "What is the latest count in the brown bird census?"
+        self.assertTrue(discovery_match(query, source(1, "The bird census counted 17 brown thrushes.")))
+        self.assertFalse(discovery_match(query, source(1, "The pottery exhibition counted 17 teapots.")))
+        query = "Who is the prime minister of New Zealand?"
+        self.assertFalse(discovery_match(query, source(1, "Meet the prime minister of the United Kingdom.")))
+        self.assertTrue(discovery_match(query, source(1, "The prime minister of New Zealand addresses parliament.")))
+
     def test_event_date_excerpt_retains_action_and_day_beyond_matching_title(self):
         from integrations.research import extract_excerpt
 

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
 from integrations.net import HTTPResponse
@@ -33,7 +34,7 @@ class IntegrationTransport:
             media = "text/plain"
         elif parts.hostname == "html.duckduckgo.com" and parts.path == "/html/":
             await asyncio.sleep(1.5)
-            if query.get("q") == ["Search the web for stork migration"]:
+            if query.get("q") in (["Search the web for stork migration"], ["תספר לי חדשות מהיום"]):
                 return HTTPResponse(202, {"content-type": "text/html"}, b"", url)
             if query.get("q") == ["מהן התוצאות העדכניות של מפקד הציפורים?"]:
                 body = ('<a class="result__a" href="https://atlas.example.org/census">מפקד הציפורים</a>'
@@ -56,13 +57,13 @@ class IntegrationTransport:
             media = "text/html; charset=utf-8"
         elif (parts.hostname, parts.path) == ("mwmbl.org", "/api/v1/search/"):
             if query.get("s") not in (["מהן התוצאות העדכניות של מפקד הציפורים?"], ["כמה גולים ברצלונה קיבלה במשחק האחרון?"],
-                                       ["תמצא מתחרים לאפליקציה קודקס"], [search_query(FERRY_QUESTION)]):
+                                       ["תמצא מתחרים לאפליקציה קודקס"], ["תספר לי חדשות מהיום"], [search_query(FERRY_QUESTION)]):
                 raise AssertionError("Unexpected secondary discovery query")
             body, media = "[]", "application/json"
         elif url in FERRY_PAGES:
             stop = FERRY_PAGES[url]
             body = (f"<title>{stop} ferry archive</title><p>The {stop} ferry terminal "
-                    "retains historical timetables. The current fare has yet to be published.</p>")
+                    "retains historical Northport and Harbor Point timetables. The current fare has yet to be published.</p>")
             media = "text/html"
         elif parts.hostname == "raw.githubusercontent.com":
             names = {
@@ -73,17 +74,24 @@ class IntegrationTransport:
             body = names[parts.path] + " is a coding assistant."
             media = "text/plain"
         elif (parts.hostname, parts.path) == ("site.api.espn.com", "/apis/site/v2/sports/soccer/all/teams/83/schedule"):
-            # The synthetic match page remains the cited source when no schedule is available.
-            return HTTPResponse(503, {"content-type": "application/json"}, b"{}", url)
-        elif (parts.hostname, parts.path) == ("sport.example.org", "/match"):
-            body = ('<html><head><title>תוצאות ברצלונה</title></head><body>'
-                    '<p>במשחק האחרון מול סביליה ב־30 בנובמבר 2026 ברצלונה ספגה שני שערים.</p></body></html>')
-            media = "text/html; charset=utf-8"
-        elif url == "https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/83/schedule":
-            # Keep the fetched match report as the citation when the approved schedule is unavailable.
-            if headers and headers.get("Authorization"):
+            if headers and (headers.get("Authorization") or headers.get("X-Subscription-Token")):
                 raise AssertionError("Search credential reached the schedule host")
-            return HTTPResponse(503, {}, b"", url)
+            now = datetime.now(timezone.utc)
+            fixture_game = {
+                "date": (now - timedelta(days=1)).isoformat(),
+                "status": {"type": {"completed": True, "state": "post", "name": "STATUS_FULL_TIME"}},
+                "competitors": [
+                    {"team": {"id": "83", "displayName": "Barcelona"}, "score": {"value": 3}},
+                    {"team": {"id": "86", "displayName": "Real Madrid"}, "score": {"value": 2}},
+                ],
+            }
+            body = json.dumps({"team": {"id": "83"}, "timestamp": now.isoformat(),
+                               "events": [{"competitions": [fixture_game]}]})
+            media = "application/json"
+        elif (parts.hostname, parts.path) == ("sport.example.org", "/match"):
+            body = ('<title>תצוגה מקדימה</title>'
+                    '<p>לקראת המשחק של ברצלונה מול סביליה, סיכום הנתונים וההרכבים הצפויים.</p>')
+            media = "text/html; charset=utf-8"
         elif parts.hostname == "api.search.brave.com" and parts.path == "/res/v1/web/search":
             if not headers.get("X-Subscription-Token"):
                 raise AssertionError("Missing synthetic Brave credential")
@@ -103,7 +111,7 @@ class IntegrationTransport:
             if parts.hostname == "atlas.example.org":
                 title, passage = "מפקד הציפורים הארצי", "במפקד הציפורים נרשמו 17 מינים לאורך מסלול הסקר."
             else:
-                title, passage = "יומן התצפיות בשמורה", "צוותי השטח תיעדו את המינים בשעות הבוקר בשלוש נקודות תצפית."
+                title, passage = "יומן התצפיות בשמורה", "צוותי השטח של מפקד הציפורים תיעדו 17 מינים בשעות הבוקר בשלוש נקודות תצפית."
             body = f"<html><head><title>{title}</title></head><body><p>{passage}</p></body></html>"
             media = "text/html; charset=utf-8"
         elif parts.hostname == "he.wikipedia.org" and parts.path == "/w/api.php":

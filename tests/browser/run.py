@@ -379,7 +379,17 @@ def main():
         def verify_chat_research():
             verify_flow("chat-research.js", "RELAY_CHAT_RESEARCH_PASS", FIXTURE_ROLE_KEY=key,
                         FIXTURE_SOURCES_SCREENSHOT=str(args.chat_sources_screenshot.resolve()) if args.chat_sources_screenshot else None)
-            print("Chrome E2E passed: live search and source hosts, mobile citations, keyboard disclosure and restored research history (fixture transport).")
+            open_chrome(fresh=True)
+            verify_flow("chat-routing.js", "RELAY_CHAT_ROUTING_PASS", FIXTURE_ROLE_KEY=key)
+            requests = [json.loads(line) for line in transport_log.read_text().splitlines()]
+            news = ["html.duckduckgo.com", "/html/", {"q": ["תספר לי חדשות מהיום"]}]
+            following = ["html.duckduckgo.com", "/html/", {"q": ["Search the web for stork migration"]}]
+            secondary_news = ["mwmbl.org", "/api/v1/search/", {"s": ["תספר לי חדשות מהיום"]}]
+            news_calls = requests[requests.index(news):requests.index(following)]
+            if news_calls not in ([news], [news, secondary_news]):
+                raise RuntimeError("Challenged current news reached an unexpected fallback destination")
+            print("Chrome E2E passed: casual chat, current-news restraint, verified match scores, manual fallback review, "
+                  "mobile citations, keyboard disclosure and restored research history (fixture transport).")
 
         def verify_skills():
             verify_flow("skills.js", "RELAY_SKILL_BROWSER_PASS", FIXTURE_ADMIN_KEY=key,

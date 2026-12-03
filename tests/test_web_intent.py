@@ -5,7 +5,9 @@ from unittest.mock import AsyncMock, Mock
 from backend.chat_research import select_research_query
 from orchestration.capacity import JobCapacity
 
-from orchestration.web_intent import followup_query, needs_web_research, public_search_text, public_source_urls
+from orchestration.web_intent import (
+    followup_query, needs_topic_context, needs_web_research, public_search_text, public_source_urls,
+)
 
 
 class ChatWebIntentTests(unittest.TestCase):
@@ -47,10 +49,13 @@ class ChatWebIntentTests(unittest.TestCase):
             "מה מזג האוויר בחיפה?", "מי ראש הממשלה בישראל?", "חפש באינטרנט מידע על נשרים",
             "כמה עולה אייפון בישראל?", "שער הדולר היום", "Please check online for bird census figures",
             "What's the latest Python release?", "Who is the current president of Brazil?",
-            "תמצא לי מקורות על תנועת היבשות", "חקור איך נקבע השם של שפת פייתון",
+            "תמצא לי מקורות על תנועת היבשות", "חקור איך נקבע השם של שפת פייתון", "תחפש לי על נדידת ציפורים",
             "Find sources on continental drift", "Research why the tides change",
             "What is the exchange rate between the euro and shekel?", "Weather in Berlin",
             "תמצא מתחרים לאפליקציה קודקס", "Find alternatives to Codex",
+            "תספר לי חדשות מהיום", "Today's headlines", "ירד היום גשם בגן יבנה?",
+            "Could you look up the history of binary trees?", "Explain today's news",
+            "Explain the current weather conditions in Paris",
         ):
             with self.subTest(question=question):
                 self.assertTrue(needs_web_research(question))
@@ -69,6 +74,14 @@ class ChatWebIntentTests(unittest.TestCase):
         ):
             with self.subTest(question=question):
                 self.assertFalse(needs_web_research(question))
+
+    def test_missing_subjects_are_distinct_from_greetings_and_named_topics(self):
+        for prompt in ("What's new?", "Please search online", "Can you explain this?", "Please look it up",
+                       "Could you search online?", "Do you know what is the latest release?",
+                       "תבדוק לי", "מי?", "תסביר לי את זה", "יש עדכונים?"):
+            self.assertTrue(needs_topic_context(prompt), prompt)
+        for prompt in ("מה קורה?", "למד אותי עץ בינארי", "What's new in Python?", "תספר לי חדשות מהיום"):
+            self.assertFalse(needs_topic_context(prompt), prompt)
 
     def test_source_requests_preserve_the_reviewed_url(self):
         urls = ["https://docs.python.org/3/", "https://en.wikipedia.org/wiki/Bird_(species)"]
@@ -108,6 +121,23 @@ class ChatWebIntentTests(unittest.TestCase):
 
 
 class LocalClassificationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ordinary_chat_cannot_be_promoted_even_with_an_overeager_classifier_and_public_history(self):
+        gateway = SimpleNamespace(settings=SimpleNamespace(routes={}, provider="local"), generate=AsyncMock())
+        gateway.generate.return_value = SimpleNamespace(text='{"intent":"current"}', simulated=False)
+        store = Mock()
+        store.previous_public_search.return_value = "Who won the last election in Brazil?"
+        capacity = JobCapacity(SimpleNamespace(max_active=1, max_queued=0))
+        for prompt in ("מה קורה?", "Hi, how are you today?", "למד אותי עץ בינארי", "מה זה פוטוסינתזה?",
+                       "What is a binary tree?", "Tell me about gravity", "Could you tell me a story about today's news?",
+                       "תספר לי סיפור על חדשות היום?", "Tell me more", "Any updates?", "חפש באינטרנט",
+                       "Please look it up", "Could you search online?", "יש עדכונים?", "איך עובר עליך היום?",
+                       "How does GPS work today?", "Explain recursion today", "Hey there, how are you doing today?",
+                       "Could you teach me how to search online?", "אפשר לספר לי בדיחה על החדשות היום?"):
+            with self.subTest(prompt=prompt):
+                self.assertIsNone(await select_research_query(store, gateway, capacity, "default", "chat", prompt))
+        gateway.generate.assert_not_awaited()
+        store.previous_public_search.assert_not_called()
+
     async def test_model_can_classify_but_cannot_supply_the_search_terms_or_bypass_privacy(self):
         store = Mock()
         capacity = JobCapacity(SimpleNamespace(max_active=1, max_queued=0))

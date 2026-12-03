@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from datetime import datetime, timezone
 import hashlib
 import json
 import logging
@@ -486,15 +487,18 @@ class KeylessDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                          "allowed_hosts": [], "discover_sources": True}), "Weather in New York today?"), ("New York", "en"))
         provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True})
         geo = {"results": [{"name": "אשדוד", "country_code": "IL", "latitude": 31.79, "longitude": 34.65}]}
-        forecast = {"current": {"time": "2026-12-01T10:00", "temperature_2m": 21}, "current_units": {"temperature_2m": "°C"},
-                    "daily": {"time": ["2026-12-01"], "temperature_2m_min": [15], "temperature_2m_max": [22]},
+        day = datetime.now(timezone.utc).date().isoformat()
+        approved = (f"GET {weather.geocoding_url('אשדוד', 'he')}", f"GET {weather.FORECAST}")
+        forecast = {"current": {"time": day + "T10:00", "temperature_2m": 21}, "current_units": {"temperature_2m": "°C"},
+                    "daily": {"time": [day], "temperature_2m_min": [15], "temperature_2m_max": [22]},
                     "daily_units": {"temperature_2m_min": "°C", "temperature_2m_max": "°C"}}
         for status in (200, 202):
             events = []
             transport = _ProviderTransport((status, "text/html", b"<p>No results</p>"),
                                            (200, "application/json", geo), (200, "application/json", forecast))
             report, answer = await research.run(provider, {"query": question}, credential="unused", transport=transport,
-                                                private=(), gateway=None, activity=lambda *event: events.append(event))
+                                                private=(), gateway=None, approved_destinations=approved,
+                                                activity=lambda *event: events.append(event))
             self.assertIn("21°C", answer)
             self.assertIn("אשדוד", answer)
             self.assertIn("מינימום 15°C ומקסימום 22°C", answer)
@@ -508,11 +512,12 @@ class KeylessDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("Authorization", options["headers"])
 
     async def test_hebrew_rain_question_reads_completed_local_hours_after_challenge(self):
-        from integrations import research
+        from integrations import research, weather
 
         provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": [], "discover_sources": True})
         geo = {"results": [{"name": "גן יבנה", "country_code": "IL", "latitude": 31.8, "longitude": 34.7}]}
-        day = "2026-12-02"
+        day = datetime.now(timezone.utc).date().isoformat()
+        approved = (f"GET {weather.geocoding_url('גן יבנה', 'he')}", f"GET {weather.FORECAST}")
         forecast = {"current": {"time": day + "T02:15", "temperature_2m": 21}, "current_units": {"temperature_2m": "°C"},
                     "daily": {"time": [day], "temperature_2m_min": [15], "temperature_2m_max": [22]},
                     "daily_units": {"temperature_2m_min": "°C", "temperature_2m_max": "°C"},
@@ -521,14 +526,14 @@ class KeylessDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         transport = _ProviderTransport((202, "text/html", b"challenge"), (200, "application/json", geo),
                                        (200, "application/json", forecast))
         report, _ = await research.run(provider, {"query": "ירד היום גשם בגן יבנה?"}, credential=None,
-                                       transport=transport, private=(), gateway=None)
+                                       transport=transport, private=(), gateway=None, approved_destinations=approved)
         source, = report["sources"]
         self.assertIn("1.5 מ״מ", source["excerpt"])
         self.assertEqual(urlsplit(source["url"]).hostname, "api.open-meteo.com")
         self.assertEqual(parse_qs(urlsplit(source["url"]).query)["hourly"], ["rain"])
 
     async def test_weather_fallback_enforces_policy_location_and_coordinates(self):
-        from integrations import research
+        from integrations import research, weather
 
         for discover, question, geocode, expected in [
             (False, "Weather in Ashdod today?", None, "search_unavailable"),
@@ -540,8 +545,10 @@ class KeylessDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             transport = _ProviderTransport((202, "text/html", b"challenge"), (200, "application/json", {"results": [geocode]}))
             provider = build_provider("web", {"search_provider": "duckduckgo", "allowed_hosts": ["weather.example"],
                                                "discover_sources": discover})
+            approved = (f"GET {weather.geocoding_url('Ashdod', 'en')}", f"GET {weather.FORECAST}") if geocode else ()
             with self.subTest(discover=discover, question=question, geocode=geocode), self.assertRaises(IntegrationError) as err:
-                await research.run(provider, {"query": question}, credential=None, transport=transport, private=(), gateway=None)
+                await research.run(provider, {"query": question}, credential=None, transport=transport,
+                                   private=(), gateway=None, approved_destinations=approved)
             self.assertEqual(err.exception.code, expected)
             self.assertEqual(len(transport.calls), 2 if geocode else 1)
 

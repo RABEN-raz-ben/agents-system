@@ -4,7 +4,7 @@ import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import secrets
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -139,7 +139,8 @@ class ChatResearchTests(unittest.TestCase):
         self.assertGreater(len(set(fetched)), 3)
         transcript = self.call("GET", self.chat)
         saved = next(run for run in transcript["runs"] if run["id"] == result["id"])
-        self.assertEqual([row["url"] for row in saved["web_sources"]], fetched)
+        self.assertEqual(saved.get("web_sources", []), [])
+        self.assertNotIn("pottery", transcript["messages"][-1]["content"])
         self.assertGreater(len(fetched), limit)
         self.assertLessEqual(len(fetched), 8)
 
@@ -289,23 +290,27 @@ class ChatResearchTests(unittest.TestCase):
         for target in private:
             self.assertNotIn(target, repr(self.approvals()) + repr(chat))
 
-    def test_new_project_discovers_a_source_for_the_hebrew_weather_question(self):
+    def test_new_project_discovers_dated_weather_when_dedicated_provider_fails(self):
         self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")
         question = "מה המזג אוויר באשדוד היום?"
         url = "https://forecast.example.com/ashdod"
         calls = []
+        day = datetime.now(timezone.utc).date().isoformat()
 
         async def weather(method, target, *, allowed_hosts, headers, **options):
             calls.append(target)
             self.assertEqual(method, "GET")
             self.assertNotIn("Authorization", headers)
             if len(calls) == 1:
+                self.assertEqual(tuple(allowed_hosts), ("geocoding-api.open-meteo.com",))
+                return HTTPResponse(503, {}, b"", target)
+            if len(calls) == 2:
                 self.assertEqual(tuple(allowed_hosts), ("html.duckduckgo.com",))
                 body = f'<a class="result__a" href="{url}">Ashdod weather</a>'
             else:
                 self.assertEqual(target, url)
                 self.assertEqual(tuple(allowed_hosts), ("forecast.example.com",))
-                body = "<title>תחזית אשדוד</title><p>באשדוד היום צפויות 20 מעלות.</p>"
+                body = f"<title>תחזית אשדוד</title><p>באשדוד בתאריך {day} צפויות 20 מעלות.</p>"
             return HTTPResponse(200, {"content-type": "text/html"}, body.encode(), target)
 
         with patch.object(self.web, "request", weather):
@@ -319,11 +324,13 @@ class ChatResearchTests(unittest.TestCase):
         self.assertIn("GET up to 3 public HTTPS URLs from search results", receipt["destinations"])
         self.call("POST", "/integrations/approvals/" + receipt["id"] + "/decision",
                   {"approve": True}, role="ADMIN", status=409)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
         self.assertIn("20 מעלות", result["result"]["answer"])
-        self.assertEqual(self.activity(run), [{"stage": "search", "host": "html.duckduckgo.com"},
-                                             {"stage": "fetch", "host": "forecast.example.com"},
-                                             {"stage": "synthesize"}])
+        self.assertEqual(self.activity(run), [
+            {"stage": "search", "host": "geocoding-api.open-meteo.com"},
+            {"stage": "search", "host": "html.duckduckgo.com"},
+            {"stage": "fetch", "host": "forecast.example.com"}, {"stage": "synthesize"},
+        ])
 
     def test_codex_competitors_read_official_pages_after_approval(self):
         question = "תמצא מתחרים לאפליקציה קודקס"
@@ -421,8 +428,10 @@ class ChatResearchTests(unittest.TestCase):
                 ])
                 with patch.object(self.web, "request", read):
                     result = self.finished(self.send("Search for stork migration"))
-                self.assertEqual(result["error"]["code"], "research_no_sources")
-                self.assertIsNone(result["result"])
+                self.assertEqual(result["status"], "completed", result)
+                self.assertEqual(result["result"]["sources"], [])
+                self.assertIn("could not verify", result["result"]["answer"])
+                self.assertNotIn("A preview", result["result"]["answer"])
                 self.assertEqual(read.await_count, 3)
                 self.assertEqual(parse_qs(urlsplit(read.await_args.args[1]).query)["titles"], ["Storks"])
 
@@ -437,8 +446,9 @@ class ChatResearchTests(unittest.TestCase):
         ])
         with patch.object(self.web, "request", read):
             result = self.finished(self.send("Search for stork migration"))
-        self.assertEqual(result["error"]["code"], "research_no_sources")
-        self.assertIsNone(result["result"])
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["result"]["sources"], [])
+        self.assertIn("could not verify", result["result"]["answer"])
         self.assertEqual([urlsplit(call.args[1]).hostname for call in read.await_args_list],
                          ["html.duckduckgo.com", "archive.example.org", "en.wikipedia.org"])
 
@@ -471,9 +481,10 @@ class ChatResearchTests(unittest.TestCase):
 
         with patch.object(self.web, "request", challenged):
             record = self.finished(self.send(self.question))
-            self.assertEqual(record["status"], "failed")
+            self.assertEqual(record["status"], "completed", record)
         self.assertEqual(len(self.web.calls), 1)
-        self.assertEqual(record["error"]["code"], "research_search_unavailable")
+        self.assertEqual(record["result"]["sources"], [])
+        self.assertIn("search_unavailable", record["result"]["research"]["trace"]["errors"])
         retry = self.send(self.question)
         review = self.call("GET", retry)["plan"]["approval"]
         self.assertEqual(review["status"], "pending")
@@ -687,6 +698,171 @@ class ChatResearchTests(unittest.TestCase):
         self.assertEqual(self.approvals(), [])
         self.assertEqual(self.web.calls, [])
 
+    def test_missing_topic_uses_local_history_and_asks_for_clarification_if_needed(self):
+        self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")
+        gateway = self.api.app.state.integrations.gateway
+        question = "Can you explain this?"
+        with patch.object(gateway, "generate", wraps=gateway.generate) as generate:
+            run = self.send(question)
+            clarification = self.finished(run)
+            self.assertEqual(clarification["status"], "completed", clarification)
+            answer = "What topic do you mean?"
+            self.assertEqual(clarification["result"]["answer"], answer)
+            fragments = [event["detail"]["text"] for event in self.call("GET", run + "/events")
+                         if event["kind"] == "answer_delta"]
+            self.assertEqual("".join(fragments), answer)
+            generate.assert_not_awaited()
+
+            topic = "Explain the leaves of a binary tree."
+            self.assertEqual(self.finished(self.send(topic))["status"], "completed")
+            self.assertEqual(self.finished(self.send("Tell me more"))["status"], "completed")
+            request = generate.await_args.kwargs
+            self.assertIn("relevant conversation context", request["system"])
+            self.assertIn(topic, request["prompt"])
+            self.assertFalse(request["allow_external"])
+        self.assertEqual(self.approvals(), [])
+        self.assertEqual(self.web.calls, [])
+
+    def test_local_chat_ignores_a_classifier_that_would_force_search(self):
+        self.call("POST", "/integrations/chat-search/policy",
+                  {"enabled": True, "expanded_discovery": True}, role="ADMIN")
+        gateway = self.api.app.state.integrations.gateway
+        original = gateway.generate
+        classify = AsyncMock(return_value=SimpleNamespace(text='{"intent":"current"}', simulated=False))
+
+        async def generate(**request):
+            self.assertFalse(request["allow_external"])
+            if request["agent"] == "research":
+                return await classify(**request)
+            return await original(**request)
+
+        prompts = (
+            "מה קורה?", "היי, מה נשמע?", "בוקר טוב, מה קורה היום?", "What's up?", "Hey there, how are you?",
+            "למד אותי עץ בינארי", "אפשר ללמד אותי איך עובד עץ בינארי?",
+            "Could you teach me about binary trees?", "Show me how binary search works",
+            "תמציא לי סיפור על חדשות מהיום", "Write a poem about today's news",
+            "מה חדש?", "Tell me more", "What should I learn today?", "What's the latest Python release? Don't browse.",
+        )
+        with patch.dict(gateway.settings.routes, {"research": "local"}), patch.object(gateway, "generate", generate):
+            for prompt in prompts:
+                with self.subTest(prompt=prompt):
+                    conversation = self.call("POST", "/conversations", {"title": "Local chat"}, status=201)
+                    self.chat = "/conversations/" + conversation["id"]
+                    run = self.send(prompt)
+                    self.assertEqual(self.approvals(), [])
+                    result = self.finished(run)
+                    self.assertEqual(result["status"], "completed", result)
+                    self.assertNotEqual(result.get("strategy"), "research")
+                    self.assertEqual(self.activity(run), [])
+                    messages = self.call("GET", self.chat)["messages"]
+                    self.assertEqual([row["role"] for row in messages], ["user", "assistant"])
+                    self.assertEqual(messages[0]["content"], prompt)
+        self.assertEqual(self.web.calls, [])
+        classify.assert_not_awaited()
+
+    def test_today_news_uses_only_current_relevant_evidence(self):
+        self.call("POST", "/integrations/chat-search/policy",
+                  {"enabled": True, "expanded_discovery": True}, role="ADMIN")
+        today = datetime.now(timezone.utc).date()
+        yesterday = today - timedelta(days=1)
+        host = "bulletin.example.org"
+        articles = {
+            "tv": (date(2018, 1, 2), "ערוץ חדשות מהיום", "ערוץ הטלוויזיה שידר את הסרט מעבורת הכסף."),
+            "archive": (yesterday, "עדכון חדשות", "העירייה פתחה גשר להולכי רגל בנמל הצפוני."),
+            "today": (today, "עדכון חדשות", "העירייה פתחה קו מעבורת חדש לנמל הצפוני."),
+            "other": (today, "עדכון חדשות", "העירייה פתחה קו מעבורת חדש לנמל הדרומי."),
+        }
+        general = "תספר לי חדשות מהיום"
+        for question, paths, status in (
+            (general, ["tv", "archive", "today"], 200),
+            (general, ["tv", "archive"], 200),
+            (general, [], 202),
+            (general + " על הנמל הצפוני", ["other", "archive", "today"], 200),
+        ):
+            calls = []
+
+            async def read(method, url, *, allowed_hosts, headers, **limits):
+                target = urlsplit(url)
+                calls.append(target.hostname)
+                self.assertEqual((method, tuple(allowed_hosts)), ("GET", (target.hostname,)))
+                self.assertNotIn("Authorization", headers)
+                if target.hostname == "html.duckduckgo.com":
+                    self.assertEqual(parse_qs(target.query)["q"], [question])
+                    body = "".join(f'<a class="result__a" href="https://{host}/{path}">{articles[path][1]}</a>'
+                                   for path in paths)
+                    return HTTPResponse(status, {"content-type": "text/html"}, body.encode(), url)
+                self.assertEqual(target.hostname, host)
+                day, title, passage = articles[target.path.lstrip("/")]
+                body = (f'<head><title>{title}</title><meta property="article:published_time" content="{day}"></head>'
+                        f'<article><time datetime="{day}">{day}</time><p>{day} · {passage}</p></article>')
+                return HTTPResponse(200, {"content-type": "text/html"}, body.encode(), url)
+
+            with self.subTest(paths=paths, status=status), patch.object(self.web, "request", read):
+                conversation = self.call("POST", "/conversations", {"title": "News"}, status=201)
+                self.chat = "/conversations/" + conversation["id"]
+                run = self.send(question)
+                result = self.finished(run)
+                self.assertEqual(result["status"], "completed", result)
+                chat = self.call("GET", self.chat)
+                answer = chat["messages"][-1]["content"]
+                sources = chat["runs"][-1].get("web_sources", [])
+                if "today" in paths:
+                    self.assertIn(articles["today"][2], answer)
+                    self.assertIn(f"https://{host}/today", answer)
+                    self.assertEqual([row["url"] for row in sources], [f"https://{host}/today"])
+                else:
+                    self.assertIn("לא הצלחתי לאמת", answer)
+                    self.assertEqual(sources, [])
+                for rejected in ("tv", "archive", "other"):
+                    self.assertNotIn(articles[rejected][2], answer)
+                self.assertTrue(calls)
+                self.assertTrue(set(calls) <= {"html.duckduckgo.com", host}, calls)
+
+    def test_hebrew_rain_uses_the_approved_open_meteo_route_first(self):
+        question = "ירד היום גשם בגן יבנה?"
+        day = datetime.now(timezone.utc).date().isoformat()
+        geocoding = {"results": [{"name": "גן יבנה", "country_code": "IL", "latitude": 31.8, "longitude": 34.7}]}
+        forecast = {
+            "current": {"time": day + "T02:15", "temperature_2m": 21}, "current_units": {"temperature_2m": "°C"},
+            "daily": {"time": [day], "temperature_2m_min": [15], "temperature_2m_max": [22]},
+            "daily_units": {"temperature_2m_min": "°C", "temperature_2m_max": "°C"},
+            "hourly": {"time": [f"{day}T{hour:02}:00" for hour in range(4)], "rain": [8, 1, 0.5, 9]},
+            "hourly_units": {"rain": "mm"},
+        }
+        hosts = ["geocoding-api.open-meteo.com", "api.open-meteo.com"]
+        calls = []
+
+        async def read(method, url, *, allowed_hosts, headers, **limits):
+            target = urlsplit(url)
+            calls.append(target.hostname)
+            self.assertEqual((method, tuple(allowed_hosts)), ("GET", (target.hostname,)))
+            self.assertNotIn("Authorization", headers)
+            if target.hostname == hosts[0]:
+                self.assertEqual(parse_qs(target.query)["name"], ["גן יבנה"])
+                payload = geocoding
+            else:
+                self.assertEqual(target.hostname, hosts[1])
+                self.assertEqual(parse_qs(target.query)["hourly"], ["rain"])
+                payload = forecast
+            return HTTPResponse(200, {"content-type": "application/json"}, json.dumps(payload).encode(), url)
+
+        with patch.object(self.web, "request", read):
+            run = self.send(question)
+            approval = self.call("GET", run)["plan"]["approval"]
+            self.assertEqual(approval["arguments"]["query"], question)
+            self.assertEqual(approval["status"], "pending")
+            self.assertEqual(calls, [])
+            self.call("POST", "/integrations/approvals/" + approval["id"] + "/decision", {"approve": True}, role="ADMIN")
+            result = self.finished(run)
+        self.assertEqual(calls, hosts)
+        self.assertEqual(result["status"], "completed", result)
+        answer = result["result"]["answer"]
+        self.assertIn("1.5 מ״מ", answer)
+        self.assertIn("גן יבנה", answer)
+        source, = result["result"]["sources"]
+        self.assertEqual(urlsplit(source["url"]).hostname, hosts[1])
+        self.assertIn(source["url"], answer)
+
     def test_disabled_profile_never_uses_another_projects_enabled_search(self):
         other = self.call("POST", "/projects", {"id": "other", "title": "Other"}, project="/api", status=201)
         foreign_project = "/api/projects/" + other["id"]
@@ -699,16 +875,19 @@ class ChatResearchTests(unittest.TestCase):
         self.assertEqual(self.web.calls, [])
 
     def test_last_match_and_followup_reuse_only_the_immediately_preceding_public_search(self):
-        self.profile()
         self.finished(self.send("שמי אלון."))
         question = "כמה גולים ברצלונה קיבלה במשחק האחרון?"
         run = self.send(question)
         decision = "/integrations/approvals/" + run.rsplit("/", 1)[1] + "/decision"
-        receipt = self.call("POST", decision, {"approve": True}, role="ADMIN")
+        data = json.dumps(schedule(datetime.now(timezone.utc))).encode()
+        response = HTTPResponse(200, {"content-type": "application/json"}, data, sports.selection(question).url)
+        with patch.object(self.web, "request", return_value=response) as read:
+            receipt = self.call("POST", decision, {"approve": True}, role="ADMIN")
+        self.assertEqual(read.await_args.args[:2], ("GET", sports.selection(question).url))
+        self.assertNotIn("אלון", repr(read.await_args))
         self.assertEqual(receipt["arguments"]["query"], question)
         answer = self.finished(run)["result"]["answer"]
-        self.assertIn("לא הצלחתי לאמת", answer)
-        self.assertIn("המקורות נבדקו", answer)
+        self.assertIn("מול ריאל מדריד", answer)
         followup = "ומול מי?"
         run = self.send(followup)
         receipt = self.call("GET", run)["plan"]["approval"]
@@ -724,10 +903,30 @@ class ChatResearchTests(unittest.TestCase):
         self.profile()
         question = "What are the current opening hours of Cedar Observatory on Sundays?"
         correction = "What about Saturdays instead of Sundays?"
+        page = "https://en.wikipedia.org/wiki/Cedar_Observatory"
+        day = datetime.now(timezone.utc).date().isoformat()
+
+        async def observatory(method, url, *, allowed_hosts, headers, **options):
+            self.web.calls.append(url)
+            self.assertEqual((method, tuple(allowed_hosts)), ("GET", ("en.wikipedia.org",)))
+            self.assertNotIn("Authorization", headers)
+            if urlsplit(url).path == "/w/api.php":
+                media = "application/json"
+                body = b'{"query":{"search":[{"title":"Cedar Observatory","snippet":"Opening hours"}]}}'
+            else:
+                self.assertEqual(url, page)
+                media = "text/html"
+                body = (f"<title>Cedar Observatory</title><p>As of {day}, Cedar Observatory's opening hours "
+                        "are 10:00–17:00 on Sundays and 12:00–20:00 on Saturdays.</p>").encode()
+            return HTTPResponse(200, {"content-type": media}, body, url)
+
         original = self.send(question)
-        self.call("POST", "/integrations/approvals/" + original.rsplit("/", 1)[1] + "/decision",
-                  {"approve": True}, role="ADMIN")
-        self.assertEqual(self.finished(original)["status"], "completed")
+        with patch.object(self.web, "request", observatory):
+            self.call("POST", "/integrations/approvals/" + original.rsplit("/", 1)[1] + "/decision",
+                      {"approve": True}, role="ADMIN")
+            first = self.finished(original)
+        self.assertEqual(first["status"], "completed", first)
+        self.assertEqual([source["url"] for source in first["result"]["sources"]], [page])
         count = len(self.web.calls)
 
         # A different project starts with the same operator and an enabled web
@@ -746,49 +945,47 @@ class ChatResearchTests(unittest.TestCase):
         # requires the operator to review the new query.
         self.call("POST", "/integrations/chat-search/policy", {"enabled": True, "expanded_discovery": True},
                   role="ADMIN")
-        updated = self.call("GET", self.send(correction))
+        followup = self.send(correction)
+        updated = self.call("GET", followup)
         self.assertTrue(updated["plan"]["individual_query_review"])
         review = updated["plan"]["approval"]
         self.assertEqual(review["status"], "pending")
         self.assertEqual(review["arguments"]["query"], question.replace("Sundays", "Saturdays"))
         self.assertEqual(len(self.web.calls), count)
+        with patch.object(self.web, "request", observatory):
+            self.call("POST", "/integrations/approvals/" + review["id"] + "/decision",
+                      {"approve": True}, role="ADMIN")
+            revised = self.finished(followup)
+        self.assertEqual(revised["status"], "completed", revised)
+        self.assertIn("12\\:00–20\\:00 on Saturdays", revised["result"]["answer"])
+        self.assertEqual([source["url"] for source in revised["result"]["sources"]], [page])
 
-    def test_approved_schedule_is_cited_when_search_cannot_answer(self):
+    def test_approved_schedule_is_cited_before_general_search(self):
         question = "כמה גולים ברצלונה קיבלה במשחק האחרון?"
         self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")
         url = sports.selection(question).url
-        for search_status, page_status in ((202, None), (200, None), (200, 403), (200, 200)):
-            calls = []
+        async def request(method, target, *, headers, allowed_hosts, **opts):
+            self.assertEqual(method, "GET")
+            self.assertNotIn("Authorization", headers)
+            self.assertEqual((tuple(allowed_hosts), target), ((sports.HOST,), url))
+            self.assertLessEqual(opts["max_bytes"], 524_288)
+            payload = json.dumps(schedule(datetime.now(timezone.utc))).encode()
+            return HTTPResponse(200, {"content-type": "application/json"}, payload, target)
 
-            async def request(method, target, *, headers, allowed_hosts, **opts):
-                self.assertEqual(method, "GET")
-                self.assertNotIn("Authorization", headers)
-                calls.append(target)
-                if len(calls) == 1:
-                    body = (b'<a class="result__a" href="https://football.example.com/">Match preview</a>'
-                            if page_status else b"<p>No results</p>")
-                    return HTTPResponse(search_status, {"content-type": "text/html"}, body, target)
-                if target == "https://football.example.com/":
-                    return HTTPResponse(page_status, {"content-type": "text/html"}, b"<p>Preview only</p>", target)
-                self.assertEqual((tuple(allowed_hosts), target), ((sports.HOST,), url))
-                self.assertLessEqual(opts["max_bytes"], 524_288)
-                payload = json.dumps(schedule(datetime.now(timezone.utc))).encode()
-                return HTTPResponse(200, {"content-type": "application/json"}, payload, target)
+        with patch.object(self.web, "request", wraps=request) as read:
+            run = self.send(question)
+            result = self.finished(run)
+        read.assert_awaited_once()
+        self.assertEqual(result["status"], "completed", result.get("error"))
+        answer = result["result"]["answer"]
+        self.assertIn("כבשה 3 שערים וספגה שני שערים", answer)
+        self.assertIn("מול ריאל מדריד", answer)
+        self.assertIn("[S1]", answer)
+        self.assertIn(url, answer)
+        self.assertIn({"reason": "independent_source_missing"}, result["result"]["research"]["assessment"]["gaps"])
+        self.assertIn({"stage": "fetch", "host": sports.HOST}, self.activity(run))
 
-            with patch.object(self.web, "request", request):
-                run = self.send(question)
-                result = self.finished(run)
-            self.assertEqual(result["status"], "completed", result.get("error"))
-            answer = result["result"]["answer"]
-            self.assertIn("כבשה 3 שערים וספגה שני שערים", answer)
-            self.assertIn("מול ריאל מדריד", answer)
-            self.assertIn("[S1]", answer)
-            self.assertIn(url, answer)
-            self.assertIn({"reason": "independent_source_missing"}, result["result"]["research"]["assessment"]["gaps"])
-            self.assertEqual(len(calls), 3 if page_status else 2)
-            self.assertIn({"stage": "fetch", "host": sports.HOST}, self.activity(run))
-
-    def test_unverified_schedule_keeps_the_pages_that_were_read(self):
+    def test_unverified_schedule_does_not_cite_a_match_preview(self):
         question = "כמה גולים ברצלונה קיבלה במשחק האחרון?"
         self.call("POST", "/integrations/chat-search/policy", {"enabled": True}, role="ADMIN")
         page = "https://football.example.com/preview"
@@ -796,7 +993,9 @@ class ChatResearchTests(unittest.TestCase):
 
         async def request(method, target, **options):
             calls.append(target)
-            if len(calls) == 1:
+            if target == sports.selection(question).url:
+                return HTTPResponse(503, {}, b"", target)
+            if len(calls) == 2:
                 body = f'<a class="result__a" href="{page}">Match preview</a>'.encode()
             elif target == page:
                 body = b"<p>The final score has yet to be confirmed.</p>"
@@ -806,11 +1005,14 @@ class ChatResearchTests(unittest.TestCase):
 
         with patch.object(self.web, "request", request):
             result = self.finished(self.send(question))
-        self.assertEqual(calls[1:], [page, sports.selection(question).url])
+        self.assertEqual(len(calls), 3)
+        self.assertEqual((calls[0], calls[-1]), (sports.selection(question).url, page))
+        self.assertEqual(urlsplit(calls[1]).hostname, "html.duckduckgo.com")
         self.assertEqual(result["status"], "completed")
         answer = result["result"]["answer"]
         self.assertIn("לא הצלחתי לאמת", answer)
-        self.assertIn(page, answer)
+        self.assertEqual(result["result"]["sources"], [])
+        self.assertNotIn(page, answer)
         self.assertNotIn(sports.HOST, answer)
 
     def test_custom_discovery_profile_gets_no_new_destination(self):
@@ -821,7 +1023,9 @@ class ChatResearchTests(unittest.TestCase):
         self.assertNotIn(sports.HOST, str(pending["destinations"]))
         with patch.object(self.web, "request", return_value=HTTPResponse(202, {"content-type": "text/html"}, b"", "")) as send:
             self.call("POST", "/integrations/approvals/" + pending["id"] + "/decision", {"approve": True}, role="ADMIN")
-        self.assertEqual(self.finished(run)["status"], "failed")
+        result = self.finished(run)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["result"]["sources"], [])
         self.assertEqual(send.call_count, 1)
 
 

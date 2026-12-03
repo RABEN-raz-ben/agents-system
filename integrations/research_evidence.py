@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from . import sports
 from .research_cost import rate_component
 from .research_fields import field_findings
+from .research_relevance import live_passage, live_topic, requested_day
 from .research_traversal import terms
 
 
@@ -146,6 +147,10 @@ def _review(question, sources, today):
     observation_days = {row["id"]: _status_date(row["excerpt"]) for row in sources}
     volatile = bool(_TRANSIENT.search(question) and (_NOW.search(question) or not _HISTORICAL.search(question)))
     target_day = _reference_day(question, today)
+    if live_topic(question):
+        target_day = requested_day(question, today) or target_day
+        observation_days = {r["id"]: target_day if live_passage(question, r, today) else None for r in sources}
+        volatile = True
     if volatile:
         dated = [k for k, value in observation_days.items() if value == target_day]
         if not dated:
@@ -254,7 +259,10 @@ def _interpretation(question, row, source, checks, conflicts, volatile, today):
                 return None
     if any(c["field"] in mentions and source["id"] in c["sources"] for c in conflicts):
         return None
-    if volatile and (_TRANSIENT.search(claim) or set(mentions) & {"price", "stock", "ordering"}):
+    if live_topic(question):
+        if not live_passage(question, dict(source, excerpt=context), today):
+            return None
+    elif volatile and (_TRANSIENT.search(claim) or set(mentions) & {"price", "stock", "ordering"}):
         anchored_day = _status_date(context)
         target = _reference_day(question, today)
         historical_part = (anchored_day is not None and _status_date(claim) == anchored_day
@@ -439,6 +447,15 @@ def assess(question, sources, claims, *, as_of=None, score_summary=None, require
             label = check.get("field", check.get("literal"))
             if check["required"] and check["mentions"] and label not in mentioned:
                 gaps.append(_gap("unconfirmed", **{k: v for k, v in check.items() if k in {"field", "literal"}}))
+    if not findings and live_topic(question) and not conflicts:
+        for source in sources:
+            quote = live_passage(question, source, today)
+            if quote:
+                findings.append({**_anchor(source, quote), "kind": "explicit", "mentions": []})
+        if findings:
+            # A dated dispatch verifies the reported event. An open-ended roundup
+            # may have other developments and a forecast may cover other measures.
+            gaps.append(_gap("coverage_incomplete"))
     if not findings and not (gaps or conflicts):
         findings = _dated_price(question, sources, today) or field_findings(question, sources)
     chosen_club = sports.selection(question) if score_summary else None
@@ -471,6 +488,8 @@ def assess(question, sources, claims, *, as_of=None, score_summary=None, require
         if not gaps and not conflicts:
             gaps.append(_gap("no_supported_answer"))
         for source in sources:
+            if live_topic(question):
+                continue
             if any(x["source"] == source["id"] for x in duplicates):
                 continue
             passage = source["excerpt"]
@@ -500,6 +519,9 @@ def render_answer(question, sources, ledger, *, score_summary=None):
     def literal(value):
         return re.sub(r"([\\`*_{}\[\]()<>#!|~:])", r"\\\1", " ".join(value.split()))
 
+    if not sources:
+        return ("לא הצלחתי לאמת תשובה לשאלה במקורות הזמינים." if he else
+                "I could not verify an answer to the question from the available sources.")
     if ledger["status"] == "supported":
         lines = []
         for row in ledger["findings"]:
@@ -509,26 +531,27 @@ def render_answer(question, sources, ledger, *, score_summary=None):
             lines.append(f"{literal(row.get('text', row['quote']))} {refs}")
     elif all(source.get("product_overview") for source in sources):
         lines = ["הכלים שמצאתי בתיעוד הרשמי שלהם" if he else "Tools found in their official documentation"]
-        lines.extend(f"- {literal(s['title'])} [{s['id']}]" for s in sources)
+        lines.extend(f"{literal(s['title'])} [{s['id']}]" for s in sources)
     else:
-        lines = ["לא הצלחתי לאמת תשובה מלאה מתוך המקורות." if he else
-                 "I could not verify a complete answer from these sources."]
-        if any(f["kind"] == "interpretation" for f in ledger["findings"]):
-            lines.append("ממצאים חלקיים מגובים במקורות" if he else "Supported parts of the answer")
-        else:
-            lines.append("קטעים מהמקורות" if he else "Source excerpts")
+        lines = []
+        if not any(f["kind"] in {"interpretation", "explicit"} for f in ledger["findings"]):
+            lines.extend(["לא הצלחתי לאמת תשובה מלאה מתוך המקורות." if he else
+                          "I could not verify a complete answer from these sources.",
+                          "קטעים מהמקורות" if he else "Source excerpts"])
         for row in ledger["findings"]:
             if row["kind"] == "calculated":
                 label = "חישוב" if he else "Calculation"
                 lines.append(f"{label} — {literal(row['text'])} [{row['source']}]")
-            elif row["kind"] == "interpretation":
-                lines.append(f"{literal(row['text'])} [{row['source']}]")
+            elif row["kind"] in {"interpretation", "explicit"}:
+                lines.append(f"{literal(row.get('text', row['quote']))} [{row['source']}]")
             else:
                 lines.append(f"> {literal(row['quote'])} [{row['source']}]")
     missing = []
     for gap in ledger["gaps"]:
         if gap["reason"] in {"unlocated", "unconfirmed"}:
             missing.append(_FACETS[gap["field"]][3 if he else 2] if "field" in gap else gap["literal"])
+        elif gap["reason"] in {"coverage_incomplete", "incomplete_support"}:
+            missing.append("כיסוי מלא של הבקשה" if he else "full coverage of the requested information")
         elif gap["reason"] == "independent_source_missing":
             missing.append("אימות הממצא בפרסום עצמאי נוסף" if he else "corroboration of the finding by an independent publisher")
         elif gap["reason"] == "conflict_outside_citation_limit":

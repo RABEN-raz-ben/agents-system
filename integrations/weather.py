@@ -1,7 +1,7 @@
 """Credential-free current weather fallback for a named city in a public research query."""
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import re
 from urllib.parse import urlencode
@@ -77,7 +77,9 @@ async def read(place, capability, transport, activity, *, query=""):
         data, raw = await get(url, "api.open-meteo.com", "fetch")
         current, daily = data["current"], data["daily"]
         when = datetime.fromisoformat(current["time"])
-        if (daily["time"] != [when.date().isoformat()] or data["current_units"]["temperature_2m"] != "°C"
+        offset = _number(data.get("utc_offset_seconds", 0), -12 * 3600, 14 * 3600)
+        local_day = (datetime.now(timezone.utc) + timedelta(seconds=offset)).date()
+        if (when.date() != local_day or daily["time"] != [when.date().isoformat()] or data["current_units"]["temperature_2m"] != "°C"
                 or any(data["daily_units"][field] != "°C" for field in ("temperature_2m_min", "temperature_2m_max"))):
             raise ValueError
         temperature = _number(current["temperature_2m"], -110, 80)
@@ -100,8 +102,9 @@ async def read(place, capability, transport, activity, *, query=""):
     label = f"{city} ({country})"
     stamp = when.isoformat(sep=" ", timespec="minutes")
     if rain:
-        text = (f"לפי מודל Open-Meteo, ב{label} הצטברו {rain_mm:g} מ״מ גשם מחצות עד "
-                f"{when.hour:02}:00 בתאריך {when.date()}. הנתון הוא אומדן לשעות שהסתיימו."
+        answer = "כן" if rain_mm else "לא"
+        text = (f"{answer}, לפי אומדן Open-Meteo לשעות שהסתיימו. ב{label} הצטברו {rain_mm:g} מ״מ גשם מחצות עד "
+                f"{when.hour:02}:00 בתאריך {when.date()}."
                 if when.hour else f"ב{label} טרם הסתיימה שעה מלאה בתאריך {when.date()}.")
     elif language == "he":
         text = f"ב{label}, בשעה {stamp} לפי הזמן המקומי, הטמפרטורה היא {temperature:g}°C. התחזית להיום היא מינימום {low:g}°C ומקסימום {high:g}°C."

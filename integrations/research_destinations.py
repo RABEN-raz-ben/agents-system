@@ -2,9 +2,11 @@
 
 import re
 
-from . import sports, weather
+from . import sports
 from .source_routes import official_sources
+from .research_relevance import live_topic
 
+DEDICATED_FIRST = "Check the listed specialist provider before general search"
 CITATION_READ_SCOPE = "Read further first-level publisher citations from the retrieved Wikipedia article within the shared page budget; HTTP citation and index result links may be requested only as HTTPS on the identical hostname and path"
 REDIRECT_SCOPE = "Read up to 512 KiB of publisher HTML and follow at most two credential-free HTTPS redirects on the same publisher host or its www alias per result, within the page budget"
 MAX_LINK_READS = 4
@@ -26,7 +28,7 @@ def adaptive_scope(pages):
 def fallback_routes(provider, query):
     if provider.search_provider != "duckduckgo" or not provider.discover_sources:
         return (), None
-    if weather.location(provider, query) or sports.selection(query):
+    if live_topic(query) or sports.selection(query):
         return (), None
     official = official_sources(query)
     if official:

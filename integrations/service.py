@@ -7,7 +7,7 @@ from execution.protocol import ExecutionError
 from security.integration_vault import redact, variants
 
 from . import browsing, github_delivery, research, secondary_discovery, sports, weather
-from .research_destinations import CITATION_READ_SCOPE, LINKED_SOURCE_SCOPE, REDIRECT_SCOPE, adaptive_scope, recovery_scope, fallback_routes, wiki_endpoint
+from .research_destinations import DEDICATED_FIRST, CITATION_READ_SCOPE, LINKED_SOURCE_SCOPE, REDIRECT_SCOPE, adaptive_scope, recovery_scope, fallback_routes, wiki_endpoint
 from .net import NetworkDenied, host_of, public_resource_host
 from .providers import ProviderRegistry
 from .public_sources import research_document_reader
@@ -122,12 +122,11 @@ class IntegrationService:
                 destinations = (*search_targets, f"GET up to {search_pages} public HTTPS URLs from search results")
                 description = "Send this query to the search provider and read public pages selected from its results."
                 if place:
-                    destinations += (f"GET {weather.geocoding_url(*place)}", f"GET {weather.FORECAST}")
-                    condition = "evidence is insufficient" if extended else "search is unavailable"
-                    description += f" If {condition}, look up the city and its current forecast with Open-Meteo."
+                    destinations += (f"GET {weather.geocoding_url(*place)}", f"GET {weather.FORECAST}", DEDICATED_FIRST)
+                    description = "Check the city and its current weather with Open-Meteo first. If unavailable, search the listed providers."
                 if builtin and (club := sports.selection(arguments["query"])):
-                    destinations += (f"GET {club.url}",)
-                    description += " If the search cannot verify the score, check the club’s public ESPN schedule."
+                    destinations += (f"GET {club.url}", DEDICATED_FIRST)
+                    description = "Check the club’s public ESPN schedule first. If unavailable, search the listed providers."
                 if builtin and expanded:
                     official, language = fallback_routes(provider, arguments["query"])
                     if official:
@@ -423,6 +422,7 @@ class IntegrationService:
                             provider, item["arguments"], credential=secret, transport=self.transport,
                             private=private, gateway=self.gateway, activity=activity,
                             approved_destinations=item["destinations"], limits=self.research_limits,
+                            chat_request=self.state.is_chat_research(project, key),
                             source_cache=self.source_cache, expires_at=deadline.when(),
                             cache_scope=(project, profile["id"], profile["epoch"], profile["revision"]),
                         )

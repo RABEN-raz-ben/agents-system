@@ -27,8 +27,9 @@ _PERSONAL_CONTEXT = re.compile(
     r"\b(?:\+?1[- .]?)?\(?\d{3}\)?[- .]\d{3}[- .]\d{4}\b"
 )
 _EXPLICIT = re.compile(
-    r"^(?:please )?(?:look up|search for|research (?:whether|why|how|the)|find sources (?:on|for|about))\b|"
-    r"^(?:בבקשה )?(?:חקור|חקרי|תחקור|תחקרי|(?:מצא|מצאי|תמצא|תמצאי|חפש|חפשי) (?:לי )?מקורות)\s+|"
+    r"^(?:(?:can|could|would) you )?(?:please )?(?:look up|search for|research (?:whether|why|how|the)|find sources (?:on|for|about))\b|"
+    r"^(?:בבקשה )?(?:חקור|חקרי|תחקור|תחקרי|(?:מצא|מצאי|תמצא|תמצאי|ת?חפש(?:י)?) (?:לי )?(?:מקורות|מידע על))\s+|"
+    r"^(?:בבקשה )?ת?חפש(?:י)? (?:לי )?על\s+|"
     r"\b(?:search|check|verify|look up|find) (?:.{0,64}? )?(?:online|on (?:the )?(?:web|internet)|"
     r"(?:the )?(?:web|internet)|official (?:sources?|docs|documentation))\b|\b(?:browse the web|cite (?:your |the )?sources)\b|"
     r"(?:חפש|חפשי|בדוק|בדקי|תבדוק|תבדקי|לחפש|לבדוק|תמצא|אמת) (?:.{0,64}? )?"
@@ -47,8 +48,44 @@ _INFORMATION_REQUEST = re.compile(
 )
 _LOCAL_TASK = re.compile(
     r"^(?:please )?(?:calculate|solve|compute|simplify|factorize|compose|proofread|generate code|how (?:do|can) i (?:search|browse|cite)|(?:can|could|will) you (?:write|draft|translate|rewrite)|"
-    r"what should i (?:write|cook|draw)|(?:write|draft|translate|rewrite)\b)|"
+    r"what should i (?:write|cook|draw|learn|study|practice)|(?:write|draft|translate|rewrite)\b)|"
     r"^(?:בבקשה )?(?:חשב|חשבי|תחשב|פתור|פתרי|צייר|סכם את הטקסט|איך (?:אפשר )?(?:לחפש|לגלוש)|(?:כתוב|כתבי|תכתוב|נסח|תרגם|תרגמי)\b)"
+)
+_CREATIVE_OR_EDUCATIONAL = re.compile(
+    r"^(?:(?:can|could|would|will) you )?(?:please )?(?:teach me|define|brainstorm|what does .+? mean\b|"
+    r"(?:generate|write|invent) (?:a |an |another )?(?:joke|poem|story|idea)|"
+    r"(?:tell|give) (?:me|us) (?:a |an |another )?(?:joke|poem|story|idea)|"
+    r"(?:make up|imagine|invent|draw)\b|how (?:does|do) .+? work\b)|"
+    r"^(?:בבקשה )?(?:אפשר )?(?:[תל]?למד(?:י)? אותי|מה (?:זה|פירוש)|איך (?:פועל|עובד)|"
+    r"(?:[תל]?ספר(?:י)?|תן|תני|המצא|תמציא) (?:לי |לנו )?(?:סיפור|בדיחה|שיר|רעיון))\b"
+)
+_SMALL_TALK = re.compile(
+    r"(?:(?:(?:hello|hi|hey)(?: there)?|good (?:morning|evening)|שלום|היי|הי|בוקר טוב|ערב טוב)[ ,!]+)?"
+    r"(?:how are (?:you(?: doing| feeling)?|things)|how(?:'s| is) (?:it|your day) going|"
+    r"what(?:'s| is) up|what are you up to|מה קורה|מה נשמע|מה שלומך|מה העניינים|איך עובר עליי?ך היום)"
+    r"(?: (?:so far )?(?:today|right now|היום|כרגע))?"
+)
+_MISSING_TOPIC = re.compile(
+    r"(?:(?:(?:can|could|would) you )?(?:please )?|בבקשה )"
+    r"(?:(?:do you know )?what(?:'s| is) (?:new|the latest(?: release| version)?|happening)(?: today)?|"
+    r"any (?:news|updates)|tell me more|"
+    r"(?:check|explain|look up|search for) (?:it|this|that)(?: online| on the web)?|look (?:it|this|that) up|"
+    r"(?:search|browse)(?: online| the web| the internet)?|look up|check online|"
+    r"מה חדש(?: היום)?|מה העדכון|יש (?:עדכון|עדכונים)|(?:ת?ספר(?:י)?|ת?סביר(?:י)?) (?:לי )?עוד|"
+    r"(?:ת?בדוק|תבדקי|ת?חפש(?:י)?|ת?סביר(?:י)?)(?: לי)?(?: (?:את זה|על זה))?(?: ברשת| באינטרנט)?)"
+)
+_SHORT_FOLLOWUP = frozenset({"מתי", "מי", "איפה", "when", "who", "where"})
+# Only questions with an operational cue can ask the local classifier for help.
+_SERVICE_LOOKUP = re.compile(
+    r"\b(?:admit visitors|accepts? (?:visitors|reservations|bookings)|open to (?:visitors|the public)|"
+    r"(?:requires?|needs?) (?:a reservation|an appointment)|"
+    r"מקבל(?:ת|ים|ות)? (?:מבקרים|קהל)|פתוח(?:ה|ים|ות)? (?:למבקרים|לקהל))\b"
+)
+_NEWS_REQUEST = re.compile(
+    r"^(?:(?:(?:please )?(?:tell me|give me|show me|explain|summari[sz]e)|what(?:'s| is| are)) (?:the )?)?"
+    r"(?:(?:today's|latest|current|daily) (?:news|headlines)|(?:news|headlines) (?:today|from today))\b|"
+    r"^(?:(?:בבקשה )?(?:ת?ספר(?:י)?|תן|תני|תביא|הצג|סכם) (?:לי |לנו )?|מה )?"
+    r"(?:ה?חדשות|ה?כותרות) (?:מ?היום|העדכניות|האחרונות)\b"
 )
 _TIMELY = re.compile(
     r"\b(?:latest|newest|most recent|currently|right now|today|yesterday|tomorrow|this (?:week|month|year)|as of now|"
@@ -62,7 +99,7 @@ _TIMELY = re.compile(
     r"\bcurrent (?:price|version|release|rate|law|guidelines?|president|prime minister|ceo)\b"
 )
 _LIVE_TOPIC = re.compile(
-    r"\b(?:weather (?:like in|in|for|forecast)|forecast for|(?:stock price|exchange rate|score|opening hours) (?:of|for|in|between)|"
+    r"\b(?:weather (?:like in|conditions in|in|for|forecast)|forecast for|(?:stock price|exchange rate|score|opening hours) (?:of|for|in|between)|"
     r"(?:the )?(?:president|prime minister|ceo) of|"
     r"(?:ה)?(?:תחזית מזג האוויר|מזג (?:ה)?אוויר) ב\S+|(?:ה)?שער (?:הדולר|האירו)|"
     r"כמה עולה|מי(?:הו|הי)? (?:ה)?נשיא(?:ת)? \S+|ראש (?:הממשלה|ממשלת \S+))\b"
@@ -233,14 +270,22 @@ def reviewed_public_subquestion(message: str) -> str | None:
     return None
 
 
+def needs_topic_context(message: str) -> bool:
+    """A short reference needs conversation history or a clarifying question."""
+    text = unicodedata.normalize("NFKC", message).casefold().replace("’", "'").strip().rstrip("?!.,").strip()
+    return bool(_MISSING_TOPIC.fullmatch(text) or text in _SHORT_FOLLOWUP)
+
+
 def web_intent(message: str) -> Literal["local", "current", "followup", "ambiguous"]:
     """Select a public question for the project’s chat research policy."""
     query = message.strip()
-    if query.casefold() in {"מתי?", "מי?", "when?", "who?", "where?"}:
+    if query.casefold().rstrip("?") in _SHORT_FOLLOWUP:
         return "followup"
     if not 5 <= len(query) <= MAX_RESEARCH_QUESTION or not query.isprintable():
         return "local"
     text = unicodedata.normalize("NFKC", query).casefold().replace("’", "'")
+    if needs_topic_context(query) or _SMALL_TALK.fullmatch(text.rstrip("?!.,").strip()):
+        return "local"
     remainder = _AS_OF.sub("", text)
     cost_lookup = bool(re.match(r"(?:calculate|compute|חשב(?:י)?|תחשב)\b", remainder)
                        and _PUBLISHED_RATE.search(remainder))
@@ -252,8 +297,11 @@ def web_intent(message: str) -> Literal["local", "current", "followup", "ambiguo
         return "current" if sources and requests_sources else "local"
     if len(query) > SEARCH_QUERY_LIMIT and not public_search_text(query):
         return "local"
+    if _CREATIVE_OR_EDUCATIONAL.search(remainder):
+        return "local"
     if (cost_lookup or _EXPLICIT.search(text) or _DOCUMENT_REQUEST.search(text)
-            or _TOPIC_QUERY.search(text) or _PRODUCT_DISCOVERY.search(text)):
+            or _NEWS_REQUEST.search(text) or _TOPIC_QUERY.search(text) or _PRODUCT_DISCOVERY.search(text)
+            or (re.match(r"(?:please )?explain\b|(?:בבקשה )?ת?סביר(?:י)?\b", text) and _LIVE_TOPIC.search(text))):
         return "current"
     if _FOLLOW_UP.search(text):
         return "followup"
@@ -265,7 +313,7 @@ def web_intent(message: str) -> Literal["local", "current", "followup", "ambiguo
     if dated_request or (asks and (_TIMELY.search(text) or _LIVE_TOPIC.search(text)
                                   or _PUBLIC_TERMS.search(text) or _PUBLISHED_RATE.search(text))):
         return "current"
-    if asks or (2 <= len(text.split()) <= 10 and not text.endswith(("!", "."))):
+    if asks and _SERVICE_LOOKUP.search(text):
         return "ambiguous"
     return "local"
 

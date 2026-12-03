@@ -19,13 +19,14 @@ from security.integration_vault import redact
 
 from . import secondary_discovery, sports, weather, wiki_articles
 from .public_sources import WebProvider, excerpt_location
-from .research_destinations import CITATION_READ_SCOPE, LINKED_SOURCE_SCOPE, REDIRECT_SCOPE, MAX_LINK_DEPTH, MAX_LINK_READS, adaptive_scope, recovery_scope, fallback_routes, wiki_endpoint
+from .research_destinations import DEDICATED_FIRST, CITATION_READ_SCOPE, LINKED_SOURCE_SCOPE, REDIRECT_SCOPE, MAX_LINK_DEPTH, MAX_LINK_READS, adaptive_scope, recovery_scope, fallback_routes, wiki_endpoint
 from .research_traversal import LinkFrontier, terms
 from .research_evidence import _NEGATION, assess, cache_age, claim_context_supported, edition_years, needs_search, peer_candidates, render_answer, source_conflicts
 from .research_plan import ResearchLimits, ResearchModelBudget, ResearchTrace, rank_results, refinement, refinement_scope
 from .source_routes import fallback_query
 from .net import MAX_RESPONSE_BYTES, NetworkDenied, PublicHTTP, host_of, public_resource_host
 from .research_links import linked_url
+from .research_relevance import discovery_match, live_passage, live_topic
 from .sdk import IntegrationError, validate_value
 
 INPUT = {"type": "object", "properties": {
@@ -36,7 +37,7 @@ INPUT = {"type": "object", "properties": {
 }, "required": ["query"], "additionalProperties": False}
 OUTPUT = {"type": "object", "properties": {
     "title": {"type": "string"}, "report": {"type": "string"},
-    "sources": {"type": "array", "minItems": 1, "maxItems": ResearchLimits.pages, "items": {"type": "object"}},
+    "sources": {"type": "array", "minItems": 0, "maxItems": ResearchLimits.pages, "items": {"type": "object"}},
     "method": {"type": "string", "enum": ["extractive", "local_model"]},
     "assessment": {"type": "object"},
     "trace": {"type": "object"},
@@ -642,12 +643,23 @@ def _source_evidence(source, query):
 
 
 async def run(provider, arguments, *, credential, transport, private, gateway, activity=None, approved_destinations=(),
-              limits=None, source_cache=None, cache_scope=(), expires_at=None):
+              limits=None, source_cache=None, cache_scope=(), expires_at=None, chat_request=False):
     trace = ResearchTrace(limits or ResearchLimits(), transport, activity, expires_at=expires_at)
     try:
         return await _gather(provider, arguments, credential, private, gateway, approved_destinations,
                              trace, source_cache, cache_scope)
     except IntegrationError as error:
+        if chat_request and error.code in {"no_sources", "search_unavailable", "provider_unavailable",
+                                           "provider_http_error", "weather_unavailable", "sports_unavailable",
+                                           "empty_source", "invalid_response", "research_budget"}:
+            query = arguments["query"].strip()
+            if error.code not in trace.failures:
+                trace.failed(error)
+            assessment = assess(query, [], [])
+            answer = render_answer(query, [], assessment)
+            return {"title": "Research · " + query[:62], "report": answer, "sources": [], "method": "extractive",
+                    "independent_hosts": 0, "unavailable": sum(trace.failures.values()), "assessment": assessment,
+                    "trace": trace.snapshot(trace.stop or error.code)}, answer
         error.research_trace = trace.snapshot(trace.stop or error.code)
         raise
 
@@ -672,7 +684,12 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
     evidence = []
     attempted = set()
     unavailable = 0
+    requested_club = sports.selection(query)
     club = None
+    topic = live_topic(query)
+    today = datetime.now(timezone.utc).date()
+    dedicated = None
+    tried_dedicated = False
 
     follow = LINKED_SOURCE_SCOPE in approved_destinations and not arguments.get("sources")
     frontier = LinkFrontier(query)
@@ -718,8 +735,12 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
                 if overview:
                     source = {**source, "text": source["text"][overview.start():]}
             row = _source_evidence(source, query)
-            if product_docs and source["title"].startswith("# "):
-                row["title"] = source["title"][2:]
+            if (topic and not live_passage(query, row, today)
+                    or search_result and not product_docs and not source.get("links")
+                    and not discovery_match(query, row, allow_translation=True)):
+                return
+            if product_docs:
+                row["title"] = source["title"].removeprefix("# ")
                 row["product_overview"] = True
             if candidate:
                 row.update(discovered_from=candidate.parent, depth=depth)
@@ -730,6 +751,8 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
             unavailable += 1
         except IntegrationError as error:
             trace.failed(error)
+            if error.code == "destination_denied" and not (search_result or candidate):
+                raise
             if trace.page_reads > before_reads and error.code != "research_budget" and (candidate or search_result):
                 trace.failed_publisher_reads += 1
             unavailable += 1
@@ -879,7 +902,9 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
         alternate = refinement(query, adaptive=adaptive)
         retry_allowed = (alternate and limits.retries and trace.searches < limits.searches
                          and refinement_scope(alternate) in approved_destinations)
-        first = limit - 1 if retry_allowed and limit > 1 else limit
+        # Keep one page for an approved alternate index if current results are stale.
+        primary_limit = limit - 1 if topic and secondary_allowed and limit > 1 else limit
+        first = primary_limit - 1 if retry_allowed and primary_limit > 1 else primary_limit
         if adaptive:
             async def read_candidates(candidates, slots):
                 for url in candidates:
@@ -892,7 +917,7 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
 
             first = min(first, initial_limit)
             unused = await read_candidates(urls, first)
-            remaining = limit - first + unused
+            remaining = primary_limit - first + unused
             if (remaining and len(evidence) >= 2 and not sufficient() and gateway is not None
                     and gateway.settings.routes.get("research", gateway.settings.provider) == "local"):
                 await interpret(shortlist())
@@ -909,7 +934,7 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
             await read_candidates(urls, remaining)
             return
         await read_pages(urls[:first], search_result=True)
-        remaining = limit - min(first, len(urls))
+        remaining = primary_limit - min(first, len(urls))
         if retry_allowed and remaining and needs_search(query, evidence):
             if trace.page_reads >= limits.pages:
                 trace.stop = "page_budget"
@@ -931,7 +956,9 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
         if "search" not in provider.capabilities:
             raise IntegrationError("capability_denied", "Provide approved sources or configure search")
         place = weather.location(provider, query)
-        club = sports.selection(query)
+        if place and not {f"GET {weather.geocoding_url(*place)}", f"GET {weather.FORECAST}"} <= set(approved_destinations):
+            place = None
+        club = requested_club
         if not (club and provider.search_provider == "duckduckgo" and provider.discover_sources
                 and f"GET {club.url}" in approved_destinations):
             club = None
@@ -944,7 +971,21 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
                              and f"GET {secondary_discovery.SEARCH_ENDPOINT}" in approved_destinations
                              and secondary_discovery.query_scope(secondary_query) in approved_destinations)
         recoverable = {"search_unavailable", "provider_unavailable", "provider_http_error", "research_budget"}
-        if not evidence or (extended and not sufficient()):
+        if DEDICATED_FIRST in approved_destinations and (place or club):
+            tried_dedicated = True
+            try:
+                result = (await weather.read(place, provider.capabilities["fetch"], transport, activity, query=query)
+                          if place else await sports.read(club, provider.capabilities["fetch"], transport, activity))
+                dedicated = _source_evidence(redact(result, private), query)
+                evidence.append(dedicated)
+            except IntegrationError as error:
+                if error.code not in recoverable | {"weather_unavailable", "sports_unavailable", "invalid_response"}:
+                    raise
+                trace.failed(error)
+                unavailable += 1
+        # An encyclopedia search cannot establish current weather or a news report.
+        primary_appropriate = not (topic or requested_club) or provider.search_provider != "wikimedia"
+        if primary_appropriate and not dedicated and (not evidence or extended and not sufficient()):
             try:
                 await search_pages()
             except IntegrationError as error:
@@ -952,7 +993,7 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
                 if error.code not in recoverable or not (place or club or secondary_allowed or wiki_allowed or attempted):
                     raise
         fallback_needed = (not evidence or not frontier.pending and not official and not sufficient())
-        if (secondary_allowed and fallback_needed and trace.searches < limits.searches
+        if (not dedicated and secondary_allowed and fallback_needed and trace.searches < limits.searches
                 and trace.page_reads < limit):
             try:
                 activity("search", secondary_discovery.SEARCH_HOST)
@@ -976,12 +1017,13 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
                 trace.failed(error)
                 if error.code not in recoverable | {"invalid_response"}:
                     raise
-        if (not evidence or (extended and not sufficient())) and place:
+        if (not evidence or (extended and not sufficient())) and place and not tried_dedicated:
             try:
                 forecast = await weather.read(place, provider.capabilities["fetch"], transport, activity, query=query)
-                evidence.append(_source_evidence(redact(forecast, private), query))
+                dedicated = _source_evidence(redact(forecast, private), query)
+                evidence.append(dedicated)
             except IntegrationError as error:
-                if not evidence or error.code == "destination_denied":
+                if not evidence or error.code not in recoverable | {"weather_unavailable", "invalid_response"}:
                     raise
                 trace.failed(error)
                 unavailable += 1
@@ -1054,12 +1096,14 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
     # When titled references are waiting, retain model calls for checking actual
     # publisher text. The index alone cannot corroborate the encyclopedic account.
     defer_synthesis = bool(cited_publishers and follow and frontier.pending)
-    claims = await interpret(selected) if selected and not defer_synthesis else []
+    claims = await interpret(selected) if selected and not dedicated and not defer_synthesis else []
+    if dedicated:
+        activity("synthesize")
 
     def answered():
         return bool(selected) and assessment_for(selected, claims)["status"] == "supported"
 
-    if follow and selected and not answered():
+    if follow and selected and not dedicated and not answered():
         try:
             async with asyncio.timeout_at(deadline):
                 if wiki_results and not ((exact or cited_publishers) and frontier.pending):
@@ -1121,7 +1165,7 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
                 claims = await interpret(selected)
     evidence = selected
     score_summary = None
-    if club and (not claims or (adaptive and not answered())):
+    if club and not tried_dedicated and (not claims or (adaptive and not answered())):
         try:
             schedule = redact(await sports.read(club, provider.capabilities["fetch"], transport, activity), private)
             schedule_row = _source_evidence(schedule, query)
@@ -1140,9 +1184,32 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
             if not evidence:
                 raise
             unavailable += 1
+    if not dedicated and not score_summary:
+        cited = {row["source"] for row in claims}
+        cited.update(row["corroboration"]["source"] for row in claims if row.get("corroboration"))
+        if requested_club:
+            evidence = [row for row in evidence if row["id"] in cited]
+        elif not arguments.get("sources"):
+            evidence = [row for row in evidence if row["id"] in cited or row.get("product_overview")
+                        or discovery_match(query, row)]
     if not evidence:
+        if adaptive and trace.page_reads >= limits.pages and not trace.stop:
+            trace.stop = "page_budget"
+        if "destination_denied" in trace.failures:
+            raise IntegrationError("destination_denied", "A requested source was outside the approved policy")
         raise IntegrationError("no_sources", "No usable source passed the research policy")
-    assessment = assessment_for(evidence, claims, score_summary=score_summary)
+    if dedicated and len(evidence) == 1 and evidence[0]["url"] == dedicated["url"]:
+        # This summary was constructed by the typed provider after validating the
+        # exact entity, observation date and units. It needs no model paraphrase.
+        source = evidence[0]
+        quote = source["excerpt"]
+        assessment = assess(query, evidence, [])
+        assessment.update(status="partial" if adaptive else "supported",
+                          findings=[{"kind": "explicit", "source": source["id"], "start": 0, "end": len(quote),
+                                     "quote": quote, "mentions": []}],
+                          gaps=[{"reason": "independent_source_missing"}] if adaptive else [])
+    else:
+        assessment = assessment_for(evidence, claims, score_summary=score_summary)
     claims = [row for row in assessment["findings"] if row["kind"] == "interpretation"]
     if assessment["status"] == "supported":
         reason = "supported_answer"

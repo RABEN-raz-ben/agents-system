@@ -16,6 +16,7 @@ from orchestration.strength import STRENGTH_CAPS, Strength
 from orchestration.reports import InvalidReport, _valid_text
 from orchestration.exact_checks import arithmetic_result, has_result, missing_literals
 from orchestration.verification import evidence_differences, parse_assessment, verification
+from orchestration.web_intent import needs_topic_context
 
 
 _PLANNER = """Return one JSON object with mode, rationale, work and acceptance_criteria.
@@ -53,6 +54,9 @@ def _answer_instructions(goal: str, replies=None) -> str:
     instructions = _ANSWER
     if replies:
         instructions += "\n" + EXCERPT_INSTRUCTIONS
+    if needs_topic_context(goal):
+        instructions += ("\nResolve the missing topic from relevant conversation context. "
+                         "If the topic is unclear, ask one short clarifying question.")
     if any("א" <= char <= "ת" for char in goal):
         instructions += "\n" + _HEBREW_DEFAULT
     return instructions
@@ -225,6 +229,14 @@ class AdaptiveRun:
                            "title": step.assigned_role or agent.label, "text": text, "simulated": reply.simulated}, "notes": notes}
 
     async def _answer(self, step, plan, goal, history, sources, budget, emit, replies=None, on_delta=None) -> dict:
+        if (plan.mode == "direct" and not (history or sources or replies or plan.acceptance_criteria)
+                and needs_topic_context(goal)):
+            answer = ("על איזה נושא מדובר?" if any("א" <= char <= "ת" for char in goal)
+                      else "What topic do you mean?")
+            if on_delta is not None:
+                await on_delta(answer)
+            review = verification(goal, answer, (), {}, None, False, False)
+            return {"answer": answer, "verification": review, "sources": [], "simulated": False}
         synthesis = step.kind == "synthesis"
         specialist = step.agent != "manager"
         agent = self.registry[step.agent]

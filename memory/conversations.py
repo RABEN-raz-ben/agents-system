@@ -276,8 +276,10 @@ class ConversationStore:
                         WHERE conversation=current.conversation AND sequence<current.sequence)
                 JOIN integration_approvals a ON a.id=previous.id
                 WHERE current.conversation=? AND current.id=? AND a.integration=?
-                    AND a.capability='research.run' AND a.status='failed'
-                    AND json_extract(a.error,'$.code')='search_unavailable'
+                AND a.capability='research.run'
+                AND ((a.status='failed' AND json_extract(a.error,'$.code')='search_unavailable')
+                    OR (a.status='completed' AND json_array_length(a.result,'$.sources')=0
+                        AND json_extract(a.result,'$.trace.errors.search_unavailable')>0))
                     AND json_extract(a.arguments,'$.query')=?
                 """, (conversation, run_id, integration, query)).fetchone()
             return row is not None
@@ -292,6 +294,7 @@ class ConversationStore:
                 WHERE r.id=(SELECT id FROM conversation_runs WHERE conversation=? ORDER BY sequence DESC LIMIT 1)
                 AND r.status='completed' AND a.status='completed' AND a.capability='research.run'
                 AND json_array_length(a.arguments, '$.sources')=0
+                AND json_array_length(a.result, '$.sources')>0
                 AND COALESCE(json_extract(r.plan,'$.individual_query_review'), 0)=0
                 """, (project, conversation)).fetchone()
             return row["query"] if row else None
