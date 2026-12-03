@@ -136,10 +136,28 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends postgresql gnupg
           echo "RELAY_TEST_PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
+      - name: Prepare a rootless engine with delegated resource controllers
+        if: matrix.tier == 'oci'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends uidmap dbus-user-session docker-ce-rootless-extras
+          uid=$(id -u)
+          sudo install -d /etc/systemd/system/user@.service.d
+          printf '[Service]\nDelegate=cpu cpuset io memory pids\n' |
+            sudo tee /etc/systemd/system/user@.service.d/relay-ci-delegate.conf >/dev/null
+          sudo systemctl daemon-reload
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl restart "user@$uid.service"
+          export XDG_RUNTIME_DIR="/run/user/$uid"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          dockerd-rootless-setuptool.sh install --force
+          test -S "$XDG_RUNTIME_DIR/docker.sock"
+          echo "RELAY_OCI_DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
       - name: Build the pinned execution fixture image
         if: matrix.tier == 'oci'
         run: |
-          docker build --target execution --iidfile "$RUNNER_TEMP/relay-execution.iid" -f infrastructure/Execution.Dockerfile .
+          docker --host "$RELAY_OCI_DOCKER_HOST" info --format 'Rootless gate: {{json .SecurityOptions}}, cgroup {{.CgroupVersion}}'
+          docker --host "$RELAY_OCI_DOCKER_HOST" build --target execution --iidfile "$RUNNER_TEMP/relay-execution.iid" -f infrastructure/Execution.Dockerfile .
           echo "RELAY_EXECUTION_IMAGE=$(cat "$RUNNER_TEMP/relay-execution.iid")" >> "$GITHUB_ENV"
       - name: Run validation and write the sanitized receipt
         id: validate

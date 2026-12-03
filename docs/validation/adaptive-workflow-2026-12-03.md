@@ -6,6 +6,8 @@ The feature starts at `2ee1d53dfce28183ffc22fd85346a2a1979f4e16`. Codex authored
 
 [Run 47155147289](https://github.com/RABEN-raz-ben/agents-system/actions/runs/47155147289) recorded 256 Unit tests with 3 skips and 743 Integration tests with 27 skips. Both lanes recorded zero errors and zero failed assertions. The runner rejects skips. The Unit skips were the enforcing-image probes. Integration attempted PostgreSQL-dependent and opt-in local-model cases before provisioning their prerequisites. Browser passed with Chrome 158. The Compose gate failed and the baseline receipt retained only the exit status. Independently, the application factory imports the Coordinator package on startup while the base image omits it from both its build context and image. The revision adds the source, retains the strict offline assertions, provisions disposable PostgreSQL before Integration and runs actual OCI probes in their own gate.
 
+A packaging reproduction using the base image's copied source directories failed to create the backend factory with `ModuleNotFoundError: No module named 'relay_cluster'`. Adding the Coordinator runtime sources to the image passed the same factory check and the hosted container persistence and restore gate. The first hosted OCI attempt built the image and was blocked by the enforcing-engine preflight. The OCI job now provisions a dedicated rootless Docker instance with delegated cgroup v2 controllers, preserving the existing enforcement checks. [Initial OCI receipt](https://github.com/RABEN-raz-ben/agents-system/actions/runs/47162321493) · [Docker rootless resource limits](https://docs.docker.com/engine/security/rootless/tips/#limiting-resources)
+
 The configured Codex Cloud environment was listed by the desktop connector. The current Cloud CLI returned `environment not found` for its saved identifier and display name. Hosted GitHub Actions is the Linux verification path for the review revision.
 
 ## Local and transport evidence
@@ -32,3 +34,15 @@ The public task requested a two-bullet museum access guide using an east step-fr
 A separate diagnostic planning call observed an overlong rationale and a condition referring to an undeclared dependency. The final prompt made both constraints explicit. The schema and graph checks still reject inadmissible responses. All completed arms reported zero external cost and zero uncertain calls. This is a public, iterative engineering smoke test with one task. It proves one real model used the new path. It cannot establish a comparative quality or efficiency gain. The held-out cross-model, resource-efficiency and production gates remain open.
 
 Use the existing Laboratory's [registered strategy trial](../DYNAMIC_EVALUATION.md) for independent comparisons, and [adaptive workflow guide](../ADAPTIVE_WORKFLOW.md) for entry points. Preserve all arm results, including rejected graph proposals and fallback execution.
+
+
+## Preregistered six-pair Laboratory pilot
+
+The clean feature commit `c0d73e8d21143d6cc72c24d2bad21961cdfb23d4` used the same pinned `qwen2.5:7b` and public synthetic families 2 and 5 for both arms. Seed `relay-adaptive-fixed-pilot-v1` fixed the six task inputs, with a 14,000-token and 18-second case limit and 65,000-token and 95-second limit per arm. This pilot used the standard trusted Laboratory grader.
+
+| Observed mode | Full successes | Mean correctness | Calls | Tokens | Wall time |
+| --- | --- | --- | --- | --- | --- |
+| Direct in 6/6 | 0/6 | 0.250 | 6 | 2,982 | 11.72 s |
+| Adaptive in 6/6 | 0/6 | 0.083 | 14 | 9,191 | 22.61 s |
+
+The model identity matched at the end of both runs, total external cost was zero and both arms scored all six tasks. The paired full-success comparison found zero gains and zero regressions. The adaptive arm used more resources and scored lower on partial correctness. This pilot does not support promotion or a generalization claim.
