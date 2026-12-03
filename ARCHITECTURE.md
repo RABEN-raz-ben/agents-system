@@ -1,5 +1,9 @@
 # Architecture
 
+## Adaptive inference
+
+The gateway shares one resource controller across agents in a serving process. `models/hardware.py` probes the host and trusted local inventory, `models/resources.py` selects limits and admits leases, and `models/routing.py` reads capability and artifact profiles. Native Ollama requests carry explicit context and output limits. Role selection and verification remain in the orchestrator. `models/cloud.py` gates the approved destination, price class, account-origin quota and circuit state before dispatch. [Configuration and provider boundaries](docs/ADAPTIVE_HARDWARE.md)
+
 ## Repository work and comparative evaluation
 
 The private broker indexes an owner-registered Git mirror by project and immutable commit. File search and paged reads use Git object identities. A materialized subset feeds the existing revision-bound candidate and adoption workflow. Complete-tree checks and delivery provenance bind the approved edits to the original Git tree. A separate project integration prepares and authorizes GitHub writes. The paired evaluator holds the task manifests, oracles, blinded roles and individual observations outside the application and Git repository. [Broker and check profiles](docs/REPOSITORY_ENGINEERING.md) · [Delivery](docs/INTEGRATIONS.md) · [Evaluator](docs/CODEX_COMPARISON.md)

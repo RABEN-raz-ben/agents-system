@@ -5,6 +5,8 @@ import unittest
 import httpx
 
 from models import BudgetExceeded, Gateway, ModelError, ProviderUnavailable, RunBudget
+from models.routing import LocalModelProfile, load_builtin_profiles, load_profiles
+from models.settings import _local_model
 
 
 EXTERNAL = {
@@ -24,6 +26,35 @@ def response(text="receipt"):
 def generate(gateway, budget=None, **kwargs):
     return gateway.generate(agent="research", system="Respond briefly.", prompt="שלום",
                             budget=budget or RunBudget(), **kwargs)
+
+
+class LocalCatalogTests(unittest.TestCase):
+    def setUp(self):
+        self.row = {"name": "custom:v1", "capabilities": ["analysis"], "context_tokens": 4096,
+                    "quality": 75, "latency_ms": 300, "memory_mib": 900, "available": True}
+
+    def test_legacy_catalog_and_operator_estimate(self):
+        legacy, = load_profiles(json.dumps([self.row]), _local_model)
+        self.assertEqual(legacy, LocalModelProfile("custom:v1", frozenset({"analysis"}), 4096, 75, 300, 900, True))
+        updated = dict(self.row, engine="vllm", evidence="estimate", version="snapshot-v2",
+                       quality=None, latency_ms=None, kv_mib_per_ktoken=256, priority=20)
+        profile, = load_profiles(json.dumps({"version": 1, "models": [updated]}), _local_model)
+        self.assertEqual((profile.engine, profile.quality, profile.latency_ms), ("vllm", None, None))
+        self.assertEqual((profile.kv_mib_per_ktoken, profile.priority), (256, 20))
+
+    def test_bundled_catalog_is_reference_only(self):
+        profiles = load_builtin_profiles(_local_model)
+        self.assertEqual({profile.recommendation_tier for profile in profiles}, set(range(6)))
+        names = {profile.name for profile in profiles}
+        self.assertTrue({"qwen2.5:7b", "gemma4:31b-it-qat", "qwen3.6:27b"} <= names)
+        self.assertTrue(all(not profile.available and profile.quality is None and profile.latency_ms is None
+                            and profile.source for profile in profiles))
+
+    def test_catalog_rejects_invalid_metadata_and_local_cloud_names(self):
+        for changes in ({"execution": "automatic"}, {"kv_mib_per_ktoken": True},
+                        {"evidence": "measured"}, {"name": "custom:cloud"}, {"invented_field": True}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                load_profiles(json.dumps([self.row | changes]), _local_model)
 
 
 class ModelTests(unittest.IsolatedAsyncioTestCase):

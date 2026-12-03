@@ -1,5 +1,11 @@
 # Task ledger
 
+## Adaptive inference
+
+- [x] Connect macOS and Linux probes, local model inventory, task routing and shared leases to model dispatch.
+- [x] Exercise zero-price admission, exact-route approval, overload, cancellation and verification retries with fixtures and HTTP mock transport.
+- [ ] Qualify real Linux GPU serving, sustained concurrency, comparative bilingual quality and an approved live free cloud request. [Operator procedure](docs/ADAPTIVE_HARDWARE.md)
+
 ## Current coding qualification
 
 - [x] Add project-scoped Git indexing, bounded Python and Node/TypeScript editing, GitHub publication preparation, and an evaluator-owned paired scoring protocol.

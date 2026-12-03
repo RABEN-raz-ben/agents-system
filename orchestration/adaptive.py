@@ -97,6 +97,7 @@ class AdaptiveRun:
         if strength is not None and strength not in STRENGTH_CAPS:
             raise InvalidTask("Invalid execution strength")
         worker_cap = min(self.limits.max_workers, STRENGTH_CAPS[strength]) if strength else self.limits.max_workers
+        await self.gateway.refresh_hardware()
         history = _context(context)
         if planning_config is None:
             decision = route_goal(goal, self.registry, needs_memory=memory_requested(goal))
@@ -218,10 +219,10 @@ class AdaptiveRun:
         system = f"{_ASSIGNED if step.assigned_role else agent.role}\n{_answer_instructions(goal, replies)}"
         if any(item["kind"] == "memory" for item in notes):
             system += "\n" + _MEMORY_RULES
-        text, simulated = await self._text(step, system, prompt, budget, emit,
+        text, reply = await self._text(step, system, prompt, budget, emit,
                                            "analysis", min(agent.max_output_tokens, 384))
         return {"source": {"kind": "worker", "id": step.id, "agent": step.agent,
-                           "title": step.assigned_role or agent.label, "text": text, "simulated": simulated}, "notes": notes}
+                           "title": step.assigned_role or agent.label, "text": text, "simulated": reply.simulated}, "notes": notes}
 
     async def _answer(self, step, plan, goal, history, sources, budget, emit, replies=None, on_delta=None) -> dict:
         synthesis = step.kind == "synthesis"
@@ -250,13 +251,15 @@ class AdaptiveRun:
         assessment = {}
         differences = None
         text = ""
+        strengthen_after = None
         simulated = any(item.get("simulated") for item in sources)
         # These candidates require a separate review before becoming a public answer.
         if synthesis or plan.acceptance_criteria:
             on_delta = None
         for attempt in range(self.limits.max_retries + 1):
             try:
-                text, mock = await self._text(step, system, prompt, budget, emit, capability, maximum, attempt + 1, on_delta)
+                text, reply = await self._text(step, system, prompt, budget, emit, capability, maximum, attempt + 1,
+                                               on_delta, strengthen_after=strengthen_after)
             except TruncatedAnswer:
                 if attempt >= self.limits.max_retries:
                     raise
@@ -273,7 +276,7 @@ class AdaptiveRun:
                     raise
                 fallback = True
                 break
-            simulated = simulated or mock
+            simulated = simulated or reply.simulated
             emit("run.stage", {"stage": "verify", "node_id": step.id})
             if simulated:
                 break
@@ -297,11 +300,14 @@ class AdaptiveRun:
             if attempt >= self.limits.max_retries:
                 if language_drift:
                     raise InvalidReport("המודל לא הצליח להחזיר תשובה בשפה המבוקשת")
+                if self.gateway.resources and (wrong_result or missing):
+                    raise InvalidReport("התשובה לא עברה את הבדיקות גם לאחר ניסיון התיקון")
                 fallback = synthesis and bool(differences and differences["added"])
                 break
             emit("run.stage", {"stage": "correct", "node_id": step.id})
             emit("node.retry", {"node_id": step.id, "agent": step.agent, "attempt": attempt + 2,
                                 "reason": "Review found evidence or acceptance discrepancies."})
+            strengthen_after = reply.model
             prompt = _data(task=goal, conversation=history, evidence=sources, previous_candidate=text,
                            **({"assigned_role": step.assigned_role, "objective": step.objective} if step.assigned_role else {}),
                            **({"replies": replies} if replies else {}),
@@ -332,7 +338,8 @@ class AdaptiveRun:
                 objects["assigned_role"] = step.assigned_role
         return _data(**objects)
 
-    async def _text(self, step, system, prompt, budget, emit, capability, maximum, attempt=1, on_delta=None):
+    async def _text(self, step, system, prompt, budget, emit, capability, maximum, attempt=1, on_delta=None,
+                    *, strengthen_after=None):
         if _HEBREW_DEFAULT in system:
             prompt += "\n\n" + _HEBREW_REMINDER
         published_bytes = 0
@@ -345,14 +352,14 @@ class AdaptiveRun:
             await on_delta(fragment)
 
         reply = await self._generate(step.id, step.agent, system, prompt, budget, emit, capability, maximum, attempt,
-                                     on_delta=publish if on_delta is not None else None)
+                                     on_delta=publish if on_delta is not None else None, strengthen_after=strengthen_after)
         if reply.truncated:
             raise TruncatedAnswer("המודל הגיע למגבלת האורך לפני שסיים את התשובה")
         if not _valid_text(reply.text, 10_000) or len(reply.text.encode("utf-8")) > 10_000:
             raise InvalidReport("Model answer exceeded the text limit or was empty")
         # Keep the generated text byte-for-byte in its checkpoint and evidence.
         emit("run.stage", {"stage": "observe", "node_id": step.id})
-        return reply.text, reply.simulated
+        return reply.text, reply
 
     async def _assess(self, step, plan, goal, answer, budget, emit):
         criteria = {item.id: item.description for item in plan.acceptance_criteria if item.id.startswith("criterion-")}
@@ -365,17 +372,20 @@ class AdaptiveRun:
         except (InvalidReport, BudgetExceeded, ProviderUnavailable):
             return {}
 
-    async def _generate(self, node_id, agent_id, system, prompt, budget, emit, capability, maximum, attempt=1, on_delta=None):
+    async def _generate(self, node_id, agent_id, system, prompt, budget, emit, capability, maximum, attempt=1,
+                        on_delta=None, strengthen_after=None):
         started = time.monotonic()
         reply = await self.gateway.generate(
             agent=self.registry[agent_id].model, system=system, prompt=prompt, budget=budget,
             allow_external=False, max_output_tokens=maximum,
             requirements=RouteRequest(capability, prefer_quality=capability != "conversation"),
+            **({"strengthen_after": strengthen_after} if strengthen_after and self.gateway.resources else {}),
             **({"on_delta": on_delta} if on_delta is not None else {}),
         )
         emit("model.call", {"node_id": node_id, "agent": agent_id, "provider": reply.provider,
                             "model": reply.model, "simulated": reply.simulated, "estimated": reply.estimated,
                             "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens,
                             "cost_usd": reply.cost_usd, "latency_ms": round((time.monotonic() - started) * 1000),
-                            "attempt": attempt, "capability": capability})
+                            "attempt": attempt, "capability": capability,
+                            **({"routing": list(reply.routing)} if reply.routing else {})})
         return reply

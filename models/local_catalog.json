@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "name": "qwen3:1.7b", "engine": "ollama", "version": "Qwen3",
+      "capabilities": ["conversation", "analysis", "hebrew"], "context_tokens": 32768,
+      "quality": null, "latency_ms": null, "priority": 10, "available": false,
+      "memory_mib": 2100, "kv_mib_per_ktoken": 128, "quantization": "Q4_K_M",
+      "recommendation_tier": 0, "reasoning": "ollama_qwen", "evidence": "estimate",
+      "source": "https://ollama.com/library/qwen3:1.7b"
+    },
+    {
+      "name": "qwen2.5:3b", "engine": "ollama", "version": "Qwen2.5",
+      "capabilities": ["conversation", "analysis", "structured", "synthesis"], "context_tokens": 32768,
+      "quality": null, "latency_ms": null, "priority": 12, "available": false,
+      "memory_mib": 2800, "kv_mib_per_ktoken": 128, "quantization": "Q4_K_M",
+      "recommendation_tier": 0, "evidence": "estimate", "source": "https://ollama.com/library/qwen2.5:3b"
+    },
+    {
+      "name": "gemma4:e2b-it-qat",
+      "reasoning": "ollama_boolean", "engine": "ollama", "version": "Gemma 4",
+      "capabilities": ["conversation", "analysis", "coding", "reasoning", "structured", "synthesis"],
+      "context_tokens": 131072, "quality": null, "latency_ms": null, "priority": 17, "available": false,
+      "memory_mib": 5400, "kv_mib_per_ktoken": 192, "quantization": "Q4_0 QAT",
+      "recommendation_tier": 1, "evidence": "estimate", "source": "https://ollama.com/library/gemma4:e2b-it-qat"
+    },
+    {
+      "name": "qwen2.5:7b", "engine": "ollama", "version": "Qwen2.5",
+      "capabilities": ["conversation", "analysis", "coding", "hebrew", "structured", "synthesis"],
+      "context_tokens": 32768, "quality": null, "latency_ms": null, "priority": 16, "available": false,
+      "memory_mib": 5800, "kv_mib_per_ktoken": 128, "quantization": "Q4_K_M",
+      "recommendation_tier": 1, "evidence": "estimate", "source": "https://ollama.com/library/qwen2.5:7b",
+      "measurement_ref": "AUDIT_REPORT.md"
+    },
+    {
+      "name": "qwen3:14b", "engine": "ollama", "execution": "gpu", "version": "Qwen3",
+      "capabilities": ["conversation", "analysis", "coding", "hebrew", "reasoning", "structured", "synthesis"],
+      "context_tokens": 32768, "quality": null, "latency_ms": null, "priority": 24, "available": false,
+      "memory_mib": 11200, "kv_mib_per_ktoken": 256, "quantization": "Q4_K_M",
+      "recommendation_tier": 2, "reasoning": "ollama_qwen", "evidence": "estimate",
+      "source": "https://ollama.com/library/qwen3:14b"
+    },
+    {
+      "name": "qwen3.6:27b", "engine": "ollama", "execution": "gpu", "version": "Qwen3.6",
+      "capabilities": ["conversation", "analysis", "coding", "reasoning", "structured", "synthesis"],
+      "context_tokens": 262144, "quality": null, "latency_ms": null, "priority": 32, "available": false,
+      "memory_mib": 21500, "kv_mib_per_ktoken": 192, "quantization": "Backend-dependent 4-bit",
+      "recommendation_tier": 3, "reasoning": "ollama_qwen", "evidence": "estimate",
+      "source": "https://ollama.com/library/qwen3.6:27b"
+    },
+    {
+      "name": "gemma4:31b-it-qat",
+      "reasoning": "ollama_boolean", "engine": "ollama", "execution": "gpu", "version": "Gemma 4",
+      "capabilities": ["conversation", "analysis", "coding", "reasoning", "structured", "synthesis"],
+      "context_tokens": 262144, "quality": null, "latency_ms": null, "priority": 30, "available": false,
+      "memory_mib": 22000, "kv_mib_per_ktoken": 256, "quantization": "Q4_0 QAT",
+      "recommendation_tier": 3, "evidence": "estimate", "source": "https://ollama.com/library/gemma4:31b-it-qat"
+    },
+    {
+      "name": "qwen3.6:35b-a3b-q4_K_M", "engine": "ollama", "execution": "gpu", "version": "Qwen3.6",
+      "capabilities": ["conversation", "analysis", "coding", "reasoning", "structured", "synthesis"],
+      "context_tokens": 262144, "quality": null, "latency_ms": null, "priority": 31, "available": false,
+      "memory_mib": 26500, "kv_mib_per_ktoken": 192, "quantization": "Q4_K_M",
+      "recommendation_tier": 3, "reasoning": "ollama_qwen", "evidence": "estimate",
+      "source": "https://ollama.com/library/qwen3.6:35b-a3b-q4_K_M"
+    },
+    {
+      "name": "gpt-oss:120b", "engine": "ollama", "execution": "gpu", "version": "gpt-oss",
+      "capabilities": ["conversation", "analysis", "coding", "reasoning", "structured", "synthesis"],
+      "context_tokens": 131072, "quality": null, "latency_ms": null, "priority": 34, "available": false,
+      "memory_mib": 73000, "kv_mib_per_ktoken": 256, "quantization": "MXFP4",
+      "recommendation_tier": 4, "evidence": "estimate", "source": "https://ollama.com/library/gpt-oss:120b"
+    },
+    {
+      "name": "qwen3:235b", "engine": "ollama", "execution": "gpu", "version": "Qwen3",
+      "capabilities": ["conversation", "analysis", "coding", "hebrew", "reasoning", "structured", "synthesis"],
+      "context_tokens": 32768, "quality": null, "latency_ms": null, "priority": 33, "available": false,
+      "memory_mib": 157000, "kv_mib_per_ktoken": 256, "quantization": "Q4_K_M",
+      "recommendation_tier": 5, "reasoning": "ollama_qwen", "evidence": "estimate",
+      "source": "https://ollama.com/library/qwen3:235b"
+    }
+  ]
+}

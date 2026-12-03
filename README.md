@@ -71,7 +71,7 @@ flowchart TD
 
 | מה רוצים לעשות | איפה מתחילים |
 |---|---|
-| <a id="models"></a>לחבר מודל מקומי | [מעבר מ־Mock ל־Ollama](docs/OPERATOR_GUIDE_HE.md#models) · [תאימות וחומרה](MODEL_COMPATIBILITY.md) |
+| <a id="models"></a>לחבר מודל מקומי | [מעבר מ־Mock ל־Ollama](docs/OPERATOR_GUIDE_HE.md#models) · [התאמה לחומרה וגיבוי בענן](docs/ADAPTIVE_HARDWARE.md) · [תאימות מודלים](MODEL_COMPATIBILITY.md) |
 | לחפש במקורות או לשמור החלטה לפרויקט | [מחקר והרשאות חיפוש](docs/INTEGRATIONS.md#web-and-cited-research) · [תוצאות בדיקות המחקר](docs/RESEARCH_CHECKPOINT.md) · [זיכרון הפרויקט](docs/KNOWLEDGE.md) |
 | <a id="engineering"></a>לבנות יישום או לבדוק שינוי בקוד | [חיבור שירות הביצוע ובחירת מסלול](docs/OPERATOR_GUIDE_HE.md#engineering) |
 | <a id="automation"></a>להפעיל תהליך חוזר | [מיומנויות, תזמונים ומעבדת שיפור](docs/OPERATOR_GUIDE_HE.md#automation) |
