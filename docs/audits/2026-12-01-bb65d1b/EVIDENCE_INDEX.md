@@ -173,7 +173,7 @@ git diff --name-status 38c079e79d49391978bbee82ef946d15ce5e23c5 bb65d1bcbf06a389
 קוד יציאה לא ישים או לא נמדד. זמן לא נמדד.
 
 ```text
-GET /repos/RABEN-raz-ben/agents-system/actions/runs?head_sha=bb65d1bcbf06a3899ec8a99f1a86d236e667f985 ; github.fetch_commit_workflow_runs ; github.get_commit_combined_status
+GET /repos/razmazlih/agents-system/actions/runs?head_sha=bb65d1bcbf06a3899ec8a99f1a86d236e667f985 ; github.fetch_commit_workflow_runs ; github.get_commit_combined_status
 ```
 
 ### EV-CMIG

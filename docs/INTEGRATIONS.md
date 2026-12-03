@@ -82,7 +82,7 @@ Delivery accepts up to ten added or modified regular files and 24,000 UTF-8 byte
 
 ### Attended live delivery and cleanup rehearsal
 
-`scripts.accept_github_delivery` qualifies a disposable branch on **RABEN-raz-ben/agents-system**, targeting **main**. It requires an already-adopted change in an operator-prepared, disposable broker project. Supply the explicit commit, candidate ID, verified base revision and verified candidate revision from that project. The operator provisions a dedicated credential in `RELAY_ACCEPT_GITHUB_TOKEN` with access to this repository, Contents write, Pull requests write and an identifiable account. The runner checks `GET /user`, repository identity and the exact main tip. It leaves host Git credentials, the current checkout and production permissions alone.
+`scripts.accept_github_delivery` qualifies a disposable branch on **razmazlih/agents-system**, targeting **main**. It requires an already-adopted change in an operator-prepared, disposable broker project. Supply the explicit commit, candidate ID, verified base revision and verified candidate revision from that project. The operator provisions a dedicated credential in `RELAY_ACCEPT_GITHUB_TOKEN` with access to this repository, Contents write, Pull requests write and an identifiable account. The runner checks `GET /user`, repository identity and the exact main tip. It leaves host Git credentials, the current checkout and production permissions alone.
 
 ```sh
 python -m scripts.accept_github_delivery preflight

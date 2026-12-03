@@ -3,7 +3,7 @@
 import { actions, button, el } from "./dom.js";
 
 const t = (en, he) => document.documentElement.lang === "he" ? he : en;
-const repository = "https://github.com/RABEN-raz-ben/agents-system";
+const repository = "https://github.com/razmazlih/agents-system";
 const routes = new Set(("session agents projects tasks history events conversations messages runs stream " +
   "cancel resume followup export delete files tools approvals integrations research automations " +
   "skills knowledge memory recipes operations readiness metrics lab reviews settings insights engineering approval execute " +
