@@ -154,23 +154,28 @@ class Queue:
             return row or _project(conn, project)
 
     def enroll(self, worker_id, projects, kinds, max_parallel=1, max_tokens=12000):
-        worker_id = matching(worker_id, KEY)
-        projects, kinds = _scope(projects, kinds, max_parallel, max_tokens)
         token = secrets.token_urlsafe(32)
         with self.db.transaction() as conn:
-            conn.execute("SELECT pg_advisory_xact_lock(712558420202)")
-            if conn.execute("SELECT count(*) AS count FROM workers").fetchone()["count"] >= WORKER_CAPACITY:
-                raise ClusterError("capacity")
-            for project in projects:
-                _project(conn, project)
-            conn.execute(
-                "INSERT INTO workers(id,credential_hash,kinds,max_parallel,max_tokens) VALUES (%s,%s,%s,%s,%s)",
-                (worker_id, _hash(token), kinds, max_parallel, max_tokens),
-            )
-            for project in projects:
-                conn.execute("INSERT INTO memberships(worker_id,project) VALUES (%s,%s)", (worker_id, project))
-            _event(conn, "worker_enrolled", worker=worker_id)
+            self.enroll_in(conn, worker_id, projects, kinds, max_parallel, max_tokens, token=token)
         return {"id": worker_id, "token": token}
+
+    def enroll_in(self, conn, worker_id, projects, kinds, max_parallel, max_tokens, *, token):
+        """Enroll a worker as part of the caller's coordinator transaction."""
+        worker_id = matching(worker_id, KEY)
+        matching(token, _SECRET)
+        projects, kinds = _scope(projects, kinds, max_parallel, max_tokens)
+        conn.execute("SELECT pg_advisory_xact_lock(712558420202)")
+        if conn.execute("SELECT count(*) AS count FROM workers").fetchone()["count"] >= WORKER_CAPACITY:
+            raise ClusterError("capacity")
+        for project in projects:
+            _project(conn, project)
+        conn.execute(
+            "INSERT INTO workers(id,credential_hash,kinds,max_parallel,max_tokens) VALUES (%s,%s,%s,%s,%s)",
+            (worker_id, _hash(token), kinds, max_parallel, max_tokens),
+        )
+        for project in projects:
+            conn.execute("INSERT INTO memberships(worker_id,project) VALUES (%s,%s)", (worker_id, project))
+        _event(conn, "worker_enrolled", worker=worker_id)
 
     def set_worker(self, worker_id, active):
         if type(active) is not bool:

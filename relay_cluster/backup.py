@@ -3,6 +3,7 @@
 from hashlib import file_digest
 import os
 import re
+import secrets
 from pathlib import Path
 import shutil
 import stat
@@ -143,10 +144,17 @@ def restore(db, url, env, archive, *, signer, gpg_home, apply=False):
                            timeout=900, check=True)
     except (OSError, subprocess.SubprocessError):
         raise ClusterError("restore_failed") from None
-    # Bring up a restored coordinator only after the old one is stopped. A
-    # restored worker cannot start work or spend again without a new review.
+    # Upgrade an older archive and fence restored credentials before admitting work.
+    db.migrate()
+    from .queue import _hash
     with db.transaction() as conn:
         conn.execute("UPDATE workers SET active=false,last_seen=NULL")
+        joined = conn.execute("""UPDATE cluster_members SET revoked_at=clock_timestamp()
+                                 WHERE revoked_at IS NULL RETURNING worker_id""").fetchall()
+        for row in joined:
+            conn.execute("UPDATE workers SET credential_hash=%s WHERE id=%s",
+                         (_hash(secrets.token_urlsafe(32)), row["worker_id"]))
+        conn.execute("UPDATE cluster_invitations SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL")
         conn.execute("""UPDATE tasks SET status='failed',lease_hash=NULL,lease_until=NULL,
                         error='restore_uncertain',updated_at=clock_timestamp() WHERE status='leased'""")
         conn.execute("INSERT INTO audit(action) VALUES ('database_restored')")

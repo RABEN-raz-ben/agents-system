@@ -14,6 +14,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate", help="Initialize the schema with its owner role")
+    commands.add_parser("probe", help="Check the connection without applying migrations")
     commands.add_parser("ready", help="Check schema, storage and configured expiry")
     save = commands.add_parser("backup", help="Write a signed, encrypted archive")
     save.add_argument("archive", type=Path)
@@ -35,6 +36,8 @@ def main(argv=None):
             raise ClusterError("disabled")
         if args.command == "migrate":
             result = db.migrate()
+        elif args.command == "probe":
+            result = db.probe()
         elif args.command == "ready":
             result = db.ready()
         elif args.command == "prune":

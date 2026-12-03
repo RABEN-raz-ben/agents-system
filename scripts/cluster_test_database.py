@@ -26,7 +26,7 @@ def _run(argv, **kwargs):
 
 
 @contextmanager
-def temporary_database():
+def temporary_database(*, tls=None):
     with TemporaryDirectory(prefix="relay-cluster-pg-") as directory:
         root = Path(directory).resolve()
         if any(char.isspace() for char in str(root)):
@@ -43,6 +43,11 @@ def temporary_database():
               "--pwfile", str(secret), "--no-locale", "--encoding=UTF8"])
         secret.unlink()
         config = f"-h 127.0.0.1 -p {number} -k {root} -c max_connections=25 -c shared_buffers=16MB -c fsync=on"
+        if tls:
+            cert, key = (Path(item).resolve(strict=True) for item in tls)
+            if any(char.isspace() for item in (cert, key) for char in str(item)):
+                raise RuntimeError("Use temporary TLS files without whitespace in the path")
+            config += f" -c ssl=on -c ssl_cert_file={cert} -c ssl_key_file={key}"
         ctl = [pg_tool("pg_ctl"), "-D", str(state)]
         try:
             _run([*ctl, "-l", str(root / "server.log"), "-o", config, "-w", "start"])

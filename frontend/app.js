@@ -14,6 +14,7 @@ import { researchPage } from "./research.js";
 import { automationsPage } from "./automations.js";
 import { laboratoryPage } from "./laboratory.js";
 import { clusterPage } from "./cluster.js";
+import { clusterPeerPage } from "./cluster-peer.js";
 import { skillsPage } from "./skills.js";
 import { projectTools } from "./project-tools.js";
 import { workspacePage } from "./workspace.js";
@@ -57,6 +58,7 @@ const pages = () => ({
   }),
   ...(session.role === "admin" && session.features?.lab_dashboard && { laboratory:t("Laboratory","מעבדה") }),
   ...(session.role === "admin" && session.features?.cluster && { cluster:t("Compute cluster","אשכול מחשוב") }),
+  ...(session.role === "admin" && session.features?.cluster_peer && { clusterPeer:t("Shared Relay","Relay משותפת") }),
   operations: t("Operations", "תפעול"),
 });
 export function notify(message) {
@@ -67,7 +69,7 @@ export function notify(message) {
     6500,
   );
 }
-export async function apiResponse(path, method = "GET", body, signal, {allowMissing = false, context = requestContext(path, method)} = {}) {
+export async function apiResponse(path, method = "GET", body, signal, {allowMissing = false, localErrors = false, context = requestContext(path, method)} = {}) {
   const activeToken = token;
   let response;
   try {
@@ -84,7 +86,7 @@ export async function apiResponse(path, method = "GET", body, signal, {allowMiss
     if (!signal?.aborted && token === activeToken) {
       const diagnostic = responseDiagnostics(context, null, "No HTTP response observed");
       rememberRequest(diagnostic);
-      reportError(error, "Network request", diagnostic);
+      if (!localErrors) reportError(error, "Network request", diagnostic);
     }
     throw error;
   }
@@ -98,7 +100,7 @@ export async function apiResponse(path, method = "GET", body, signal, {allowMiss
     if (!signal?.aborted && token === activeToken) {
       const expired = response.status === 401 && session;
       if (expired) logout();
-      if (!(allowMissing && error.status === 404)) {
+      if (!localErrors && !(allowMissing && error.status === 404)) {
         const observation = expired ? {...diagnostic, epoch:undefined, facts:["The active session returned to sign-in"]} : diagnostic;
         reportError(error, "API response", {...observation, code:data?.code, accessKey:activeToken});
       }
@@ -368,6 +370,7 @@ function render() {
   if (page === "agents") agentsPage(view);
   if (page === "laboratory") disposePage = laboratoryPage(view);
   if (page === "cluster") disposePage = clusterPage(view,project);
+  if (page === "clusterPeer") disposePage = clusterPeerPage(view,project);
   if (page === "skills") disposePage = skillsPage(view,state);
   if (page === "knowledge") disposePage = knowledgePage(view, state);
   if (page === "recipes") safe(() => recipesPage(view, state))();

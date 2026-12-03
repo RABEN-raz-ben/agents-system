@@ -52,7 +52,7 @@ def _bad_number(value):
 
 
 class CoordinatorClient:
-    def __init__(self, url, worker_id, token, *, timeout=4, transport=None):
+    def __init__(self, url, worker_id, token, *, timeout=4, transport=None, cluster_id=None):
         origin = coordinator_origin(url)
         if not isinstance(token, str) or not _TOKEN.fullmatch(token):
             raise ValueError("Coordinator worker token is missing or invalid")
@@ -60,6 +60,8 @@ class CoordinatorClient:
             raise ValueError("Coordinator worker ID is missing or invalid")
         if type(timeout) not in {float, int} or not 0 < timeout <= 10:
             raise ValueError("Choose a coordinator timeout of at most ten seconds")
+        if cluster_id is not None and (type(cluster_id) is not str or not re.fullmatch(r"[a-f0-9]{32}", cluster_id)):
+            raise ValueError("Coordinator identity is invalid")
         self.timeout = timeout
         self._client = httpx.AsyncClient(
             base_url=origin, verify=True, trust_env=False, follow_redirects=False,
@@ -67,7 +69,7 @@ class CoordinatorClient:
             limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
             headers={"Authorization": f"Bearer {token}", "X-Relay-Worker": worker_id,
                      "Accept": "application/json",
-                     "Accept-Encoding": "identity"},
+                     "Accept-Encoding": "identity", **({"X-Relay-Cluster-ID": cluster_id} if cluster_id else {})},
         )
 
     async def __aenter__(self):

@@ -289,3 +289,7 @@ Dynamic Evaluation adds private seeded runs, artifact checks, and paired measure
 ## Distributed Relay
 
 The optional Coordinator keeps lease and project-wide state in PostgreSQL. Existing local Relay remains available through a database outage. [Distributed verification](docs/DISTRIBUTED_RELAY.md#test-entry-points)
+
+## Shared RABEN Relay
+
+Two independent Relay companions have joined one temporary PostgreSQL-backed coordinator and shared scoped work and evidence. Activation on the RABEN Render database remains an operator step. [RABEN enrollment](docs/RABEN_SHARED_RELAY.md)

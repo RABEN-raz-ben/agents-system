@@ -107,6 +107,7 @@ function workTools(t, titles, page, choose) {
       integrations: t("Manage external services and connected providers.", "ניהול שירותים חיצוניים וספקים מחוברים."),
       laboratory: t("Run evaluations and inspect their results.", "הרצת הערכות ובדיקת התוצאות שלהן."),
       cluster: t("Manage connected workers, model inventory, and shared tasks.", "ניהול מחשבים מחוברים, מודלים ומשימות משותפות."),
+      clusterPeer: t("Join a coordinator, view shared projects, and send work.", "הצטרפות למתאם, עיון בפרויקטים משותפים ושליחת משימות."),
       operations: t("Check service health and operational activity.", "בדיקת מצב השירות והפעילות התפעולית."),
     }],
   ];
@@ -121,7 +122,7 @@ function workTools(t, titles, page, choose) {
           dialog.close();
           if (page !== id) choose(id);
         },
-      }, el("span", { class: "work-tool-icon" }, icon(id)),
+      }, el("span", { class: "work-tool-icon" }, icon(id === "clusterPeer" ? "cluster" : id)),
       el("span", { class: "work-tool-text" },
         el("strong", { id: titleId }, titles[id]), el("span", { id: descriptionId }, description)));
     });

@@ -236,3 +236,7 @@ The private Laboratory runs seeded cohorts through the existing model gateway or
 ## Distributed Relay
 
 The optional PostgreSQL Coordinator arbitrates scoped worker leases, shared knowledge and published evaluation evidence. The workbench and private evaluator retain their local SQLite stores. [Distributed data flow](docs/DISTRIBUTED_RELAY.md)
+
+## Shared RABEN Relay
+
+A companion Relay pairs once to a pinned coordinator identity, uses separate member and worker credentials, and forwards explicitly scoped operations. Unsent transfers remain in the companion's private outbox. [RABEN enrollment](docs/RABEN_SHARED_RELAY.md)

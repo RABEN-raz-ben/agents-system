@@ -68,6 +68,9 @@ class Windows:
 _WORKER_PATHS = frozenset(
     "/api/cluster/worker/" + action for action in ("heartbeat", "claim", "renew", "checkpoint", "finish")
 )
+_JOIN_ENDPOINTS = {("GET", "/api/cluster/join/state"), ("POST", "/api/cluster/join/exchange")}
+_MEMBER_PATH = re.compile(r"/api/cluster/member/(?:state|projects/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){1,3})")
+_CLUSTER_ID = re.compile(r"[a-f0-9]{32}")
 _WORKER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _WORKER_AUTH = re.compile(r"Bearer [A-Za-z0-9_-]{32,160}")
 
@@ -138,7 +141,18 @@ class Ingress:
             peer = request.client.host if request.client else "local"
             auth = request.headers.getlist("authorization")
             worker_request = self.worker_api and path in _WORKER_PATHS
-            if worker_request:
+            joining = self.worker_api and (request.method, path) in _JOIN_ENDPOINTS
+            member = self.worker_api and _MEMBER_PATH.fullmatch(path)
+            if joining or member:
+                if not _secure_worker_transport(request):
+                    return await reject(403, "Secure coordinator connection required")
+                identities = request.headers.getlist("x-relay-member")
+                clusters = request.headers.getlist("x-relay-cluster-id")
+                role = ("join" if joining and (request.method == "GET" or not auth) else
+                        "member" if member and len(auth) == len(identities) == len(clusters) == 1
+                        and _WORKER_AUTH.fullmatch(auth[0]) and _WORKER_ID.fullmatch(identities[0])
+                        and _CLUSTER_ID.fullmatch(clusters[0]) else None)
+            elif worker_request:
                 if not _secure_worker_transport(request):
                     return await reject(403, "Secure worker connection required")
                 identities = request.headers.getlist("x-relay-worker")
@@ -151,7 +165,8 @@ class Ingress:
                         and auth[0].startswith("Bearer mac.") and mac_login.local_request(request)
                         and mac_login.valid_session(self.mac_login_path, auth[0], self.access.keys["operator"])):
                     role = "operator"
-            if not self.windows.allowed((peer, role), 360 if role else 20):
+            maximum = 20 if not role or role == "join" else 360
+            if not self.windows.allowed((peer, role), maximum):
                 return await reject(429, "Request limit reached. Retry in one minute.")
             if not role:
                 return await reject(401, "A valid access key is required")
@@ -159,7 +174,7 @@ class Ingress:
             if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
                 if not _same_origin(request):
                     return await reject(403, "Cross-origin request denied")
-                body = await _bounded_body(receive, reject, min(self.limit, 128 * 1024) if worker_request else self.limit)
+                body = await _bounded_body(receive, reject, min(self.limit, 128 * 1024) if worker_request or member or joining else self.limit)
                 if body is None:
                     return
                 original_receive = receive

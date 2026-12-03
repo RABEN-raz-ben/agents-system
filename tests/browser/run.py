@@ -102,6 +102,7 @@ def main():
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
     parser.add_argument("--dynamic-screenshot", type=Path, help="Optional Hebrew dynamic evaluation screenshot")
     parser.add_argument("--cluster-screenshot", type=Path, help="Optional Hebrew cluster dashboard screenshot")
+    parser.add_argument("--cluster-peer-screenshot", type=Path, help="Optional Hebrew companion UI screenshot using proxy fixture responses")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
     parser.add_argument("--application-releases", type=Path, help="Fresh directory for the two verified equipment ZIPs")
@@ -135,7 +136,7 @@ def main():
     browser = next((path for name in candidates if (path := shutil.which(name))), None)
     if not browser:
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
-    for target in (args.cluster_screenshot, args.dynamic_screenshot, args.mobile_screenshot, args.code_screenshot, args.quote_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
+    for target in (args.cluster_screenshot, args.cluster_peer_screenshot, args.dynamic_screenshot, args.mobile_screenshot, args.code_screenshot, args.quote_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
                    args.workspace_screenshot, args.application_screenshot, args.plan_screenshot, args.plan_mobile_screenshot, args.chat_sources_screenshot,
                    args.chat_sources_mobile_screenshot, args.source_preview_screenshot, args.work_tools_screenshot, args.home_mobile_screenshot):
         if target:
@@ -545,7 +546,8 @@ def main():
                 client.post("/api/projects", json={"id": project, "title": "Cluster browser fixture"}).raise_for_status()
             verify_flow(scenario, "RELAY_CLUSTER_BROWSER_PASS", FIXTURE_ADMIN_KEY=key,
                         FIXTURE_OPERATOR_KEY=operator, FIXTURE_CLUSTER_PROJECT=project, FIXTURE_CLUSTER_NODE=node,
-                        FIXTURE_CLUSTER_SCREENSHOT=str(args.cluster_screenshot.resolve()) if args.cluster_screenshot else None)
+                        FIXTURE_CLUSTER_SCREENSHOT=str(args.cluster_screenshot.resolve()) if args.cluster_screenshot else None,
+                        FIXTURE_PEER_SCREENSHOT=str(args.cluster_peer_screenshot.resolve()) if args.cluster_peer_screenshot else None)
             with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
                 content = client.get("/api/cluster/overview").raise_for_status().json()
                 actual = next(row for row in content["workers"] if row["id"] == node)
@@ -553,7 +555,7 @@ def main():
                 if (actual["active"] or actual["hardware"]["ram_mib"] != 8192 or actual["max_tokens"] != 10240
                         or [job["status"] for job in tasks] != ["cancelled"]):
                     raise RuntimeError("Cluster browser changes did not persist to PostgreSQL")
-            print("Browser E2E passed: real PostgreSQL readiness, synthetic worker enrollment and heartbeat, permission update and key rotation, queue cancellation, Hebrew mobile.")
+            print("Browser E2E passed: PostgreSQL-backed invitation, worker enrollment and rotation, and queue cancellation. Companion UI checked with proxy fixtures for joining, retry, sync, offline staging and Hebrew mobile.")
 
         def verify_laboratory():
             if str(ROOT) not in sys.path:

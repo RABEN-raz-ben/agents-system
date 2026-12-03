@@ -105,6 +105,12 @@ def _identity(request: Request):
     if getattr(request.state, "role", None) != "worker":
         raise HTTPException(401, "A valid worker key is required")
     worker_id = request.headers["x-relay-worker"]
+    pins = request.headers.getlist("x-relay-cluster-id")
+    if pins:
+        with request.app.state.cluster_db.transaction() as conn:
+            identity = conn.execute("SELECT id FROM cluster_identity").fetchone()
+        if len(pins) != 1 or not identity or pins[0] != identity["id"]:
+            raise HTTPException(403, "Coordinator identity mismatch")
     if not _queue(request).authenticate(worker_id, request.headers["authorization"].removeprefix("Bearer ")):
         raise HTTPException(401, "A valid worker key is required")
     return worker_id

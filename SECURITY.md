@@ -163,3 +163,7 @@ The evaluator retains private oracles. The dashboard receives a bounded scalar e
 ## Distributed Relay
 
 Distributed workers receive distinct scoped credentials and verify the coordinator over TLS. The coordinator owns PostgreSQL access and fenced leases. Evaluation publication and knowledge review require the administrator. [Distributed trust boundary](docs/DISTRIBUTED_RELAY.md#routing-and-shared-work)
+
+## Shared RABEN Relay
+
+One-use cluster invitations bind separately generated member and worker credentials. Each member API call checks cluster identity and project grants. A restore preserves the cluster ID, invalidates joined credentials and invitations, and fences outstanding work. [Setup and recovery](docs/RABEN_SHARED_RELAY.md)

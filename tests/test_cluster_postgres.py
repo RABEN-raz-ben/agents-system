@@ -34,6 +34,17 @@ class ClusterConfigTests(unittest.TestCase):
                 connection_options(dsn, {"RELAY_CLUSTER_LOCAL_DEV": "1"})
         self.assertIsNone(Database.from_env({"DATABASE_URL": "unused"}))
 
+    def test_render_private_requires_matching_profile_and_uses_tls(self):
+        dsn = "postgresql://sample@dpg-synthetic-a/workbench"
+        env = {"RELAY_CLUSTER_DB_TRANSPORT": "render-private",
+               "RELAY_CLUSTER_EXPECTED_DB_HOST": "dpg-synthetic-a", "RELAY_CLUSTER_EXPECTED_DB_NAME": "workbench"}
+        self.assertEqual(connection_options(dsn, env)["sslmode"], "require")
+        self.assertEqual(connection_options(dsn, {})["sslmode"], "verify-full")
+        for url in (dsn + "?sslmode=disable", dsn.replace("workbench", "another"),
+                    dsn.replace("dpg-synthetic-a", "dpg-synthetic-a.example.org")):
+            with self.assertRaisesRegex(ClusterError, "invalid_configuration"):
+                connection_options(url, env)
+
     def test_request_never_grants_external_spend_or_side_effects(self):
         with self.assertRaisesRegex(ClusterError, "invalid_input"):
             workload("send", {"message": "unsafe action"}, {})
@@ -228,6 +239,64 @@ class QueuePostgresTests(unittest.TestCase):
         self.assertEqual(retention(self.db)["fixture_tasks"], 0)
 
 
+@unittest.skipUnless(DSN, "requires disposable PostgreSQL from scripts.cluster_test_database")
+class ClusterUpgradeTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("openssl"), "requires openssl for disposable server certificate")
+    def test_external_tls_rejects_valid_certificate_for_wrong_hostname(self):
+        from scripts.cluster_test_database import temporary_database
+
+        with TemporaryDirectory(prefix="relay-tls-") as folder:
+            home = Path(folder)
+            cfg, cert, key = (home / name for name in ("req.cnf", "test.crt", "test.key"))
+            cfg.write_text("[req]\ndistinguished_name=dn\nx509_extensions=extensions\n"
+                           "[dn]\nCN=localhost\n[extensions]\nsubjectAltName=DNS:localhost\n")
+            subprocess.run(["openssl", "req", "-new", "-x509", "-nodes", "-newkey", "rsa:2048",
+                            "-days", "1", "-subj", "/CN=localhost", "-config", str(cfg),
+                            "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True, timeout=10)
+            key.chmod(0o600)
+            with temporary_database(tls=(cert, key)) as (url, _):
+                options = {"RELAY_CLUSTER_CA_FILE": str(cert)}
+                wrong = Database(url, options)
+                right = Database(url.replace("@127.0.0.1:", "@localhost:"), options)
+                try:
+                    with self.assertRaisesRegex(ClusterError, "database_unavailable"):
+                        with wrong.transaction():
+                            self.fail("The connection accepted the wrong certificate name")
+                    self.assertEqual(right.probe(), {"connected": True, "tls": True, "tls_mode": "verify-full",
+                                                    "schema": None, "cluster_id": None})
+                    right.migrate()
+                    self.assertTrue(right.ready()["ready"])
+                    self.assertEqual(right.probe()["schema"], 2)
+                finally:
+                    wrong.close()
+                    right.close()
+
+    def test_v1_upgrade_preserves_tasks_and_pins_database_identity(self):
+        from relay_cluster.db import SCHEMA_PATH
+        from relay_cluster.membership import Membership
+        from relay_cluster.shared import SHARED_SCHEMA
+        from scripts.cluster_test_database import temporary_database
+
+        with temporary_database() as (url, _):
+            db = Database(url, ENV)
+            self.addCleanup(db.close)
+            with db.transaction() as conn:
+                conn.execute(SCHEMA_PATH.read_text())
+                conn.execute(SHARED_SCHEMA)
+                conn.execute("INSERT INTO schema_version(version) VALUES (1)")
+                conn.execute("INSERT INTO cluster_policy(daily_tokens) VALUES (5000)")
+            queue = Queue(db)
+            queue.register_project("original")
+            old = queue.enqueue("original", "old-item", "fixture", {"value": 1})
+            self.assertEqual(db.migrate(), {"schema": 2, "applied": True})
+            identity = Membership(db).identity()
+            self.assertEqual(db.migrate(), {"schema": 2, "applied": False})
+            self.assertEqual(Membership(db).identity(), identity)
+            self.assertEqual(queue.task("original", old["id"])["status"], "queued")
+            self.assertEqual(db.ready()["schema"], 2)
+            db.close()
+
+
 @unittest.skipUnless(DSN and TARGET and shutil.which("gpg"), "requires two disposable PostgreSQL databases and GnuPG")
 class BackupPostgresTests(unittest.TestCase):
     def test_encrypted_restore_preserves_knowledge_and_fences_lease(self):
@@ -246,6 +315,15 @@ class BackupPostgresTests(unittest.TestCase):
         queue.heartbeat(worker, {"cpu_cores": 2, "ram_mib": 1000, "vram_mib": 0, "os": "Linux", "arch": "arm64"}, [], REV)
         queue.enqueue(project, "reconciliation", "fixture", {"value": 42})
         lease = queue.claim(worker)
+        from relay_cluster.membership import Membership
+
+        shared_identity = Membership(source).identity()["cluster_id"]
+        invitation = Membership(source).issue("restore-member-" + secrets.token_hex(4),
+                                              "restore-node-" + secrets.token_hex(4),
+                                              [project], ["submit"], ["fixture"], 1, 1000)
+        member_key, worker_key = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        member = Membership(source).exchange(invitation["code"], shared_identity, member_key, worker_key)
+        self.assertTrue(queue.authenticate(member["worker_id"], worker_key))
         item = {"kind": "observation", "verification": "unverified", "title": "Synthetic",
                 "body": "PreserveThisKnowledgeValue", "scope": "portability",
                 "provenance": {"source": "operator", "source_id": "backup-test", "digest": "a"*64,
@@ -275,3 +353,8 @@ class BackupPostgresTests(unittest.TestCase):
         self.assertEqual(retained[0]["body"]["body"], item["body"])
         self.assertEqual(Queue(target).task(project, lease["id"])["error"], "restore_uncertain")
         self.assertIsNone(Queue(target).claim(worker))
+        self.assertEqual(Membership(target).identity()["cluster_id"], shared_identity)
+        self.assertFalse(Queue(target).authenticate(member["worker_id"], worker_key))
+        with self.assertRaisesRegex(ClusterError, "unauthorized"):
+            with Membership(target).access(member["member_id"], member_key, shared_identity):
+                self.fail("Restored credential was still authorized")

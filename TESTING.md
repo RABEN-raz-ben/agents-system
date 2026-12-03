@@ -410,3 +410,7 @@ The dynamic evaluator's tests run in the existing offline lanes. Use `python tes
 ## Distributed Relay
 
 The shared coordinator tests use disposable PostgreSQL via `python -m scripts.cluster_test_database`, including independent worker processes, sync recovery and encrypted backup restore. [Exact commands](docs/DISTRIBUTED_RELAY.md#test-entry-points)
+
+## Shared RABEN Relay
+
+The disposable PostgreSQL lane includes two full Relay companion applications, v1-to-v2 schema upgrade, hostname-verified TLS and invitation/credential isolation. [RABEN enrollment](docs/RABEN_SHARED_RELAY.md)

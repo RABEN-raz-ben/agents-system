@@ -3,11 +3,12 @@
 from contextlib import contextmanager
 from datetime import datetime, UTC
 from pathlib import Path
+import re
 from urllib.parse import parse_qsl, urlsplit
 
 import certifi
 
-SCHEMA = 1
+SCHEMA = 2
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 
@@ -29,19 +30,36 @@ def connection_options(url, env):
             or not address.path.strip("/") or "," in host or "%" in host or "/" in host or port == 0
             or address.fragment or any(key != "sslmode" for key, _ in query) or len(query) > 1):
         raise ClusterError("invalid_configuration")
+    expected_host = env.get("RELAY_CLUSTER_EXPECTED_DB_HOST")
+    expected_name = env.get("RELAY_CLUSTER_EXPECTED_DB_NAME")
+    if (expected_host and host != str(expected_host).lower()
+            or expected_name and address.path != "/" + expected_name):
+        raise ClusterError("invalid_configuration")
+    transport = env.get("RELAY_CLUSTER_DB_TRANSPORT", "external")
+    if transport not in {"external", "render-private"}:
+        raise ClusterError("invalid_configuration")
     offline = env.get("RELAY_CLUSTER_LOCAL_DEV") == "1" and host in {"127.0.0.1", "::1"}
+    private = transport == "render-private"
+    if private and (not expected_host or not expected_name or not re.fullmatch(r"dpg-[a-z0-9]+-[a-z]", host)
+                    or offline or query and query[0][1] != "require"):
+        raise ClusterError("invalid_configuration")
     if query and query[0][1] not in ({"disable", "require", "verify-full"} if offline else {"require", "verify-full"}):
         raise ClusterError("invalid_configuration")
     options = {
-        "sslmode": "disable" if offline else "verify-full",
+        "sslmode": "disable" if offline else "require" if private else "verify-full",
         "connect_timeout": 4,
         "application_name": "relay_cluster",
         "options": "-c search_path=relay_cluster,pg_catalog -c statement_timeout=4500 -c lock_timeout=1800 "
                    "-c idle_in_transaction_session_timeout=8000 -c timezone=UTC",
     }
     if not offline:
-        options.update(sslrootcert=env.get("RELAY_CLUSTER_CA_FILE") or certifi.where(),
-                       ssl_min_protocol_version="TLSv1.2")
+        options["ssl_min_protocol_version"] = "TLSv1.2"
+    if not offline and not private:
+        options["sslrootcert"] = env.get("RELAY_CLUSTER_CA_FILE") or certifi.where()
+    if private:
+        # A Render internal URL uses the provider's private self-signed endpoint.
+        # Explicitly suppress a libpq default client root file changing require semantics.
+        options["sslrootcert"] = ""
     return options
 
 
@@ -76,6 +94,7 @@ class Database:
 
     def __init__(self, url, env):
         options = connection_options(url, env)
+        self.tls_mode = options["sslmode"]
         size = _integer(env, "RELAY_CLUSTER_POOL_SIZE", 4, 1, 12)
         self.daily_tokens = _integer(env, "RELAY_CLUSTER_DAILY_TOKENS", 500_000, 1, 10_000_000)
         self.storage_budget = _integer(env, "RELAY_CLUSTER_STORAGE_BYTES", 1_000_000_000, 1_000_000, 100_000_000_000)
@@ -129,15 +148,34 @@ class Database:
             conn.execute("SELECT pg_advisory_xact_lock(712558420201)")
             exists = conn.execute("SELECT to_regclass('relay_cluster.schema_version') AS name").fetchone()["name"]
             if exists:
-                version = conn.execute("SELECT max(version) AS version FROM relay_cluster.schema_version").fetchone()
-                if version["version"] != SCHEMA:
+                version = conn.execute("SELECT max(version) AS version FROM relay_cluster.schema_version").fetchone()["version"]
+                if version == SCHEMA:
+                    return {"schema": SCHEMA, "applied": False}
+                if version != 1:
                     raise ClusterError("schema_unready")
-                return {"schema": SCHEMA, "applied": False}
-            conn.execute(SCHEMA_PATH.read_text())
-            conn.execute(SHARED_SCHEMA)
-            conn.execute("INSERT INTO cluster_policy(daily_tokens) VALUES (%s)", (self.daily_tokens,))
+            else:
+                conn.execute(SCHEMA_PATH.read_text())
+                conn.execute(SHARED_SCHEMA)
+                conn.execute("INSERT INTO cluster_policy(daily_tokens) VALUES (%s)", (self.daily_tokens,))
+                conn.execute("INSERT INTO schema_version(version) VALUES (1)")
+            conn.execute(SCHEMA_PATH.with_name("v2.sql").read_text())
             conn.execute("INSERT INTO schema_version(version) VALUES (%s)", (SCHEMA,))
         return {"schema": SCHEMA, "applied": True}
+
+    def probe(self):
+        """Verify access without creating or updating the shared schema."""
+        with self.transaction() as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            row = conn.execute("""SELECT COALESCE(
+                (SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()), false
+                ) AS tls,
+                to_regclass('relay_cluster.schema_version') IS NOT NULL AS has_schema,
+                to_regclass('relay_cluster.cluster_identity') IS NOT NULL AS has_identity""").fetchone()
+            schema = (conn.execute("SELECT max(version) AS version FROM schema_version").fetchone()["version"]
+                      if row["has_schema"] else None)
+            identity = conn.execute("SELECT id FROM cluster_identity").fetchone() if row["has_identity"] else None
+        return {"connected": True, "tls": row["tls"], "tls_mode": self.tls_mode, "schema": schema,
+                "cluster_id": identity["id"] if identity else None}
 
     def ready(self):
         with self.transaction() as conn:

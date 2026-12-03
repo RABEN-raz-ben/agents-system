@@ -1,5 +1,7 @@
 # Distributed Relay
 
+[הגדרת סביבת RABEN וצירוף מחשבים](RABEN_SHARED_RELAY.md)
+
 A Relay Coordinator uses PostgreSQL for explicitly shared projects, leases, approvals of shared evidence, and knowledge. Each client retains its own SQLite workbench. Relay's existing Laboratory and Dynamic Evaluation Engine still run locally in the trusted evaluator environment. A distributed evaluation worker exports a bounded summary through the same evaluation pipeline.
 
 ```mermaid
@@ -119,6 +121,8 @@ To switch PostgreSQL providers, stop taking shared work on the old coordinator, 
   --gpg-home /private/restore-gpg --signer SIGNING_FINGERPRINT --apply
 .venv/bin/python -m relay_cluster ready
 ```
+
+Joined member credentials and outstanding invitations are invalidated on restore. Issue fresh invitations after reviewing the destination. The stable cluster identifier and its knowledge are retained.
 
 The restore signer must be authorized to supply trusted database archives. Use a supported compatible PostgreSQL target and a current enough `pg_dump` client. Provide the destination runtime grants again. PostgreSQL roles and credentials are outside the archive. [PostgreSQL backup scope and compatibility](https://www.postgresql.org/docs/17/app-pgdump.html) · [PostgreSQL restore options](https://www.postgresql.org/docs/17/app-pgrestore.html)
 

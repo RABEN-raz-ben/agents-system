@@ -1,5 +1,6 @@
 import { api, t } from "./app.js";
 import { actions, button, el, facts, field, panel } from "./dom.js";
+import { clusterInvitations } from "./cluster-invitations.js";
 
 const statusNames = {
   queued: ["Queued", "בתור"],
@@ -212,6 +213,7 @@ export function clusterPage(view, project) {
     if (result) status.textContent=t("Project sharing enabled.","השיתוף לפרויקט הופעל.");
   });
   view.append(actions(refresh,register,field(t("Cluster scope","היקף האשכול"),scope)),status,health,
+    clusterInvitations(project,life.signal,load),
     el("div",{class:"schedule-dashboard"},
       panel(t("Workers","מחשבים"),machines,
         el("details",{class:"note"},el("summary",{},t("Enroll worker","רישום מחשב")),
@@ -225,7 +227,7 @@ export function clusterPage(view, project) {
     control.disabled=true;
     try {
       const detail = await api("cluster/projects/"+encodeURIComponent(task.project)+"/tasks/"+
-        encodeURIComponent(task.id),"GET",undefined,life.signal);
+        encodeURIComponent(task.id),"GET",undefined,life.signal,{localErrors:true});
       if (life.signal.aborted) return;
       output.replaceChildren(el("pre",{class:"break"},
         typeof detail.result?.text === "string" ? detail.result.text : JSON.stringify(detail.result,null,2)));
@@ -243,7 +245,7 @@ export function clusterPage(view, project) {
     if (control.disabled) return;
     control.disabled=true;
     try {
-      const result = await api("cluster/"+path,method,body,life.signal);
+      const result = await api("cluster/"+path,method,body,life.signal,{localErrors:true});
       if (!life.signal.aborted) load({quiet:true});
       return life.signal.aborted ? null : result;
     } catch {
@@ -257,10 +259,11 @@ export function clusterPage(view, project) {
     refresh.disabled=true;
     const quiet=options?.quiet;
     if (!quiet) status.textContent=t("Loading coordinator status…","מצב המתאם בטעינה…");
-    const request = path => api("cluster/"+path,"GET",undefined,life.signal,{allowMissing:true});
+    const request = path => api("cluster/"+path,"GET",undefined,life.signal,{allowMissing:true,localErrors:true});
     try {
-      const [overview, evaluation, knowledge] = await Promise.allSettled([
+      const [overview, evaluation, knowledge, pending] = await Promise.allSettled([
         request("overview"),request(projectPath+"/evaluations"),request(projectPath+"/knowledge"),
+        request(projectPath+"/member-evaluations"),
       ]);
       if (life.signal.aborted) return;
       if (overview.status==="rejected") {
@@ -297,29 +300,52 @@ export function clusterPage(view, project) {
         const detail=taskRow(row,update,inspect);detail.open=openTasks.has(row.id);return detail;
       }) :
         [el("p",{class:"muted"},t("No distributed tasks.","אין משימות מבוזרות."))]));
-      renderShared(evaluation,knowledge);
+      renderShared(evaluation,knowledge,pending);
     } catch {
       if (!life.signal.aborted) status.textContent=t("Coordinator status unavailable.","מצב המתאם אינו זמין.");
     } finally { if (!life.signal.aborted) refresh.disabled=false; }
   }
 
-  function renderShared(evaluation,knowledge) {
+  function renderShared(evaluation,knowledge,pending) {
     const evaluations = evaluation.status==="fulfilled" ? evaluation.value.evaluations : [];
     const items = knowledge.status==="fulfilled" ? knowledge.value.knowledge : [];
+    const submissions = pending.status==="fulfilled" ? pending.value.evaluations : [];
     records.replaceChildren(facts([
       pair("Project","פרויקט",project), pair("Recorded evaluations","הערכות שנשמרו",evaluations.length),
       pair("Shared knowledge records","רשומות ידע משותפות",items.length),
+      pair("Member evaluations awaiting review","הערכות משתמשים הממתינות לבדיקה",submissions.length),
     ]),
     ...evaluations.map(row=>el("details",{class:"note"},el("summary",{},el("bdi",{},short(row.id)),
       " · ",row.body.model || t("Evaluator controls","בקרות הבודק")," · ",row.summary.passed+"/"+row.summary.scored),
       facts([pair("Worker","מחשב",row.body.node),pair("Mode","אופן ביצוע",row.body.mode),
         pair("Evidence","סוג ראיות",row.body.evidence),
         pair("Git revision","גרסת Git",short(row.body.revision)),pair("Completed","הושלמה",time(row.body.ended_at))]))),
+    ...submissions.map(memberSubmission),
     ...items.map(row=>el("p",{},row.body?.title || row.id," · ",
       row.body?.verification==="verified" ? t("Verified","מאומת") : row.body?.verification==="stale" ?
         t("Stale","לא עדכני") : t("Unverified","טרם אומת"))),
     ...(evaluation.status==="rejected" || knowledge.status==="rejected" ?
       [el("p",{class:"muted"},t("Shared records for this project are not available.","הרשומות המשותפות לפרויקט אינן זמינות."))] : []));
+  }
+
+  function memberSubmission(row) {
+    const record=row.body || {};
+    const families=Object.values(record.families || {});
+    const passed=families.reduce((total,group)=>total+(group.passed || 0),0);
+    const scored=families.reduce((total,group)=>total+(group.scored || 0),0);
+    const confirmed=el("input",{type:"checkbox",required:true});
+    const publish=el("button",{type:"submit"},t("Publish member evaluation","פרסום הערכת משתמש"));
+    return el("details",{class:"note","data-member-evaluation":row.id},el("summary",{},
+      t("Pending member evaluation","הערכת משתמש ממתינה")," · ",el("bdi",{},row.member_id)," · ",ratio(passed,scored)),
+      facts([pair("Model","מודל",record.model),pair("Evidence","סוג ראיות",record.evidence),
+        pair("Git revision","גרסת Git",short(record.revision)),pair("Submitted","הוגשה",time(row.submitted_at)),
+        pair("Receipt digest","גיבוב הקבלה",row.digest)]),
+      el("form",{class:"form stack",onsubmit:async event=>{
+        event.preventDefault();
+        const published=await update(publish,projectPath+"/member-evaluations/"+
+          encodeURIComponent(row.id)+"/publish","POST",{digest:row.digest});
+        if (published && !life.signal.aborted) status.textContent=t("Member evaluation published.","הערכת המשתמש פורסמה.");
+      }},field(t("I reviewed this exact evaluation receipt.","בדקתי את קבלת ההערכה הזו."),confirmed),actions(publish)));
   }
 
   load();

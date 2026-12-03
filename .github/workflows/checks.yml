@@ -161,7 +161,7 @@ jobs:
           .venv/bin/python -m pip install -r requirements-cluster.txt
           export RELAY_TEST_PG_BIN="$(pg_config --bindir)"
           .venv/bin/python -m scripts.cluster_test_database .venv/bin/python -m unittest -v \
-            tests.test_cluster_postgres tests.test_cluster_shared tests.test_cluster_process
+            tests.test_cluster_postgres tests.test_cluster_shared tests.test_cluster_process tests.test_cluster_join_process tests.test_cluster_membership
       - name: Retain this tier's receipt
         if: ${{ !cancelled() && (steps.validate.outcome == 'success' || steps.validate.outcome == 'failure') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

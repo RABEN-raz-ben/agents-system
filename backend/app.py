@@ -1,3 +1,4 @@
+import asyncio
 import os
 import sqlite3
 import sys
@@ -66,6 +67,8 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         env = os.environ
     access = Access(env)
     from relay_cluster.db import Database
+    from relay_cluster.peer import peer_config
+    shared_config = peer_config(env)
     cluster_database = Database.from_env(env)
     data = Path(env.get("DATA_DIR", ".data")).resolve()
     gateway = Gateway.from_env(env)
@@ -151,6 +154,19 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                     lifetime.push_async_callback(app.state.conversation_runs.close)
                     await app.state.automations.start()
                     lifetime.push_async_callback(app.state.automations.close)
+                    if shared_config:
+                        from relay_cluster.peer import Peer
+
+                        peer = Peer(data / "shared-coordinator", shared_config, env)
+                        app.state.cluster_peer = peer
+                        supervision = asyncio.create_task(peer.supervise())
+
+                        async def stop_peer():
+                            supervision.cancel()
+                            await asyncio.gather(supervision, return_exceptions=True)
+                            await run_in_threadpool(peer.close)
+
+                        lifetime.push_async_callback(stop_peer)
                     yield
             finally:
                 store.close()
@@ -175,11 +191,16 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     app.add_middleware(Ingress, access=access, mac_login_path=mac_login_path, worker_api=cluster_database is not None)
     if cluster_database is not None:
         from backend.cluster import install
+        from backend.cluster_members import install as install_members
         install(app, cluster_database)
+        install_members(app, cluster_database)
+    if shared_config:
+        from backend.cluster_peer import install as install_peer
+        install_peer(app)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):
-        if getattr(request.scope.get("route"), "path", "").startswith("/api/cluster/"):
+        if getattr(request.scope.get("route"), "path", "").startswith(("/api/cluster/", "/api/cluster-peer/")):
             return JSONResponse({"detail": "Invalid cluster request", "code": "invalid_input"}, 422)
         return JSONResponse(
             {
@@ -270,7 +291,8 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                          "development": "repository" in strategies, "integrations": True,
                          "memory": True, "automations": True, "workspace": True,
                          "lab_reviews": request.state.role == "admin", "lab_dashboard": request.state.role == "admin",
-                         "cluster": cluster_database is not None and request.state.role == "admin"},
+                         "cluster": cluster_database is not None and request.state.role == "admin",
+                         "cluster_peer": shared_config is not None and request.state.role == "admin"},
         }
 
     def review_snapshot():
