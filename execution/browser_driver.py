@@ -187,6 +187,7 @@ class Chrome:
             const element = document.querySelector(ACTION.selector);
             if (!element) return false;
             if (ACTION.type === 'expect_text') return element.textContent.includes(ACTION.text);
+            if (ACTION.type === 'expect_text_exact') return element.textContent.trim() === ACTION.text;
             if (ACTION.type === 'click') {
                 if (element.disabled || !element.getClientRects().length) return false;
                 element.click();

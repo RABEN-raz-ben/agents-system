@@ -155,3 +155,7 @@ The workspace distinguishes project IDs by exact spelling, including on case-ins
 ## Physical host and hybrid review
 
 The systemd installation runs from root-owned release files. Only the administrator provisions weights or changes runtime settings. A private Ollama downloader temporarily has registry access and a weights volume after explicit operator confirmation. Inference containers have internal-only networks. The vLLM weights bind is read-only. The host owner CLI can hand off a completed task's first summary line to a paid provider after displaying the exact request, recipient and spend ceiling. Role keys are used only for the separate loopback lookup. Ordinary agent tasks still have zero external permission. [Operations and handoff commands](DEPLOYMENT.md) · [Model trust boundaries](MODEL_COMPATIBILITY.md)
+
+## Dynamic Evaluation
+
+The evaluator retains private oracles. The dashboard receives a bounded scalar export. Protected submissions require separate evaluator credentials and filesystem access, and executable submissions require a reviewed immutable OCI image. [Evaluation trust boundary](docs/DYNAMIC_EVALUATION.md#evaluation-criteria-and-trust-boundary)

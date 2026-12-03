@@ -14,7 +14,8 @@ from memory.task_observations import validate_observations
 from .triggers import instant
 
 PROFILES = frozenset({"improvement", "controlled-improvement", "model-evaluation", "model-discovery",
-                      "tool-discovery", "dependency-advisories", "code-quality"})
+                      "tool-discovery", "dependency-advisories", "code-quality",
+                      "dynamic-standard", "dynamic-deep"})
 _ID = re.compile(r"[0-9a-f]{32}")
 _PROJECT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}")
 _SIGNAL = re.compile(r"[a-z][a-z0-9_]{0,47}")

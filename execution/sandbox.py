@@ -200,6 +200,39 @@ with (scratch / logfile).open("xb", buffering=0) as logs:
             logs.truncate()
     raise SystemExit(backend.returncode)
 """
+_HTTP_FIXTURE_ROOT = "/tmp/relay-controller/dynamic-http"
+_HTTP_FIXTURE_SEED = r"""
+import os, sys
+from pathlib import Path
+os.umask(0o077)
+root = Path(sys.argv[1])
+root.mkdir(mode=0o700)
+with (root / "fixture.json").open("xb") as output:
+    data = sys.stdin.buffer.read(16385)
+    if len(data) > 16384:
+        raise SystemExit("fixture payload limit")
+    output.write(data)
+"""
+_HTTP_FIXTURE_READY = r"""
+import socket, sys, time
+deadline = time.monotonic() + 4
+while time.monotonic() < deadline:
+    try:
+        with socket.create_connection(("127.0.0.1", 4273), timeout=.1):
+            sys.exit(0)
+    except OSError:
+        time.sleep(.05)
+raise SystemExit("fixture not ready")
+"""
+_HTTP_CLIENT = r"""
+import os, sys
+from pathlib import Path
+if (os.getuid() != 65533 or os.access("/tmp/relay-controller", os.R_OK | os.X_OK)
+        or os.access("/workspace", os.W_OK) or not Path("/workspace/client.py").is_file()):
+    raise SystemExit("candidate isolation unavailable")
+os.execv(sys.executable, (sys.executable, "-I", "-S", "-B", "/workspace/client.py",
+                         "http://127.0.0.1:4273", sys.argv[1]))
+"""
 _READ_ARTIFACT = r"""
 import os, stat, sys
 
@@ -582,6 +615,33 @@ class ContainerSandbox:
             wheels: dict[str, bytes] | None = None) -> SandboxResult:
         return self._run(files, argv, self._command(argv), artifacts=artifacts, timeout=timeout, cancel=cancel, wheels=wheels)
 
+    def run_dynamic_http_probe(self, files, fixture, *, timeout=25, cancel=None):
+        """Run a candidate client against a fixture owned by the independent controller UID."""
+        if self.profile not in {"python", "web"} or type(fixture) is not dict or set(fixture) != {"fixture", "token"}:
+            raise _fail("invalid_command", "Dynamic HTTP requires a fixed fixture")
+        token = fixture["token"]
+        if type(token) is not str or not re.fullmatch(r"synthetic-[0-9]{4}", token):
+            raise _fail("invalid_command", "Only synthetic fixture credentials are allowed")
+        if "client.py" not in files:
+            raise _fail("invalid_snapshot", "Missing candidate client")
+        data = json.dumps(fixture, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        if len(data) > 16384:
+            raise _fail("invalid_command", "Dynamic HTTP fixture size exceeded")
+        command = ("python3", "-I", "-S", "-B", "-c", _HTTP_CLIENT, token)
+        return self._run(files, ("dynamic-http",), command, artifacts=(), timeout=timeout,
+                         cancel=cancel, wheels=None, http_fixture=data)
+
+    def _launch_http_fixture(self, env, name, deadline, cancel, data):
+        seed = self._exec_args(
+            name, ("python3", "-I", "-S", "-B", "-c", _HTTP_FIXTURE_SEED, _HTTP_FIXTURE_ROOT), interactive=True,
+        )
+        self._checked(self._cli(env, seed, deadline, cancel, data=data), "Could not stage the private HTTP fixture")
+        driver = Path(__file__).with_name("dynamic_http_driver.py").read_text(encoding="utf-8")
+        start = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", driver), detached=True)
+        self._checked(self._cli(env, start, deadline, cancel), "Could not start the private HTTP fixture")
+        ready = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", _HTTP_FIXTURE_READY))
+        self._checked(self._cli(env, ready, deadline, cancel), "Private HTTP fixture did not become ready")
+
     def run_development(self, files, argv, *, artifacts=(), timeout=25, cancel=None, wheels=None):
         """Run an application-selected, lifecycle-hook-free development check in a fresh sandbox."""
         return self._run(files, argv, self._development_command(argv), artifacts=artifacts, timeout=timeout,
@@ -647,7 +707,7 @@ class ContainerSandbox:
                          checkout_batches=source_batches(), checkout_executables=executables, registered=True)
 
     def _run(self, files, argv, command, *, artifacts, timeout, cancel, wheels, checkout_batches=None,
-             checkout_executables=frozenset(), registered=False):
+             checkout_executables=frozenset(), registered=False, http_fixture=None):
         if type(timeout) not in {int, float} or not 1 <= timeout <= (300 if registered else 90):
             raise _fail("invalid_command", "Invalid sandbox timeout")
         if not isinstance(artifacts, tuple) or len(artifacts) > _MAX_ARTIFACTS:
@@ -675,7 +735,7 @@ class ContainerSandbox:
             env = self._engine_env(config)
             image_env = self._preflight(env, deadline, cancel)
             try:
-                create = self._container_args(name, int(timeout) + 10, shared_source=isolated_backend)
+                create = self._container_args(name, int(timeout) + 10, shared_source=isolated_backend or http_fixture is not None)
                 self._checked(self._cli(env, create, deadline, cancel),
                               "Could not allocate the sandbox")
                 self._require_container(env, name, deadline, cancel, image_env)
@@ -683,7 +743,7 @@ class ContainerSandbox:
                 seed = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", _SEED,
                                        str(self.memory_mib * _MIB), str(self.pids), _UID,
                                        str(_WORKSPACE_MIB * _MIB), str(_TMP_MIB * _MIB),
-                                       str(int(isolated_backend))), interactive=True)
+                                       str(int(isolated_backend or http_fixture is not None))), interactive=True)
                 self._checked(self._cli(env, seed, deadline, cancel, data=data), "Sandbox isolation check or staging failed")
                 if checkout_batches is not None:
                     count, size = len(files), sum(map(len, files.values()))
@@ -719,14 +779,24 @@ class ContainerSandbox:
                                           dependencies=bool(wheels), backend=True, detached=True)
                     self._checked(self._cli(env, app, deadline, cancel), "Could not launch the isolated backend")
                     command = (*command, "attach-isolated-server")
+                if http_fixture is not None:
+                    self._launch_http_fixture(env, name, deadline, cancel, http_fixture)
                 code, work_out, work_err = self._cli(
-                    env, self._exec_args(name, command, dependencies=bool(wheels) and browser is None), deadline, cancel,
+                    env, self._exec_args(name, command, dependencies=bool(wheels) and browser is None,
+                                         backend=http_fixture is not None), deadline, cancel,
                     limit=_MAX_CAPTURE - len(stdout) - len(stderr),
                 )
                 live = self._cli(env, ("container", "inspect", "--format", "{{.State.Running}}", name), deadline, cancel)
                 if live[0] or live[1].strip() != b"true":
                     raise _fail("sandbox_unavailable", "Sandbox stopped before the command result could be verified")
                 captured = {}
+                if http_fixture is not None:
+                    reader = self._exec_args(name, ("python3", "-I", "-S", "-B", "-c", _READ_ARTIFACT,
+                                                   _HTTP_FIXTURE_ROOT, "requests.json", "8192"))
+                    status, trace, _ = self._cli(env, reader, deadline, cancel, limit=8192)
+                    if status:
+                        raise _fail("sandbox_unavailable", "Could not read the private HTTP fixture receipt")
+                    captured["requests.json"] = trace
                 remaining = _MAX_ARTIFACT
                 browser_report = {}
                 if code == 0:

@@ -15,6 +15,7 @@ from agents import AgentRegistry
 from automation.actions import AutomationActions
 from automation.lab_intents import LabOutbox
 from automation.lab_reviews import read_reviews
+from automation.dynamic_reviews import read_dynamic
 from automation.runner import AutomationRunner
 from automation.state import AutomationError, AutomationStore, utc_now
 from automation.webhooks import router as automation_webhooks
@@ -74,6 +75,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     automation_disabled = automation_setting == "1"
     lab_path = env.get("RELAY_LAB_OUTBOX")
     review_file = env.get("RELAY_LAB_REVIEW_FILE")
+    evaluation_file = env.get("RELAY_DYNAMIC_EVAL_FILE")
     if review_file and not Path(review_file).is_absolute():
         raise ValueError("Use an absolute lab review file path")
     limits = EngineLimits(
@@ -275,6 +277,22 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         data = {"configured": bool(review_file), "available": snapshot is not None,
                 "version": None, "items": [], "experiments": [], "learnings": [], "studies": []}
         return JSONResponse({**data, **(snapshot or {})}, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/lab/dynamic", dependencies=[Depends(administrator)])
+    def lab_dynamic():
+        snapshot = None
+        if evaluation_file:
+            try:
+                snapshot = read_dynamic(evaluation_file)
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError, RecursionError):
+                raise HTTPException(503, "Dynamic evaluation summary unavailable") from None
+        schedules = app.state.automation_store
+        return JSONResponse({"configured": bool(evaluation_file), "runs": snapshot["runs"] if snapshot else [],
+                             "automation_enabled": schedules.global_enabled(),
+                             "schedules": schedules.dynamic_schedule_status()},
+                            headers={"Cache-Control": "no-store"})
 
     @app.get("/api/agents")
     def agents():

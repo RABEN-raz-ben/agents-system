@@ -126,6 +126,19 @@ class LabLedger:
                 self.db.execute("UPDATE requests SET run_id=? WHERE id=?", (key, request))
         return key
 
+    def continue_run(self, kind, former, inputs, receipts):
+        """Atomically link a resumed run and inherit its completed receipts."""
+        run = uuid4().hex
+        at = stamp()
+        with self.db:
+            self.db.execute("INSERT INTO runs VALUES(?,?,NULL,NULL,?,'running',?,NULL,NULL)",
+                            (run, kind, encoded(inputs), at))
+            self.db.execute("INSERT INTO checkpoints VALUES(?,?,?,?)",
+                            (former, "resumed", encoded({"run_id": run}), at))
+            self.db.executemany("INSERT INTO checkpoints VALUES(?,?,?,?)",
+                                ((run, key, encoded(evidence), at) for key, evidence in receipts))
+        return run
+
     def checkpoint(self, run_id, step, evidence):
         with self.db:
             self.db.execute("INSERT INTO checkpoints VALUES(?,?,?,?)", (run_id, step, encoded(evidence), stamp()))

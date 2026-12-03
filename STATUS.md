@@ -281,3 +281,7 @@ The verified MVP runs in Mock mode on loopback, without a GPU or external creden
 One operator and one server process per data directory are supported. Agent and model registration are host configuration tasks. The knowledge store handles bounded UTF-8 text with lexical and corpus-context search. Neural embeddings, arbitrary document parsers, distributed workers, and sandboxed code execution are future work. GitHub Actions is supplied for manual dispatch and was not run remotely. No remote is configured in this checkout.
 
 Next acceptance step: use a representative bilingual evaluation set on the existing model, then repeat the benchmark and restore drill on the eventual Ubuntu/NVIDIA host. See TESTING.md for the observed failures, DEPLOYMENT.md for exact cutover commands, and HARDWARE_REQUIREMENTS.md for the costed option.
+
+## Dynamic Evaluation
+
+Dynamic Evaluation adds private seeded runs, artifact checks, and paired measurements. Public synthetic control passes and local model results describe different actors. [Dynamic evaluation coverage](docs/DYNAMIC_EVALUATION.md#family-status)

@@ -73,6 +73,18 @@ class AutomationStore:
         with self.store._lock:
             return self._schedule(project, schedule_id)
 
+    def dynamic_schedule_status(self):
+        with self.store._lock:
+            return [dict(row) for row in self.db.execute("""
+                SELECT DISTINCT json_extract(step.value,'$.arguments.profile') AS profile,
+                       a.next_due, a.status, a.id, a.project
+                FROM automation_schedules AS a, json_each(a.spec,'$.steps') AS step
+                WHERE json_extract(step.value,'$.action')='lab.enqueue'
+                  AND json_extract(step.value,'$.arguments.profile') IN ('dynamic-standard','dynamic-deep')
+                  AND a.status IN ('enabled','paused')
+                  AND json_array_length(a.spec,'$.steps')=1
+                ORDER BY a.next_due LIMIT 12""")]
+
     def list(self, project):
         with self.store._lock:
             self.store.conversations.project(project)

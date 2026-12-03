@@ -70,3 +70,7 @@ Continue measuring real workloads before adopting a distributed queue, vector da
 | 10 · Server handover | Compose profiles, migration drill, quality and load benchmark |
 
 See [status](STATUS.md) for the foundation audit and field validation evidence.
+
+## Dynamic Evaluation
+
+Dynamic evaluation implements thirty public synthetic test families and a paired local baseline. Track qualification for independent holdouts, broader live sources, representative real-model artifact work, and comparative delivery. [Dynamic evaluation](docs/DYNAMIC_EVALUATION.md)

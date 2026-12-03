@@ -106,6 +106,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
@@ -131,6 +132,27 @@ jobs:
         env:
           TIER: ${{ matrix.tier }}
         run: .venv/bin/python -m scripts.validation_evidence "$TIER" --output "$RUNNER_TEMP/relay-$TIER.json"
+      - name: Run eight change-focused evaluator controls
+        if: matrix.tier == 'unit' && github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          lab_dir=$(mktemp -d)
+          args=()
+          while IFS= read -r -d '' path; do
+            args+=("--changed=$path")
+          done < <(git diff --name-only -z HEAD^1 HEAD)
+          .venv/bin/python -m lab --home "$lab_dir/state" dynamic --profile pr --seed "$GITHUB_SHA" "${args[@]}" > "$lab_dir/result.json"
+          .venv/bin/python - "$lab_dir/result.json" <<'PYTHON'
+          import json
+          import sys
+          from pathlib import Path
+          report = json.loads(Path(sys.argv[1]).read_text())
+          rows = report["rows"]
+          assert len(rows) == 8
+          assert any(row["outcome"] == "pass" for row in rows)
+          assert all(row["outcome"] in {"pass", "blocked"} for row in rows)
+          print(report["metrics"]["overall"]["outcomes"])
+          PYTHON
       - name: Retain this tier's receipt
         if: ${{ !cancelled() && (steps.validate.outcome == 'success' || steps.validate.outcome == 'failure') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

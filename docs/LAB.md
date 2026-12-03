@@ -96,3 +96,7 @@ Give `pilot` or the dedicated worker an optional stopped rehearsal state via `--
 ```
 
 The review binds a fresh destination, release version, archived state and patch digest. A consumed approval is recorded. The installer places reviewed state and the source patch in the fresh destination and holds automation where the schema supports it. The rollback mode materializes the verified incumbent state into a fresh directory. An operator owns source review, staging startup, any index rebuild and final service cutover. Source publication and production activation remain separate human actions. [Backup and recovery](../BACKUP_AND_RECOVERY.md) · [Operational cutover](../MIGRATION_GUIDE.md)
+
+## Dynamic Evaluation
+
+The Dynamic Evaluation Engine adds thirty seeded families, independent grading, and paired comparison to the same private ledger. [Run, reproduce, and extend an evaluation](DYNAMIC_EVALUATION.md).

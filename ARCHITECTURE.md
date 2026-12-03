@@ -228,3 +228,7 @@ The default caps are two active runs, eight queued, three primary workers, six t
 SQLite reserves the writer before mutations that depend on current state. Task admission and its audit/lineage commit before execution can start. For a running task the first stop request determines the terminal state. The engine drains outstanding reads and settles model usage before reporting it. Scoped retrieval runs in a thread. SQLite event writes still run synchronously and queue wait precedes the execution deadline. [Audit evidence](AUDIT_REPORT.md)
 
 If a supervised task exits before it can record a terminal state, readiness and new admissions fail with HTTP 503. A fresh process recovers unfinished records as interrupted. The Compose importer and application startup share the same exclusive volume lock. A pending restore marker guards publication of the database and workspace across interruption. [Recovery procedures](BACKUP_AND_RECOVERY.md)
+
+## Dynamic Evaluation
+
+The private Laboratory runs seeded cohorts through the existing model gateway or an explicitly selected OCI runtime. Its read-only projection feeds the administrator dashboard. [Execution and data flow](docs/DYNAMIC_EVALUATION.md)

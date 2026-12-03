@@ -37,6 +37,8 @@ const TEMPLATES = {
   "lab-model-evaluation": ["Lab model evaluation", "הערכת מודלים במעבדה"],
   "lab-model-discovery": ["Model release monitoring", "מעקב אחר השקות מודלים"],
   "lab-dependency-advisories": ["Dependency advisories", "התראות אבטחה על תלויות"],
+  "lab-dynamic-standard": ["Dynamic evaluation · Standard", "הערכה דינמית · רגילה"],
+  "lab-dynamic-deep": ["Dynamic evaluation · Deep", "הערכה דינמית · מעמיקה"],
   "lab-code-quality": ["Independent code quality checks", "בדיקות איכות קוד עצמאיות"],
 };
 const ARGUMENT_EXAMPLES = {

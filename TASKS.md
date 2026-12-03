@@ -214,3 +214,7 @@ Open research acceptance work includes grading fresh answers against contemporan
 - [ ] Add pretrained embeddings or a vector index if the project corpus outgrows scoped term/co-occurrence retrieval.
 - [ ] Evaluate process-isolated execution, MCP integrations, Git and service administration as individually authorized capabilities. Host configuration currently owns agent/model definitions.
 - [ ] Push this development branch and open a PR once the intended Git remote is supplied.
+
+## Dynamic Evaluation
+
+The next evaluation gates are independent protected structures, wider live research and artifact model performance. Reuse the exact cohort for comparison, then run a disjoint cohort. [Evaluation commands](docs/DYNAMIC_EVALUATION.md)

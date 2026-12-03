@@ -52,7 +52,7 @@ class _Click(_SelectorAction):
 
 
 class _Text(_SelectorAction):
-    type: Literal["fill", "expect_text"]
+    type: Literal["fill", "expect_text", "expect_text_exact"]
     text: Annotated[str, Field(max_length=256)]
 
     @field_validator("text")
@@ -65,7 +65,7 @@ class _Text(_SelectorAction):
 
     @model_validator(mode="after")
     def check_assertion(self):
-        if self.type == "expect_text" and not self.text.strip():
+        if self.type != "fill" and not self.text.strip():
             raise ValueError("A browser text assertion requires nonempty text")
         return self
 
@@ -109,7 +109,7 @@ class BrowserCheck(Strict):
 
 
 class _BrowserAssertion(Strict):
-    type: Literal["http_status", "click", "fill", "expect_text", "navigate", "responsive"]
+    type: Literal["http_status", "click", "fill", "expect_text", "expect_text_exact", "navigate", "responsive"]
     passed: bool
 
 
@@ -129,7 +129,7 @@ class _Report(Strict):
     isolated_backend: bool
 
 
-def check_browser(sandbox, snapshot, check, *, wheels=None, cancel=None):
+def check_browser(sandbox, snapshot, check, *, wheels=None, cancel=None, timeout=35):
     """Return actual observations and a PNG read from the isolated command scratch area."""
     if not isinstance(check, BrowserCheck):
         raise TypeError("Expected validated browser arguments")
@@ -137,7 +137,7 @@ def check_browser(sandbox, snapshot, check, *, wheels=None, cancel=None):
         raise ValueError("Approved wheels can only be attached to a Python browser scenario")
     options = {"wheels": wheels} if wheels is not None else {}
     result = sandbox.run(snapshot, ("browser", check.model_dump_json()), artifacts=("preview.png",),
-                         timeout=35, cancel=cancel, **options)
+                         timeout=timeout, cancel=cancel, **options)
     failure = {"passed": False, "viewports": [], "error": "invalid_browser_receipt",
                "duration_ms": result.duration_ms, "screenshot_sha256": None,
                "isolated_backend": False}

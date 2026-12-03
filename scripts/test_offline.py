@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SELECTORS = {
     "unit": {
         "test_push_commits",
+        "test_dynamic_families", "test_dynamic_system_cases", "test_dynamic_evaluation.GeneratorTests",
+        "test_dynamic_evaluation.GradeTests", "test_dynamic_artifacts",
         "test_research_evidence",
         "test_web_intent", "test_sports_research", "test_research_links",
         "test_bilingual_memory",
@@ -32,6 +34,7 @@ SELECTORS = {
     },
     "integration": {
         "test_research_workflow",
+        "test_dynamic_evaluation", "test_dynamic_live",
         "test_commit_checks",
         "test_research_privacy",
         "test_chat_research", "test_research_traversal",

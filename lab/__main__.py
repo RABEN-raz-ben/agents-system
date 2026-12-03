@@ -71,6 +71,13 @@ def _require_config(args, profile):
 
 async def execute(ledger, args, profile, request=None):
     _require_config(args, profile)
+    from .dynamic.cli import SCHEDULES, scheduled
+    if profile in SCHEDULES:
+        result = await scheduled(ledger, profile, request)
+        if args.dynamic_export:
+            from .dynamic.dashboard import export
+            export(ledger, args.dynamic_export)
+        return result
     if profile == "controlled-improvement":
         from automation.lab_intents import effective_limits, validate_limits
         from .general import run_general
@@ -191,6 +198,7 @@ def main():
     controls = sub.add_parser("controls", help="Run the trusted independent regression and security probes")
     controls.add_argument("--dataset", type=Path)
     worker = sub.add_parser("worker", help="Consume approved local automation requests in a separate process")
+    worker.add_argument("--dynamic-export", type=Path, help="Refresh the dynamic dashboard after an approved dispatch")
     worker.add_argument("--outbox", type=Path, required=True)
     worker.add_argument("--profile", action="append", choices=sorted(PROFILES), required=True)
     worker.add_argument("--once", action="store_true")
@@ -220,6 +228,8 @@ def main():
         release.add_argument("--rollback", action="store_true")
         if name == "install":
             release.add_argument("--approval", required=True)
+    from .dynamic.cli import add_commands, dispatch
+    add_commands(sub)
     args = parser.parse_args()
     try:
         if args.command == "sources":
@@ -245,7 +255,9 @@ def main():
                 time.sleep(args.poll)
         else:
             with LabLedger(args.home) as ledger:
-                if args.command == "status" and args.verified_lessons:
+                if args.command.startswith("dynamic"):
+                    result = asyncio.run(dispatch(ledger, args))
+                elif args.command == "status" and args.verified_lessons:
                     from .lessons import verified_lessons
                     result = verified_lessons(ledger, family=args.family)
                 elif args.command == "status":

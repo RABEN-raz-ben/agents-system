@@ -99,10 +99,11 @@ def main():
     parser.add_argument("--research-screenshot", type=Path, help="Optional completed Hebrew research screenshot")
     parser.add_argument("--memory-screenshot", type=Path, help="Optional Hebrew project memory screenshot")
     parser.add_argument("--automation-screenshot", type=Path, help="Optional Hebrew scheduled workflow screenshot")
+    parser.add_argument("--dynamic-screenshot", type=Path, help="Optional Hebrew dynamic evaluation screenshot")
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
     parser.add_argument("--application-releases", type=Path, help="Fresh directory for the two verified equipment ZIPs")
-    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-history", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "integrations", "automations", "workspace", "repository", "development", "application", "skills", "platform", "laboratory"), default="all",
+    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-history", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "integrations", "automations", "workspace", "repository", "development", "application", "skills", "platform", "laboratory", "dynamic-evaluation"), default="all",
                         help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     if args.application_releases:
@@ -121,7 +122,7 @@ def main():
     browser = next((path for name in candidates if (path := shutil.which(name))), None)
     if not browser:
         parser.exit(2, "BLOCKED: install Chrome or Chromium, or specify --browser-executable.\n")
-    for target in (args.mobile_screenshot, args.code_screenshot, args.quote_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
+    for target in (args.dynamic_screenshot, args.mobile_screenshot, args.code_screenshot, args.quote_screenshot, args.home_screenshot, args.screenshot, args.research_screenshot, args.memory_screenshot, args.automation_screenshot,
                    args.workspace_screenshot, args.application_screenshot, args.plan_screenshot, args.plan_mobile_screenshot, args.chat_sources_screenshot,
                    args.chat_sources_mobile_screenshot, args.source_preview_screenshot, args.work_tools_screenshot, args.home_mobile_screenshot):
         if target:
@@ -147,6 +148,7 @@ def main():
         lab_outbox = root / "lab-outbox"
         lab_outbox.mkdir(mode=0o700)
         lab_reviews = root / "lab-reviews.json"
+        dynamic_reviews = root / "dynamic-reviews.json"
         lab_reviews.write_text(json.dumps({"version": 1, "items": [{
             "experiment": "e" * 32, "created_at": "2026-12-01T08:00:00Z", "recipe": "hebrew-tokenization",
             "state": "review", "baseline": 4, "candidate": 9, "cohort": 9, "regressions": 0,
@@ -156,6 +158,7 @@ def main():
             DATA_DIR=str(root / "state"),
             RELAY_LAB_OUTBOX=str(lab_outbox),
             RELAY_LAB_REVIEW_FILE=str(lab_reviews),
+            RELAY_DYNAMIC_EVAL_FILE=str(dynamic_reviews),
             MODEL_PROVIDER="mock",
             MODEL_ROUTES="{}",
             MODEL_FALLBACK="",
@@ -479,6 +482,35 @@ def main():
                   "safe code rendering from a fixture answer, themes, multiline draft "
                   "and first-send recovery (real API, injected 503 and Mock inference).")
 
+        def verify_dynamic_evaluation():
+            for command in (["dynamic", "--profile", "standard", "--seed", "browser"],
+                            ["dynamic-export", str(dynamic_reviews)]):
+                subprocess.check_output([sys.executable, "-m", "lab", "--home",
+                                         str(root / "dynamic-lab"), *command], cwd=ROOT,
+                                        env=child_env, text=True, timeout=20)
+            with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
+                client.post("/api/automations/kill-switch", json={"enabled": True}).raise_for_status()
+                schedules = "/api/projects/default/automations"
+                definition = {"title": "Synthetic daily evaluation",
+                              "trigger": {"kind": "calendar", "time": "08:00", "timezone": "Asia/Jerusalem"},
+                              "steps": [{"id": "lab", "action": "lab.enqueue", "arguments": {"profile": "dynamic-standard"}}]}
+                approval = client.post(schedules + "/review", json=definition).raise_for_status().json()
+                client.post(schedules, json={key: approval[key] for key in ("definition", "approval")}).raise_for_status()
+            verify_flow("dynamic-evaluation.js", "RELAY_DYNAMIC_EVALUATION_BROWSER_PASS",
+                        FIXTURE_ADMIN_KEY=key, FIXTURE_OPERATOR_KEY=operator, FIXTURE_VIEWER_KEY=viewer,
+                        FIXTURE_DYNAMIC_SCREENSHOT=str(args.dynamic_screenshot.resolve()) if args.dynamic_screenshot else None)
+            until = time.monotonic() + 8
+            while not tuple(lab_outbox.glob("*.json")) and time.monotonic() < until:
+                time.sleep(.05)
+            output = subprocess.check_output([sys.executable, "-m", "lab", "--home", str(root / "dynamic-lab"),
+                                              "worker", "--outbox", str(lab_outbox), "--profile", "dynamic-standard",
+                                              "--once"], cwd=ROOT, env=child_env, text=True, timeout=30)
+            receipt = json.loads(output)
+            if (not receipt or receipt["inputs"]["evidence"] != "evaluator_controls"
+                    or receipt["metrics"]["overall"]["calls"] or receipt["metrics"]["overall"]["sample"] != 30):
+                raise RuntimeError("Reviewed scheduled evaluation did not run through the lab worker")
+            print("Browser E2E passed: dynamic evaluation CLI projection, administrator-only API, profile and Hebrew mobile.")
+
         def verify_laboratory():
             if str(ROOT) not in sys.path:
                 sys.path.insert(0, str(ROOT))
@@ -554,6 +586,9 @@ def main():
                 return
             if args.flow == "platform":
                 verify_platform()
+                return
+            if args.flow == "dynamic-evaluation":
+                verify_dynamic_evaluation()
                 return
             if args.flow == "laboratory":
                 verify_laboratory()
@@ -661,6 +696,7 @@ def main():
             open_chrome(fresh=True)
             verify_skills()
             open_chrome(fresh=True)
+            verify_dynamic_evaluation()
             verify_laboratory()
         finally:
             try:

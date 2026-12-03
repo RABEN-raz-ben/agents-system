@@ -87,6 +87,7 @@ flowchart TD
 | <a id="automation"></a>להפעיל תהליך חוזר | [מיומנויות, תזמונים ומעבדת שיפור](docs/OPERATOR_GUIDE_HE.md#automation) |
 | <a id="api"></a>לשלוח בקשה מקוד | [דוגמת API מקומית](docs/OPERATOR_GUIDE_HE.md#api) · [נקודות הקצה](docs/EXTENDING.md#api-entry-points) |
 | <a id="server"></a><a id="install-on-a-private-server"></a>להתקין על שרת או לגבות נתונים | [Docker Compose](docs/OPERATOR_GUIDE_HE.md#server) · [שרת Ubuntu](SERVER_SETUP.md) · [גיבוי ושחזור](BACKUP_AND_RECOVERY.md) |
+| לבדוק את יכולות Relay ולשחזר כישלון | [הערכה דינמית, מדדים ושחזור](docs/DYNAMIC_EVALUATION.md) · [צילום המסך במובייל](docs/screenshots/dynamic-evaluation-mobile-he.png) |
 | <a id="checks"></a>לאבחן תקלה או לבדוק מה אומת | [פתרון תקלות](docs/OPERATOR_GUIDE_HE.md#checks) · [הרצת הבדיקות](TESTING.md) · [מצב המערכת](STATUS.md) |
 
 במחקר אוטומטי הצ׳אט מתאים את מספר המקורות לשאלה. שאלת מזג אוויר נתמכת נבדקת תחילה ב־Open‑Meteo, לפי הרשאות הפרויקט. אם חסר אימות, הצ׳אט יכול להמשיך לקרוא ולחדד את החיפוש במסגרת ההרשאה, עד שמונה עמודים לפי הגדרת הפרויקט והשרת. בהרשאה המורחבת אפשר להחליף עד ארבע קריאות שנכשלו בניסיון לקרוא פרסומים מצוטטים אחרים. כשנדרש אימות עצמאי נוסף, הצ׳אט מציין זאת לצד הממצא המגובה. בהגדרות האינטגרציות אפשר לאפשר חיפוש נוסף ב־Mwmbl ומעקב אחרי ההפניות שמובילות למקורות.

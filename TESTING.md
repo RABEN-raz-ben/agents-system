@@ -402,3 +402,7 @@ Run the local benchmarks on the machine hosting the model. On NVIDIA hardware ad
 ## Development-cycle follow-up
 
 The regression suite covers scheduler readiness after failed state publication, mounted API authentication, external destination metadata, interruption during Compose restore, and strict parsing of fenced reports. Run the full suite before updating the transfer bundle. The current suite and isolated Docker and Chrome results are recorded in [STATUS.md](STATUS.md).
+
+## Dynamic Evaluation
+
+The dynamic evaluator's tests run in the existing offline lanes. Use `python tests/browser/run.py --flow dynamic-evaluation` for the new admin UI and reviewed workflow. Set `RELAY_DYNAMIC_TEST_IMAGE` for the explicitly approved OCI probes. [Reproduction and coverage](docs/DYNAMIC_EVALUATION.md#files-and-verification)

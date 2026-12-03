@@ -1,3 +1,4 @@
+import { loadDynamicEvaluation } from "./dynamic-evaluation.js";
 import { api, t } from "./app.js";
 import { actions, button, el, facts, field, panel } from "./dom.js";
 
@@ -35,7 +36,8 @@ function metrics(candidate, legacy=false) {
 export function laboratoryPage(view) {
   const life = new AbortController(), content = el("div",{class:"stack"}), status = el("p",{role:"status"});
   const refresh = button(t("Refresh experiments","רענון הניסויים"),load);
-  view.append(actions(refresh),status,content);
+  const dynamic = el("div",{});
+  view.append(actions(refresh),status,dynamic,content);
   function render(data) {
     if (!data.available) {
       content.replaceChildren(data.configured
@@ -105,9 +107,10 @@ export function laboratoryPage(view) {
   async function load() {
     if (refresh.disabled) return;
     refresh.disabled=true; status.textContent=t("Loading…","בטעינה…");
+    const evaluation = loadDynamicEvaluation(dynamic,life.signal);
     try { const data=await api("lab/dashboard","GET",undefined,life.signal); if (!life.signal.aborted) {render(data);status.textContent="";} }
     catch { if(!life.signal.aborted){content.replaceChildren();status.textContent=t("Lab review snapshot unavailable.","תמונת המצב של המעבדה אינה זמינה.");} }
-    finally {refresh.disabled=false;}
+    finally {await evaluation;refresh.disabled=false;}
   }
   load();
   return ()=>life.abort();
