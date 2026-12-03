@@ -41,9 +41,10 @@ class Route:
 
 
 class Gateway:
-    def __init__(self, settings: Settings, *, transport=None, resources=None):
+    def __init__(self, settings: Settings, *, transport=None, resources=None, ollama_context=None):
         self.settings = settings
         self._transport = transport
+        self._ollama_context = ollama_context
         self._unavailable_until: dict[str, float] = {}
         self.cloud = CloudPolicy(settings.cloud_mode, settings.cloud_endpoints)
         policy = settings.hardware_policy
@@ -65,8 +66,8 @@ class Gateway:
                                        if profile.name not in configured)
 
     @classmethod
-    def from_env(cls, env=None, *, transport=None, resources=None):
-        return cls(Settings.from_env(env), transport=transport, resources=resources)
+    def from_env(cls, env=None, *, transport=None, resources=None, ollama_context=None):
+        return cls(Settings.from_env(env), transport=transport, resources=resources, ollama_context=ollama_context)
 
     async def refresh_hardware(self):
         if self.resources is not None and self.cloud.local_allowed:
@@ -317,6 +318,8 @@ class Gateway:
                        *, json_object=False, on_delta=None, cloud=None, reasoning_effort=None, reasons=(),
                        ollama_context=None, ollama_keep_alive=None):
         cfg = self.settings
+        if provider == "local" and self._ollama_context is not None:
+            ollama_context = min(ollama_context or self._ollama_context, self._ollama_context)
         input_estimate = self._input_estimate(provider, input_bytes)
         estimate = self._usage(cloud, input_estimate, max_output)
         if provider == "external":

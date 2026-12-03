@@ -72,7 +72,7 @@ async def measured_task(engine, prompt, workers):
     return job, report, estimated
 
 
-def make_gateway(provider, model, url, timeout, env=None):
+def make_gateway(provider, model, url, timeout, env=None, *, ollama_context=None):
     if provider not in {"local", "mock"}:
         raise ValueError("Benchmark supports mock and local providers")
     env = os.environ if env is None else env
@@ -81,7 +81,7 @@ def make_gateway(provider, model, url, timeout, env=None):
         "MODEL_PROVIDER": provider, "MODEL_LOCAL_NAME": model,
         "MODEL_LOCAL_URL": url, "MODEL_LOCAL_SERVICE": env.get("MODEL_LOCAL_SERVICE", ""),
         "MODEL_TIMEOUT_SECONDS": str(timeout), "MODEL_LOCAL_REQUIRE_RESPONSE_MODEL": "1",
-    })
+    }, ollama_context=ollama_context)
 
 
 async def one_case(case, gateway, engine, timeout):

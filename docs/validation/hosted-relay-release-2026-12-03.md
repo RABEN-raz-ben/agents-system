@@ -1,0 +1,20 @@
+# Relay hosted operation · 2026-12-03
+
+The starting revision matched `razmazlih/agents-system` `main` at `200d1f517d5176f97483c6300de4f8230ed546c7`. Codex authored the rollout changes and operated the checks. Relay's Vercel Coordinator, the installed Mac Worker and the named Ollama model handled the actual hosted task. Chrome, the authenticated task receipt and fixed expected answers verified the result independently of the model.
+
+## Production and Worker
+
+- The personal Hobby project uses Fluid Compute and runs the Python 3.12 control plane in Frankfurt. The actual [Vercel URL](https://agents-system-xi.vercel.app) returned the frontend and `GET /healthz` returned mode `control`. The authenticated readiness endpoint returned schema 5 and an anonymous readiness request returned 401.
+- Render PostgreSQL 18 was empty before the operator-approved schema initialization. Certificate hostname verification and TLS 1.3 succeeded. The Vercel login was verified with a 12-connection database ceiling and read-only access to cluster policy, schema version and cluster identity. The schema owner stays outside Vercel.
+- A MacBook Pro M3 Max with 64 GiB unified memory and 16 CPU cores registered over HTTPS. The credential grants one concurrent task, up to 4,000 tokens and Prompt and Workflow only. The operator-side Worker approves one model, `qwen2.5:7b`, with a 4,096-token Ollama window. A queued request was picked up after the Worker process was started again. No login item was installed.
+- The first real Hebrew arithmetic task completed once and survived reopening in Chrome. The reply was incorrect. A separate English Direct task asked for `19 + 8`. The Mac returned `27` in one attempt and one call, with 114 observed tokens, 1.293 seconds of logged model-run time, and no external model cost. Chrome displayed the result in English and again after a reload and sign-in at Hebrew mobile width. A browser key scoped to the smoke project received 403 for the personal project.
+
+## Regression evidence
+
+- The deployed schema originally rejected a 257-character `excludeFiles` value. The 249-character replacement passed both Vercel's schema and its FastAPI build. The local packaging check included the frontend and Coordinator, including SQL files, while excluding representative synthetic secrets, model weights, private evaluation inputs and local execution folders.
+- The original quota lock blocked task claims under the documented restricted role. A disposable TLS database test reproduced the denial. The new advisory transaction lock passed the same claim, finish and over-budget checks while leaving policy access read-only. The focused PostgreSQL and Worker lane passed 44 tests.
+- A simulated 503 during Worker keepalive is retried inside the original lease's confirmed window. A stale claim remains fenced, and replaying the same completion receipt performs no additional model call. Hosted browser submissions allow one execution attempt. The Chrome control-plane fixture tests also cover a temporary 503 during workspace loading, project grants, task progress and persisted results.
+- The configured Mac profile was T3. Direct native-provider checks used three identical bilingual tasks per model and 4,096 tokens of context. `qwen3.6:27b` passed 1/3 in 7.96 s, using 272 tokens over three calls. `gemma4:31b-it-qat` passed 3/3 in 12.33 s, using 261 tokens over three calls. At the lowest sample Apple reported 49% system-wide free memory, with zero swap. The heavier local models were left outside the hosted Worker's approval list.
+- The paired Laboratory run found no full success among six new tasks in any of five modes. The same six artifact prompts increased intake from 1/6 to 6/6. Independent isolated execution passed two repairs after the change. [Metrics and reproduction](local-laboratory-release-2026-12-03.md)
+
+A second physical Worker, sustained production load, a Render restore from backup, and approved hosted access to browser research, terminal and project files remain unqualified. [Operator runbook](../VERCEL_CONTROL_PLANE.md)

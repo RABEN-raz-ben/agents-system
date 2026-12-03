@@ -175,3 +175,5 @@ One-use cluster invitations bind separately generated member and worker credenti
 ## Hosted Coordinator
 
 The Hosted API accepts a bootstrap administrator key, hashed and revocable browser keys, and independent installation and Worker keys. Each route enforces its credential type. PostgreSQL caps Worker requests and browser mutations across instances. Serverless connections verify hostname and TLS and use an application login with a PostgreSQL connection limit. Protected evaluator inputs, local tools, private workbench state, and model execution stay on the host that owns them. [Hosted credentials and trust boundary](docs/VERCEL_CONTROL_PLANE.md)
+
+The runtime role reads schema version, cluster identity and token policy, and appends to the audit table. Reservation locking does not require write access to the policy. The schema owner stays outside Vercel.

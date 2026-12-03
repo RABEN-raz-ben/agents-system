@@ -46,6 +46,7 @@ class Settings:
     max_tokens: int = 24_000
     idle_poll_seconds: int = 30
     workflow: bool = False
+    context_tokens: int | None = None
 
     @classmethod
     def from_env(cls, env=None):
@@ -61,6 +62,7 @@ class Settings:
             raise ValueError("RELAY_WORKER_WORKFLOW must be 0 or 1")
         model_url = env.get("RELAY_WORKER_MODEL_URL", cls.model_url)
         validate_inventory_target(model_url, (models[0] if models else "worker",))
+        context = env.get("RELAY_WORKER_CONTEXT_TOKENS")
         return cls(
             env.get("RELAY_COORDINATOR_URL", ""),
             env.get("RELAY_WORKER_ID", ""),
@@ -73,6 +75,7 @@ class Settings:
             max_tokens=_integer(env.get("RELAY_WORKER_MAX_TOKENS", 24_000), 1, 100_000, "worker model budget"),
             idle_poll_seconds=_integer(env.get("RELAY_WORKER_IDLE_POLL_SECONDS", 30), 1, 30, "idle poll ceiling"),
             workflow=workflow == "1",
+            context_tokens=None if context is None else _integer(context, 512, 2_000_000, "worker context limit"),
         )
 
 
@@ -119,6 +122,9 @@ class Worker:
         if self._announcement is None or (refresh and monotonic() - self._inventory_stamp >= 30):
             hardware = hardware_summary(await asyncio.to_thread(self.hardware_probe))
             models = await self.inventory(self.settings.model_url, self.settings.models)
+            if self.settings.context_tokens is not None:
+                models = [{**model, "context_tokens": min(model["context_tokens"], self.settings.context_tokens)}
+                          if model.get("context_tokens") is not None else model for model in models]
             if self.settings.workflow:
                 hardware["workflow_modes"] = list(WORKFLOW_MODES)
             if self.settings.evaluator:
@@ -143,13 +149,32 @@ class Worker:
             raise CoordinatorUnavailable("Coordinator returned an incompatible task lease")
         return {"task_id": task["id"], "lease_token": task["lease_token"]}
 
-    async def _keepalive(self, lease, interval):
+    async def _keepalive(self, lease, lease_seconds, claim_started, attempt_seconds):
+        interval = max(.25, lease_seconds / 3)
+        attempt_deadline = claim_started + attempt_seconds
+        # The request start is a conservative lower bound for when the server
+        # granted the lease. A failed request never extends that local bound.
+        expiry = min(claim_started + lease_seconds, attempt_deadline)
+        next_check = claim_started + interval
         while True:
-            await asyncio.sleep(interval)
-            receipt = await self._heartbeat(refresh=False)
-            if not receipt["active"]:
-                raise LeaseLost("Worker paused")
-            await self._acknowledge("renew", lease)
+            await asyncio.sleep(max(0, min(next_check, expiry) - monotonic()))
+            remaining = expiry - monotonic()
+            if remaining <= 0:
+                raise LeaseLost("Lease renewal deadline elapsed")
+            try:
+                async with asyncio.timeout(remaining):
+                    receipt = await self._heartbeat(refresh=False)
+                    if not receipt["active"]:
+                        raise LeaseLost("Worker paused")
+                    renew_started = monotonic()
+                    await self._acknowledge("renew", lease)
+            except TimeoutError:
+                raise LeaseLost("Lease renewal deadline elapsed") from None
+            except CoordinatorUnavailable:
+                next_check = monotonic() + .5
+                continue
+            expiry = min(renew_started + lease_seconds, attempt_deadline)
+            next_check = renew_started + interval
 
     async def _execute_task(self, task, timeout, max_tokens, **options):
         try:
@@ -213,11 +238,12 @@ class Worker:
 
         options = {"progress": progress} if task["kind"] == "workflow" else {}
         work = asyncio.create_task(self._execute_task(task, timeout, max_tokens, **options))
-        renewal = asyncio.create_task(self._keepalive(lease, max(.25, heartbeat["lease_seconds"] / 3)))
+        renewal = asyncio.create_task(self._keepalive(lease, heartbeat["lease_seconds"],
+                                                     requested_at, task["timeout_seconds"]))
         try:
             done, _ = await asyncio.wait((work, renewal), return_when=asyncio.FIRST_COMPLETED)
             if renewal in done:
-                # A timed-out network request is indistinguishable from losing coordinator authority.
+                # Keepalive ends when renewal is no longer confirmed within the lease.
                 renewal.result()
                 raise LeaseLost("Lease could not be renewed")
             renewal.cancel()

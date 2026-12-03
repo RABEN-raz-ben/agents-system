@@ -8,6 +8,8 @@ The clean upstream baseline was `2ee1d53dfce28183ffc22fd85346a2a1979f4e16`. Resu
 
 Implementation `0d8f1157eeb4002d26f05790637e4d720000bceb` built locally. Disposable PostgreSQL, two Worker processes, two Chrome flows and one real Direct model task were exercised. The 24 existing Mac Offline failures match the earlier baseline. Resume at the approved Vercel team and capped Render application role gate. [Validation and restart](validation/vercel-control-plane-2026-12-03.md)
 
+The later live rollout starts from personal-repository `main` at `200d1f517d5176f97483c6300de4f8230ed546c7`. The approved Vercel project reached Render schema 5 with the capped TLS role. The first physical Mac Worker completed a real browser-submitted Direct run and the result was displayed afterward. Its arithmetic answer was wrong. Keep the second physical host, resource soak and hosted recovery gates open. [Live operator guide](VERCEL_CONTROL_PLANE.md) · [Paired local evidence](validation/local-laboratory-release-2026-12-03.md)
+
 ## RABEN shared enrollment · 2026-12-03
 
 Revision `2854499dcf2641d55b03739314f6f5b0ea0ff936` passed 52 focused tests, including two independent Relay installations joining one disposable PostgreSQL Coordinator with separate grants. The same 24 baseline failures/errors remained in the Mac offline suite. Actual Render activation awaits the operator's secrets and migration approval. [Validation and handoff](validation/raben-shared-relay-2026-12-03.md)

@@ -6,7 +6,7 @@ Relay has a versioned conversation graph with temporary roles, parallel and cond
 
 ## Vercel control plane · 2026-12-03
 
-The shared RABEN frontend, named browser identities and PostgreSQL Coordinator built locally as a Vercel Function. Two independent Worker processes completed routed jobs using distinct model transport fixtures, and one installed model completed a bounded Direct workflow. A hosted connection to Render and two physical hosts remain pending. [Validation](docs/validation/vercel-control-plane-2026-12-03.md) · [Setup](docs/VERCEL_CONTROL_PLANE.md)
+The shared frontend and Coordinator run on Vercel. The hosted application connects to Render PostgreSQL schema 5 with a capped runtime role. An Apple Silicon Worker authenticated over HTTPS and completed a Direct workflow on installed Ollama `qwen2.5:7b`. Chrome verified the correct result after reload on Hebrew mobile. A second physical Worker and sustained hosted operation remain to be qualified. [Open Relay](https://agents-system-xi.vercel.app) · [Hosted evidence](docs/validation/hosted-relay-release-2026-12-03.md) · [Setup](docs/VERCEL_CONTROL_PLANE.md)
 
 ## RABEN chat layout · 2026-12-03
 

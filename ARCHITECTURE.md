@@ -248,3 +248,5 @@ A companion Relay pairs once to a pinned coordinator identity, uses separate mem
 ## Hosted control plane
 
 `backend/control_plane.py` mounts the shared Frontend and PostgreSQL-backed Coordinator without importing the local workbench, model gateway, or agent runtime. `relay_cluster/control_identity.py` holds independent named browser identities and project grants. `relay_cluster/worker.py` pulls authorized tasks and `relay_cluster/worker_tasks.py` dispatches them locally, including explicitly enabled adaptive workflows. PostgreSQL leases and authentication state survive function replacement. [Deployment and topology](docs/VERCEL_CONTROL_PLANE.md)
+
+`relay_cluster/queue.py` serializes daily token reservations with a transaction-level advisory lock. The Vercel runtime reads cluster policy with a limited database role. A Worker retries keepalive within a conservative lease deadline. Hosted browser tasks use one execution attempt, and the same submission key retrieves the same stored task.

@@ -10,12 +10,17 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
+import httpx
+
 from execution.sandbox import ContainerSandbox, SandboxError, SandboxResult
+from lab.dynamic.adapters import LocalSolver, public_prompt
 from lab.dynamic.artifact_cases import FAMILIES
 from lab.dynamic.artifacts.db_probe import inspect_database
 from lab.dynamic.artifacts.verify import _read_reply, _seed_db, verify_artifact
 from lab.dynamic.cohort import canonical
 from lab.dynamic.contract import AdapterUnavailable, Case, PublicTask
+from lab.dynamic.runner import Limits
+from models import RunBudget
 
 
 def specimen(number, difficulty="easy", language="en", seed=891):
@@ -71,6 +76,40 @@ def receipt_db(probe):
                      "rows": table["rows"]}
               for name, table in probe["tables"].items()}
     return {"state.sqlite": _seed_db(schema)}
+
+
+class ArtifactOutputContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_exact_paths_use_the_local_gateway_json_format(self):
+        case = specimen(12)
+        path, = case.public.inputs["editable_files"]
+        prompts = []
+
+        def request_model(request):
+            self.assertEqual(request.url.host, "127.0.0.1")
+            self.assertNotIn("authorization", request.headers)
+            body = json.loads(request.content)
+            self.assertEqual(body.get("response_format"), {"type": "json_object"})
+            prompts.append(body["messages"][-1]["content"])
+            return httpx.Response(200, json={
+                "model": "fixture:1b",
+                "choices": [{"message": {"content": submission(path)}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 80, "completion_tokens": 20},
+            })
+
+        solver = LocalSolver("fixture:1b", "http://127.0.0.1:11434/v1", "model", Limits())
+        solver.gateway._transport = httpx.MockTransport(request_model)
+        answer = await solver(case.public, RunBudget(max_tokens=6000))
+        specification = prompts[0].rsplit("\n\n", 1)[-1]
+        self.assertIn(canonical({"files": {path: "<complete source>"}}), specification)
+        self.assertNotIn("solution.py", specification)
+        self.assertEqual(answer.text, submission(path))
+
+    def test_new_bilingual_app_names_both_required_entry_points(self):
+        for language in ("en", "he"):
+            with self.subTest(language=language):
+                case = specimen(11, language=language)
+                self.assertIn(canonical({"files": {"app.py": "<complete source>", "solution.py": "<complete source>"}}),
+                              public_prompt(case.public))
 
 
 class DynamicArtifactTests(unittest.TestCase):

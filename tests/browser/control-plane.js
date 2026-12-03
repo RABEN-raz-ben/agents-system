@@ -68,6 +68,9 @@ async page => {
   await accounts.getByRole("button",{name:"Hide key",exact:true}).click();
   check(await keyInput.count()===0,"Hidden browser key remained mounted");
   await shell.account("Sign out");
+  await page.route("**/api/cluster/member/state",route=>route.fulfill({
+    status:503,contentType:"application/json",body:JSON.stringify({detail:"Temporary coordinator outage"}),
+  }),{times:1});
   await signIn(browserToken);
   await heading("Task queue and results").waitFor();
   const options=await page.getByRole("combobox",{name:"Shared project",exact:true}).locator("option").allTextContents();
@@ -85,8 +88,11 @@ async page => {
   await page.getByLabel("Task instructions",{exact:true}).fill("Return the stable test response.");
   await page.getByRole("combobox",{name:"Target worker",exact:true}).selectOption(workstation);
   await page.getByLabel("Share this task input with eligible workers.",{exact:true}).check();
+  const submission=page.waitForRequest(request=>request.method()==="POST" &&
+    new URL(request.url()).pathname===`/api/cluster/member/projects/${project}/tasks`);
   await button("Queue shared task").click();
   await page.getByText("Shared task queued.",{exact:true}).waitFor();
+  check((await submission).postDataJSON().max_attempts===1,"A hosted browser task allowed a duplicate model attempt after lease loss");
   const task=heading("Task queue and results").locator("..").locator("details[data-task]");
   const summary=task.locator(":scope > summary");
   await summary.filter({hasText:"Queued"}).click();

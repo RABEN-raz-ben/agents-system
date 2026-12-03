@@ -11,11 +11,11 @@ flowchart LR
     Future["Future AI server"] <-->|"outbound HTTPS · Worker key"| Vercel
 ```
 
-[תצוגת מובייל שנבדקה ב־Chrome עם נתונים סינתטיים](screenshots/vercel-control-plane-mobile-he.png)
+[Relay ב־Vercel](https://agents-system-xi.vercel.app) · [תצוגת מובייל שנבדקה ב־Chrome עם נתונים סינתטיים](screenshots/vercel-control-plane-mobile-he.png)
 
 ## לפני הפעלה בסביבה משותפת
 
-Vercel Hobby מיועד לשימוש אישי או לא מסחרי, וחיבור Git של פרויקט Hobby לריפו בבעלות Organization אינו נתמך. `RABEN-raz-ben/agents-system` ציבורי ובבעלות Organization. שימוש עסקי והחיבור המבוקש מצריכים צוות Vercel במסלול מתאים ואישור מפעיל. לפני העלאת נתונים פרטיים בדקו גם את תנאי עיבוד התוכן החלים על המסלול. [מגבלות Vercel](https://vercel.com/docs/limits#connecting-a-project-to-a-git-repository) · [תנאי השירות](https://vercel.com/legal/terms) · [מגבלות Functions](https://vercel.com/docs/functions/limitations)
+המאגר הציבורי [razmazlih/agents-system](https://github.com/razmazlih/agents-system) נמצא בחשבון GitHub אישי וענף הייצור שלו הוא `main`. Vercel Hobby מיועד לשימוש אישי ולא מסחרי. לפני העלאת נתונים פרטיים בדקו את תנאי העיבוד ואת המכסות בחשבון הפעיל. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [מגבלות Functions](https://vercel.com/docs/functions/limitations)
 
 ### 1. הכנת מסד Render הקיים
 
@@ -77,6 +77,22 @@ export RELAY_WORKER_WORKFLOW=1
 ## ידע, תוצרים והערכות
 
 התור המרכזי מכיר ב־Prompt, ב־Workflow מקומי עם Direct, Specialist או Multi-Agent, בהערכות ובבדיקת Fixture. מסלול ה־Workflow משתמש ב־Relay המקומית עם מצע עבודה זמני, ב־Ollama מקומי ובידע מאומת של הפרויקט אם ביקשתם להתייחס אליו. גישה לטרמינל, Git, מחקר, קבצי פרויקט ובניית אפליקציות נשארת במסלולים המקומיים הקיימים הדורשים הרשאה ובידוד. יש למסור קבצים וארכיונים דרך ערוץ פרויקט נפרד שאישר המפעיל. האתר מקבל טקסט ותקצירי JSON מוגבלים. תוצאות הערכה מוצגות כראיה לאחר סקירה ופרסום של הדוח המסונן. ה־Coordinator שומר גם השערות לשיפור. ניסוי קוד, דירוג על Holdout והחלטת שחרור מבוצעים בתהליך המקומי הקיים עם אישור המפעיל.
+
+## שימוש יומיומי עם Worker עצמאי
+
+1. הפעילו את Ollama במחשב ובדקו `ollama list`. שמרו את ההגדרות ומפתח ה־Worker בקובץ פרטי בהרשאת `0600`. ההגדרות הדרושות הן `RELAY_COORDINATOR_URL`,‏ `RELAY_WORKER_ID`,‏ `RELAY_WORKER_TOKEN` ו־`RELAY_WORKER_MODELS`. אפשר לאפשר תהליכי Relay באמצעות `RELAY_WORKER_WORKFLOW=1` ולהגדיר תקרות באמצעות `RELAY_WORKER_MAX_TOKENS` ו־`RELAY_WORKER_CASE_SECONDS`. ב־Ollama אפשר להגדיר חלון הקשר מפורש, למשל `RELAY_WORKER_CONTEXT_TOKENS=4096`, בהתאם למודל ולחומרה.
+2. מהתיקייה של Relay טענו את **קובץ ההגדרות הפרטי שלכם** והפעילו את ה־Worker בטרמינל. ההתקנה האישית יכולה לשמור את הקובץ בתיקייה המקומית `.data/relay-hosted` שמחוץ למעקב Git.
+
+   ```sh
+   set -a
+   source .data/relay-hosted/worker.env
+   set +a
+   .venv/bin/python -m relay_cluster.worker
+   ```
+
+3. היכנסו לאתר עם מפתח הדפדפן האישי והשתמשו ב־**Relay משותפת**. בחרו את הפרויקט, המחשב והמודל. אפשר לסגור את הדפדפן ולחזור לתוצאה אחרי התחברות מחדש. אם המחשב כובה, חזרו על פקודות ההפעלה. Ollama וה־Worker משתמשים בחיבורים מקומיים ויוצאים בלבד.
+4. ה־Worker מנסה לחדש את אותה חכירה בעת תקלה זמנית כל עוד תוקפה ודאי. ניסיון שליחה חוזר עם אותו מזהה בקשה מחזיר את המשימה המקורית. משימות שנשלחות מממשק Vercel מוגבלות לניסיון ביצוע אחד. אם התהליך נהרג אחרי שהתחיל, המשימה יכולה להיכשל בלי תוצאה. מפעילים יכולים להגדיר יותר מניסיון אחד בקריאות API למשימות שמותר להריץ מחדש.
+5. ב־Hobby אפשר להפעיל את ה־Worker רק כשצריך. תהליך עצמאי במצב המתנה שולח בדרך כלל שתי בקשות כל 30–37.5 שניות. מצב Companion כולל גם סנכרון כל שלוש שניות, ויש לחשב את התעבורה הכוללת לפני השארתו פעיל מסביב לשעון. [מכסות וצריכה](https://vercel.com/docs/functions/usage-and-pricing)
 
 ## גיבוי, מעבר ושדרוג
 

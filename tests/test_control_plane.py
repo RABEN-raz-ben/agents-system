@@ -15,6 +15,7 @@ import app as vercel_entrypoint
 from backend import control_plane
 from backend.control_plane import create_control_plane
 from relay_cluster.db import ClusterError, Database
+from relay_cluster.queue import Queue
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +39,9 @@ class ControlPlaneConfigTests(unittest.TestCase):
         self.assertEqual(config["regions"], ["fra1"])
         function = config["functions"]["app.py"]
         self.assertLessEqual(function["maxDuration"], 15)
+        self.assertLessEqual(len(function["excludeFiles"]), 256, "Vercel rejects a longer excludeFiles glob")
+        upload_exclusions = (ROOT / ".vercelignore").read_text().splitlines()
+        self.assertIn(".git", upload_exclusions)
         for name in (".data/**", "lab/fixtures/**", "private-evaluations/**", "tests/**", "**/.env*"):
             self.assertIn(name, function["excludeFiles"])
 
@@ -73,7 +77,10 @@ class ControlPlanePoolTests(unittest.TestCase):
                 with owner.transaction() as conn:
                     conn.execute(sql.SQL("CREATE ROLE relay_capped LOGIN CONNECTION LIMIT 1 PASSWORD {}").format(sql.Literal(password)))
                     conn.execute("GRANT USAGE ON SCHEMA relay_cluster TO relay_capped")
-                    conn.execute("GRANT SELECT ON schema_version, cluster_identity TO relay_capped")
+                    conn.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA relay_cluster TO relay_capped")
+                    conn.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA relay_cluster TO relay_capped")
+                    conn.execute("REVOKE INSERT, UPDATE, DELETE ON schema_version, cluster_identity, cluster_policy FROM relay_capped")
+                    conn.execute("REVOKE UPDATE, DELETE ON audit FROM relay_capped")
                 url = "postgresql://relay_capped:" + password + "@" + dsn.split("@", 1)[1]
                 first = Database(url, env, serverless=True)
                 second = Database(url, env, serverless=True)
@@ -84,6 +91,17 @@ class ControlPlanePoolTests(unittest.TestCase):
                         with self.assertRaisesRegex(ClusterError, "database_unavailable"):
                             second.probe()
                     self.assertTrue(second.probe()["tls"])
+                    queue = Queue(first)
+                    queue.register_project("bounded", daily_tokens=10)
+                    queue.enroll("mac", ["bounded"], ["fixture"], max_tokens=10)
+                    job = queue.enqueue("bounded", "one", "fixture", {"value": 23}, max_tokens=6)
+                    queue.enqueue("bounded", "two", "fixture", {"value": 42}, max_tokens=6)
+                    hardware = {"cpu_cores": 1, "ram_mib": 1024, "vram_mib": 0, "os": "test", "arch": "test"}
+                    queue.heartbeat("mac", hardware, [], "a" * 40)
+                    lease = queue.claim("mac")
+                    self.assertEqual(lease["id"], job["id"])
+                    queue.finish("mac", lease["id"], lease["lease_token"], True, {"value": 23})
+                    self.assertIsNone(Queue(second).claim("mac"))
                     with owner.transaction() as conn:
                         sessions = conn.execute("SELECT count(*) AS total FROM pg_stat_activity WHERE usename='relay_capped'").fetchone()
                     self.assertEqual(sessions["total"], 0)

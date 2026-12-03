@@ -139,9 +139,10 @@ def _reap(conn):
 
 
 def _reserve(conn, project, tokens):
-    # Serialize reservations using the centrally configured singleton; each attempt
-    # consumes its allowance even after an uncertain dispatch or worker crash.
-    policy = conn.execute("SELECT daily_tokens FROM cluster_policy FOR UPDATE").fetchone()["daily_tokens"]
+    # Serialize reservations without requiring the runtime role to write cluster policy.
+    # Each attempt consumes its allowance even after an uncertain dispatch or worker crash.
+    conn.execute("SELECT pg_advisory_xact_lock(712558420205)")
+    policy = conn.execute("SELECT daily_tokens FROM cluster_policy").fetchone()["daily_tokens"]
     scoped = _project(conn, project)["daily_tokens"]
     quotas = (("*", policy), (project, scoped))
     for key, ceiling in quotas:

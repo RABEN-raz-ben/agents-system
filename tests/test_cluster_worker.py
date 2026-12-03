@@ -78,6 +78,13 @@ class CoordinatorClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             Settings.from_env({**env, "RELAY_WORKER_MODELS": "large:cloud"})
 
+    def test_ollama_context_cap_is_opt_in_and_bounded(self):
+        self.assertIsNone(Settings.from_env({}).context_tokens)
+        self.assertEqual(Settings.from_env({"RELAY_WORKER_CONTEXT_TOKENS": "4096"}).context_tokens, 4096)
+        for value in ("0", "511", "2000001", "4k"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "worker context limit"):
+                Settings.from_env({"RELAY_WORKER_CONTEXT_TOKENS": value})
+
 
 class WorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -122,6 +129,14 @@ class WorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.settings = replace(self.settings, evaluator=True)
         await self.run_fixture(lambda action, _: replies[action])
         self.assertIs(self.calls[0][1]["hardware"]["strategy_evaluation"], True)
+
+    async def test_announcement_limits_observed_context_to_the_operator_cap(self):
+        self.settings = replace(self.settings, context_tokens=4096)
+        worker = Worker(self.settings, None, REVISION, hardware_probe=lambda: self.hardware,
+                        inventory=AsyncMock(return_value=[{**PIN, "context_tokens": 32768}]))
+        with patch.object(worker, "_call", return_value={"active": True, "lease_seconds": 15}) as call:
+            await worker._heartbeat()
+        self.assertEqual(call.await_args.args[1]["models"], [{**PIN, "context_tokens": 4096}])
 
     async def test_stale_lease_before_start_skips_execution(self):
         execute = AsyncMock()
@@ -188,6 +203,31 @@ class WorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(running.is_set() and cancelled.is_set())
         self.assertNotIn("finish", [action for action, _ in self.calls])
 
+    async def test_transient_renewal_failure_recovers_the_same_running_attempt(self):
+        recovered = asyncio.Event()
+        renewals = []
+
+        async def execute(*_, **__):
+            await recovered.wait()
+            return {"value": 45}
+
+        def reply(action, body):
+            if action == "renew":
+                renewals.append(body)
+                if len(renewals) == 1:
+                    return httpx.Response(503)
+                recovered.set()
+            return {"heartbeat": {"active": True, "lease_seconds": 3}, "claim": {"task": task()},
+                    "checkpoint": {"ok": True}, "renew": {"ok": True}, "finish": {"ok": True}}[action]
+
+        executor = AsyncMock(side_effect=execute)
+        async with asyncio.timeout(3):
+            self.assertTrue(await self.run_fixture(reply, execute=executor))
+        executor.assert_awaited_once()
+        self.assertEqual(len(renewals), 2)
+        self.assertEqual(renewals[0], renewals[1])
+        self.assertEqual([action for action, _ in self.calls].count("claim"), 1)
+
 
 class WorkerExecutionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -209,6 +249,31 @@ class WorkerExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provider.generate.await_args.kwargs["budget"].max_tokens, 1000)
         self.assertNotIn(TOKEN, str(provider.generate.await_args))
 
+    async def test_worker_context_cap_uses_native_ollama_without_changing_the_model_pin(self):
+        async def respond(request):
+            self.assertEqual(request.url.path, "/api/chat")
+            body = json.loads(request.content)
+            self.assertEqual(body["model"], PIN["name"])
+            self.assertEqual(body["options"]["num_ctx"], 4096)
+            return httpx.Response(200, json={"model": PIN["name"], "message": {"content": "verified answer"},
+                "done": True, "done_reason": "stop", "prompt_eval_count": 30, "eval_count": 2})
+
+        from scripts.benchmark import make_gateway
+
+        def inject_transport(*args, **kwargs):
+            gateway = make_gateway(*args, **kwargs)
+            gateway._transport = httpx.MockTransport(respond)
+            return gateway
+
+        settings = replace(self.settings, context_tokens=4096)
+        job = task(kind="prompt", model=PIN, payload={"prompt": "Synthetic calculation"})
+        with patch("relay_cluster.worker_tasks._verify_pin", new_callable=AsyncMock, return_value=True) as check, \
+                patch("relay_cluster.worker_tasks.make_gateway", side_effect=inject_transport):
+            result = await execute_task(job, settings=settings, revision=REVISION, timeout=5, max_tokens=1000)
+        self.assertEqual(result["answer"], "verified answer")
+        self.assertEqual(result["model_digest"], PIN["digest"])
+        self.assertEqual(check.await_count, 2)
+
     async def test_conflicting_pin_and_unapproved_evaluator_fail_before_execution(self):
         with patch("relay_cluster.worker_tasks._verify_pin", new_callable=AsyncMock, return_value=False), \
                 patch("relay_cluster.worker_tasks.make_gateway") as solver:
@@ -225,6 +290,7 @@ class WorkerExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         async def respond(request):
             self.assertEqual(request.url.host, "127.0.0.1")
+            self.assertEqual(request.url.path, "/v1/chat/completions")
             self.assertNotIn("Authorization", request.headers)
             body = json.loads(request.content)
             self.assertEqual(body["model"], PIN["name"])
@@ -258,7 +324,7 @@ class WorkerExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(len(calls), 4)
         self.assertEqual(len(calls), result["usage"]["calls"])
         self.assertEqual(verify.await_count, 2)
-        create.assert_called_once_with("local", PIN["name"], self.settings.model_url, 5, env={})
+        create.assert_called_once_with("local", PIN["name"], self.settings.model_url, 5, env={}, ollama_context=None)
         self.assertNotIn(TOKEN, json.dumps(calls))
         checkpoints = [call.args[0] for call in progress.await_args_list]
         self.assertEqual([checkpoint["phase"] for checkpoint in checkpoints], ["planned", "working", "finishing"])

@@ -51,7 +51,14 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
 
   function call(path,method="GET",body) {
     const prefix=hosted ? admin ? "cluster/" : "cluster/member/" : "cluster-peer/";
-    const request=(endpoint)=>api(endpoint,method,body,life.signal,{localErrors:true});
+    const request=async endpoint=>{
+      try {
+        return await api(endpoint,method,body,life.signal,{localErrors:true});
+      } catch (error) {
+        if (!hosted || method!=="GET" || error.status!==503 || life.signal.aborted) throw error;
+        return api(endpoint,method,body,life.signal,{localErrors:true});
+      }
+    };
     if (hosted && path==="state") {
       return admin ? request("projects").then(projects=>({
         status:"connected",projects:projects.map(row=>row.id), permissions:["read","submit"],
@@ -644,7 +651,8 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
       }
       const chosenSeed=hosted && kind.value==="evaluation" ? seed.value : "";
       const limits=budgetEnabled() ? {max_tokens:Number(budget.value),timeout_seconds:Number(timeout.value)} : {};
-      if (experimentEnabled()) limits.max_attempts=1;
+      // An interrupted hosted model call may have run before its worker lost the lease.
+      if (hosted) limits.max_attempts=1;
       const key=JSON.stringify([kind.value,payload,requirements,chosenSeed,limits]);
       if (draft?.key!==key) {
         if (kind.value==="evaluation") payload.seed=chosenSeed || makeKey();

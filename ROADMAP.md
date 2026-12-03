@@ -1,5 +1,9 @@
 # Implementation roadmap
 
+## Hosted Relay acceptance
+
+Qualify a second physical Worker, sustained operation within the account quotas and Render recovery with a reviewed backup. Keep public research, project files, terminal work and software delivery in their approved local lanes until their hosted trust boundaries are verified. [Control plane](docs/VERCEL_CONTROL_PLANE.md)
+
 ## Adaptive workflow and strategy acceptance
 
 Measure graph admission, fallback, final correctness, sample coverage and resource use on paired held-out tasks across approved local model and hardware classes. Qualify published lessons between two physical hosts before drawing generalization conclusions. [Local and shared workflow](docs/ADAPTIVE_WORKFLOW.md)
