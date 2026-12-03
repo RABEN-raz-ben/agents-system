@@ -29,7 +29,9 @@ async (page) => {
   await shell.details(/^New project$/);
   await input("Project name").fill("Integration lab");
   await button("Create project").click();
-  await page.getByRole("option", { name: "Integration lab" }).waitFor({ state: "attached" });
+  const savedProject = page.getByRole("group", { name: "Saved projects", exact: true })
+    .getByRole("button", { name: "Integration lab", exact: true });
+  await savedProject.and(page.locator('[data-project="integration-lab"][aria-current="true"]')).waitFor();
   await shell.navigate("Integrations");
   await heading("Project integrations").waitFor();
   await shell.details(/^Install an integration$/);

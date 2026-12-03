@@ -196,6 +196,26 @@ def runtime_metadata(tier, data):
     raise ValueError("Missing sanitized runtime identification")
 
 
+def browser_failure_metadata(data):
+    scenarios = {path.name for path in (ROOT / "tests/browser").glob("*.js")}
+    stages = {b"runtime", b"server_start", b"server_restart", b"browser_open", b"browser_close",
+              b"scenario", b"project_library", b"transport_ledger"}
+    result = {}
+    for match in re.finditer(rb"^RELAY_BROWSER_SCENARIO ([a-z-]+\.js)$", data, re.M):
+        name = match[1].decode("ascii")
+        if name in scenarios:
+            result["last_scenario"] = name
+    for match in re.finditer(rb"^RELAY_BROWSER_FAILURE ([a-z_]+) (-|[a-z-]+\.js)$", data, re.M):
+        scenario = match[2].decode("ascii")
+        if match[1] in stages and (scenario == "-" or scenario in scenarios):
+            failure = {"stage": match[1].decode("ascii")}
+            if scenario != "-":
+                failure["scenario"] = scenario
+            result["browser_failure"] = failure
+            break  # A cleanup error must not replace the original failed stage.
+    return result
+
+
 def _count(row, key):
     value = row[key]
     if type(value) is not int or value < 0:
@@ -359,11 +379,7 @@ def measure(tier, run_local_model=False, image=None):
         code, data = run_gate(tier, env)
         receipt["exit_code"] = code
         if tier == "browser" and code == 1:
-            scenarios = {path.name for path in (ROOT / "tests/browser").glob("*.js")}
-            for match in re.finditer(rb"^RELAY_BROWSER_SCENARIO ([a-z-]+\.js)$", data, re.M):
-                name = match[1].decode("ascii")
-                if name in scenarios:
-                    receipt["last_scenario"] = name
+            receipt.update(browser_failure_metadata(data))
         if code is None:
             status, receipt["reason"] = "FAILED", "test_timeout"
         elif code == 2 and tier in {"browser", "container"}:

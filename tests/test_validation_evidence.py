@@ -102,6 +102,34 @@ class ValidationEvidenceTests(unittest.TestCase):
         self.assertNotIn("private-detail", json.dumps(receipt))
         self.assertNotIn("private fixture error", json.dumps(receipt))
 
+    def test_browser_failure_reports_first_known_stage_without_private_output(self):
+        canary = b"token=SYNTHETIC_SECRET https://private.example/d/capability PRIVATE_REPORT"
+        for stage, scenario, expected in (
+            (b"project_library", b"integrations.js", "integrations.js"),
+            (b"transport_ledger", b"integrations.js", "integrations.js"),
+            (b"browser_open", b"chat-research.js", "chat-research.js"),
+            (b"runtime", b"-", None),
+        ):
+            with self.subTest(stage=stage):
+                output = (b"RELAY_BROWSER_SCENARIO integrations.js\n"
+                          b"RELAY_BROWSER_FAILURE " + canary + b"\n"
+                          b"RELAY_BROWSER_FAILURE private_stage integrations.js\n"
+                          b"RELAY_BROWSER_FAILURE transport_ledger private-detail.js\n"
+                          b"RELAY_BROWSER_FAILURE project_library integrations.js " + canary + b"\n"
+                          b"RELAY_BROWSER_FAILURE " + stage + b" " + scenario + b"\n"
+                          b"RELAY_BROWSER_FAILURE browser_close -\n" + canary + b"\n")
+                with patch.object(evidence, "run_gate", return_value=(1, output)):
+                    receipt = evidence.measure("browser")
+                failure = {"stage": stage.decode()}
+                if expected:
+                    failure["scenario"] = expected
+                self.assertEqual(receipt["browser_failure"], failure)
+                self.assertEqual(receipt["last_scenario"], "integrations.js")
+                published = json.dumps(receipt)
+                for private in ("SYNTHETIC_SECRET", "private.example", "capability", "PRIVATE_REPORT",
+                                "private_stage", "private-detail"):
+                    self.assertNotIn(private, published)
+
     def test_untrusted_tool_version_lines_never_become_receipt_fields(self):
         for data in (b"", b"RELAY_BROWSER_RUNTIME Chromium NOT_A_VERSION 0.1.25", b"RELAY_BROWSER_RUNTIME Chrome 1.2 2.3 extra"):
             with self.subTest(data=data), patch.object(evidence, "run_gate", return_value=(0, data)):

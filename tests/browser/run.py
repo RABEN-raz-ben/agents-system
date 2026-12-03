@@ -2,7 +2,7 @@
 
 import argparse
 import asyncio
-from contextlib import closing
+from contextlib import closing, contextmanager
 from hashlib import sha256
 import json
 import os
@@ -19,6 +19,16 @@ import time
 import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@contextmanager
+def browser_stage(stage, scenario="-"):
+    try:
+        yield
+    except Exception:
+        # Only caller-supplied stage and scenario identifiers go to the receipt stream.
+        print(f"RELAY_BROWSER_FAILURE {stage} {scenario}", flush=True)
+        raise
 
 
 def check_application_download(outcome, approved, private, admin):
@@ -92,7 +102,7 @@ def main():
     parser.add_argument("--workspace-screenshot", type=Path, help="Optional Hebrew workspace screenshot")
     parser.add_argument("--application-screenshot", type=Path, help="Optional synthetic equipment screenshot")
     parser.add_argument("--application-releases", type=Path, help="Fresh directory for the two verified equipment ZIPs")
-    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-history", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "automations", "workspace", "repository", "development", "application", "skills", "platform", "laboratory"), default="all",
+    parser.add_argument("--flow", choices=("all", "dashboards", "console", "chat", "chat-history", "chat-markdown", "chat-research", "chat-streaming", "plan", "appearance", "integrations", "automations", "workspace", "repository", "development", "application", "skills", "platform", "laboratory"), default="all",
                         help="Select browser scenarios. dashboards covers the general UI, chat and project dashboards.")
     args = parser.parse_args()
     if args.application_releases:
@@ -126,7 +136,8 @@ def main():
         child_env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL", "TZ") if name in os.environ}
         child_env.update(XDG_CACHE_HOME=str(root / "cache"), XDG_CONFIG_HOME=str(root / "config"),
                          NO_UPDATE_NOTIFIER="1")
-        report_runtime(browser, cli_path, child_env)
+        with browser_stage("runtime"):
+            report_runtime(browser, cli_path, child_env)
         key = secrets.token_urlsafe(32)
         operator = secrets.token_urlsafe(32)
         viewer = secrets.token_urlsafe(32)
@@ -204,7 +215,8 @@ def main():
                 process.wait(timeout=10)
                 raise
 
-        server = start_server("streaming" if args.flow == "chat-streaming" else args.flow if args.flow in {"repository", "development", "application", "platform"} else "app")
+        with browser_stage("server_start"):
+            server = start_server("streaming" if args.flow == "chat-streaming" else args.flow if args.flow in {"repository", "development", "application", "platform"} else "app")
         session = "relay-" + secrets.token_hex(5)
 
         def redact(message):
@@ -225,40 +237,71 @@ def main():
                 raise RuntimeError(redact(result.stderr + result.stdout)[-2400:])
             return result.stdout
 
-        def close_chrome():
-            try:
-                cli("close")
-            except RuntimeError as error:
-                if "Session closed" not in str(error):
-                    raise
+        def close_chrome(scenario="-"):
+            with browser_stage("browser_close", scenario):
+                try:
+                    cli("close")
+                except RuntimeError as error:
+                    if "Session closed" not in str(error):
+                        raise
 
-        def open_chrome(*, fresh=False, factory_name="app"):
+        def open_chrome(*, fresh=False, factory_name="app", scenario="-"):
             nonlocal server, session
             if fresh:
-                close_chrome()
+                close_chrome(scenario)
                 # Keep the disposable database and reset per-process request windows between
                 # independent scenarios, without changing the app's production request limits.
-                server.terminate()
-                server.wait(timeout=10)
-                server = start_server(factory_name)
+                with browser_stage("server_restart", scenario):
+                    server.terminate()
+                    server.wait(timeout=10)
+                    server = start_server(factory_name)
                 session = "relay-" + secrets.token_hex(5)
-            cli("open", url, "--config", str(config))
-            cli("snapshot")
+            with browser_stage("browser_open", scenario):
+                cli("open", url, "--config", str(config))
+                cli("snapshot")
 
         def verify_flow(filename, marker, **fixtures):
             print(f"RELAY_BROWSER_SCENARIO {filename}", flush=True)
-            flow = root / filename
-            # playwright-cli evaluates the callback as an expression inside parentheses.
-            source = Path(__file__).with_name(filename).read_text().strip().removesuffix(";")
-            source = source.replace("BROWSER_SHELL", Path(__file__).with_name("shell.js").read_text().strip())
-            for placeholder, value in fixtures.items():
-                source = source.replace(placeholder, json.dumps(value))
-            flow.write_text(source)
-            result = cli("run-code", "--filename", str(flow))
-            outcome = result.split("### Ran Playwright code")[0]
-            if marker not in outcome:
-                raise RuntimeError(f"Chrome scenarios did not complete: {redact(outcome)[:1200]}")
-            return outcome
+            with browser_stage("scenario", filename):
+                flow = root / filename
+                # playwright-cli evaluates the callback as an expression inside parentheses.
+                source = Path(__file__).with_name(filename).read_text().strip().removesuffix(";")
+                source = source.replace("BROWSER_SHELL", Path(__file__).with_name("shell.js").read_text().strip())
+                for placeholder, value in fixtures.items():
+                    source = source.replace(placeholder, json.dumps(value))
+                flow.write_text(source)
+                result = cli("run-code", "--filename", str(flow))
+                outcome = result.split("### Ran Playwright code")[0]
+                if marker not in outcome:
+                    raise RuntimeError(f"Chrome scenarios did not complete: {redact(outcome)[:1200]}")
+                return outcome
+
+        def verify_integrations():
+            scenario = "integrations.js"
+            verify_flow(
+                scenario, "RELAY_INTEGRATIONS_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
+                FIXTURE_OPERATOR_KEY=operator, FIXTURE_OLD_SECRET=old_secret, FIXTURE_NEW_SECRET=rotated_secret,
+                FIXTURE_INTEGRATION_SCREENSHOT_PATH=str(args.research_screenshot.resolve()) if args.research_screenshot else None,
+            )
+            with browser_stage("project_library", scenario):
+                with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
+                    notes = client.get("/api/projects/integration-lab/knowledge").raise_for_status().json()
+                    if not any("exactly 17 brown birds" in item.get("content", "") for item in notes):
+                        raise RuntimeError("Cited report was not saved to the selected project library")
+            with browser_stage("transport_ledger", scenario):
+                requests = [json.loads(line) for line in transport_log.read_text().splitlines()]
+                calls = [(host, path) for host, path, _ in requests]
+                if calls != [
+                    ("example.com", "/health"), ("en.wikipedia.org", "/w/api.php"),
+                    ("en.wikipedia.org", "/wiki/Relay_fixture"),
+                    ("api.github.com", "/repos/relay-fixture/samples/issues/8"),
+                    ("api.github.com", "/repos/relay-fixture/samples/branches/main"),
+                    ("api.github.com", "/repos/relay-fixture/samples/branches/relay%2Fsample"),
+                    ("api.github.com", "/repos/relay-fixture/samples/compare/" + "1a" * 20 + "..." + "2b" * 20),
+                ]:
+                    raise RuntimeError("Denied or unexpected calls reached the fixture transport")
+            print("Chrome E2E passed: project integration lifecycle, credential rotation and redaction, role boundaries, "
+                  "approve and deny, cited research saved to the project library, and mobile Hebrew and English (fixture transport).")
 
         def verify_automations():
             verify_flow(
@@ -484,7 +527,10 @@ def main():
                   "controlled failure and regression fixtures, learning history, permissions, and Hebrew mobile.")
 
         try:
-            open_chrome()
+            open_chrome(scenario="integrations.js" if args.flow == "integrations" else "-")
+            if args.flow == "integrations":
+                verify_integrations()
+                return
             if args.flow == "chat-streaming":
                 verify_streaming()
                 return
@@ -575,30 +621,9 @@ def main():
             )
             if args.flow == "console":
                 return
-            open_chrome(fresh=True)
-            verify_flow(
-                "integrations.js", "RELAY_INTEGRATIONS_BROWSER_PASS", FIXTURE_ROLE_KEY=key,
-                FIXTURE_OPERATOR_KEY=operator, FIXTURE_OLD_SECRET=old_secret, FIXTURE_NEW_SECRET=rotated_secret,
-                FIXTURE_INTEGRATION_SCREENSHOT_PATH=str(args.research_screenshot.resolve()) if args.research_screenshot else None,
-            )
-            with httpx.Client(base_url=url, headers={"Authorization": "Bearer " + key}, trust_env=False) as client:
-                notes = client.get("/api/projects/integration-lab/knowledge").raise_for_status().json()
-                if not any("exactly 17 brown birds" in item.get("content", "") for item in notes):
-                    raise RuntimeError("Cited report was not saved to the selected project library")
-            requests = [json.loads(line) for line in transport_log.read_text().splitlines()]
-            calls = [(host, path) for host, path, _ in requests]
-            if calls != [
-                ("example.com", "/health"), ("en.wikipedia.org", "/w/api.php"),
-                ("en.wikipedia.org", "/wiki/Relay_fixture"),
-                ("api.github.com", "/repos/relay-fixture/samples/issues/8"),
-                ("api.github.com", "/repos/relay-fixture/samples/branches/main"),
-                ("api.github.com", "/repos/relay-fixture/samples/branches/relay%2Fsample"),
-                ("api.github.com", "/repos/relay-fixture/samples/compare/" + "1a" * 20 + "..." + "2b" * 20),
-            ]:
-                raise RuntimeError("Denied or unexpected calls reached the fixture transport")
-            print("Chrome E2E passed: project integration lifecycle, credential rotation and redaction, role boundaries, "
-                  "approve and deny, cited research saved to the project library, and mobile Hebrew and English (fixture transport).")
-            open_chrome(fresh=True)
+            open_chrome(fresh=True, scenario="integrations.js")
+            verify_integrations()
+            open_chrome(fresh=True, scenario="chat-research.js")
             verify_chat_research()
             open_chrome(fresh=True)
             verify_flow(

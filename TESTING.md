@@ -330,6 +330,8 @@ Run `.venv/bin/python -m tests.browser.mac_login --cli /path/to/playwright-cli` 
 
 Use `--flow console` to exercise the task desk, including its delegation ceiling, cancellation and follow-up. The chat and plan scenarios check strength selection, retry persistence and the team shown on each turn.
 
+Use `--flow integrations` to check that a newly created project appears as the active project in the chat sidebar. The scenario continues through role-scoped approval, the saved research report, and the exact fixture transport call sequence. It uses the same checks in a fresh standalone run and in the full suite.
+
 In Codex Cloud, use an installed Google Chrome or Chromium, Node 20 or later and the locked Python environment. Install the integrity-locked Playwright CLI and its two dependencies into a disposable directory, then run the eleven browser flows.
 
 ```sh
@@ -340,6 +342,8 @@ PATH="$browser_tools/node_modules/.bin:$PATH" .venv/bin/python -m scripts.valida
 ```
 
 The direct command is `.venv/bin/python tests/browser/run.py`. Use `--cli` or `--browser-executable` for executables outside PATH. A missing CLI or browser yields exit 2 before the fixture starts. For the receipt to pass, the appearance, chat, console, integrations, memory, automations, workspace, repository, development environment, managed application skills and laboratory scenarios must all succeed. The repository scenario uses the real API, SQLite and Unix broker transport with a scripted model transport and simulated sandbox test results. Run it alone with `--flow repository`. The development flow checks project inspection, dependency approval, download integrity and build and failure receipts through the real API and private broker. It uses a synthetic test catalog, injected registry transport and scripted sandbox results. Select it with `--flow development`.
+
+A failed browser receipt can include `last_scenario` for the last JavaScript scenario started and `browser_failure` for an allowlisted failed stage and its scenario when known. The integrations flow distinguishes the JavaScript scenario, the saved-report check, the transport ledger, and the browser transition to chat research. Receipts contain only fixed identifiers from these diagnostics.
 
 The runner starts a disposable loopback server with Mock inference, creates ephemeral credentials and storage, and cleans up its own browser session and process. An injected legacy session response checks that serving the new assets from an older process keeps the existing task desk available. The remaining flow uses the actual API. It checks Hebrew RTL sign-in, knowledge creation and pagination, the two assigned specialists and their manager, draft preservation, active cancellation, a delayed receipt during a project switch, running a saved recipe, English layout at 390 pixels and a native file-deletion confirmation. Dismissing the dialog preserves the synthetic file. Accepting it removes that same file through the real API. The conversation scenario creates a saved project and thread, checks live progress through SSE, stops and resumes the same run, views verification and evidence, and reopens the thread to send a follow-up. Use `--mobile-screenshot docs/chat-mobile-he.png` for the 390px layout, `--code-screenshot docs/chat-code-he.png` for the synthetic Python example, `--home-screenshot docs/chat-home-he.png` for the welcome screen and `--screenshot docs/conversations-he.png` for a completed synthetic conversation.
 
