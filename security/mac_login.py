@@ -99,13 +99,18 @@ def valid_session(path, header, operator_key):
     return hmac.compare_digest(signature, expected.hex())
 
 
-def local_request(request, *, pairing=False):
+def canonical_loopback_request(request):
     headers = request.headers
-    origins = headers.getlist("origin")
     return (request.scope["scheme"] == "http" and not request.scope.get("root_path")
             and request.client is not None and request.client.host == "127.0.0.1"
             and headers.getlist("host") == ["127.0.0.1:8780"]
             and not any(name in {"forwarded", "via", "x-real-ip"} or name.startswith("x-forwarded-")
-                        for name in headers)
+                        for name in headers))
+
+
+def local_request(request, *, pairing=False):
+    headers = request.headers
+    origins = headers.getlist("origin")
+    return (canonical_loopback_request(request)
             and (origins == [ORIGIN] or (not origins and not pairing))
             and headers.getlist("sec-fetch-site") in ([], ["same-origin"]))

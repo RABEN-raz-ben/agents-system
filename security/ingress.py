@@ -11,6 +11,21 @@ from .credentials import Access
 from . import mac_login
 
 
+def _content_security_policy(request, path, response):
+    styles = b"style-src 'self'; "
+    if (path in {"/", "/index.html"} and request.method in {"GET", "HEAD"}
+            and response["status"] == 200
+            and mac_login.canonical_loopback_request(request)
+            and request.headers.getlist("sec-fetch-site") in ([], ["none"], ["same-origin"])
+            and request.headers.getlist("sec-fetch-dest") in ([], ["document"])
+            and any(name == b"content-type" and value.split(b";", 1)[0] == b"text/html"
+                    for name, value in response["headers"])):
+        # Codex injects its annotation stylesheet into the local document.
+        styles = b"style-src 'self' 'unsafe-inline'; style-src-attr 'none'; "
+    return (b"default-src 'self'; script-src 'self'; " + styles
+            + b"connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+
+
 async def _bounded_body(receive, reject, limit):
     chunks = bytearray()
     deadline = asyncio.get_running_loop().time() + 15
@@ -61,6 +76,8 @@ class Ingress:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         request = Request(scope)
+        # Use the same root_path handling as the router for ASGI mounts and proxies.
+        path = get_route_path(scope)
 
         async def headers(message):
             if message["type"] == "http.response.start":
@@ -69,10 +86,7 @@ class Ingress:
                     (b"x-content-type-options", b"nosniff"),
                     (b"referrer-policy", b"no-referrer"),
                     (b"x-frame-options", b"DENY"),
-                    (
-                        b"content-security-policy",
-                        b"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-                    ),
+                    (b"content-security-policy", _content_security_policy(request, path, message)),
                 ]
             await send(message)
 
@@ -81,8 +95,6 @@ class Ingress:
                 scope, receive, headers
             )
 
-        # Use the same root_path handling as the router for ASGI mounts and proxies.
-        path = get_route_path(scope)
         if path == "/mac-login/pair":
             if self.mac_login_path is None or not mac_login.local_request(request, pairing=True):
                 return await reject(404, "Unavailable")

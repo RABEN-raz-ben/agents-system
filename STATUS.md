@@ -1,5 +1,9 @@
 # Status
 
+## Local Codex browser annotations · 2026-12-03
+
+The native Relay console at `127.0.0.1:8780` serves the stylesheet policy needed by the Codex annotation overlay. HTTP checks verified the policy on the running console and the strict policy with a non-loopback Host header. All 879 offline tests passed on Linux, and Chrome passed the Markdown and quoted-reply flow. Placing a marker from Relay in the Codex desktop app is the remaining manual check. [Cursor issue](https://github.com/openai/codex/issues/36222)
+
 ## Adaptive inference · 2026-12-03
 
 On the local M3 Max, Relay detected 64 GiB of unified memory and selected T3 Balanced. An isolated conversation went through the authenticated API and streamed a real `qwen2.5:7b` response containing the expected word. Ollama 0.40.19 reported the model entirely on the GPU with a context of 4,096 tokens. The probe used synthetic input and a disposable database. The existing Relay database was unchanged by the private configuration update.

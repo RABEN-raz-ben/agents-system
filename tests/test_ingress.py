@@ -9,13 +9,52 @@ from unittest.mock import patch
 
 import httpx
 from fastapi import FastAPI, Request
-from starlette.responses import JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 
 from security.ingress import Access, Ingress
 from security import mac_login
 
 
 class IngressTests(unittest.IsolatedAsyncioTestCase):
+    async def test_annotation_styles_are_limited_to_the_direct_loopback_console(self):
+        keys = {role + "_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
+
+        async def endpoint(scope, receive, send):
+            if scope["query_string"] == b"response=json":
+                response = JSONResponse({"ok": True})
+            else:
+                status = 404 if scope["query_string"] == b"response=missing" else 200
+                response = HTMLResponse("<h1>Console</h1>", status_code=status)
+            await response(scope, receive, send)
+
+        app = Ingress(endpoint, Access(keys))
+        local = mac_login.ORIGIN
+        for url, peer, headers, path, allowed in (
+            (local, "127.0.0.1", {"sec-fetch-site": "none", "sec-fetch-dest": "document"}, "/", True),
+            (local, "127.0.0.1", {"sec-fetch-site": "same-origin"}, "/index.html", True),
+            (local, "127.0.0.1", {}, "/", True),
+            (local, "127.0.0.1", {}, "/?response=json", False),
+            (local, "127.0.0.1", {}, "/?response=missing", False),
+            (local, "127.0.0.1", {}, "/other.html", False),
+            (local, "127.0.0.1", {}, "/api/test", False),
+            (local, "127.0.0.1", {"sec-fetch-dest": "iframe"}, "/", False),
+            (local, "127.0.0.1", {"sec-fetch-site": "cross-site"}, "/", False),
+            (local, "127.0.0.1", {"x-forwarded-host": "relay.test"}, "/", False),
+            (local, "192.0.2.1", {}, "/", False),
+            (local, "127.0.0.1", [("host", "127.0.0.1:8780"), ("host", "relay.test")], "/", False),
+            ("http://relay.test", "127.0.0.1", {}, "/", False),
+            ("https://127.0.0.1:8780", "127.0.0.1", {}, "/", False),
+        ):
+            with self.subTest(url=url, peer=peer, headers=headers, path=path):
+                transport = httpx.ASGITransport(app=app, client=(peer, 54321))
+                async with httpx.AsyncClient(transport=transport, base_url=url) as client:
+                    response = await client.get(path, headers=headers)
+                csp = response.headers["content-security-policy"].split("; ")
+                self.assertIn("script-src 'self'", csp)
+                self.assertIn("frame-ancestors 'none'", csp)
+                self.assertIn("style-src 'self' 'unsafe-inline'" if allowed else "style-src 'self'", csp)
+                self.assertEqual("style-src-attr 'none'" in csp, allowed)
+
     async def test_authentication_follows_the_router_through_a_mount(self):
         keys = {role + "_TOKEN": secrets.token_urlsafe(32) for role in ("ADMIN", "OPERATOR", "VIEWER")}
         mounted = FastAPI()
