@@ -4,11 +4,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import secrets
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from backend.control_plane import create_control_plane
 from lab.dynamic.cohort import canonical, digest
+from relay_cluster.contracts import as_json
 from relay_cluster.db import ClusterError, Database
 from relay_cluster.learning import Learning
 from relay_cluster.learning_protocol import DEFAULT, STEPS, TOKENS, batch, new_plan, stages, variant
@@ -74,6 +76,208 @@ class LearningPostgresTests(unittest.TestCase):
 
     def finish(self, worker, job, result):
         return self.queue.finish(worker, job["id"], job["lease_token"], True, result)
+
+    def session_host(self, *, idle=True, profile="balanced", ready=True):
+        learning = {**HOST["learning"], "session_protocol": 2, "idle_ready": idle, "requires_idle": True,
+                    "idle_reason": None if idle else "user_active", "profile": profile, "ready": ready}
+        return {**HOST, "learning": learning}
+
+    def heartbeat(self, worker, *, idle=True, profile="balanced", ready=True):
+        self.queue.heartbeat(worker, self.session_host(idle=idle, profile=profile, ready=ready), [{**MODEL, "learning_weight_mib": 4096}], REVISION)
+
+    def test_session_admin_defaults_idle_pause_resume_stop_and_partial_recovery(self):
+        self.enroll("node-a")
+        self.heartbeat("node-a", idle=False)
+        key = secrets.token_urlsafe(32)
+        app = create_control_plane({**ENV, "RELAY_CONTROL_ADMIN_TOKEN": key, "DATABASE_URL": self.url})
+        admin = {"Authorization": "Bearer " + key}
+        worker = {"Authorization": "Bearer " + self.tokens["node-a"], "X-Relay-Worker": "node-a"}
+        route = "/api/cluster/projects/lab/learning"
+        with TestClient(app, base_url="https://relay.test") as client:
+            self.assertEqual(client.post(route + "/sessions", headers=worker, json={"generation": 0}).status_code, 401)
+            response = client.post(route + "/sessions", headers=admin, json={"generation": 0})
+            self.assertEqual(response.status_code, 200, response.text)
+            current = response.json()["sessions"][0]
+            session_id = current["id"]
+            self.assertEqual((current["duration_seconds"], current["profile"], current["idle_only"], current["auto_resume"]),
+                             (900, "balanced", True, True))
+            self.assertEqual((current["state"], current["reason"], current["remaining_seconds"]), ("waiting", "user_active", 900))
+            self.assertEqual(client.post(route + "/sessions", headers=admin, json={"generation": 1}).status_code, 409)
+            self.assertIsNone(self.queue.claim("node-a"))
+        self.heartbeat("node-a")
+        self.assertIsNone(self.queue.claim("node-a"))
+        job = self.queue.claim("node-a")
+        self.assertIsNotNone(job)
+        self.assertEqual((job["max_tokens"], job["timeout_seconds"]), (6000, 35))
+        self.assertEqual(self.learning.view("lab")["sessions"][0]["state"], "running")
+        paused = self.learning.session_action("lab", session_id, "pause")["sessions"][0]
+        self.assertEqual((paused["state"], paused["draining"]), ("paused", True))
+        self.assertEqual(self.queue.renew("node-a", job["id"], job["lease_token"])["learning_pause_reason"], "session_paused")
+        self.finish("node-a", job, self.result(job))
+        self.assertIsNone(self.queue.claim("node-a"))
+        paused = self.learning.view("lab")["sessions"][0]
+        self.assertEqual((paused["state"], paused["completed"], paused["reported_tokens"]), ("paused", 1, 340))
+        self.assertGreater(paused["remaining_seconds"], 865)
+
+        self.learning.session_action("lab", session_id, "resume")
+        self.heartbeat("node-a", idle=False)
+        self.assertIsNone(self.queue.claim("node-a"))
+        self.assertEqual(self.learning.view("lab")["sessions"][0]["reason"], "user_active")
+        self.heartbeat("node-a")
+        followup = self.queue.claim("node-a") or self.queue.claim("node-a")
+        self.assertIsNotNone(followup)
+        self.assertEqual(job["payload"]["experiment_id"], followup["payload"]["experiment_id"])
+        stopped = self.learning.session_action("lab", session_id, "stop")["sessions"][0]
+        self.assertEqual(stopped["state"], "stopped")
+        self.finish("node-a", followup, self.result(followup))
+        self.assertIsNone(self.queue.claim("node-a"))
+        self.assertIsNone(self.queue.claim("node-a"))
+        with self.assertRaisesRegex(ClusterError, "conflict"):
+            self.learning.session_action("lab", session_id, "resume")
+
+        with ExitStack() as stack:
+            db = Database(self.url, ENV)
+            stack.callback(db.close)
+            self.learning = Learning(db)
+            self.queue = Queue(db)
+            old = self.learning.view("lab")
+            self.assertEqual(old["sessions"][0]["completed"], 2)
+            self.assertEqual(old["experiments"][0]["metrics"]["exploratory"]["paired"], 1)
+            self.learning.start_session("lab", old["policy"]["generation"], duration_seconds=900,
+                                        profile="balanced", idle_only=True, auto_resume=True, worker="node-a")
+            continued = self.queue.claim("node-a") or self.queue.claim("node-a")
+            self.assertEqual(continued["payload"]["experiment_id"], job["payload"]["experiment_id"])
+            self.assertNotIn(continued["id"], {job["id"], followup["id"]})
+
+    def test_session_budget_fences_concurrent_claim_retry_and_expiry(self):
+        self.enroll("node-a")
+        self.heartbeat("node-a")
+        data = self.learning.start_session("lab", 0, duration_seconds=900, profile="balanced", idle_only=True,
+                                           auto_resume=True, worker=None)
+        session_id = data["sessions"][0]["id"]
+        self.queue.claim("node-a")
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE learning_sessions SET charged_ms=865000 WHERE id=%s", (session_id,))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            leases = [job for job in pool.map(self.queue.claim, ("node-a", "node-a")) if job]
+        self.assertEqual(len(leases), 1)
+        job = leases[0]
+        self.assertEqual(self.learning.view("lab")["sessions"][0]["remaining_seconds"], 0)
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE id=%s", (job["id"],))
+        valid = self.result(job)
+        with self.assertRaisesRegex(ClusterError, "stale_lease"):
+            self.finish("node-a", job, valid)
+        self.assertIsNone(self.queue.claim("node-a"))
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE tasks SET available_at=clock_timestamp()-interval '1 second' WHERE id=%s", (job["id"],))
+        # The former HTTP owner could still be draining until its original deadline.
+        self.assertIsNone(self.queue.claim("node-a"))
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE learning_session_attempts SET deadline=clock_timestamp()-interval '1 second' WHERE task=%s", (job["id"],))
+        self.assertIsNone(self.queue.claim("node-a"))
+        used = self.learning.view("lab")["sessions"][0]
+        self.assertEqual((used["state"], used["active_seconds"], used["attempts"], used["unknown_tokens"]),
+                         ("complete", 900, 1, 1))
+        next_session = self.learning.start_session("lab", 1, duration_seconds=900, profile="balanced", idle_only=True,
+                                                   auto_resume=True, worker=None)["sessions"][0]
+        retry = self.queue.claim("node-a")
+        self.assertEqual((retry["id"], retry["attempt"]), (job["id"], 2))
+        with self.assertRaisesRegex(ClusterError, "stale_lease"):
+            self.finish("node-a", job, valid)
+        for _ in range(2):
+            self.finish("node-a", retry, self.result(retry))
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE learning_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s",
+                         (next_session["id"],))
+        self.assertIsNone(self.queue.claim("node-a"))
+        expired = self.learning.view("lab")["sessions"][0]
+        self.assertEqual((expired["state"], expired["completed"], expired["attempts"]), ("expired", 1, 1))
+
+    def test_eco_and_explicit_resume_after_environmental_pause(self):
+        self.enroll("node-a")
+        self.enroll("node-b")
+        self.heartbeat("node-a", profile="light")
+        with self.assertRaisesRegex(ClusterError, "invalid_input"):
+            self.learning.start_session("lab", 0, duration_seconds=900, profile="light", idle_only=True,
+                                        auto_resume=False, worker="unknown")
+        snapshot = self.learning.start_session("lab", 0, duration_seconds=900, profile="light", idle_only=True,
+                                               auto_resume=False, worker="node-a")
+        session_id = snapshot["sessions"][0]["id"]
+        self.assertIsNone(self.queue.claim("node-b"))  # v1-only worker
+        self.assertIsNone(self.queue.claim("node-a"))
+        self.heartbeat("node-a", idle=False, profile="light")
+        self.assertIsNone(self.queue.claim("node-a"))
+        self.assertEqual(self.learning.view("lab")["sessions"][0]["state"], "paused")
+        self.heartbeat("node-a", profile="light")
+        self.assertIsNone(self.queue.claim("node-a"))
+        self.learning.session_action("lab", session_id, "resume")
+        job = self.queue.claim("node-a")
+        self.assertEqual((job["max_tokens"], job["timeout_seconds"], job["payload"]["governor"]["context_tokens"]),
+                         (4500, 30, 4096))
+        self.finish("node-a", job, self.result(job))
+
+    def test_automatic_worker_assignment_does_not_override_manual_recovery_preference(self):
+        self.enroll("node-a")
+        self.heartbeat("node-a")
+        session_id = self.learning.start_session("lab", 0, duration_seconds=900, profile="balanced",
+                                                 idle_only=True, auto_resume=False, worker=None)["sessions"][0]["id"]
+        self.queue.claim("node-a")
+        first = self.queue.claim("node-a")
+        self.finish("node-a", first, self.result(first))
+        self.heartbeat("node-a", idle=False)
+        self.assertIsNone(self.queue.claim("node-a"))
+        self.heartbeat("node-a")
+        self.assertIsNone(self.queue.claim("node-a"))
+        self.assertEqual(self.learning.view("lab")["sessions"][0]["state"], "paused")
+        self.learning.session_action("lab", session_id, "resume")
+        self.assertIsNone(self.queue.claim("node-a"))
+        self.assertIsNotNone(self.queue.claim("node-a"))
+
+    def test_repeated_environmental_interruptions_keep_the_same_partial_step(self):
+        self.enroll("node-a")
+        self.heartbeat("node-a")
+        self.learning.start_session("lab", 0, duration_seconds=900, profile="balanced", idle_only=True,
+                                    auto_resume=True, worker=None)
+        self.queue.claim("node-a")
+        task_id = None
+        for expected_attempt in range(1, 4):
+            job = self.queue.claim("node-a")
+            task_id = task_id or job["id"]
+            self.assertEqual((job["id"], job["attempt"]), (task_id, expected_attempt))
+            blocked = self.queue.finish("node-a", job["id"], job["lease_token"], False, {}, "learning_not_ready")
+            self.assertEqual(blocked["status"], "queued")
+            with self.db.transaction() as conn:
+                conn.execute("UPDATE tasks SET available_at=clock_timestamp() WHERE id=%s", (task_id,))
+        job = self.queue.claim("node-a")
+        self.assertEqual((job["id"], job["attempt"]), (task_id, 4))
+        self.finish("node-a", job, self.result(job))
+        snapshot = self.learning.view("lab")["sessions"][0]
+        self.assertEqual((snapshot["attempts"], snapshot["completed"], snapshot["reserved_tokens"]), (4, 1, 24_000))
+
+    def test_v6_migration_retains_learning_consent_and_study_without_creating_session(self):
+        with temporary_database() as (url, _), ExitStack() as stack:
+            database = Database(url, ENV)
+            stack.callback(database.close)
+            with patch("relay_cluster.db.SCHEMA", 6):
+                self.assertEqual(database.migrate()["schema"], 6)
+            Queue(database).register_project("legacy")
+            experiment_id = "6" * 32
+            with database.transaction() as conn:
+                conn.execute("INSERT INTO learning_policies(project,enabled,generation) VALUES ('legacy',true,2)")
+                conn.execute("""INSERT INTO learning_experiments
+                    (id,project,fingerprint,model,model_digest,revision,baseline,candidate,area,hypothesis,plan,state,reason)
+                    VALUES (%s,'legacy',%s,%s,%s,%s,%s,%s,'strategy','Existing hypothesis',%s,'rejected','regression')""",
+                    (experiment_id, "v6-fingerprint", MODEL["name"], MODEL["digest"], REVISION,
+                     as_json(DEFAULT), as_json(variant("model")), as_json(new_plan())))
+            self.assertEqual(database.migrate(), {"schema": 8, "applied": True})
+            self.assertEqual(database.migrate(), {"schema": 8, "applied": False})
+            result = Learning(database).view("legacy")
+            self.assertEqual(result["policy"], {"enabled": True, "generation": 2, "auto_promote": False,
+                                                "session_managed": False})
+            self.assertEqual(result["sessions"], [])
+            self.assertEqual((result["experiments"][0]["id"], result["experiments"][0]["state"]),
+                             (experiment_id, "rejected"))
 
     def test_real_queue_http_pause_provenance_restore_and_automatic_research_champion(self):
         self.enroll("node-a")

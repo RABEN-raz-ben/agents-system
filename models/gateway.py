@@ -3,6 +3,8 @@
 import asyncio
 import json
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal
 from urllib.parse import urlsplit
@@ -14,6 +16,9 @@ from .providers import ProviderUnavailable, chat_reply, mock_reply
 from .resources import ResourceManager, ResourceUnavailable
 from .routing import MODEL_CATALOG_VERSION, LocalModelProfile, RouteRequest, load_builtin_profiles
 from .settings import Settings, _local_model
+
+
+_runtime_pin = ContextVar("relay_runtime_model_pin", default=None)
 
 
 @dataclass(frozen=True)
@@ -76,6 +81,30 @@ class Gateway:
     @property
     def uses_injected_transport(self):
         return self._transport is not None
+
+    def pinned_runtime_model(self):
+        """Expose a model and context only when every model call has a single local route."""
+        cfg = self.settings
+        policy = cfg.hardware_policy
+        if (cfg.provider != "local" or cfg.fallback or cfg.routes or cfg.local_models or not self.cloud.local_allowed
+                or not cfg.require_local_response_model or policy is None or policy.engine != "ollama"
+                or self.resources is None):
+            return None
+        installed = [profile for profile in self._catalog if self._available(profile)]
+        if (len(installed) != 1 or installed[0].name != cfg.local_model
+                or self.resources.installed(cfg.local_model) is not True):
+            return None
+        context = min(policy.context_limit, installed[0].context_tokens,
+                      self._ollama_context or policy.context_limit)
+        return cfg.local_model, context
+
+    @contextmanager
+    def pin_runtime_model(self, model):
+        token = _runtime_pin.set((self, model))
+        try:
+            yield
+        finally:
+            _runtime_pin.reset(token)
 
     def describe(self):
         cfg = self.settings
@@ -180,6 +209,8 @@ class Gateway:
         remaining_ms = (budget.deadline - now) * 1_000
         context = 64 + input_bytes + max_output
         policy = cfg.hardware_policy
+        pin = _runtime_pin.get()
+        pinned_model = pin[1] if pin and pin[0] is self else None
         providers = () if cloud_only else dict.fromkeys((primary, cfg.fallback))
         candidates = []
         for provider in providers:
@@ -193,7 +224,7 @@ class Gateway:
                     candidates.append(Route(provider, preferred))
                     continue
                 eligible = [profile for profile in self._catalog
-                            if self._available(profile)
+                            if (pinned_model is None or profile.name == pinned_model) and self._available(profile)
                             and (requirements is None or requirements.capability in profile.capabilities)
                             and profile.context_tokens >= context
                             and profile.memory_mib <= cfg.local_memory_mib

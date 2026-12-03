@@ -29,6 +29,7 @@ class GPU:
     total_mib: int | None = None
     available_mib: int | None = None
     cores: int | None = None
+    load_percent: int | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,8 @@ class Hardware:
     memory_limit_mib: int | None = None
     available_cores: int | None = None
     pressure_source: str | None = None
+    swap_out_mib: int | None = None
+    gpu_load_percent: int | None = None
 
 
 @dataclass(frozen=True)
@@ -150,6 +153,23 @@ def _mac_available(output):
     return sum(map(int, pages.values())) * int(page[1]) // MIB
 
 
+def _mac_swap_out(output):
+    page = re.search(r"page size of (\d+) bytes", output)
+    swaps = re.search(r"^Swapouts:\s+(\d+)\.", output, re.MULTILINE)
+    return int(page[1]) * int(swaps[1]) // MIB if page and swaps else None
+
+
+def _mac_gpu_load():
+    output = _command("/usr/sbin/ioreg", "-r", "-d", "1", "-c", "IOAccelerator")
+    return max((int(value) for value in re.findall(r'"Device Utilization %"\s*=\s*(\d{1,3})', output)
+                if int(value) <= 100), default=None)
+
+
+def _linux_swap_out():
+    match = re.search(r"^pswpout (\d+)$", _read("/proc/vmstat"), re.MULTILINE)
+    return int(match[1]) * os.sysconf("SC_PAGE_SIZE") // MIB if match else None
+
+
 def _mac_gpus(unified):
     raw = _command("/usr/sbin/system_profiler", "SPDisplaysDataType", "-json", timeout=1.5)
     try:
@@ -234,15 +254,21 @@ def _linux_cgroup(memory, available):
     return limit, available
 
 
-def _linux_gpus():
+def _linux_gpus(*, measure_load=False):
     result = []
-    output = _command("nvidia-smi", "--query-gpu=name,memory.total,memory.free",
+    fields = "name,memory.total,memory.free" + (",utilization.gpu" if measure_load else "")
+    output = _command("nvidia-smi", "--query-gpu=" + fields,
                       "--format=csv,noheader,nounits", timeout=1.2)
     for line in output.splitlines()[:32]:
-        parts = line.rsplit(",", 2)
+        parts = line.rsplit(",", 3 if measure_load else 2)
+        load = None
+        if measure_load and len(parts) == 4:
+            value = parts.pop().strip()
+            load = int(value) if value.isdecimal() and int(value) <= 100 else None
         if len(parts) == 3:
             label, total, free = (part.strip() for part in parts)
-            result.append(GPU(label[:128], "cuda", _positive(total), int(free) if free.isdecimal() else None))
+            result.append(GPU(label[:128], "cuda", _positive(total), int(free) if free.isdecimal() else None,
+                              load_percent=load))
     for card in sorted(Path("/sys/class/drm").glob("card[0-9]*"))[:32]:
         if not re.fullmatch(r"card\d+", card.name):
             continue
@@ -260,8 +286,10 @@ def _linux_gpus():
         # AMD APUs may expose a small VRAM carveout backed by host memory. Treat
         # it as the only allocatable VRAM until an engine reports a larger pool.
         used = _read(device / "mem_info_vram_used").strip()
+        load = _read(device / "gpu_busy_percent").strip() if measure_load else ""
         result.append(GPU(label, "rocm", total // MIB,
-                          max(0, (total - int(used)) // MIB) if used.isdecimal() else None))
+                          max(0, (total - int(used)) // MIB) if used.isdecimal() else None,
+                          load_percent=int(load) if load.isdecimal() and int(load) <= 100 else None))
     return tuple(result)
 
 
@@ -326,8 +354,9 @@ def _linux_pressure(total, available, limit):
 class NativeHardwareProbe:
     """Platform adapter callable. Unknown fields are None, serialized as JSON null."""
 
-    def __init__(self, data_path="."):
+    def __init__(self, data_path=".", *, background=False):
         self.data_path = data_path
+        self.background = background
         self._mac_displays: tuple[GPU, ...] | None = None
 
     def __call__(self):
@@ -342,13 +371,16 @@ class NativeHardwareProbe:
             unified = arch == "arm64" or bool(cpu and cpu.startswith("Apple "))
             if self._mac_displays is None:
                 self._mac_displays = _mac_gpus(unified)
-            available = _mac_available(_command("/usr/bin/vm_stat"))
+            vm = _command("/usr/bin/vm_stat")
+            available = _mac_available(vm)
             power, battery = _mac_power(_command("/usr/bin/pmset", "-g", "batt"))
             return Hardware(**common, cpu=cpu, physical_cores=_sysctl("hw.physicalcpu", numeric=True),
                             ram_total_mib=total, ram_available_mib=available, unified_memory=unified,
                             gpus=self._mac_displays, pressure=_pressure(total, available),
                             pressure_source="vm_stat_headroom_estimate" if total and available is not None else None,
-                            thermal=_mac_thermal(), power=power, battery_percent=battery)
+                            thermal=_mac_thermal(), power=power, battery_percent=battery,
+                            swap_out_mib=_mac_swap_out(vm) if self.background else None,
+                            gpu_load_percent=_mac_gpu_load() if self.background else None)
         if system == "Linux":
             total, available = _linux_meminfo(_read("/proc/meminfo"))
             limit, available = _linux_cgroup(total, available)
@@ -359,11 +391,15 @@ class NativeHardwareProbe:
                 available_cores = len(os.sched_getaffinity(0))
             except (OSError, AttributeError):
                 available_cores = None
+            gpus = _linux_gpus(measure_load=self.background)
             return Hardware(**common, cpu=cpu, physical_cores=physical_cores,
                             ram_total_mib=total, ram_available_mib=available,
-                            gpus=_linux_gpus(), pressure=pressure, pressure_source=pressure_source,
+                            gpus=gpus, pressure=pressure, pressure_source=pressure_source,
                             thermal=_linux_thermal(), power=power, battery_percent=battery,
-                            memory_limit_mib=limit, available_cores=available_cores)
+                            memory_limit_mib=limit, available_cores=available_cores,
+                            swap_out_mib=_linux_swap_out() if self.background else None,
+                            gpu_load_percent=max((gpu.load_percent for gpu in gpus if gpu.load_percent is not None),
+                                                 default=None))
         return Hardware(**common)
 
 

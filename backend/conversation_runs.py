@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import sqlite3
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -23,6 +24,7 @@ from orchestration.goals import GoalPlan
 from orchestration.strength import STRENGTH_CAPS
 from orchestration.planning import InvalidTask
 from orchestration.reports import InvalidReport
+from strategy_contract import DynamicStrategy
 
 
 logger = logging.getLogger(__name__)
@@ -76,6 +78,7 @@ class _Dispatch:
     cancel_actor: str | None = None
     token_ceiling: int | None = None
     timeout_seconds: float | None = None
+    runtime_route: tuple[int, str] | None = None
 
 
 class WorkflowStalled(InvalidTask):
@@ -110,7 +113,8 @@ def _failure(error):
 
 
 class ConversationRuns:
-    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, repository=None, application=None, memory=None, skills=None, integrations=None):
+    def __init__(self, store, orchestrator, limits, capacity=None, *, engineering=None, repository=None, application=None,
+                 memory=None, skills=None, integrations=None, runtime_policies=None):
         self.database = store
         self.store = store.conversations
         self.orchestrator = orchestrator
@@ -120,6 +124,7 @@ class ConversationRuns:
         self.integrations = integrations
         self.skills = skills
         self.memory = memory
+        self.runtime_policies = runtime_policies
         self.limits = limits
         self.capacity = capacity or JobCapacity(limits)
         self._jobs = {}
@@ -155,11 +160,12 @@ class ConversationRuns:
             raise EngineUnavailable("Scheduler unavailable")
         self.capacity.require_space()
 
-    def _dispatch(self, record, *, token_ceiling=None, timeout_seconds=None):
+    def _dispatch(self, record, *, token_ceiling=None, timeout_seconds=None, runtime_route=None):
         run_id = record["id"]
         self.capacity.admitted()
         task = asyncio.create_task(self._drive(record), name=run_id)
-        self._jobs[run_id] = _Dispatch(task, token_ceiling=token_ceiling, timeout_seconds=timeout_seconds)
+        self._jobs[run_id] = _Dispatch(task, token_ceiling=token_ceiling, timeout_seconds=timeout_seconds,
+                                       runtime_route=runtime_route)
         task.add_done_callback(self._finished)
         return record
 
@@ -171,13 +177,19 @@ class ConversationRuns:
         if lost_state:
             logger.error("Scheduler lost durable conversation state for %s. Restart required.", run_id)
 
-    async def submit(self, project, conversation, prompt, *, mode="auto", actor, editable_paths=None, replies=None, strength=None):
+    async def submit(self, project, conversation, prompt, *, mode="auto", actor, editable_paths=None, replies=None,
+                     strength=None, runtime_route=None):
         if not isinstance(prompt, str) or len(prompt) > self.limits.max_prompt_chars:
             raise InvalidTask("Task text is invalid or too long")
         if replies and not prompt.strip():
             prompt = ""
         if strength is not None and strength not in STRENGTH_CAPS:
             raise InvalidTask("Unknown execution strength")
+        if runtime_route is not None:
+            family, language = runtime_route
+            if (mode != "dynamic" or strength != "medium" or replies or type(family) is not int
+                    or not 1 <= family <= 10 or language not in ("en", "he")):
+                raise InvalidTask("A runtime family and language require a medium dynamic conversation")
         engineering = mode == "engineering"
         repository = mode == "repository"
         plan = None
@@ -237,7 +249,8 @@ class ConversationRuns:
         self._admit()
         return self._dispatch(self.store.create_run(
             project, conversation, prompt, "workflow" if engineering or plan else mode, self.limits.max_tokens,
-            actor=actor, engineering=engineering, plan=plan, replies=replies, strength=strength))
+            actor=actor, engineering=engineering, plan=plan, replies=replies, strength=strength),
+            runtime_route=runtime_route)
 
     async def resume(self, project, conversation, run_id, *, actor, max_additional_tokens=None, timeout_seconds=None):
         record = self.store.run(project, conversation, run_id)
@@ -419,25 +432,52 @@ class ConversationRuns:
                 emit("memory.retrieved", {"method": memory["method"], "sources": [
                     {"id": row["id"], "revision": row["revision"]} for row in memory["items"]
                 ]})
-        if record["plan"] is None:
-            emit("run.stage", {"stage": "plan"})
-            options = {"strength": record["strength"]} if record.get("strength") else {}
-            proposed = await runner.prepare(goal, context, record["mode"], budget, emit, **options)
-            raw_plan = proposed.as_data()
-            plan = parse_plan(raw_plan)
-            self.store.set_plan(run_id, raw_plan)
-        else:
-            plan = parse_plan(record["plan"])
-        emit("run.stage", {"stage": "act"})
-        async def execute(step, active_plan):
-            await self._execute_node(runner, record, active_plan, step, goal, context, budget, checkpoints,
-                                     emit, memory, reference, publish)
+        assignment = None
+        previous = (self.store.planned_runtime_policy(run_id)
+                    if record["plan"] and record["mode"] == "dynamic" else None)
+        policy_route = job.runtime_route
+        if previous:
+            policy_route = (previous["scope"]["family"], previous["scope"]["language"])
+        if self.runtime_policies and policy_route:
+            seconds = job.timeout_seconds or self.limits.timeout_seconds
+            if int(seconds) == seconds:
+                assignment = await self.runtime_policies.select(record["project"], policy_route, runner,
+                                                                budget.max_tokens, int(seconds))
+        if previous and (not assignment or previous["id"] != assignment["id"]):
+            raise InvalidTask("The saved runtime policy is no longer active or compatible")
+        model = assignment["scope"]["model"] if assignment else None
+        with runner.gateway.pin_runtime_model(model) if assignment else nullcontext():
+            if record["plan"] is None:
+                emit("run.stage", {"stage": "plan"})
+                options = {"strength": record["strength"]} if record.get("strength") else {}
+                if assignment:
+                    options["strategy"] = DynamicStrategy.from_data(assignment["settings"])
+                proposed = await runner.prepare(goal, context, record["mode"], budget, emit, **options)
+                raw_plan = proposed.as_data()
+                plan = parse_plan(raw_plan)
+                runtime_trace = None
+                if assignment:
+                    from relay_cluster.runtime_policy import trace
 
-        if isinstance(plan, DynamicGoalPlan):
-            budget.limit_calls(DYNAMIC_MODEL_CALLS)
-            plan = await self._execute_graph(record, plan, goal, budget, checkpoints, emit, execute)
-        else:
-            await self._execute_fixed(plan, checkpoints, execute)
+                    runtime_trace = {**trace(assignment, True), "mode": plan.mode, "scope": assignment["scope"]}
+                self.store.set_plan(run_id, raw_plan, runtime_policy=runtime_trace)
+            else:
+                plan = parse_plan(record["plan"])
+            emit("run.stage", {"stage": "act"})
+
+            async def execute(step, active_plan):
+                await self._execute_node(runner, record, active_plan, step, goal, context, budget, checkpoints,
+                                         emit, memory, reference, publish)
+
+            if isinstance(plan, DynamicGoalPlan):
+                budget.limit_calls(DYNAMIC_MODEL_CALLS)
+                plan = await self._execute_graph(record, plan, goal, budget, checkpoints, emit, execute)
+            else:
+                await self._execute_fixed(plan, checkpoints, execute)
+            if assignment:
+                digest = await asyncio.to_thread(self.runtime_policies.model_digest, runner.gateway, model)
+                if digest != assignment["scope"]["model_digest"]:
+                    raise ProviderIdentityError("Runtime policy model identity changed")
         result = checkpoints[plan.nodes[-1].id]
         if not isinstance(result.get("answer"), str) or not result["answer"].strip():
             raise InvalidReport("Final step did not provide a verified answer")

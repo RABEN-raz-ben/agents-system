@@ -1,7 +1,7 @@
 """Bounded Coordinator endpoints for enrolled workers and Relay administrators."""
 
 from dataclasses import asdict, is_dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -101,6 +101,18 @@ class LearningPolicy(LearningVersion):
     auto_promote: StrictBool | None = None
 
 
+class LearningSessionStart(LearningVersion):
+    duration_seconds: Annotated[int, Field(strict=True, ge=60, le=28800)] = 900
+    profile: Literal["light", "balanced", "dedicated"] = "balanced"
+    idle_only: StrictBool = True
+    auto_resume: StrictBool = True
+    worker: Identifier | None = None
+
+
+class LearningSessionAction(Input):
+    action: Literal["pause", "resume", "stop"]
+
+
 class LearningPromotion(LearningVersion):
     experiment_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 
@@ -182,6 +194,16 @@ def learning_status(request: Request, project: Project):
 @admin.patch("/projects/{project}/learning")
 def learning_policy(request: Request, project: Project, body: LearningPolicy):
     return _learning(request).configure(_project(request, project), **body.model_dump())
+
+
+@admin.post("/projects/{project}/learning/sessions")
+def learning_session_start(request: Request, project: Project, body: LearningSessionStart):
+    return _learning(request).start_session(_project(request, project), **body.model_dump())
+
+
+@admin.post("/projects/{project}/learning/sessions/{session_id}")
+def learning_session_action(request: Request, project: Project, session_id: Identifier, body: LearningSessionAction):
+    return _learning(request).session_action(_project(request, project), session_id, body.action)
 
 
 @admin.post("/projects/{project}/learning/promote")
@@ -331,6 +353,7 @@ def finish(request: Request, body: Finish, worker_id: str = Depends(_identity)):
 
 
 def install(app, database):
+    from backend.runtime_policy import router as runtime_policies
     from relay_cluster.db import ClusterError
     from relay_cluster.queue import Queue
     from relay_cluster.shared import SharedConflict
@@ -339,6 +362,7 @@ def install(app, database):
     app.state.cluster_queue = Queue(database)
     app.include_router(admin)
     app.include_router(worker)
+    app.include_router(runtime_policies)
 
     @app.exception_handler(SharedConflict)
     async def shared_conflict(request, exc):

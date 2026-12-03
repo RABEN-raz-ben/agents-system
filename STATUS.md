@@ -2,7 +2,7 @@
 
 ## Continuous Learning · 2026-12-03
 
-The feature branch adds an opt-in PostgreSQL research lane with Coordinator grading, lease recovery, paired comparisons, policy-controlled promotion and rollback of the project's research champion. The Compute Cluster dashboard shows progress and policy in Hebrew and English. The disposable synthetic workflow exercised promotion and a regression veto. A clean `qwen2.5:7b` smoke returned 0/1 in both arms, with no research promotion. Full real-model and two-physical-host qualification remain open. [Configuration](docs/CONTINUOUS_LEARNING.md) · [Validation](docs/validation/continuous-learning-2026-12-03.md)
+The 2.0 branch adds bounded PostgreSQL sessions, native Worker idle governance, a separate exploratory cohort, lower per-lease ceilings and a scoped active runtime policy. The earlier full synthetic workflow and installed-model 0/1 pair are preserved as baseline evidence. The newer fixture validations exercise session and policy transitions with the production queue. Independent representative model-quality evidence and hosted qualification remain open. [Configuration](docs/CONTINUOUS_LEARNING.md) · [Runtime policies](docs/RUNTIME_POLICY.md) · [2.0 validation](docs/validation/continuous-learning-2.md) · [Baseline validation](docs/validation/continuous-learning-2026-12-03.md)
 
 ## Adaptive workload planning · 2026-12-03
 

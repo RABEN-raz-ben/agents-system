@@ -587,8 +587,8 @@ def main():
                         FIXTURE_CONTROL_SCREENSHOT=str(args.control_plane_screenshot.resolve()) if args.control_plane_screenshot else None,
                         FIXTURE_LEARNING_SCREENSHOT=str(args.learning_screenshot.resolve()) if args.learning_screenshot else None)
             print("Browser E2E passed: separate web account, project grants, worker targeting, queued and running state, "
-                  "persisted result after reload, learning pause/resume, and Hebrew mobile. "
-                  "Worker result and paired learning outcome supplied by fixtures.")
+                  "persisted result after reload, bounded learning sessions, and Hebrew mobile. "
+                  "Worker responses and paired learning outcomes used synthetic fixtures.")
 
         def verify_laboratory():
             if str(ROOT) not in sys.path:

@@ -64,7 +64,7 @@ def inventory(hardware, models, revision):
     mandatory = {"cpu_cores", "ram_mib", "vram_mib", "os", "arch"}
     if (type(hardware) is not dict or not mandatory <= hardware.keys()
             or hardware.keys() - (mandatory | {"available_ram_mib", "available_vram_mib", "load_percent", "workflow_modes",
-                                               "strategy_evaluation", "learning"})
+                                               "strategy_evaluation", "learning", "runtime_context_tokens"})
             or type(models) is not list or len(models) > 24):
         raise ClusterError("invalid_input")
     for key in ("os", "arch"):
@@ -77,10 +77,13 @@ def inventory(hardware, models, revision):
         bounded(hardware["load_percent"], 0, 100)
     if "strategy_evaluation" in hardware and type(hardware["strategy_evaluation"]) is not bool:
         raise ClusterError("invalid_input")
+    if "runtime_context_tokens" in hardware:
+        bounded(hardware["runtime_context_tokens"], 512, 2_000_000)
     if "learning" in hardware:
         learning = hardware["learning"]
         required_learning = {"profile", "ready", "reason", "max_tokens", "max_seconds"}
-        if (type(learning) is not dict or learning.keys() != required_learning
+        session_learning = {"session_protocol", "idle_ready", "idle_reason", "requires_idle"}
+        if (type(learning) is not dict or learning.keys() not in (required_learning, required_learning | session_learning)
                 or learning["profile"] not in ("light", "balanced", "dedicated")
                 or type(learning["ready"]) is not bool):
             raise ClusterError("invalid_input")
@@ -88,6 +91,13 @@ def inventory(hardware, models, revision):
             matching(learning["reason"], r"[a-z][a-z0-9_]{0,39}")
         bounded(learning["max_tokens"], 1, 32000)
         bounded(learning["max_seconds"], 1, 150)
+        if "session_protocol" in learning:
+            bounded(learning["session_protocol"], 2, 2)
+            reason = learning["idle_reason"]
+            if (type(learning["requires_idle"]) is not bool or type(learning["idle_ready"]) is not bool
+                    or reason not in ("user_active", "idle_unknown", None)
+                    or learning["idle_ready"] != (reason is None)):
+                raise ClusterError("invalid_input")
     modes = hardware.get("workflow_modes", [])
     if (type(modes) is not list or len(modes) > len(WORKFLOW_MODES)
             or any(type(mode) is not str or mode not in WORKFLOW_MODES for mode in modes)
@@ -95,7 +105,8 @@ def inventory(hardware, models, revision):
         raise ClusterError("invalid_input")
     pins = set()
     required = {"provider", "name", "digest"}
-    optional = {"context_tokens", "learning_context_tokens", "quantization", "languages", "tools", "version"}
+    optional = {"context_tokens", "learning_context_tokens", "learning_weight_mib", "quantization", "languages", "tools",
+                "version"}
     clean = []
     for item in models:
         if (type(item) is not dict or not required <= item.keys() <= required | optional or item["provider"] != "local"):
@@ -108,6 +119,8 @@ def inventory(hardware, models, revision):
         for field in ("context_tokens", "learning_context_tokens"):
             if item.get(field) is not None:
                 bounded(item[field], 1, 10_000_000)
+        if "learning_weight_mib" in item:
+            bounded(item["learning_weight_mib"], 1, 24_576)
         for key in ("quantization", "version"):
             if item.get(key) is not None:
                 matching(item[key], KEY)

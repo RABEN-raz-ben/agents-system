@@ -8,6 +8,10 @@ import subprocess
 
 @cache
 def source_checkout(root: Path) -> dict:
+    return read_source_checkout(root)
+
+
+def read_source_checkout(root: Path) -> dict:
     # Packaged installs may have no Git checkout. Never search ancestor repos.
     if not (root / ".git").exists():
         return {}

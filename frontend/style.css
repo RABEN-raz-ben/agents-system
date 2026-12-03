@@ -630,6 +630,18 @@ textarea {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.form .learning-check {
+    display: flex;
+    align-items: center;
+    gap: .625rem;
+}
+
+.learning-check input[type="checkbox"] {
+    inline-size: 1rem;
+    block-size: 1rem;
+    margin: 0;
+}
+
 .learning-feedback:not(:empty),
 .learning-experiment-body,
 .learning-confirm {

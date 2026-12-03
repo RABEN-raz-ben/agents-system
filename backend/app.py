@@ -24,6 +24,7 @@ from backend.automations import controls as automation_controls, router as autom
 from backend.build_info import source_checkout
 from backend.conversation_runs import ConversationRuns
 from backend.conversations import router as conversations
+from backend.runtime_policy import LocalRuntimePolicies
 from backend.engineering import router as engineering_api
 from backend.extensions import extension_catalog
 from backend.history import router as history
@@ -126,7 +127,8 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
                     store, AdaptiveRun(registry, gateway, tools, chat_limits, strategy=dynamic_strategy),
                     chat_limits, capacity=capacity,
                     engineering=engineering, repository=repository, application=application, memory=app.state.memory,
-                    skills=app.state.skills, integrations=app.state.integrations)
+                    skills=app.state.skills, integrations=app.state.integrations,
+                    runtime_policies=LocalRuntimePolicies(cluster_database, ROOT) if cluster_database else None)
                 app.state.automation_disabled = automation_disabled
                 app.state.automation_store = AutomationStore(store)
                 restore_hold = data / AUTOMATION_RESTORE_HOLD

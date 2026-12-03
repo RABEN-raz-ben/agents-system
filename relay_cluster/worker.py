@@ -18,6 +18,7 @@ from models.hardware import NativeHardwareProbe
 
 from .client import CoordinatorClient, CoordinatorDenied, CoordinatorUnavailable, LeaseLost, WORKER_ID
 from .contracts import WORKFLOW_MODES
+from .learning_governor import LearningGovernor, native_idle_seconds
 from .learning_worker import PROFILES as LEARNING_PROFILES, learning_status
 from .worker_tasks import TaskRefused, eligible_model_name, execute_task, hardware_summary, local_inventory
 
@@ -50,6 +51,7 @@ class Settings:
     workflow: bool = False
     context_tokens: int | None = None
     learning_profile: str = "off"
+    learning_idle_only: bool = True
 
     @classmethod
     def from_env(cls, env=None):
@@ -66,6 +68,9 @@ class Settings:
         learning_profile = env.get("RELAY_WORKER_LEARNING_PROFILE", "off").lower()
         if learning_profile != "off" and learning_profile not in LEARNING_PROFILES:
             raise ValueError("RELAY_WORKER_LEARNING_PROFILE must be off, light, balanced or dedicated")
+        learning_idle_only = env.get("RELAY_WORKER_LEARNING_IDLE_ONLY", "1")
+        if learning_idle_only not in {"0", "1"}:
+            raise ValueError("RELAY_WORKER_LEARNING_IDLE_ONLY must be 0 or 1")
         model_url = env.get("RELAY_WORKER_MODEL_URL", cls.model_url)
         validate_inventory_target(model_url, (models[0] if models else "worker",))
         context = env.get("RELAY_WORKER_CONTEXT_TOKENS")
@@ -83,6 +88,7 @@ class Settings:
             workflow=workflow == "1",
             context_tokens=None if context is None else _integer(context, 512, 2_000_000, "worker context limit"),
             learning_profile=learning_profile,
+            learning_idle_only=learning_idle_only == "1",
         )
 
 
@@ -107,16 +113,18 @@ class Worker:
     """One worker process holds at most one active task lease."""
 
     def __init__(self, settings, client, revision, *, hardware_probe=None, inventory=local_inventory,
-                 executor=execute_task, revision_probe=None):
+                 executor=execute_task, revision_probe=None, activity_probe=native_idle_seconds):
         self.settings = settings
         self.client = client
         self.revision = revision
-        self.hardware_probe = hardware_probe or NativeHardwareProbe()
+        self.hardware_probe = hardware_probe or NativeHardwareProbe(background=settings.learning_profile in LEARNING_PROFILES)
+        self.learning_governor = LearningGovernor(self.hardware_probe, activity=activity_probe)
         self.inventory = inventory
         self.execute = executor
         self.revision_probe = revision_probe
         self._inventory_stamp = None
         self._announcement = None
+        self._runtime_coordinator = False
         self._clean_learning_revision = revision.get("dirty") is False
 
     async def _call(self, action, body=None):
@@ -126,6 +134,7 @@ class Worker:
         receipt = await self._call(action, body)
         if type(receipt) is not dict or receipt.get("ok") is not True:
             raise CoordinatorUnavailable("Coordinator did not confirm the worker transition")
+        return receipt
 
     async def _learning_revision_current(self):
         if self.revision_probe is None:
@@ -152,20 +161,30 @@ class Worker:
         else:
             models = self._announcement["models"]
         if refresh_inventory or learning:
-            observed = await asyncio.to_thread(self.hardware_probe)
-            hardware = hardware_summary(observed)
+            if learning:
+                observed, summary = await self.learning_governor.sample()
+                hardware = dict(summary)
+            else:
+                observed = await asyncio.to_thread(self.hardware_probe)
+                hardware = hardware_summary(observed)
             if self.settings.workflow:
                 hardware["workflow_modes"] = list(WORKFLOW_MODES)
             if self.settings.evaluator:
                 hardware["strategy_evaluation"] = True
             if learning:
                 revision = self.revision if self._clean_learning_revision else {**self.revision, "dirty": True}
-                hardware["learning"] = learning_status(self.settings, revision, observed, hardware, models)
+                hardware["learning"] = learning_status(self.settings, revision, observed, hardware, models,
+                                                       governor=self.learning_governor)
             self._announcement = {"revision": self.revision["sha"], "hardware": hardware, "models": models}
-        value = await self._call("heartbeat", self._announcement)
+        announcement = self._announcement
+        if self._runtime_coordinator and self.settings.workflow and self.settings.context_tokens is not None:
+            announcement = {**announcement, "hardware": {**announcement["hardware"],
+                "runtime_context_tokens": self.settings.context_tokens}}
+        value = await self._call("heartbeat", announcement)
         if (type(value) is not dict or type(value.get("active")) is not bool
                 or type(value.get("lease_seconds")) is not int or not 3 <= value["lease_seconds"] <= 900):
             raise CoordinatorUnavailable("Coordinator heartbeat response is incompatible")
+        self._runtime_coordinator = value.get("runtime_policy_protocol") == 1
         return value
 
     @staticmethod
@@ -180,7 +199,7 @@ class Worker:
             raise CoordinatorUnavailable("Coordinator returned an incompatible task lease")
         return {"task_id": task["id"], "lease_token": task["lease_token"]}
 
-    async def _keepalive(self, lease, lease_seconds, claim_started, attempt_seconds):
+    async def _keepalive(self, lease, lease_seconds, claim_started, attempt_seconds, *, learning_pause=None):
         interval = max(.25, lease_seconds / 3)
         attempt_deadline = claim_started + attempt_seconds
         # The request start is a conservative lower bound for when the server
@@ -198,7 +217,11 @@ class Worker:
                     if not receipt["active"]:
                         raise LeaseLost("Worker paused")
                     renew_started = monotonic()
-                    await self._acknowledge("renew", lease)
+                    renewed = await self._acknowledge("renew", lease)
+                    if learning_pause and type(renewed) is dict:
+                        reason = renewed.get("learning_pause_reason")
+                        if type(reason) is str and re.fullmatch(r"[a-z][a-z0-9_]{0,39}", reason):
+                            learning_pause(reason)
             except TimeoutError:
                 raise LeaseLost("Lease renewal deadline elapsed") from None
             except CoordinatorUnavailable:
@@ -213,7 +236,13 @@ class Worker:
                 learning = task["kind"] == "learning"
                 if learning and not await self._learning_revision_current():
                     raise TaskRefused("learning_revision_changed")
-                output = await self.execute(task, settings=self.settings, revision=self.revision,
+                if task.get("runtime_policy") and output.get("execution", {}).get("runtime_policy", {}).get("applied"):
+                    if not await self._learning_revision_current():
+                        raise TaskRefused("runtime_revision_changed")
+                revision = self.revision
+                if task.get("runtime_policy") and not await self._learning_revision_current():
+                    revision = {**revision, "dirty": True}
+                output = await self.execute(task, settings=self.settings, revision=revision,
                                             timeout=timeout, max_tokens=max_tokens, **options)
                 if learning and not await self._learning_revision_current():
                     raise TaskRefused("learning_revision_changed")
@@ -273,11 +302,15 @@ class Worker:
             await self._acknowledge("checkpoint", {**lease, "checkpoint": checkpoint})
 
         options = {"progress": progress} if task["kind"] in {"workflow", "learning"} else {}
+        renew_options = {}
         if task["kind"] == "learning":
-            options["probe"] = self.hardware_probe
+            control = {}
+            options.update(probe=self.hardware_probe, governor=self.learning_governor,
+                           remote_pause=lambda: control.get("reason"))
+            renew_options["learning_pause"] = lambda reason: control.setdefault("reason", reason)
         work = asyncio.create_task(self._execute_task(task, timeout, max_tokens, **options))
         renewal = asyncio.create_task(self._keepalive(lease, heartbeat["lease_seconds"],
-                                                     requested_at, task["timeout_seconds"]))
+                                                     requested_at, task["timeout_seconds"], **renew_options))
         try:
             done, _ = await asyncio.wait((work, renewal), return_when=asyncio.FIRST_COMPLETED)
             if renewal in done:

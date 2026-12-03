@@ -2,7 +2,8 @@ async page => {
   const shell=(BROWSER_SHELL)(page);
   page.setDefaultTimeout(15000);
   const check=(condition,message)=>{ if (!condition) throw new Error(message); };
-  const url=path=>new URL("/api/"+path,page.url()).href;
+  const origin=new URL("/",page.url()).href;
+  const url=path=>new URL("/api/"+path,origin).href;
   const headers=token=>({Authorization:"Bearer "+token});
   const button=name=>page.getByRole("button",{name,exact:true});
   const heading=name=>page.getByRole("heading",{name,exact:true});
@@ -47,28 +48,87 @@ async page => {
   const learning=heading("Continuous learning").locator("..");
   const learningUrl=url("cluster/projects/"+project+"/learning");
   const learningButton=name=>learning.getByRole("button",{name,exact:true});
+  const sessionButton=action=>learning.locator(`[data-learning-action="session-${action}"]`);
+  const learningState=async()=>{
+    const response=await page.request.get(learningUrl,admin);
+    check(response.ok(),"Learning state request failed");
+    return response.json();
+  };
   await learning.getByText("No experiment decisions yet.",{exact:true}).waitFor();
-  await learningButton("Resume learning").click();
-  await learningButton("Pause learning").waitFor();
-  check((await (await page.request.get(learningUrl,admin)).json()).policy.enabled===true,
-    "The learning policy update was not persisted");
-  await learningButton("Pause learning").click();
-  await learningButton("Resume learning").waitFor();
+
+  const enrolled=await page.request.post(url("cluster/workers"),{
+    ...admin,data:{worker_id:"ui-learning-"+FIXTURE_SUFFIX,projects:[project],kinds:["learning"]},
+  });
+  check(enrolled.ok(),"Learning worker could not be enrolled");
+  const learner=await enrolled.json();
+  const learningHeartbeat=idle=>workerRequest(learner,"heartbeat",{
+    hardware:{cpu_cores:8,ram_mib:16384,vram_mib:0,os:"synthetic",arch:"arm64",
+      learning:{profile:"balanced",ready:true,reason:null,max_tokens:12000,max_seconds:60,
+        session_protocol:2,idle_ready:idle,idle_reason:idle ? null : "user_active",requires_idle:true}},
+    models:[{...expected,learning_weight_mib:4096}],revision:"a".repeat(40),
+  });
+  await learningHeartbeat(false);
+  const startRequest=page.waitForRequest(request=>request.method()==="POST" && request.url()===learningUrl+"/sessions");
+  await sessionButton("start").click();
+  await sessionButton("pause").waitFor();
+  const start=(await startRequest).postDataJSON();
+  check(start.duration_seconds===900 && start.profile==="balanced" && start.idle_only===true
+    && start.auto_resume===true && start.worker==null,"The learning form did not submit its safe defaults");
+  const started=(await learningState()).sessions[0];
+  check(started.state==="waiting" && started.reason==="user_active" && started.remaining_seconds===900,
+    "User activity did not keep the full session budget waiting");
+  check((await workerRequest(learner,"claim",{})).task===null,"An active-user Worker received learning work");
+
+  await page.goto("about:blank");
+  await learningHeartbeat(true);
+  await workerRequest(learner,"claim",{});
+  const {task:study}=await workerRequest(learner,"claim",{});
+  check(study?.kind==="learning" && study.max_tokens===6000 && study.timeout_seconds===35,
+    "An idle Worker did not claim bounded screening work without the workbench open");
+  const [firstCase]=study.payload.cases;
+  await workerRequest(learner,"finish",{
+    task_id:study.id,lease_token:study.lease_token,success:true,
+    result:{protocol:1,experiment_id:study.payload.experiment_id,cohort_digest:study.payload.cohort_digest,
+      model_digest:expected.digest,cases:[{id:firstCase.id,answer:"{}",status:"answered",tokens:100,
+        calls:1,elapsed_ms:20,mode:"dynamic"}]},
+  });
+  const worked=(await learningState()).sessions[0];
+  check(worked.id===started.id && worked.completed===1 && worked.active_ms>0 && worked.remaining_seconds<900,
+    "The learning receipt and active time were not persisted while the workbench was closed: "+
+    JSON.stringify({completed:worked.completed,active:worked.active_seconds,remaining:worked.remaining_seconds}));
+  await page.goto(origin);
+  await signIn(FIXTURE_ADMIN_KEY);
+  await shell.navigate("Compute cluster");
+  await shell.project(project);
+  await sessionButton("pause").click();
+  await sessionButton("resume").waitFor();
+  const manuallyPaused=(await learningState()).sessions[0];
+  check(manuallyPaused.state==="paused" && manuallyPaused.remaining_seconds===worked.remaining_seconds,
+    "Manual pause changed the remaining session budget");
+  check((await workerRequest(learner,"claim",{})).task===null,"A manual pause allowed another claim");
+  await sessionButton("resume").click();
+  await sessionButton("pause").waitFor();
+  check((await learningState()).sessions[0].id===started.id,"Resume started a new session");
+  await sessionButton("stop").click();
+  await sessionButton("start").waitFor();
+  check((await learningState()).sessions[0].state==="stopped","Stop did not finalize the session");
+  check((await workerRequest(learner,"claim",{})).task===null,"Stopped session resumed background work");
+
   await learningButton("Enable automatic selection").click();
   await learningButton("Require review").waitFor();
   check((await (await page.request.get(learningUrl,admin)).json()).policy.auto_promote===true,
     "The coordinator did not persist automatic research selection");
   await learningButton("Require review").click();
   await learningButton("Enable automatic selection").waitFor();
-  const paused=(await (await page.request.get(learningUrl,admin)).json());
-  check(paused.policy.enabled===false && paused.status==="paused" && paused.policy.auto_promote===false,
-    "The learning policy did not remain paused and require review");
+  const paused=await learningState();
+  check(paused.sessions[0].state==="stopped" && paused.policy.auto_promote===false,
+    "The learning session did not remain stopped and require review");
   await page.route(learningUrl,route=>route.fulfill({status:503,json:{detail:"fixture outage"}}),{times:1});
   await button("Refresh").click();
   await learning.getByText("Learning status could not be loaded.",{exact:true}).waitFor();
-  check(await learningButton("Resume learning").count()===0,"An unavailable policy retained live controls");
+  check(await sessionButton("start").count()===0,"An unavailable policy retained live controls");
   await button("Refresh").click();
-  await learningButton("Resume learning").waitFor();
+  await sessionButton("start").waitFor();
 
   // A transport fixture exercises the visual projection only. The control
   // plane test does not manufacture evaluated outcomes in PostgreSQL.
@@ -159,18 +219,22 @@ async page => {
   await page.emulateMedia({colorScheme:"dark"});
   await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark");
   const learningHebrew=heading("למידה רציפה").locator("..");
-  await learningHebrew.getByRole("button",{name:"חידוש למידה",exact:true}).waitFor();
+  await learningHebrew.locator('[data-learning-action="session-start"]').waitFor();
   check(await learningHebrew.evaluate(node=>getComputedStyle(node).backgroundColor)==="rgb(18, 33, 61)",
     "The learning dashboard did not use the RABEN dark surface");
   check(await page.evaluate(()=>document.documentElement.dir==="rtl" && document.documentElement.scrollWidth<=innerWidth),
     "The learning dashboard overflows Hebrew mobile width");
   await page.emulateMedia({colorScheme:"light"});
   await page.waitForFunction(()=>document.documentElement.dataset.theme==="light");
+  check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),
+    "The light learning dashboard overflows Hebrew mobile width");
   if (FIXTURE_LEARNING_SCREENSHOT) {
     await learningHebrew.screenshot({path:FIXTURE_LEARNING_SCREENSHOT,animations:"disabled"});
   }
   await shell.account("English");
   await heading("Continuous learning").waitFor();
+  check(await page.evaluate(()=>document.documentElement.dir==="ltr" && document.documentElement.scrollWidth<=innerWidth),
+    "The learning dashboard overflows English mobile width");
   await page.setViewportSize({width:1280,height:720});
 
   const createPrivate=await page.request.put(url("cluster/projects/"+privateProject),admin);
@@ -226,7 +290,8 @@ async page => {
   await button("Queue shared task").click();
   await page.getByText("Shared task queued.",{exact:true}).waitFor();
   check((await submission).postDataJSON().max_attempts===1,"A hosted browser task allowed a duplicate model attempt after lease loss");
-  const task=heading("Task queue and results").locator("..").locator("details[data-task]");
+  const task=heading("Task queue and results").locator("..").locator("details[data-task]")
+    .filter({has:page.locator("summary").filter({hasText:"Model task"})});
   const summary=task.locator(":scope > summary");
   await summary.filter({hasText:"Queued"}).click();
   await task.getByText("No connected worker matches the task requirements.",{exact:true}).waitFor();

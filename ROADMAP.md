@@ -2,7 +2,7 @@
 
 ## Continuous Learning acceptance
 
-Complete a protected paired study with two independently operated Workers and representative workloads. Measure the real scheduling throughput and hardware headroom before adjusting the background quota. The current release evaluates bounded routing and planning variants. General hypothesis and software generation, new tool qualification, independent production adoption and any open-weight training remain future lanes. [Learning operator guide](docs/CONTINUOUS_LEARNING.md)
+Qualify representative protected tasks and two independent physical Workers. Measure sustained inference throughput, foreground latency, actual GPU/RAM attribution and release after cancellation. Extend the bounded strategy search with reviewed model configurations, prompts and a schema-restricted Research Adviser using the existing laboratory. Expand active policy coverage only as distinct normal execution routes have independent evidence and exact rollback. [Learning guide](docs/CONTINUOUS_LEARNING.md) · [Runtime policy scope](docs/RUNTIME_POLICY.md)
 
 ## Hosted Relay acceptance
 

@@ -80,9 +80,9 @@ async def local_inventory(endpoint, names, *, learning_max_weight_mib=None):
     inventory = await OllamaInventory(endpoint)()
     quantizations = dict(inventory.quantizations)
     contexts = {model.name: model.context_tokens for model in inventory.loaded or ()}
+    weights = dict(inventory.weights)
     learning_contexts = {}
     if learning_max_weight_mib is not None:
-        weights = dict(inventory.weights)
         eligible = tuple(name for name in pins if 0 < weights.get(name, 0) <= learning_max_weight_mib)
         learning_contexts = await _learning_model_contexts(endpoint, eligible)
         for name in eligible:
@@ -103,6 +103,8 @@ async def local_inventory(endpoint, names, *, learning_max_weight_mib=None):
                  "languages": languages, "tools": False}
         if learning_max_weight_mib is not None:
             model["learning_context_tokens"] = learning_contexts.get(name)
+            if name in learning_contexts:
+                model["learning_weight_mib"] = weights[name]
         if name in quantizations:
             model["quantization"] = quantizations[name]
         if profile and profile.version and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", profile.version):
@@ -145,7 +147,8 @@ def _assigned_model(task, settings):
     return model
 
 
-async def execute_task(task, *, settings, revision, timeout, max_tokens, progress=None, probe=None):
+async def execute_task(task, *, settings, revision, timeout, max_tokens, progress=None, probe=None,
+                       governor=None, remote_pause=None):
     kind = task["kind"]
     payload = task["payload"]
     if kind == "fixture":
@@ -161,7 +164,8 @@ async def execute_task(task, *, settings, revision, timeout, max_tokens, progres
         from .learning_worker import execute_learning
         return await execute_learning(task, model=_assigned_model(task, settings), settings=settings,
                                       revision=revision, timeout=timeout, max_tokens=max_tokens,
-                                      probe=probe or NativeHardwareProbe(), progress=progress)
+                                      probe=probe or NativeHardwareProbe(background=True), progress=progress,
+                                      governor=governor, remote_pause=remote_pause)
     if kind not in {"prompt", "workflow", "evaluation"}:
         raise TaskRefused("unsupported_task")
     model = _assigned_model(task, settings)
@@ -174,7 +178,12 @@ async def execute_task(task, *, settings, revision, timeout, max_tokens, progres
         if model is None:
             raise TaskRefused("model_required")
         if kind == "workflow":
-            return await _workflow(payload, model, settings, timeout, max_tokens, progress)
+            assignment = task.get("runtime_policy")
+            strategy = None
+            if assignment is not None:
+                strategy = await _runtime_strategy(task, assignment, settings, model, revision, max_tokens, probe)
+            return await _workflow(payload, model, settings, timeout, max_tokens, progress,
+                                   assignment=assignment, strategy=strategy)
         return await _prompt(payload, model, settings, timeout, max_tokens)
     return await _evaluation(payload, model, settings, revision, timeout, max_tokens)
 
@@ -225,7 +234,30 @@ async def _prompt(payload, model, settings, timeout, max_tokens):
     return await _model_result(result, model, settings, budget)
 
 
-async def _workflow(payload, model, settings, timeout, max_tokens, progress):
+async def _runtime_strategy(task, assignment, settings, model, revision, max_tokens, probe):
+    from .runtime_policy import HOST_FIELDS, VERSION
+
+    if type(assignment) is not dict or set(assignment) != {"id", "version", "scope", "settings"}:
+        raise TaskRefused("invalid_runtime_policy")
+    scope = assignment["scope"]
+    if (type(assignment["id"]) is not str or not re.fullmatch(r"[0-9a-f]{32}", assignment["id"])
+            or assignment["version"] != VERSION or type(scope) is not dict):
+        raise TaskRefused("invalid_runtime_policy")
+    strategy = DynamicStrategy.from_data(assignment["settings"])
+    if (revision.get("dirty") is not False or revision.get("sha") != scope.get("revision")
+            or scope.get("path") != "worker" or task["payload"]["mode"] != "dynamic"
+            or model["name"] != scope.get("model") or model["digest"] != scope.get("model_digest")
+            or settings.context_tokens is None or settings.context_tokens != scope.get("context_tokens")
+            or max_tokens != scope.get("max_tokens") or task["timeout_seconds"] != scope.get("timeout_seconds")
+            or settings.case_seconds < task["timeout_seconds"]):
+        return None
+    observed = hardware_summary(await asyncio.to_thread(probe or NativeHardwareProbe()))
+    if {key: observed[key] for key in HOST_FIELDS} != scope.get("hardware"):
+        return None
+    return strategy
+
+
+async def _workflow(payload, model, settings, timeout, max_tokens, progress, *, assignment=None, strategy=None):
     from backend.local_conversation import MAX_PROMPT_CHARS, run_detached_conversation
 
     mode = payload.get("mode")
@@ -239,6 +271,7 @@ async def _workflow(payload, model, settings, timeout, max_tokens, progress):
                            ollama_context=settings.context_tokens)
     record, calls = await run_detached_conversation(
         gateway, prompt, mode, budget, title="Shared Relay task", read_model_events=True, progress=progress,
+        **({"strategy": strategy} if strategy is not None else {}),
     )
     if record["status"] != "completed":
         code = (record["error"] or {}).get("code")
@@ -259,6 +292,10 @@ async def _workflow(payload, model, settings, timeout, max_tokens, progress):
     plan = record["plan"]
     nodes = len(plan["nodes"])
     execution = {"requested_mode": mode, "mode": plan["mode"], "nodes": nodes}
+    if assignment is not None:
+        from .runtime_policy import trace
+
+        execution["runtime_policy"] = trace(assignment, strategy is not None)
     finishing = {"phase": "finishing", "mode": plan["mode"], "nodes": nodes, "completed_nodes": nodes}
     if plan["mode"] == "dynamic":
         outcomes = [(step["checkpoint"] or {}).get("workflow_outcome") for step in record["steps"].values()]

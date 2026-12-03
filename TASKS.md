@@ -4,6 +4,8 @@
 
 - [x] Drive research from authorized Worker polls, checkpoint it in PostgreSQL and expose the administrative dashboard.
 - [x] Verify paired grading, pause and restart, lease expiry, duplicate submissions, regression rejection and research promotion with synthetic contestants.
+- [x] Persist active-time sessions across Worker restarts and progress the frozen comparison asynchronously through the queue.
+- [x] Add resource-gated screening, local idle monitoring, and explicit activation and rollback for scoped dynamic strategies.
 - [ ] Qualify the complete real-model study with a protected cohort and two physical Workers. Verify the hosted migration and steady-state budget after explicit release authorization. [Learning and verification](docs/CONTINUOUS_LEARNING.md)
 
 ## Adaptive planning
