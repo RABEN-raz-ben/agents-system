@@ -6,9 +6,11 @@ import unittest
 from urllib.parse import parse_qs, quote, urlsplit
 
 from integrations.net import public_resource_host
+from integrations.research import extract_excerpt
 from integrations.research_links import publisher_url
 from integrations.research_plan import ResearchLimits, ResearchTrace
 from integrations.public_sources import WebProvider
+from integrations.research_relevance import discovery_match, explanatory_excerpt
 from integrations.research_traversal import discovery_terms
 from integrations.sdk import IntegrationError, validate_value
 from integrations import secondary_discovery, wiki_articles
@@ -133,7 +135,7 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
         method, target, options = transport.calls[0]
         self.assertEqual((method, target.partition("?")[0], options["allowed_hosts"]),
                          ("GET", "https://en.wikipedia.org/w/api.php", ("en.wikipedia.org",)))
-        self.assertEqual(options["headers"], {"Accept": "application/json"})
+        self.assertEqual(options["headers"], wiki_articles.WIKIMEDIA_HEADERS)
         self.assertEqual((source["url"], source["text"], source["sha256"]),
                          (url, page["extract"], hashlib.sha256(packet).hexdigest()))
         return source, parse_qs(urlsplit(target).query)
@@ -151,6 +153,61 @@ class ResearchLinkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ranked[0], candidates[1])
         ranked = wiki_articles.rank_articles(candidates, "When did Mira host the Spring Youth Games?", "Spring Youth Games")
         self.assertEqual(ranked[0], candidates[0])
+
+    def test_hebrew_discovery_only_rewrites_bounded_definition_subjects(self):
+        for question, expected in (
+            ("אֵיךְ פּוֹעֵל DNS?", "how does DNS work"),
+            ("איך עובד קוד QR?", "how does QR code work"),
+            ("מהו פרוטוקול HTTP/2?", "HTTP/2 protocol"),
+            ("מהי שפת התכנות C++?", "C++ programming language"),
+            ("מהו פורמט JPEG?", "JPEG format"),
+            ("מה זה SQLite?", "SQLite"),
+            ("מה זה .NET?", ".NET"),
+            ("מהו אחסון?", "storage"),
+            ("מה זה פרויקט גוטנברג?", "פרויקט גוטנברג"),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(secondary_discovery.search_query(question), expected)
+        for question in ("איך עובד קוד QR ללא רשת?", "מה זה HTTP without TLS?",
+                         "מהן התוצאות העדכניות של מפקד הציפורים?",
+                         "מהו פרוטוקול HTTP בהשוואה לפרוטוקול HTTPS?", "What is HTTP?"):
+            with self.subTest(question=question):
+                self.assertEqual(secondary_discovery.search_query(question), question)
+
+    def test_punctuation_distinguishes_programming_names_in_articles_and_sources(self):
+        question = "מהי שפת התכנות C++?"
+        csharp = {"title": "C# programming language", "excerpt": "C# is a programming language."}
+        cplusplus = {"title": "C++", "excerpt": "C++ is a language with support for multiple paradigms."}
+        self.assertFalse(discovery_match(question, csharp, allow_translation=True))
+        self.assertTrue(discovery_match(question, cplusplus, allow_translation=True))
+        self.assertEqual(wiki_articles.rank_articles([csharp, cplusplus], question, "C++")[0], cplusplus)
+
+    def test_explanation_excerpt_keeps_original_text_and_its_qualifications(self):
+        subject = "כיצד פועל Velorum?"
+        explanation = ("Velorum works by measuring reflected pulses over a long distance.\n"
+                       "However, readings are unreliable when the surface is wet.")
+        command = "Open the Velorum application and select the Velorum button to start a reading."
+        cross_reference = "For an overview of Velorum, see: How does Velorum work?"
+        text = "\n".join((command, explanation, cross_reference))
+        excerpt = explanatory_excerpt(text, subject)
+        self.assertEqual(excerpt, explanation)
+        self.assertIn(excerpt, text)
+        actual, relevance = extract_excerpt({"text": text}, subject)
+        self.assertEqual(actual, explanation)
+        self.assertGreater(relevance, 0)
+        self.assertIsNone(explanatory_excerpt(command, subject))
+        self.assertIsNone(explanatory_excerpt(cross_reference, subject))
+        self.assertIsNone(explanatory_excerpt(text, "מתי הושק Velorum?"))
+        self.assertIsNone(explanatory_excerpt(text, "כיצד פועל Velorum ללא חשמל?"))
+        self.assertIsNone(explanatory_excerpt(text, subject, limit=75))
+
+    def test_explanation_excerpt_keeps_a_hard_wrapped_continuation(self):
+        body = ("Velorum emits short pulses and measures the time\n"
+                "between an outgoing pulse and its echo.")
+        reference = "Discover Velorum by Alice Smith. Science Monthly, 12 May 2012. Discusses Velorum."
+        text = "\n".join(("Overview", "How does Velorum work?", body, "Further reading", reference))
+        self.assertEqual(explanatory_excerpt(text, "כיצד פועל Velorum?"), body)
+        self.assertIsNone(explanatory_excerpt(reference, "כיצד פועל Velorum?"))
 
     def test_http_citation_upgrade_is_opt_in_and_validates_the_entire_destination(self):
         base = "http://journal.example/report"
@@ -256,7 +313,7 @@ The migration count was measured independently.<ref name="study"/>
                 self.assertEqual((method, target.partition("?")[0], options["allowed_hosts"],
                                   options["max_bytes"], options["headers"]),
                                  ("GET", "https://en.wikipedia.org/w/api.php", ("en.wikipedia.org",),
-                                  192_000, {"Accept": "application/json"}))
+                                  192_000, wiki_articles.WIKIMEDIA_HEADERS))
                 self.assertEqual(parse_qs(urlsplit(target).query), {
                     "action": ["query"], "format": ["json"], "formatversion": ["2"], "prop": ["extracts"],
                     "explaintext": ["1"], "titles": ["Storks"],

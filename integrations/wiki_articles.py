@@ -11,6 +11,7 @@ from .adapter_support import clean_text, http_request, json_response
 from .net import MAX_RESPONSE_BYTES, NetworkDenied, NetworkUnavailable, PublicHTTP, host_of, public_resource_host
 from .research_destinations import wiki_endpoint
 from .research_links import MAX_LINKS, linked_url, publisher_url
+from .research_relevance import technical_identifiers
 from .research_traversal import discovery_terms
 from .sdk import IntegrationError
 
@@ -20,6 +21,25 @@ _EXTLINK_LIMIT = 8
 _RESEARCH_EXTRACT_CHARS = 6000
 _FULL_TEXT_CHARS = 96_000
 _FULL_RESPONSE_BYTES = 192_000
+WIKIMEDIA_HEADERS = {
+    "Accept": "application/json",
+    "User-Agent": "RelayWorkbench/1.0 (+https://github.com/RABEN-raz-ben/agents-system)",
+}
+WIKIMEDIA_STATUS_ERRORS = {429: ("provider_http_error", "Wikimedia rate-limited this request.")}
+
+
+def wikimedia_json(response):
+    """Translate MediaWiki error envelopes without exposing provider error text."""
+    data = json_response(response)
+    if not isinstance(data, dict) or not (data.get("error") or data.get("errors")):
+        return data
+    errors = [data["error"]] if data.get("error") else data["errors"]
+    codes = [item.get("code") for item in errors[:16] if isinstance(item, dict)] if isinstance(errors, list) else []
+    if "ratelimited" in codes:
+        raise IntegrationError(*WIKIMEDIA_STATUS_ERRORS[429])
+    if any(code in ("maxlag", "readonly", "cirrussearch-too-busy", "cirrussearch-backend-error") for code in codes):
+        raise IntegrationError("provider_http_error", "Wikimedia temporarily could not serve this request.")
+    raise IntegrationError("invalid_response", "Wikimedia returned an API error.")
 
 
 def _references(article_url, rows):
@@ -59,13 +79,15 @@ def _stems(value):
 def rank_articles(items, question, subject):
     """Prefer the edition covering the requested subject over a qualified subtopic."""
     wanted = _stems(question + " " + subject)
+    identifiers = technical_identifiers(question)
     def score(item):
         words = _stems(item["title"])
         # Unknown years often identify exactly the edition the question asks about.
         extras = {w for w in words - wanted if not w.isdigit()}
         title_score = 4 * len(words & wanted) - 3 * len(extras)
         snippet_score = len(wanted & _stems(item.get("snippet", "")))
-        return title_score, snippet_score
+        technical_matches = len(identifiers & technical_identifiers(item["title"]))
+        return technical_matches, title_score, snippet_score
     return sorted(items, key=score, reverse=True)
 
 
@@ -159,22 +181,24 @@ async def read(language, item, capability, transport, activity, *, include_links
         # metadata. The ordinary fetch capability keeps its original byte ceiling.
         client = transport if transport is not None else PublicHTTP()
         try:
-            response = await client.request("GET", request_url, allowed_hosts=(host,), headers={"Accept": "application/json"},
+            response = await client.request("GET", request_url, allowed_hosts=(host,), headers=WIKIMEDIA_HEADERS,
                                             body=None, max_bytes=max_bytes, timeout=capability.timeout)
         except NetworkDenied:
             raise IntegrationError("destination_denied", "The article was outside the approved source policy") from None
         except NetworkUnavailable:
             raise IntegrationError("provider_unavailable", "The article could not be read within the approved budget") from None
+        if response.status in WIKIMEDIA_STATUS_ERRORS:
+            raise IntegrationError(*WIKIMEDIA_STATUS_ERRORS[response.status])
         if response.status != 200:
             raise IntegrationError("provider_http_error", f"The approved provider returned HTTP {response.status}")
     else:
         response = await http_request(transport, replace(capability, destinations=(host,), max_bytes=max_bytes),
-                                      "GET", request_url, headers={"Accept": "application/json"})
+                                      "GET", request_url, headers=WIKIMEDIA_HEADERS, status_errors=WIKIMEDIA_STATUS_ERRORS)
     if len(response.body) > max_bytes:
         raise IntegrationError("invalid_response", "The Wikipedia article exceeded the approved response size")
     if response.headers.get("content-type", "").partition(";")[0].lower().strip() != "application/json":
         raise IntegrationError("invalid_response", "Wikipedia did not return an article extract")
-    payload = json_response(response)
+    payload = wikimedia_json(response)
     try:
         pages = payload["query"]["pages"]
         if type(pages) is not list or len(pages) != 1:

@@ -6,6 +6,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 from .adapter_support import clean_text, http_request, json_response
 from .research_links import publisher_url
+from .research_relevance import hebrew_definition
 from .sdk import IntegrationError
 from .research_traversal import terms
 from .source_routes import fallback_query
@@ -14,16 +15,6 @@ from .source_routes import fallback_query
 SEARCH_HOST = "mwmbl.org"
 SEARCH_ENDPOINT = "https://mwmbl.org/api/v1/search/"
 _MAX_BYTES = 131_072
-
-# Only rewrite complete noun phrases. Unrecognized qualifiers, dates or comparisons
-# keep the original public question intact for both disclosure and retrieval.
-_GENERIC_TERMS = {"פרוטוקול": "protocol", "קוד": "code", "שפת התכנות": "programming language"}
-_MIXED_SUBJECT = re.compile(
-    r"(?:(?:מה זה|מהו|מהי|איך (?:עובד|עובדת|פועל|פועלת))\s+)?"
-    r"(?:ה)?(?P<term>פרוטוקול|קוד|שפת התכנות)\s+"
-    r"(?P<name>[A-Za-z][A-Za-z0-9.+#/-]*(?: [A-Za-z0-9][A-Za-z0-9.+#/-]*){0,4})[?]?"
-)
-
 
 _QUESTION_WORDS = frozenset("""a an about and as at be beat by can check country did do does for from how
     in is it me of on online please search tell that the their to was web what when where which who whom why year""".split())
@@ -69,9 +60,11 @@ def entity_query(primary):
 
 def search_query(primary):
     question = _question(primary)
-    match = _MIXED_SUBJECT.fullmatch(question)
-    if match:
-        return f"{match['name']} {_GENERIC_TERMS[match['term']]}"
+    subject, english, mechanism = hebrew_definition(question)
+    if english:
+        return f"how does {english} work" if mechanism else english
+    if subject:
+        return subject
     if not question.isascii():
         return primary
     words = re.findall(r"[\w.+/-]+", question)

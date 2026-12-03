@@ -16,7 +16,7 @@ from .adapter_support import (
     clean_text, config_fields, http_request, json_response, list_schema, object_schema,
     require_config, text_schema,
 )
-from . import search_discovery
+from . import search_discovery, wiki_articles
 from .net import MAX_RESPONSE_BYTES, NetworkDenied, domain, host_of, public_resource_host
 from .research_cache import MAX_CACHE_AGE, origin_cache_seconds
 from .research_links import ResearchLinks
@@ -402,18 +402,21 @@ class WebProvider:
                 transport, self.capabilities["search"], query, limit,
                 lambda url: self._source_host(url, research=True),
             )
-        headers = {"Accept": "application/json"}
         if self.search_provider == "brave":
             if not credential:
                 raise IntegrationError("credential_required", "Brave Search requires a scoped subscription token")
-            headers["X-Subscription-Token"] = credential
+            headers = {"Accept": "application/json", "X-Subscription-Token": credential}
             url = self.search_endpoint + "?" + urlencode({"q": query, "count": limit})
+            payload = json_response(await http_request(transport, self.capabilities["search"], "GET", url, headers=headers))
         else:
             url = self.search_endpoint + "?" + urlencode({
                 "action": "query", "format": "json", "formatversion": 2, "list": "search",
                 "srsearch": query, "srlimit": limit, "srnamespace": 0,
             })
-        payload = json_response(await http_request(transport, self.capabilities["search"], "GET", url, headers=headers))
+            response = await http_request(transport, self.capabilities["search"], "GET", url,
+                                          headers=wiki_articles.WIKIMEDIA_HEADERS,
+                                          status_errors=wiki_articles.WIKIMEDIA_STATUS_ERRORS)
+            payload = wiki_articles.wikimedia_json(response)
         try:
             rows = payload["web"]["results"] if self.search_provider == "brave" else payload["query"]["search"]
             if not isinstance(rows, list):

@@ -424,6 +424,23 @@ class BuiltinProviderTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(IntegrationError, "did not match"):
             await provider.invoke("repo.info", {}, transport=transport)
 
+    async def test_wikimedia_search_handles_sanitized_api_and_rate_limit_errors(self):
+        provider = build_provider("web", {"search_provider": "wikimedia", "allowed_hosts": ["en.wikipedia.org"]})
+        cases = (
+            (429, {"upstream": "RAW-FIXTURE"}, "rate-limited", "provider_http_error"),
+            (200, {"error": {"code": "ratelimited", "info": "RAW-FIXTURE"}}, "rate-limited", "provider_http_error"),
+            (200, {"errors": [{"code": "maxlag", "text": "RAW-FIXTURE"}]}, "temporarily", "provider_http_error"),
+            (200, {"error": {"code": "unknown", "info": "RAW-FIXTURE"}}, "API error", "invalid_response"),
+        )
+        for status, payload, message, code in cases:
+            with self.subTest(status=status, message=message):
+                transport = _ProviderTransport((status, "application/json", payload))
+                with self.assertRaisesRegex(IntegrationError, message) as error:
+                    await provider.invoke("search", {"query": "example"}, transport=transport)
+                self.assertEqual(error.exception.code, code)
+                self.assertNotIn("RAW-FIXTURE", str(error.exception))
+                self.assertTrue(transport.calls[0][2]["headers"]["User-Agent"].startswith("RelayWorkbench/"))
+
     async def test_provider_errors_do_not_repeat_untrusted_body(self):
         provider = build_provider("web", {"search_provider": "wikimedia", "allowed_hosts": ["en.wikipedia.org"]})
         for status in (301, 403):

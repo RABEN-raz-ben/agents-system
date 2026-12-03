@@ -26,7 +26,7 @@ from .research_plan import ResearchLimits, ResearchModelBudget, ResearchTrace, r
 from .source_routes import fallback_query
 from .net import MAX_RESPONSE_BYTES, NetworkDenied, PublicHTTP, host_of, public_resource_host
 from .research_links import linked_url
-from .research_relevance import discovery_match, live_passage, live_topic
+from .research_relevance import discovery_match, explanatory_excerpt, live_passage, live_topic
 from .sdk import IntegrationError, validate_value
 
 INPUT = {"type": "object", "properties": {
@@ -399,6 +399,8 @@ def extract_excerpt(source, query, limit=900):
         return byline
     if dated := _dated_passage(text, query, limit, source.get("title", "")):
         return dated
+    if explanation := explanatory_excerpt(text, query, limit):
+        return explanation, 1
     matches = deque()
     counts = Counter()
     frequency = Counter(word for match in _WORD.finditer(text) if (word := match.group().casefold()) in words)

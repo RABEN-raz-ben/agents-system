@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from backend.app import create_app
 from integrations.net import HTTPResponse
 from integrations.research_plan import refinement
+from integrations.wiki_articles import WIKIMEDIA_HEADERS
 
 
 QUESTION = "Search online for the harvest count in the Ambergrove census"
@@ -280,7 +281,10 @@ class ResearchTraversalTests(TestCase):
             parts = urlsplit(url)
             query = parse_qs(parts.query)
             self.assertEqual((method, tuple(allowed_hosts), body), ("GET", (parts.hostname,), None))
-            self.assertEqual(set(headers), {"Accept"})
+            if parts.hostname == "en.wikipedia.org":
+                self.assertEqual(headers, WIKIMEDIA_HEADERS)
+            else:
+                self.assertEqual(set(headers), {"Accept"})
             if parts.hostname == "html.duckduckgo.com":
                 self.assertEqual(query["q"], [QUESTION])
                 stages.append("duckduckgo")

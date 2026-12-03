@@ -12,6 +12,8 @@ The `chat-markdown` browser flow covers mouse selection, keyboard activation and
 
 Run `.venv/bin/python -m unittest tests.test_research_traversal tests.test_research_links` to exercise linked-page budgets, citation provenance, abstention and authorization using disposable data and a fixture transport.
 
+The research link fixtures also check bounded Hebrew query normalization, punctuation in technical names, and literal explanatory passages that retain qualifiers. The provider fixtures cover sanitized Wikimedia errors in HTTP and JSON responses.
+
 Run `.venv/bin/python tests/browser/run.py --flow chat-research` to exercise local Hebrew chat with automatic search enabled, approval boundaries, in-progress indicators, source disclosure and a cited football answer. The flow checks source excerpts on hover, keyboard focus and touch, and verifies that the source link opens in a new tab. It also checks that a challenged news search returns a short reply without source cards and that the result survives reload. It uses Chromium, the real chat API, Mock inference and an offline web transport. The platform flow saves a message, reloads the chat and checks retrieval in a new conversation.
 
 Run `.venv/bin/python -m unittest tests.test_web_intent tests.test_chat_research tests.test_research_evidence` for bilingual local routing under a deliberately over-eager classifier, dated news, Open-Meteo priority for the Gan Yavne rain question, explicit searches, approved follow-ups and provider denial or exhaustion. The chat tests use the production routes, disposable SQLite and synthetic provider responses.
