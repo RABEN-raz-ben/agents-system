@@ -1,4 +1,4 @@
-import { reportError, reportFailedRun } from "./error-report.js";
+import { reportError, reportFailedRun, requestContext, responseDiagnostics } from "./error-report.js";
 import { messageMemory } from "./message-memory.js";
 import { depthLabel, depthSlider } from "./strength.js";
 import { actions, button, el, field } from "./dom.js";
@@ -77,18 +77,20 @@ function messageActions(message, memory) {
   }}, toggle, group);
 }
 
-async function readEvents(path, cursor, signal, receive) {
-  const response = await apiResponse(
-    `${path}/stream?after=${cursor}`,
-    "GET",
-    undefined,
-    signal,
-  );
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+async function readEvents(path, cursor, signal, receive, onFailure) {
+  const url = `${path}/stream?after=${cursor}`;
+  const context = requestContext(url, "GET");
+  let stage = "Opening the event stream";
+  let response;
+  let reader;
   let pending = "";
   let data = [];
   try {
+    response = await apiResponse(url, "GET", undefined, signal, {context});
+    stage = "Reading the event stream body";
+    reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     while (!signal.aborted) {
+      stage = "Reading the event stream body";
       const { value, done } = await reader.read();
       if (done) break;
       pending += value;
@@ -98,15 +100,22 @@ async function readEvents(path, cursor, signal, receive) {
         pending = pending.slice(end + 1);
         if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
         if (!line && data.length) {
+          stage = "Decoding an event as JSON";
           const event = JSON.parse(data.join("\n"));
           data = [];
+          stage = "Applying a conversation event";
           await receive(event);
         }
       }
     }
+  } catch (error) {
+    onFailure(responseDiagnostics(context, response, stage));
+    throw error;
   } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
+    if (reader) {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
   }
 }
 
@@ -824,7 +833,9 @@ export function conversationsPage(
       }
       draftState.receipt = receipt;
       drafts.set(id, draftState);
-      return api(url + "/messages", "POST", payload);
+      return api(url + "/messages", "POST", payload, undefined, {
+        diagnosticSelection:{mode:payload.mode, strength:payload.strength},
+      });
     }
 
     async function submitMessage(resend = null) {
@@ -1162,6 +1173,7 @@ export function conversationsPage(
         async function watch() {
           let failures = 0;
           while (attached()) {
+            let diagnostic = {...requestContext(path, "GET"), outcome:"Reading the run record"};
             try {
               if (initial) {
                 const fetched = knownRun && (!active(knownRun) || active(runRecord))
@@ -1199,7 +1211,7 @@ export function conversationsPage(
                 )
                   runRecord.status = "running";
                 renderRun();
-              });
+              }, observation => { diagnostic = observation; });
               if (!attached()) return;
               const fetched = await read(path, signal);
               if (!attached()) return;
@@ -1207,7 +1219,10 @@ export function conversationsPage(
               streamIssue.replaceChildren();
               renderRun();
               if (!active(runRecord)) {
-                if (latest()) await refreshConversation(signal);
+                if (latest()) {
+                  diagnostic = {...requestContext(url, "GET"), outcome:"Refreshing the transcript after the run ended"};
+                  await refreshConversation(signal);
+                }
                 return;
               }
               failures = 0;
@@ -1228,7 +1243,12 @@ export function conversationsPage(
                     void watch();
                   }),
                 );
-                reportError(error, "Reading conversation updates");
+                reportError({name:error?.name}, "Reading conversation updates", {
+                  ...diagnostic, facts:[
+                    "Consecutive failures: " + failures,
+                    "Live updates disconnected and an explicit reconnect is available",
+                  ],
+                });
                 notify(error.message);
                 return;
               }

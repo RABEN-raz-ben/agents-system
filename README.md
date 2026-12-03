@@ -89,6 +89,8 @@ flowchart TD
 
 English guides · [Installation](DEPLOYMENT.md) · [Architecture](ARCHITECTURE.md) · [API](docs/EXTENDING.md#api-entry-points)
 
+אם מופיע דוח שגיאה, בחרו **העתקת הפרומפט** והדביקו אותו בקודקס. הדוח כולל את הפעולה שנצפתה, רצף בקשות קצר ופרטי הכשל הזמינים. אפשר לבדוק את הודעת השגיאה המקורית לפני שמחליטים לצרף אותה. [גבולות פרטיות](SECURITY.md)
+
 קוד הממשק נמצא ב־[`frontend`](frontend). ‏[`shell.js`](frontend/shell.js) מנהל את סרגל הצד ומסך הכלים, [`conversations.js`](frontend/conversations.js) את בחירת הפרויקט והצ׳אט, ו־[`chat-sources.js`](frontend/chat-sources.js) את הצגת המקורות.
 
 [`orchestration/web_intent.py`](orchestration/web_intent.py) מסווג בקשות חיפוש, [`backend/chat_research.py`](backend/chat_research.py) מחבר אותן לאישורי הצ׳אט, ו־[`integrations/research.py`](integrations/research.py) אוסף מקורות ומעביר אותם ל־[`research_evidence.py`](integrations/research_evidence.py) לבדיקת התמיכה בתשובה.

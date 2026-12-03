@@ -10,7 +10,7 @@ The private broker indexes an owner-registered Git mirror by project and immutab
 
 Public research runs inside the existing conversation and integration workers. The approved search question supplies candidate terms. Read-only adapters return bounded source projections, a verifier links findings to offsets in the stored excerpts, and the integration receipt supplies the private project note and chat response. The source cache is scoped by project, integration revision and projection. [Flow and validation](docs/RESEARCH_CHECKPOINT.md)
 
-The browser error reporter listens for uncaught exceptions, rejected promises and asset load failures. The shared API client also reports handled request failures, and run views report terminal failures observed in the UI. The dialog and its bounded recent-error cache live in the tab.
+The browser error reporter in `frontend/error-report.js` listens for uncaught exceptions, rejected promises and asset load failures. The shared API client records bounded request outcomes in the tab by screen and action. Run views supply known execution settings and timestamps, and the chat watcher describes where live updates failed when reconnect attempts are exhausted. A transport failure and a failed run record are separate observations. The operator can copy the report for manual sharing.
 
 ## Phase 14 integration boundaries
 

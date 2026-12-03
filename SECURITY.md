@@ -6,7 +6,7 @@ A browser or model may select a project-scoped catalog name and commit. The oper
 
 Research refinements require reviewed query text. Source prose and model output cannot add a destination or tool. Source reads carry no search credential, and binary PDF extraction uses the configured network-isolated document parser. Freshness, conflicts and support verdicts are fallible assessments of untrusted content. Review the excerpts before relying on a consequential claim. [Research controls](docs/INTEGRATIONS.md#web-and-cited-research)
 
-Workbench error prompts are assembled in browser memory. The default prompt uses diagnostic categories, masked API paths, known error reasons and local source locations. The operator can opt into including a bounded original error message, inspect the text and copy it for manual sharing. Treat that optional text as private workspace data.
+Workbench error prompts are assembled in browser memory. The default uses masked API paths, HTTP outcomes and durations, recognized execution settings, browser family and major version, and local source locations. The recent request trail stores metadata only and is cleared at sign-out. Query strings, request and response bodies, and arbitrary error text are excluded from the default report. The operator can separately include a bounded original error message and inspect it before copying. Treat that optional text as private workspace data.
 
 ## Phase 14 independent review
 

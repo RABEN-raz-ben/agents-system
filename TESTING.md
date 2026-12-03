@@ -6,6 +6,8 @@ The chat browser flow covers the Codex error prompt, clipboard and manual-copy f
 
 Run `.venv/bin/python tests/browser/run.py --flow chat-streaming` to verify that a Hebrew fragment appears while the fixture provider is paused. The browser reloads the partial answer, releases the provider, checks the final Markdown in the same bubble, and cancels a second reply.
 
+The streaming flow injects a failed HTTP response followed by malformed events. It checks the masked stream route, the decoding stage and the terminal retry outcome, then reconnects. The chat flow checks the clipboard and the ordered diagnostic trail when a send is accepted but its response and the next transcript read are lost.
+
 The `chat-markdown` browser flow covers mouse selection, keyboard activation and emulated touch. It checks persistent passage highlights, reopening a reply directly from its text, the floating editor's placement, editing and removal, an optional general message, draft recovery and the saved transcript. Run `.venv/bin/python tests/browser/run.py --flow chat-markdown` and optionally add `--quote-screenshot docs/chat-quote-he.png` to refresh the Hebrew example.
 
 Run `.venv/bin/python -m unittest tests.test_research_traversal tests.test_research_links` to exercise linked-page budgets, citation provenance, abstention and authorization using disposable data and a fixture transport.

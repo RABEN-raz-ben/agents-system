@@ -22,6 +22,12 @@ async (page) => {
   const dialog = page.getByRole("dialog", {name:"דוח שגיאה לקודקס"});
   const report = dialog.getByRole("textbox");
   const dismiss = () => dialog.getByRole("button", {name:"סגירה"}).click();
+  const masked = await page.evaluate(async () => {
+    const {requestContext} = await import("/error-report.js");
+    return requestContext("projects/research/conversations/operations/runs/stream/stream?after=private#private", "GET").request;
+  });
+  ensure(masked === "GET /api/projects/{id}/conversations/{id}/runs/{id}/stream",
+    "Route keywords used as identifiers must still be masked");
   const accessKey = page.getByLabel("מפתח גישה", {exact:true});
   await accessKey.fill("short");
   ensure(await accessKey.evaluate(node => node.validity.tooShort), "Sign-in accepted a short key");
@@ -33,7 +39,10 @@ async (page) => {
   await dialog.waitFor();
   const loginReport = await report.inputValue();
   ensure(loginReport.includes("GET /api/session") && loginReport.includes("HTTP 401") &&
-    loginReport.includes("Submit sign-in") && !loginReport.includes("invalid-fixture-key"), "Incorrect sign-in report");
+    loginReport.includes("Submit sign-in") && loginReport.includes("HTTP error response received") &&
+    loginReport.includes("application/json") && loginReport.includes("Chrome ") &&
+    !loginReport.includes("invalid-fixture-key") && !loginReport.includes(FIXTURE_ROLE_KEY) &&
+    !loginReport.includes(new URL(page.url()).origin), "Incorrect sign-in report");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {origin:new URL(page.url()).origin});
   await dialog.getByRole("button", {name:"העתקת הפרומפט"}).click();
   ensure(await page.evaluate(() => navigator.clipboard.readText()) === loginReport, "Clipboard lost the diagnostic prompt");
@@ -350,11 +359,21 @@ async (page) => {
   await message.press("Enter");
   await dialog.waitFor();
   await page.waitForFunction(() => document.querySelector(".error-report textarea")?.value.match(/Network request/g)?.length >= 2);
-  ensure((await report.inputValue()).includes("Network request"), "The lost send and failed read should share one dialog");
+  const lostReport = await report.inputValue();
+  const lastObservation = lostReport.lastIndexOf("בקשות אחרונות בפעולה הזו");
+  const trace = lostReport.slice(lastObservation);
+  ensure(lastObservation >= 0 && trace.includes("No HTTP response observed") &&
+    trace.indexOf("POST /api/projects/{id}/conversations/{id}/messages") >= 0 &&
+    trace.indexOf("POST /api/projects/{id}/conversations/{id}/messages") <
+      trace.indexOf("GET /api/projects/{id}/conversations/{id}") &&
+    lostReport.includes("mode: auto") && !lostReport.includes(recoveryPrompt),
+    "The lost send and failed read should share an ordered, private diagnostic trail");
   await dismiss();
   // The recovered Mock run can also reach its terminal verification failure while the draft is open.
   await page.addLocatorHandler(dialog, async () => {
-    ensure((await report.inputValue()).includes("Conversation run failed · verification_failed"), "Unexpected recovery error");
+    const run = await report.inputValue();
+    ensure(run.includes("Conversation run failed · verification_failed") && run.includes("status: failed") &&
+      run.includes("updated_at: ") && !run.includes(recoveryPrompt), "Unexpected recovery error");
     await dismiss();
   });
   await page.locator(".user-message").getByText(recoveryPrompt, {exact:true}).waitFor();

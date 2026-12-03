@@ -20,6 +20,13 @@ async (page) => {
   await page.setViewportSize({width:390, height:844});
   await login();
   await shell.mode("direct");
+  let streamFailures = 0;
+  const interruptedStream = "**/runs/*/stream?*";
+  await page.route(interruptedStream, route => {
+    return ++streamFailures === 1
+      ? route.fulfill({status:503, contentType:"text/plain", body:"private startup issue"})
+      : route.fulfill({contentType:"text/event-stream", body:"data: private broken event\n\n"});
+  }, {times:3});
   await composer.fill(prompt);
   const submitted = page.waitForResponse(response =>
     response.request().method() === "POST" && response.url().endsWith("/messages"));
@@ -27,6 +34,18 @@ async (page) => {
   const first = await submitted;
   const conversationUrl = first.url().replace(/\/messages$/, "");
   const previousRun = conversationUrl + "/runs/" + (await first.json()).id;
+  const dialog = page.getByRole("dialog", {name:"דוח שגיאה לקודקס"});
+  await dialog.waitFor();
+  await page.waitForFunction(() => document.querySelector(".error-report textarea")?.value.includes("Consecutive failures: 3"));
+  const diagnostic = await dialog.getByRole("textbox").inputValue();
+  if (streamFailures !== 3 || !diagnostic.includes("GET /api/projects/{id}/conversations/{id}/runs/{id}/stream") ||
+      !diagnostic.includes("HTTP 503") || !diagnostic.includes("SyntaxError · HTTP 200") ||
+      !diagnostic.includes("Decoding an event as JSON") || !diagnostic.includes("text/event-stream") ||
+      diagnostic.includes("private broken event") || diagnostic.includes(previousRun.split("/").at(-1)) ||
+      diagnostic.includes("?after="))
+    throw Error("The event stream report lost the failure stage, retry outcome, or privacy boundary");
+  await dialog.getByRole("button", {name:"סגירה"}).click();
+  await button("חיבור מחדש לעדכונים").click();
   await verifyPreview();
   await page.reload();
   await login();

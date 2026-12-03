@@ -1,6 +1,6 @@
 import loginKeyLimit from "./login-key-limit.js";
 import { pairing, hasMacLogin, macLoginProof, forgetMacLogin } from "./mac-login.js";
-import { clearReports, reportError, reportFailedRun, requestContext } from "./error-report.js";
+import { clearReports, rememberRequest, reportError, reportFailedRun, requestContext, responseDiagnostics } from "./error-report.js";
 import { strengthPicker } from "./strength.js";
 import { toolOptions } from "./tool-panels.js";
 import { el, field, panel, actions, button, facts } from "./dom.js";
@@ -79,30 +79,41 @@ export async function apiResponse(path, method = "GET", body, signal, {allowMiss
       signal,
     });
   } catch (error) {
-    if (!signal?.aborted) reportError(error, "Network request", context);
+    if (!signal?.aborted && token === activeToken) {
+      const diagnostic = responseDiagnostics(context, null, "No HTTP response observed");
+      rememberRequest(diagnostic);
+      reportError(error, "Network request", diagnostic);
+    }
     throw error;
   }
+  const relevant = !signal?.aborted && token === activeToken;
+  const diagnostic = responseDiagnostics(context, response, response.ok ? "HTTP response received" : "HTTP error response received");
+  if (relevant) rememberRequest(diagnostic);
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     const error = new Error(data?.detail || String(response.status));
     error.status = response.status;
-    const relevant = !signal?.aborted && token === activeToken;
-    if (response.status === 401 && token === activeToken && session) logout();
-    if (relevant && !(allowMissing && error.status === 404)) {
-      reportError(error, "API response", {...context, status:error.status, code:data?.code, accessKey:activeToken});
+    if (!signal?.aborted && token === activeToken) {
+      const expired = response.status === 401 && session;
+      if (expired) logout();
+      if (!(allowMissing && error.status === 404)) {
+        const observation = expired ? {...diagnostic, epoch:undefined, facts:["The active session returned to sign-in"]} : diagnostic;
+        reportError(error, "API response", {...observation, code:data?.code, accessKey:activeToken});
+      }
     }
     throw error;
   }
   return response;
 }
 export async function api(path, method = "GET", body, signal, options) {
-  const context = requestContext(path, method);
+  const context = requestContext(path, method, options?.diagnosticSelection);
   const response = await apiResponse(path, method, body, signal, {...options, context});
   if (response.status === 204) return null;
   try {
     return await response.json();
   } catch (error) {
-    if (!signal?.aborted) reportError(error, "Reading JSON response", {...context, status:response.status});
+    if (!signal?.aborted) reportError(error, "Reading JSON response",
+      responseDiagnostics(context, response, "Response body could not be read as JSON"));
     throw error;
   }
 }
