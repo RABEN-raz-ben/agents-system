@@ -8,6 +8,7 @@ import re
 import sqlite3
 import stat
 import threading
+import time
 import uuid
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
@@ -189,6 +190,22 @@ def copy_snapshot(source, destination):
     return destination
 
 
+def _enable_wal(connection):
+    # A journal-mode change can return BUSY immediately during a concurrent open,
+    # even when SQLite's connection-level busy timeout is set.
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            connection.execute("PRAGMA journal_mode=WAL").fetchone()
+            return
+        except sqlite3.OperationalError as error:
+            code = getattr(error, "sqlite_errorcode", 0) & 0xff
+            remaining = deadline - time.monotonic()
+            if code not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} or remaining <= 0:
+                raise
+            time.sleep(min(0.025, remaining))
+
+
 class Store:
     def __init__(self, path, *, allow_schema_upgrade=True):
         from .conversations import ConversationStore, seed_projects
@@ -258,7 +275,7 @@ class Store:
                 if 1 <= version < SCHEMA_VERSION:
                     self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 check_schema(self._db)
-            self._db.execute("PRAGMA journal_mode=WAL")
+            _enable_wal(self._db)
             self.conversations = ConversationStore(self)
         except BaseException:
             self._db.close()

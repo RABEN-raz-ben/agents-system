@@ -29,7 +29,7 @@ class LocalCommitChecks(unittest.TestCase):
             "from pathlib import Path\nimport os, subprocess, sys, unittest\n"
             "class Snapshot(unittest.TestCase):\n"
             "    def test_committed_tree(self):\n"
-            "        assert sys.argv[1:] in (['unit'], ['integration'])\n"
+            "        assert sys.argv[1:] in (['unit'], ['integration', '--with-postgres'])\n"
             "        assert 'ADMIN_TOKEN' not in os.environ\n"
             "        assert not Path('untracked').exists()\n"
             "        assert Path('content').read_text() == 'committed'\n"

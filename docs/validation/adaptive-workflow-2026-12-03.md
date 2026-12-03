@@ -8,6 +8,8 @@ The feature starts at `2ee1d53dfce28183ffc22fd85346a2a1979f4e16`. Codex authored
 
 A packaging reproduction using the base image's copied source directories failed to create the backend factory with `ModuleNotFoundError: No module named 'relay_cluster'`. Adding the Coordinator runtime sources to the image passed the same factory check and the hosted container persistence and restore gate. The first hosted OCI attempt built the image and was blocked by the enforcing-engine preflight. The OCI job now provisions a dedicated rootless Docker instance with delegated cgroup v2 controllers, preserving the existing enforcement checks. [Initial OCI receipt](https://github.com/RABEN-raz-ben/agents-system/actions/runs/47162321493) · [Docker rootless resource limits](https://docs.docker.com/engine/security/rootless/tips/#limiting-resources)
 
+The feature's Linux integration receipt identified an exact-tree Git hook fixture still expecting the pre-PostgreSQL command. The assertion continued to check the selected Git tree, credential removal and the broken revision. A separate branch run reported a concurrent open error. A two-connection SQLite probe reproduced a transient lock during conversion to WAL. The conversion now retries only SQLite lock errors within a bounded interval. Five focused Linux tests covered the hook and first-open cases after the fixes. [Integration diagnostic and passing OCI gate](https://github.com/RABEN-raz-ben/agents-system/actions/runs/47163348959)
+
 The configured Codex Cloud environment was listed by the desktop connector. The current Cloud CLI returned `environment not found` for its saved identifier and display name. Hosted GitHub Actions is the Linux verification path for the review revision.
 
 ## Local and transport evidence

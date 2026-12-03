@@ -166,6 +166,37 @@ class MemoryTests(unittest.TestCase):
         with closing(Store(path)) as store:
             self.assertEqual({task["id"] for task in store.tasks()}, {str(i) for i in range(6)})
 
+    def test_first_open_can_enable_wal_after_another_connection_releases_its_lock(self):
+        path = self.directory / "rollback.db"
+        blocked = threading.Event()
+        from memory.store import _enable_wal
+
+        class ObservedConnection(sqlite3.Connection):
+            def execute(self, sql, *args):
+                try:
+                    return super().execute(sql, *args)
+                except sqlite3.OperationalError as error:
+                    if error.sqlite_errorcode == sqlite3.SQLITE_BUSY:
+                        blocked.set()
+                    raise
+
+        def switch_mode():
+            with closing(sqlite3.connect(path, timeout=0.05, factory=ObservedConnection)) as connection:
+                _enable_wal(connection)
+                return connection.execute("PRAGMA journal_mode").fetchone()[0]
+
+        with closing(sqlite3.connect(path)) as writer, ThreadPoolExecutor(max_workers=1) as pool:
+            writer.execute("CREATE TABLE preserved(value TEXT)")
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("INSERT INTO preserved VALUES ('kept')")
+            outcome = pool.submit(switch_mode)
+            try:
+                self.assertTrue(blocked.wait(3), "The second connection did not encounter the held writer")
+            finally:
+                writer.commit()
+            self.assertEqual(outcome.result(timeout=5), "wal")
+            self.assertEqual(writer.execute("SELECT value FROM preserved").fetchone(), ("kept",))
+
     def test_online_backup_roundtrip_refuses_overwrite_and_invalid_sources(self):
         s = self.store
         s.create_task("keep", "p", "snapshot")
