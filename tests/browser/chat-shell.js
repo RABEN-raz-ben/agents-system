@@ -99,6 +99,8 @@ async (page) => {
   const toolsLauncher = page.locator(".top .tool-launch");
   const toolsDirectory = page.getByRole("dialog", {name: "כלי עבודה", exact: true});
   const closeTools = toolsDirectory.getByRole("button", {name: "סגירת כלי העבודה", exact: true});
+  const railTools = page.locator("#relay-sidebar button").filter({hasText: /^כלי עבודה$/});
+  ensure(!await railTools.count(), "The chat sidebar duplicated the header's work tools launcher");
   await toolsLauncher.press("Enter");
   await toolsDirectory.waitFor();
   ensure(await toolsDirectory.getByRole("button", {name: "סביבת עבודה", exact: true}).isVisible(),
@@ -164,15 +166,19 @@ async (page) => {
   await page.keyboard.press("Shift+Tab");
   ensure(await drawer.evaluate(node => node.contains(document.activeElement)), "Backward tab escaped the drawer");
   await page.waitForFunction(() => window.drawerMotions.length === 1);
-  const toolsShortcut = drawer.locator(".tool-shortcut");
+  ensure(!await railTools.count(), "The mobile drawer duplicated the header's work tools launcher");
   ensure(await drawer.evaluate(node => {
     const mark = node.querySelector(".brand .mark").getBoundingClientRect();
     const word = node.querySelector(".brand > span").getBoundingClientRect();
-    const toolIcon = node.querySelector(".tool-shortcut > svg").getBoundingClientRect();
-    return mark.left > word.right && Math.abs(mark.right - toolIcon.right) <= 1 &&
+    return mark.left > word.right &&
       Math.abs((mark.top + mark.bottom) / 2 - (word.top + word.bottom) / 2) <= 1;
   }), "The logo and wordmark are misaligned in the RTL drawer");
-  await toolsShortcut.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => window.drawerMotions.length === 2);
+  await drawer.waitFor({state: "hidden"});
+  ensure(await opener.evaluate(node => document.activeElement === node), "Escape lost the drawer opener focus");
+
+  await toolsLauncher.click();
   await toolsDirectory.waitFor();
   ensure(await toolsDirectory.evaluate(node => {
     const {left, right, top, bottom} = node.getBoundingClientRect();
@@ -180,12 +186,8 @@ async (page) => {
   }), "The tools directory overflows the mobile viewport");
   await page.keyboard.press("Escape");
   await toolsDirectory.waitFor({state: "hidden"});
-  ensure(await drawer.isVisible() && await toolsShortcut.evaluate(node => document.activeElement === node),
-    "Closing the directory should return focus to the tools shortcut in the drawer");
-  await page.keyboard.press("Escape");
-  await page.waitForFunction(() => window.drawerMotions.length === 2);
-  await drawer.waitFor({state: "hidden"});
-  ensure(await opener.evaluate(node => document.activeElement === node), "Escape lost the drawer opener focus");
+  ensure(await toolsLauncher.evaluate(node => document.activeElement === node),
+    "Closing the mobile tools directory should return focus to the header launcher");
 
   await page.emulateMedia({reducedMotion: "reduce"});
   await opener.press("Enter");

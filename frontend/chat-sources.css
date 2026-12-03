@@ -1,13 +1,11 @@
 .chat-sources {
   margin-block: .7rem .15rem;
-  max-inline-size: 36rem;
   min-inline-size: 0;
 }
 .chat-sources > summary {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: .45rem;
-  max-inline-size: 100%;
   box-sizing: border-box;
   min-block-size: 2rem;
   padding: .18rem .62rem;
@@ -24,7 +22,7 @@
 .chat-sources > summary::-webkit-details-marker { display: none; }
 .chat-sources > summary::after {
   content: "";
-  margin-inline-start: .14rem;
+  margin-inline-start: auto;
   inline-size: .34rem;
   block-size: .34rem;
   border: solid var(--muted);

@@ -28,7 +28,6 @@ const paths = {
   chat: "M20 14a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z",
   chevron: "m7 10 5 5 5-5",
   close: "m6 6 12 12 M18 6 6 18",
-  forward: "m9 6 6 6-6 6",
 };
 function icon(name) {
   const ns = "http://www.w3.org/2000/svg";
@@ -109,20 +108,14 @@ function workTools(t, titles, page, choose) {
   }
   dialog.append(el("header", { class: "work-tools-head" }, el("h2", { id: "work-tools-title" }, label), close), nav);
 
-  function launcher(style, arrow = false) {
-    return el("button", {
-      type: "button", class: style, "aria-haspopup": "dialog", "aria-controls": dialog.id,
-      onclick: event => {
-        event.currentTarget.focus({ preventScroll: true });
-        dialog.showModal();
-      },
-    }, icon("tools"), el("span", {}, label), arrow ? icon("forward") : null);
-  }
-  return {
-    dialog,
-    header: launcher("tool-launch"),
-    sidebar: launcher("rail-action tool-shortcut", true),
-  };
+  const header = el("button", {
+    type: "button", class: "tool-launch", "aria-haspopup": "dialog", "aria-controls": dialog.id,
+    onclick: event => {
+      event.currentTarget.focus({ preventScroll: true });
+      dialog.showModal();
+    },
+  }, icon("tools"), el("span", {}, label));
+  return { dialog, header };
 }
 
 export function createShell({
@@ -257,7 +250,7 @@ export function createShell({
   );
   sidebar.append(
     el("div", { class: "rail-head" }, brand(), close),
-    el("div", { class: "rail-body" }, rail, chatLink, tools.sidebar),
+    el("div", { class: "rail-body" }, rail, chatLink),
     historyRail,
     el("div", { class: "rail-bottom" }, settingsButton, settings),
   );

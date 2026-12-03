@@ -54,9 +54,17 @@ async (page) => {
   const answer = page.locator(".assistant-message").last();
   await answer.locator(".reply-markdown > p").first().waitFor();
   await activity.waitFor({state:"hidden"});
+  async function checkSourceWidth(row) {
+    ensure(await row.evaluate(node => {
+      const actual = node.getBoundingClientRect();
+      const reply = node.closest(".reply-markdown").getBoundingClientRect();
+      return Math.abs(actual.left - reply.left) <= 1 && Math.abs(actual.right - reply.right) <= 1;
+    }), "The source row did not span the full reply width");
+  }
   const disclosure = answer.locator("details.chat-sources");
   const summary = disclosure.locator("summary");
   await summary.waitFor();
+  await checkSourceWidth(summary);
   ensure(!await disclosure.evaluate(el => el.open), "Sources expanded automatically");
   ensure(!await disclosure.locator(".chat-source-retrieval").isVisible(), "Retrieval metadata appeared outside the closed sources");
   await summary.focus();
@@ -70,6 +78,7 @@ async (page) => {
     ensure((await card.innerText()).includes(source.host) && (await card.innerText()).includes(source.title),
       "Expanded source lost its destination or title");
   }
+  await checkSourceWidth(disclosure.locator(".chat-source-list"));
   ensure(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Expanded mobile sources overflowed");
   await summary.press("Space");
   ensure(!await disclosure.evaluate(el => el.open), "Space did not collapse the sources");
@@ -79,16 +88,17 @@ async (page) => {
   await shell.conversation(prompt);
   await summary.waitFor();
   ensure(!await disclosure.evaluate(el => el.open), "Restored source disclosure opened on its own");
+  await page.setViewportSize({width:1280, height:920});
+  await checkSourceWidth(summary);
   await summary.click();
   await disclosure.locator('.chat-source-card[href="' + sources[1].url + '"]').waitFor();
+  await checkSourceWidth(disclosure.locator(".chat-source-list"));
   const screenshot = FIXTURE_SOURCES_SCREENSHOT;
   if (screenshot) {
-    await page.setViewportSize({width: 1280, height: 920});
     await summary.scrollIntoViewIfNeeded();
     await summary.evaluate(el => el.blur());
     await page.screenshot({path: screenshot, animations:"disabled", style:"#notice {visibility:hidden}"});
   }
-  await page.setViewportSize({width:1280, height:920});
   await page.locator("#relay-sidebar").waitFor({state:"visible"});
   await shell.navigate("אינטגרציות");
   ensure(await policy.isChecked(), "Project search permission disappeared after reload");

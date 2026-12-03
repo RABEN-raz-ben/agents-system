@@ -117,7 +117,7 @@ async (page) => {
   const screenshot = FIXTURE_PLAN_SCREENSHOT;
   if (screenshot) {
     await plan.locator(".plan-mode").click();
-    await page.screenshot({path: screenshot});
+    await page.screenshot({path: screenshot, animations: "disabled"});
   }
   await page.setViewportSize({width: 390, height: 844});
   for (const theme of ["dark", "light"]) {

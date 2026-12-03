@@ -116,7 +116,6 @@
 .rail-action[aria-expanded="true"] .shell-icon:last-child {
   transform: rotate(180deg);
 }
-.tool-shortcut:dir(rtl) .shell-icon:last-child { transform: scaleX(-1); }
 .tool-launch {
   display: inline-flex;
   align-items: center;

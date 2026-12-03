@@ -30,7 +30,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.chat-project-menu { margin-block: .25rem .9rem; }
+.chat-project-menu { margin-block: .25rem 0; }
 .chat-project-menu > summary {
   display: flex;
   align-items: center;
@@ -58,14 +58,29 @@
   content: "";
   width: .36rem;
   height: .36rem;
-  border-inline-end: 1.5px solid var(--muted);
-  border-block-end: 1.5px solid var(--muted);
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
   margin-inline-start: auto;
   flex:none;
 }
-[dir="rtl"] .chat-project-menu > summary::after { transform:rotate(-45deg); }
-.chat-project-menu[open] > summary::after { rotate:180deg; }
+.chat-project-menu[open] > summary::after { transform:rotate(225deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-project-menu > summary::after { transition: transform .22s ease; }
+  @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+    .chat-project-menu::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      opacity: 0;
+      transition: block-size .24s ease, opacity .18s ease, content-visibility .24s allow-discrete;
+    }
+    .chat-project-menu[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+    }
+  }
+}
 .chat-project-tools {
   margin: .7rem .45rem;
   color: var(--ink);
@@ -112,6 +127,7 @@
   margin-block-end:.4rem;
 }
 .chat-history-filter:placeholder-shown {direction:inherit; text-align:start;}
+.chat-history-filter:focus { outline: none; }
 .chat-history .item time, .chat-no-matches {
   display:block;
   margin-block:.15rem 0;

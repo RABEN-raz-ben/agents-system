@@ -30,6 +30,7 @@ async (page) => {
   await page.getByLabel("מפתח גישה", {exact: true}).fill(FIXTURE_ROLE_KEY);
   await button("כניסה לסביבת העבודה").click();
   await page.setViewportSize({width: 472, height: 904});
+  await page.emulateMedia({reducedMotion:"no-preference"});
   await shell.projects();
   const projectFilter = page.getByRole("searchbox", {name:"סינון הפרויקטים שנטענו", exact:true});
   await projectFilter.fill("לא קיים");
@@ -39,9 +40,45 @@ async (page) => {
   await shell.projects();
   ensure(await page.locator(".chat-project-choice[aria-current=true]").getAttribute("data-project") === first,
     "The active project is missing from the picker");
-  await page.locator(".chat-project-menu > summary").click();
+  const projectSummary = page.locator(".chat-project-menu > summary");
+  async function checkProjectMotion(open, animated) {
+    const [isOpen, positions] = await projectSummary.evaluate(async node => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      const menu = node.parentElement;
+      const animations = () => menu.getAnimations({subtree:true});
+      await Promise.allSettled(animations().map(animation => animation.finished));
+      const position = () => document.querySelector(".rail-history").getBoundingClientRect().top;
+      const samples = [position()];
+      node.click();
+      do {
+        await frame();
+        samples.push(position());
+      } while (animations().some(animation => animation.pending || animation.playState === "running"));
+      return [menu.open, samples];
+    });
+    const start = positions[0], end = positions.at(-1);
+    const intermediate = positions.slice(1, -1).some(y => y > Math.min(start, end) + 1 && y < Math.max(start, end) - 1);
+    ensure(isOpen === open && (open ? end > start : end < start), "Toggling projects did not reflow the chat history");
+    ensure(intermediate === animated, animated ? "Projects jumped between layouts" : "Projects animated with reduced motion");
+  }
+  await checkProjectMotion(false, true);
+  await checkProjectMotion(true, true);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await checkProjectMotion(false, false);
+  await page.emulateMedia({reducedMotion:"no-preference"});
   await page.setViewportSize({width: 1440, height: 900});
   await filter.waitFor();
+  const filterStyle = () => filter.evaluate(node => {
+    const {outlineStyle, boxShadow, borderColor, backgroundColor} = getComputedStyle(node);
+    return JSON.stringify([outlineStyle, boxShadow, borderColor, backgroundColor]);
+  });
+  const restingFilter = await filterStyle();
+  await filter.click();
+  ensure(await filterStyle() === restingFilter, "The history filter changed appearance on click");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  ensure(await filter.evaluate(node => node === document.activeElement) && await filterStyle() === restingFilter,
+    "The keyboard-focused history filter gained a ring or became unreachable");
   ensure(await rows.count() === 100, "Chat history did not begin with the first page");
   const loadedIds = await rows.evaluateAll(buttons => buttons.map(node => node.dataset.conversation));
   const missing = records.find(record => !loadedIds.includes(record.id) && record.title.startsWith("פגישת צוות"));
