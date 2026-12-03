@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field, StrictBool
 
-from backend.schemas import Input, Project
+from backend.api_types import Input, Project
 from security.ingress import administrator
 
 
@@ -25,7 +25,7 @@ Limit = Annotated[int, Query(ge=1, le=50)]
 
 class WorkerGrants(Input):
     projects: Annotated[list[Project], Field(min_length=1, max_length=16)]
-    kinds: Annotated[list[Kind], Field(min_length=1, max_length=3)]
+    kinds: Annotated[list[Kind], Field(min_length=1, max_length=4)]
     max_parallel: Annotated[int, Field(strict=True, ge=1, le=4)] = 1
     max_tokens: Annotated[int, Field(strict=True, ge=1, le=96_000)] = 12_000
 
@@ -106,12 +106,13 @@ def _identity(request: Request):
         raise HTTPException(401, "A valid worker key is required")
     worker_id = request.headers["x-relay-worker"]
     pins = request.headers.getlist("x-relay-cluster-id")
-    if pins:
-        with request.app.state.cluster_db.transaction() as conn:
-            identity = conn.execute("SELECT id FROM cluster_identity").fetchone()
-        if len(pins) != 1 or not identity or pins[0] != identity["id"]:
-            raise HTTPException(403, "Coordinator identity mismatch")
-    if not _queue(request).authenticate(worker_id, request.headers["authorization"].removeprefix("Bearer ")):
+    if len(pins) > 1:
+        raise HTTPException(403, "Coordinator identity mismatch")
+    hosted = getattr(request.app.state, "control_plane", False)
+    options = {"cluster_id": pins[0]} if pins else {}
+    if hosted:
+        options["rate_limit"] = 120
+    if not _queue(request).authenticate(worker_id, request.headers["authorization"].removeprefix("Bearer "), **options):
         raise HTTPException(401, "A valid worker key is required")
     return worker_id
 
@@ -119,7 +120,10 @@ def _identity(request: Request):
 def _project(request, project):
     # Only explicitly shared projects can be enrolled. Registering an ID grants
     # no access to the existing SQLite project's local records.
-    request.app.state.store.conversations.project(project)
+    if getattr(request.app.state, "control_plane", False):
+        _queue(request).project(project)
+    else:
+        request.app.state.store.conversations.project(project)
     return project
 
 
@@ -131,9 +135,24 @@ def overview(request: Request):
 
 @admin.put("/projects/{project}")
 def register_project(request: Request, project: Project):
-    _project(request, project)
+    if not getattr(request.app.state, "control_plane", False):
+        _project(request, project)
     _queue(request).register_project(project)
     return {"project": project}
+
+
+@admin.get("/projects/{project}/tasks")
+def project_tasks(request: Request, project: Project):
+    return {"tasks": _queue(request).tasks(_project(request, project))}
+
+
+@admin.get("/projects/{project}/workers")
+def project_workers(request: Request, project: Project):
+    from relay_cluster.membership import Membership
+
+    project = _project(request, project)
+    with request.app.state.cluster_db.transaction() as conn:
+        return {"workers": Membership.workers(conn, project)}
 
 
 @admin.post("/workers", status_code=201)
@@ -288,11 +307,14 @@ def install(app, database):
             "driver_unavailable": (503, "Coordinator database driver is unavailable"),
             "database_unavailable": (503, "Coordinator database is unavailable"),
             "schema_unready": (503, "Coordinator database schema is not ready"),
+            "invalid_credential": (401, "A valid browser credential is required"),
             "unauthorized": (403, "Cluster action denied"),
             "not_found": (404, "Cluster resource unavailable"),
             "conflict": (409, "Cluster state changed"),
             "stale_lease": (409, "Task lease is no longer current"),
             "capacity": (429, "Cluster capacity reached"),
+            "rate_limit": (429, "Request limit reached. Retry in one minute."),
+            "identity_mismatch": (403, "Coordinator identity mismatch"),
             "invalid_input": (422, "Invalid cluster request"),
             "invalid_configuration": (503, "Coordinator database configuration is invalid"),
         }

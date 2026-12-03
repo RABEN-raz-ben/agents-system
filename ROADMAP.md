@@ -78,3 +78,5 @@ Dynamic evaluation implements thirty public synthetic test families and a paired
 ## Distributed Relay
 
 Distributed Relay has a PostgreSQL Coordinator, explicit task graphs, reviewed shared evidence, offline staging and encrypted provider-portable backups. Mixed physical host, researched model escalation and automated cross-host candidate qualification remain separate gates. [Distributed operation](docs/DISTRIBUTED_RELAY.md)
+
+The dedicated Vercel control plane reuses the shared Coordinator and local Worker runtime. Hosted-provider validation and remotely dispatched local repository and artifact workflows remain open. [Hosted operation](docs/VERCEL_CONTROL_PLANE.md)

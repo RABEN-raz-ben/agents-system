@@ -1,0 +1,22 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "regions": ["fra1"],
+  "functions": {
+    "app.py": {
+      "maxDuration": 15,
+      "excludeFiles": "{.data/**,.git/**,.venv/**,agents/**,automation/**,backups/**,docs/**,execution/**,integrations/**,lab/fixtures/**,models/**,monitoring/**,ops/**,output/**,private-evaluations/**,scripts/**,tests/**,tools/**,**/.env*,**/*.sqlite*,**/*.gguf,**/*.safetensors}"
+    }
+  },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {"key": "X-Content-Type-Options", "value": "nosniff"},
+        {"key": "Referrer-Policy", "value": "no-referrer"},
+        {"key": "X-Frame-Options", "value": "DENY"},
+        {"key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"}
+      ]
+    }
+  ]
+}

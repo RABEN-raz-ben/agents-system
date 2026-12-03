@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from relay_cluster.backup import backup, restore, retention
 from relay_cluster.contracts import workload
-from relay_cluster.db import ClusterError, Database, connection_options
+from relay_cluster.db import SCHEMA, ClusterError, Database, connection_options
 from relay_cluster.queue import Queue
 
 
@@ -162,6 +162,32 @@ class QueuePostgresTests(unittest.TestCase):
         with self.assertRaisesRegex(ClusterError, "stale_lease"):
             self.queue.checkpoint(worker, first["id"], lease["lease_token"], {"phase": "too-late"})
 
+    def test_workflow_claim_requires_local_support_and_fences_progress_and_output(self):
+        model = {"provider": "local", "name": "coder:8b", "digest": "sha256:" + "f" * 64}
+        general = self.worker(kinds=("prompt",), models=[model])
+        absent = self.worker(kinds=("workflow",), models=[model])
+        ready = self.worker(kinds=("workflow",), models=[model])
+        self.queue.heartbeat(ready, {"cpu_cores": 2, "ram_mib": 8192, "vram_mib": 0,
+                                    "os": "Linux", "arch": "arm64", "workflow_modes": ["multi_agent"]},
+                             [model], REV)
+        task = self.queue.enqueue(self.project, "native-orchestration", "workflow",
+                                  {"mode": "multi_agent", "prompt": "Compare two synthetic orchard records."})
+        self.assertIsNone(self.queue.claim(general))
+        self.assertIsNone(self.queue.claim(absent))
+        lease = self.queue.claim(ready)
+        self.assertEqual((lease["id"], lease["model"]), (task["id"], model))
+        args = (ready, lease["id"], lease["lease_token"])
+        checkpoint = {"phase": "working", "mode": "multi_agent", "nodes": 3, "completed_nodes": 2}
+        with self.assertRaisesRegex(ClusterError, "invalid_input"):
+            self.queue.checkpoint(*args, {**checkpoint, "text": "private intermediate state"})
+        self.assertEqual(self.queue.checkpoint(*args, checkpoint), {"ok": True})
+        result = {"answer": "Synthetic orchard summary", "usage": {"input_tokens": 8, "output_tokens": 7, "cost_usd": 0},
+                  "model_digest": model["digest"], "estimated": False, "truncated": False,
+                  "execution": {"requested_mode": "multi_agent", "mode": "multi_agent", "nodes": 3}}
+        with self.assertRaisesRegex(ClusterError, "invalid_input"):
+            self.queue.finish(*args, True, {**result, "model_digest": "sha256:" + "d" * 64})
+        self.assertEqual(self.queue.finish(*args, True, result), {"ok": True, "status": "succeeded"})
+
     def test_project_budget_is_atomic_with_separate_workers(self):
         project = self.project + "-quota"
         self.queue.register_project(project, daily_tokens=4)
@@ -266,7 +292,7 @@ class ClusterUpgradeTests(unittest.TestCase):
                                                     "schema": None, "cluster_id": None})
                     right.migrate()
                     self.assertTrue(right.ready()["ready"])
-                    self.assertEqual(right.probe()["schema"], 2)
+                    self.assertEqual(right.probe()["schema"], SCHEMA)
                 finally:
                     wrong.close()
                     right.close()
@@ -288,18 +314,50 @@ class ClusterUpgradeTests(unittest.TestCase):
             queue = Queue(db)
             queue.register_project("original")
             old = queue.enqueue("original", "old-item", "fixture", {"value": 1})
-            self.assertEqual(db.migrate(), {"schema": 2, "applied": True})
+            self.assertEqual(db.migrate(), {"schema": SCHEMA, "applied": True})
             identity = Membership(db).identity()
-            self.assertEqual(db.migrate(), {"schema": 2, "applied": False})
+            self.assertEqual(db.migrate(), {"schema": SCHEMA, "applied": False})
             self.assertEqual(Membership(db).identity(), identity)
             self.assertEqual(queue.task("original", old["id"])["status"], "queued")
-            self.assertEqual(db.ready()["schema"], 2)
+            self.assertEqual(db.ready()["schema"], SCHEMA)
             db.close()
+
+    def test_v2_upgrade_preserves_member_task_ownership(self):
+        from relay_cluster.db import SCHEMA_PATH
+        from relay_cluster.membership import Membership
+        from relay_cluster.shared import SHARED_SCHEMA
+        from scripts.cluster_test_database import temporary_database
+
+        with temporary_database() as (url, _):
+            db = Database(url, ENV)
+            try:
+                with db.transaction() as conn:
+                    conn.execute(SCHEMA_PATH.read_text())
+                    conn.execute(SHARED_SCHEMA)
+                    conn.execute(SCHEMA_PATH.with_name("v2.sql").read_text())
+                    conn.execute("INSERT INTO schema_version(version) VALUES (1),(2)")
+                    conn.execute("INSERT INTO cluster_policy(daily_tokens) VALUES (5000)")
+                queue, members = Queue(db), Membership(db)
+                queue.register_project("legacy")
+                invite = members.issue("legacy-user", "legacy-worker", ["legacy"], ["submit"], ["evaluation"])
+                pin = members.identity()["cluster_id"]
+                key = secrets.token_urlsafe(32)
+                members.exchange(invite["code"], pin, key, secrets.token_urlsafe(32))
+                task = queue.enqueue("legacy", "old-task", "evaluation", {"profile": "quick", "family_ids": [1], "seed": "old"})
+                with db.transaction() as conn:
+                    conn.execute("INSERT INTO cluster_member_tasks(task_id,member_id) VALUES (%s,'legacy-user')", (task["id"],))
+                self.assertEqual(db.migrate(), {"schema": SCHEMA, "applied": True})
+                with members.access("legacy-user", key, pin, project="legacy", permission="submit") as (authorized, _):
+                    self.assertTrue(members.task(authorized, "legacy", "legacy-user", task["id"])["owned"])
+                    self.assertEqual(members.cancel(authorized, "legacy-user", "legacy", task["id"])["status"], "cancelled")
+            finally:
+                db.close()
 
 
 @unittest.skipUnless(DSN and TARGET and shutil.which("gpg"), "requires two disposable PostgreSQL databases and GnuPG")
 class BackupPostgresTests(unittest.TestCase):
     def test_encrypted_restore_preserves_knowledge_and_fences_lease(self):
+        from relay_cluster.control_identity import ControlIdentity
         from relay_cluster.shared import SharedStore
         from datetime import UTC, datetime
 
@@ -324,6 +382,12 @@ class BackupPostgresTests(unittest.TestCase):
         member_key, worker_key = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         member = Membership(source).exchange(invitation["code"], shared_identity, member_key, worker_key)
         self.assertTrue(queue.authenticate(member["worker_id"], worker_key))
+        web = ControlIdentity(source).issue("restore-user-" + secrets.token_hex(4), [project], ["submit"])
+        with ControlIdentity(source).access(web["token"], project=project, permission="submit") as (db, identity):
+            web_task = Membership(source).enqueue(
+                db, identity["user_id"], project, browser=True, request_key="portable",
+                kind="evaluation", payload={"profile": "quick", "family_ids": [1], "seed": "portable"},
+            )
         item = {"kind": "observation", "verification": "unverified", "title": "Synthetic",
                 "body": "PreserveThisKnowledgeValue", "scope": "portability",
                 "provenance": {"source": "operator", "source_id": "backup-test", "digest": "a"*64,
@@ -358,3 +422,11 @@ class BackupPostgresTests(unittest.TestCase):
         with self.assertRaisesRegex(ClusterError, "unauthorized"):
             with Membership(target).access(member["member_id"], member_key, shared_identity):
                 self.fail("Restored credential was still authorized")
+        users = ControlIdentity(target)
+        with self.assertRaisesRegex(ClusterError, "invalid_credential"):
+            users.authenticate(web["token"])
+        restored_user = next(user for user in users.users() if user["id"] == web["id"])
+        self.assertFalse(restored_user["credential_ready"])
+        rotated = users.rotate(web["id"])
+        with users.access(rotated["token"], project=project, permission="submit") as (db, identity):
+            self.assertTrue(Membership(target).task(db, project, identity["user_id"], web_task["id"], browser=True)["owned"])

@@ -7,8 +7,13 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
+from models import Gateway
 from models.hardware import GPU, Hardware, Inventory, ResidentModel
 from relay_cluster.client import CoordinatorClient, CoordinatorDenied, CoordinatorUnavailable, LeaseLost, coordinator_origin
+from relay_cluster.contracts import inventory, workload
+from relay_cluster.db import ClusterError
+from relay_cluster.queue import _check_workflow_checkpoint
+from relay_cluster.routing import model_options
 from relay_cluster.worker import BASE, Settings, Worker
 from relay_cluster.worker_tasks import TaskRefused, execute_task, hardware_summary, local_inventory
 
@@ -147,6 +152,14 @@ class WorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
         executor.assert_not_awaited()
         self.assertEqual(len(self.calls), 1)
 
+    async def test_idle_polling_backs_off_but_completed_work_restores_responsiveness(self):
+        worker = Worker(replace(self.settings, poll_seconds=2, idle_poll_seconds=8), None, REVISION)
+        worker.run_once = AsyncMock(side_effect=[False, False, False, False, True, False, RuntimeError("stop")])
+        with patch("relay_cluster.worker.uniform", return_value=0), patch("relay_cluster.worker.asyncio.sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "stop"):
+                await worker.serve()
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [2, 4, 8, 8, .25, 2])
+
     async def test_lease_loss_cancels_running_work(self):
         running = asyncio.Event()
         cancelled = asyncio.Event()
@@ -197,6 +210,88 @@ class WorkerExecutionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TaskRefused, "evaluator_role_required"):
             await execute_task(task(kind="evaluation"), settings=self.settings, revision=REVISION,
                                timeout=5, max_tokens=1000)
+
+    async def test_workflow_runs_real_relay_dag_with_a_scripted_local_transport(self):
+        calls = []
+
+        async def respond(request):
+            self.assertEqual(request.url.host, "127.0.0.1")
+            self.assertNotIn("Authorization", request.headers)
+            body = json.loads(request.content)
+            self.assertEqual(body["model"], PIN["name"])
+            calls.append(body["messages"])
+            if "Return one JSON object with mode" in body["messages"][0]["content"]:
+                content = json.dumps({"mode": "multi_agent", "rationale": "Separate both analyses", "work": [
+                    {"objective": "Describe orchard care", "role": "Growing specialist"},
+                    {"objective": "Describe orchard signs", "role": "Editor"},
+                ], "acceptance_criteria": []})
+            else:
+                await asyncio.sleep(.07)
+                content = "The synthetic orchard has trees and signs."
+            return httpx.Response(200, json={
+                "model": PIN["name"],
+                "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 50, "completion_tokens": 20},
+            })
+
+        gateway = Gateway.from_env({"MODEL_PROVIDER": "local", "MODEL_LOCAL_NAME": PIN["name"],
+                                   "MODEL_LOCAL_REQUIRE_RESPONSE_MODEL": "1"},
+                                   transport=httpx.MockTransport(respond))
+        job = task(kind="workflow", model=PIN, payload={"prompt": "Describe orchard care and orchard signs.",
+                                                        "mode": "multi_agent"})
+        progress = AsyncMock()
+        with patch("relay_cluster.worker_tasks._verify_pin", new_callable=AsyncMock, return_value=True) as verify, \
+                patch("relay_cluster.worker_tasks.make_gateway", return_value=gateway) as create:
+            result = await execute_task(job, settings=replace(self.settings, workflow=True), revision=REVISION,
+                                        timeout=5, max_tokens=24_000, progress=progress)
+        self.assertEqual(result["answer"], "The synthetic orchard has trees and signs.")
+        self.assertEqual(result["execution"], {"requested_mode": "multi_agent", "mode": "multi_agent", "nodes": 3})
+        self.assertGreaterEqual(len(calls), 4)
+        self.assertEqual(len(calls), result["usage"]["calls"])
+        self.assertEqual(verify.await_count, 2)
+        create.assert_called_once_with("local", PIN["name"], self.settings.model_url, 5, env={})
+        self.assertNotIn(TOKEN, json.dumps(calls))
+        checkpoints = [call.args[0] for call in progress.await_args_list]
+        self.assertEqual([checkpoint["phase"] for checkpoint in checkpoints], ["planned", "working", "finishing"])
+        for checkpoint in checkpoints:
+            _check_workflow_checkpoint(job, checkpoint)
+        with self.assertRaises(ClusterError):
+            _check_workflow_checkpoint(job, {**checkpoints[-1], "answer": "private intermediate output"})
+
+    async def test_workflow_denies_unapproved_mode_and_host_inputs(self):
+        job = task(kind="workflow", model=PIN, payload={"prompt": "Approved text", "mode": "repository"})
+        with patch("relay_cluster.worker_tasks._verify_pin", new_callable=AsyncMock, return_value=True), \
+                patch("relay_cluster.worker_tasks.make_gateway") as create:
+            with self.assertRaisesRegex(TaskRefused, "workflow_opt_in_required"):
+                await execute_task(job, settings=self.settings, revision=REVISION, timeout=5, max_tokens=5000)
+            with self.assertRaisesRegex(TaskRefused, "invalid_workflow"):
+                await execute_task(job, settings=replace(self.settings, workflow=True), revision=REVISION,
+                                   timeout=5, max_tokens=5000)
+            job["payload"].update(mode="direct", path="/private/path")
+            with self.assertRaisesRegex(TaskRefused, "invalid_workflow"):
+                await execute_task(job, settings=replace(self.settings, workflow=True), revision=REVISION,
+                                   timeout=5, max_tokens=5000)
+            create.assert_not_called()
+
+    def test_workflow_routing_requires_both_grant_and_advertisement_with_a_pinned_model(self):
+        hardware = {"cpu_cores": 8, "ram_mib": 8192, "vram_mib": 0, "os": "Darwin", "arch": "arm64"}
+        pending = {"kind": "workflow", "requirements": {}, "payload": {"prompt": "Synthetic", "mode": "specialist"},
+                   "max_tokens": 5000}
+        profile = {"id": "worker_a", "kinds": ["prompt"], "hardware": hardware,
+                   "max_tokens": 6000, "models": [PIN], "revision": REVISION["sha"]}
+        self.assertEqual(model_options(pending, profile), [])
+        profile["kinds"].append("workflow")
+        self.assertEqual(model_options(pending, profile), [])
+        hardware["workflow_modes"] = ["specialist"]
+        valid, _, _ = inventory(hardware, profile["models"], profile["revision"])
+        self.assertEqual(valid["workflow_modes"], ["specialist"])
+        self.assertEqual(model_options(pending, profile), [PIN])
+        profile["models"] = []
+        self.assertEqual(model_options(pending, profile), [])
+        for bad in ({"prompt": "Synthetic", "mode": "repository"},
+                    {"prompt": "Synthetic", "mode": "direct", "url": "https://example.test"}):
+            with self.subTest(bad=bad), self.assertRaises(ClusterError):
+                workload("workflow", bad, {})
 
     async def test_dynamic_controls_send_only_sanitized_aggregate(self):
         settings = replace(self.settings, evaluator=True)

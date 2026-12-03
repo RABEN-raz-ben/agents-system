@@ -1,6 +1,6 @@
 # Distributed Relay
 
-[הגדרת סביבת RABEN וצירוף מחשבים](RABEN_SHARED_RELAY.md)
+[הגדרת סביבת RABEN וצירוף מחשבים](RABEN_SHARED_RELAY.md) · [אתר מרכזי ב־Vercel](VERCEL_CONTROL_PLANE.md)
 
 A Relay Coordinator uses PostgreSQL for explicitly shared projects, leases, approvals of shared evidence, and knowledge. Each client retains its own SQLite workbench. Relay's existing Laboratory and Dynamic Evaluation Engine still run locally in the trusted evaluator environment. A distributed evaluation worker exports a bounded summary through the same evaluation pipeline.
 
@@ -66,6 +66,8 @@ The free plan currently has **1 GB**, expires **30 days** after creation, and su
 | `RELAY_WORKER_MODEL_URL` | Local provider endpoint, default `http://127.0.0.1:11434/v1` |
 | `RELAY_WORKER_MAX_TOKENS`, `RELAY_WORKER_CASE_SECONDS` | Additional local ceilings |
 | `RELAY_WORKER_POLL_SECONDS` | Worker polling interval, default 3 seconds |
+| `RELAY_WORKER_IDLE_POLL_SECONDS` | Idle polling ceiling, default 30 seconds with jitter |
+| `RELAY_WORKER_WORKFLOW=1` | Enable the adaptive workflow executor on a separately authorized worker |
 | `RELAY_WORKER_EVALUATOR=1` | Enable the Dynamic Evaluation executor on an approved evaluator host |
 
 ```sh
@@ -79,6 +81,7 @@ The Worker announces available CPU, memory, GPU capacity and the installed model
 The Coordinator combines project/kind permission, heartbeat age, actual leased slots, minimum RAM and VRAM, and requested model digest, language, context or revision. `worker_id` may restrict jobs to a preapproved host. Within one eligible worker, an optional `benchmark_family` uses matching reviewed measurements for that worker, hardware, exact model pin and revision. Sparse or incompatible measurements never increase confidence. Eligible nodes pull work, so similar workers can divide work without a new messaging service.
 
 - **Prompt** runs an eligible local model, without external inference, tools or fallback. Include an approved memory query to supply verified project context. Dependency answers can be included as untrusted evidence, explicitly and with bounded size.
+- **Workflow** runs Relay's local adaptive runtime with Direct, Specialist or Multi-Agent, using a pinned local model in a private temporary workbench with limited local memory access. The Worker must grant and advertise the selected mode. The Coordinator receives only phase metadata, resource usage and the final text.
 - **Evaluation** executes seeded Dynamic Evaluation on an enrolled evaluator worker. Set model requirements for a local-model run, or omit them for evaluator controls. A worker result is a claim until the administrator reviews the exact receipt and explicitly publishes it.
 - **Fixture** is a bounded synthetic echo for transport and integration checks.
 

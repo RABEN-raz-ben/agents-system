@@ -167,3 +167,7 @@ Distributed workers receive distinct scoped credentials and verify the coordinat
 ## Shared RABEN Relay
 
 One-use cluster invitations bind separately generated member and worker credentials. Each member API call checks cluster identity and project grants. A restore preserves the cluster ID, invalidates joined credentials and invitations, and fences outstanding work. [Setup and recovery](docs/RABEN_SHARED_RELAY.md)
+
+## Hosted Coordinator
+
+The Hosted API accepts a bootstrap administrator key, hashed and revocable browser keys, and independent installation and Worker keys. Each route enforces its credential type. PostgreSQL caps Worker requests and browser mutations across instances. Serverless connections verify hostname and TLS and use an application login with a PostgreSQL connection limit. Protected evaluator inputs, local tools, private workbench state, and model execution stay on the host that owns them. [Hosted credentials and trust boundary](docs/VERCEL_CONTROL_PLANE.md)

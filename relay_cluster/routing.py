@@ -21,7 +21,9 @@ def model_options(task, worker):
         free = host.get("available_" + resource)
         if floor > (min(installed, free) if free is not None else installed):
             return []
-    use_model = task["kind"] == "prompt" or bool(req.keys() & _MODEL_FIELDS)
+    if task["kind"] == "workflow" and task["payload"]["mode"] not in host.get("workflow_modes", ()):
+        return []
+    use_model = task["kind"] in {"prompt", "workflow"} or bool(req.keys() & _MODEL_FIELDS)
     if not use_model:
         return [None]
     if task["kind"] == "fixture":

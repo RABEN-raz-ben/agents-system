@@ -155,6 +155,7 @@ def restore(db, url, env, archive, *, signer, gpg_home, apply=False):
             conn.execute("UPDATE workers SET credential_hash=%s WHERE id=%s",
                          (_hash(secrets.token_urlsafe(32)), row["worker_id"]))
         conn.execute("UPDATE cluster_invitations SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL")
+        conn.execute("UPDATE control_users SET credential_hash=NULL WHERE credential_hash IS NOT NULL")
         conn.execute("""UPDATE tasks SET status='failed',lease_hash=NULL,lease_until=NULL,
                         error='restore_uncertain',updated_at=clock_timestamp() WHERE status='leased'""")
         conn.execute("INSERT INTO audit(action) VALUES ('database_restored')")

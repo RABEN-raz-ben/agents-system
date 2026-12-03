@@ -36,7 +36,8 @@ SELECTORS = {
     },
     "integration": {
         "test_research_workflow",
-        "test_cluster_api", "test_cluster_postgres", "test_cluster_shared", "test_cluster_process", "test_cluster_join_process", "test_cluster_membership",
+        "test_cluster_api", "test_cluster_postgres", "test_cluster_shared", "test_cluster_process", "test_cluster_join_process",
+        "test_cluster_membership", "test_control_identity", "test_control_plane",
         "test_dynamic_evaluation", "test_dynamic_live",
         "test_commit_checks",
         "test_research_privacy",

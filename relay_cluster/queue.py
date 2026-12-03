@@ -1,11 +1,13 @@
 """Transactional lease and dependency queue for safe, explicitly enrolled workloads."""
 
+from datetime import UTC, datetime
 from hashlib import sha256
 import hmac
+import json
 import secrets
 from uuid import uuid4
 
-from .contracts import (KEY, KINDS, OUTCOMES, as_json, bounded, identity, inventory, json_object, matching,
+from .contracts import (KEY, KINDS, OUTCOMES, WORKFLOW_MODES, as_json, bounded, identity, inventory, json_object, matching,
                         text, workload)
 from .db import ClusterError
 from .routing import LEASE_SECONDS, ONLINE_SECONDS, model_options, select_model
@@ -57,8 +59,41 @@ def _worker(conn, worker, *, lock=False):
 
 
 def _task_view(row):
-    return {key: row[key] for key in ("id", "project", "kind", "status", "attempt", "worker_id",
+    view = {key: row[key] for key in ("id", "project", "kind", "status", "attempt", "worker_id",
                                      "created_at", "updated_at", "error")}
+    checkpoint = row.get("checkpoint") or {}
+    phase = checkpoint.get("phase")
+    view["progress"] = phase if row["status"] == "leased" and phase in (
+        "running", "planned", "working", "finishing",
+    ) else None
+    view["model"] = (row.get("selected_model") or {}).get("name")
+    view["waiting_reason"] = None
+    if row["status"] == "queued":
+        view["waiting_reason"] = (row.get("queue_reason") or (
+            "retry_backoff" if row.get("available_at") and row["available_at"] > datetime.now(UTC)
+            else "waiting_for_worker"
+        ))
+    return view
+
+
+_QUEUE_REASON = """CASE WHEN t.status <> 'queued' THEN NULL
+    WHEN t.available_at > clock_timestamp() THEN 'retry_backoff'
+    WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks u ON u.id=d.requires_id
+                 WHERE d.task_id=t.id AND u.status <> 'succeeded') THEN 'waiting_for_dependencies'
+    WHEN NOT EXISTS (SELECT 1 FROM workers w JOIN memberships m ON m.worker_id=w.id
+                     WHERE m.project=t.project AND w.active AND w.last_seen >
+                         clock_timestamp()-make_interval(secs=>%s) AND t.kind=ANY(w.kinds)
+                         AND t.max_tokens<=w.max_tokens
+                         AND (t.requirements->>'worker_id' IS NULL OR t.requirements->>'worker_id'=w.id)
+                         AND (t.requirements->>'revision' IS NULL OR t.requirements->>'revision'=w.revision)
+                         AND (t.kind<>'workflow' OR (w.hardware->'workflow_modes') ? (t.payload->>'mode'))
+                         AND (t.kind NOT IN ('prompt','workflow') OR EXISTS (
+                            SELECT 1 FROM jsonb_array_elements(w.models) model
+                            WHERE (t.requirements->>'model_name' IS NULL OR t.requirements->>'model_name'=model->>'name')
+                              AND (t.requirements->>'model_digest' IS NULL OR t.requirements->>'model_digest'=model->>'digest')
+                         )))
+         THEN 'no_eligible_worker'
+    ELSE 'waiting_for_worker' END AS queue_reason"""
 
 
 def _available(worker, key):
@@ -122,8 +157,35 @@ def _reserve(conn, project, tokens):
     return True
 
 
+def _workflow_nodes(requested, reported, nodes):
+    if reported not in WORKFLOW_MODES[:WORKFLOW_MODES.index(requested) + 1]:
+        raise ClusterError("invalid_input")
+    if reported == "multi_agent":
+        return bounded(nodes, 3, 4)
+    return bounded(nodes, 1, 1)
+
+
+def _check_workflow_checkpoint(task, checkpoint):
+    phase = checkpoint.get("phase")
+    if checkpoint == {"phase": "running"}:
+        return
+    if (phase not in ("planned", "working", "finishing")
+            or set(checkpoint) != {"phase", "mode", "nodes", "completed_nodes"}):
+        raise ClusterError("invalid_input")
+    nodes = _workflow_nodes(task["payload"]["mode"], checkpoint["mode"], checkpoint["nodes"])
+    if phase == "planned":
+        bounded(checkpoint["completed_nodes"], 0, 0)
+    elif phase == "working":
+        bounded(checkpoint["completed_nodes"], 1, nodes - 1)
+    else:
+        bounded(checkpoint["completed_nodes"], nodes, nodes)
+
+
 def _check_prompt_result(task, result):
-    if (set(result) != {"answer", "usage", "model_digest", "estimated", "truncated"}
+    required = {"answer", "usage", "model_digest", "estimated", "truncated"}
+    if task["kind"] == "workflow":
+        required.add("execution")
+    if (set(result) != required
             or result["model_digest"] != task["selected_model"]["digest"]
             or type(result["estimated"]) is not bool or type(result["truncated"]) is not bool
             or type(result["usage"]) is not dict):
@@ -135,6 +197,14 @@ def _check_prompt_result(task, result):
     if (usage["input_tokens"] + usage["output_tokens"] > task["max_tokens"]
             or type(usage.get("cost_usd")) not in (int, float) or usage["cost_usd"] != 0):
         raise ClusterError("invalid_input")
+    if task["kind"] == "workflow":
+        execution = result["execution"]
+        requested = task["payload"]["mode"]
+        if (type(execution) is not dict or set(execution) != {"requested_mode", "mode", "nodes"}
+                or execution["requested_mode"] != requested
+                or result["truncated"]):
+            raise ClusterError("invalid_input")
+        _workflow_nodes(requested, execution["mode"], execution["nodes"])
 
 
 class Queue:
@@ -145,6 +215,12 @@ class Queue:
         project = matching(project, KEY)
         bounded(daily_tokens, 1, 10_000_000)
         with self.db.transaction() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(712558420203)")
+            existing = conn.execute("SELECT * FROM projects WHERE id=%s", (project,)).fetchone()
+            if existing:
+                return existing
+            if conn.execute("SELECT count(*) AS count FROM projects").fetchone()["count"] >= 128:
+                raise ClusterError("capacity")
             row = conn.execute(
                 "INSERT INTO projects(id,daily_tokens) VALUES (%s,%s) ON CONFLICT(id) DO NOTHING RETURNING *",
                 (project, daily_tokens),
@@ -152,6 +228,14 @@ class Queue:
             if row:
                 _event(conn, "project_registered", project=project)
             return row or _project(conn, project)
+
+    def project(self, project):
+        with self.db.transaction() as conn:
+            return _project(conn, project)
+
+    def projects(self):
+        with self.db.transaction() as conn:
+            return conn.execute("SELECT id FROM projects ORDER BY id LIMIT 128").fetchall()
 
     def enroll(self, worker_id, projects, kinds, max_parallel=1, max_tokens=12000):
         token = secrets.token_urlsafe(32)
@@ -220,15 +304,22 @@ class Queue:
             _event(conn, "worker_key_rotated", worker=worker_id)
         return {"id": worker_id, "token": token}
 
-    def authenticate(self, worker_id, bearer):
+    def authenticate(self, worker_id, bearer, *, cluster_id=None, rate_limit=None):
         try:
             matching(worker_id, KEY)
             matching(bearer, _SECRET)
         except ClusterError:
             return False
         with self.db.transaction() as conn:
+            if cluster_id is not None:
+                identity = conn.execute("SELECT id FROM cluster_identity").fetchone()
+                if identity is None or cluster_id != identity["id"]:
+                    raise ClusterError("identity_mismatch")
             row = conn.execute("SELECT credential_hash FROM workers WHERE id=%s", (worker_id,)).fetchone()
-        return hmac.compare_digest(row["credential_hash"] if row else "0" * 64, _hash(bearer)) and row is not None
+            valid = hmac.compare_digest(row["credential_hash"] if row else "0" * 64, _hash(bearer)) and row is not None
+            if valid and rate_limit is not None:
+                self.db.limit_requests(conn, "worker:" + worker_id, rate_limit)
+            return valid
 
     def heartbeat(self, worker_id, hardware, models, revision):
         hardware, models, revision = inventory(hardware, models, revision)
@@ -298,10 +389,16 @@ class Queue:
             outputs = conn.execute(
                 """SELECT t.id,t.result->>'answer' AS answer FROM task_dependencies d
                    JOIN tasks t ON t.id=d.requires_id
-                   WHERE d.task_id=%s AND t.kind='prompt' ORDER BY t.id LIMIT 4""", (row["id"],),
+                   WHERE d.task_id=%s AND t.kind IN ('prompt','workflow') ORDER BY t.id LIMIT 4""", (row["id"],),
             )
             context.extend({"kind": "upstream_result", "id": entry["id"], "text": entry["answer"][:1600]}
                            for entry in outputs if entry["answer"])
+        if row["kind"] == "workflow":
+            # Preserve room for a full 12 KB authorized prompt in the 16K-char
+            # detached runtime. Include excerpts in deterministic lookup order.
+            context = [{**entry, "text": entry["text"][:350]} for entry in context]
+            while context and len(json.dumps(context, ensure_ascii=False).encode()) > 3500:
+                context.pop()
         if context:
             payload["context"] = context
         return payload
@@ -324,8 +421,9 @@ class Queue:
                      AND coalesce(t.requirements->>'worker_id',%s)=%s
                      AND coalesce((t.requirements->>'min_ram_mib')::int,0)<=%s
                      AND coalesce((t.requirements->>'min_vram_mib')::int,0)<=%s
+                     AND (t.kind<>'workflow' OR %s ? (t.payload->>'mode'))
                      AND (
-                        (t.kind<>'prompt' AND NOT (t.requirements ?| ARRAY['model_name','model_digest','context_tokens','language']))
+                        (t.kind NOT IN ('prompt','workflow') AND NOT (t.requirements ?| ARRAY['model_name','model_digest','context_tokens','language']))
                         OR (t.kind<>'fixture' AND EXISTS (
                             SELECT 1 FROM jsonb_array_elements(%s) m(value)
                             WHERE coalesce(t.requirements->>'model_name',m.value->>'name')=m.value->>'name'
@@ -342,7 +440,8 @@ class Queue:
                                      WHERE d.task_id=t.id AND p.status<>'succeeded')
                    ORDER BY t.available_at,t.created_at,t.id LIMIT 32""",
                 (worker_id, worker["kinds"], worker["max_tokens"], worker["revision"], worker["revision"], worker_id, worker_id,
-                 _available(worker, "ram_mib"), _available(worker, "vram_mib"), as_json(worker["models"])),
+                 _available(worker, "ram_mib"), _available(worker, "vram_mib"),
+                 as_json(worker["hardware"].get("workflow_modes", [])), as_json(worker["models"])),
             ).fetchall()
             for candidate in rows:
                 row = conn.execute(
@@ -406,6 +505,8 @@ class Queue:
             row = self._fenced(conn, worker_id, task_id, lease_token)
             if row["status"] != "leased" or not row["current_lease"]:
                 raise ClusterError("stale_lease")
+            if row["kind"] == "workflow":
+                _check_workflow_checkpoint(row, checkpoint)
             updated = conn.execute("""UPDATE tasks SET checkpoint=%s,updated_at=clock_timestamp()
                                       WHERE id=%s AND lease_until>clock_timestamp()""", (as_json(checkpoint), task_id))
             if updated.rowcount != 1:
@@ -428,7 +529,7 @@ class Queue:
                 raise ClusterError("stale_lease")
             if success and row["kind"] == "fixture" and result != row["payload"]:
                 raise ClusterError("invalid_input")
-            if success and row["kind"] == "prompt":
+            if success and row["kind"] in {"prompt", "workflow"}:
                 _check_prompt_result(row, result)
             if success and row["kind"] == "evaluation":
                 from .shared import validate_receipt
@@ -475,11 +576,19 @@ class Queue:
 
     def task(self, project, task_id):
         with self.db.transaction() as conn:
-            row = conn.execute("SELECT * FROM tasks WHERE project=%s AND id=%s",
-                               (matching(project, KEY), matching(task_id, _TASK_ID))).fetchone()
+            row = conn.execute(f"SELECT t.*, {_QUEUE_REASON} FROM tasks t WHERE project=%s AND id=%s",
+                               (ONLINE_SECONDS, matching(project, KEY), matching(task_id, _TASK_ID))).fetchone()
         if row is None:
             raise ClusterError("not_found")
         return {**_task_view(row), "result": row["result"], "selected_model": row["selected_model"]}
+
+    def tasks(self, project):
+        with self.db.transaction() as conn:
+            rows = conn.execute(
+                f"SELECT t.*, {_QUEUE_REASON} FROM tasks t WHERE project=%s ORDER BY created_at DESC,id LIMIT 60",
+                (ONLINE_SECONDS, matching(project, KEY)),
+            ).fetchall()
+        return [_task_view(row) for row in rows]
 
     def replay_evaluation(self, project, task_id, request_key, *, revision=None, worker_id=None):
         with self.db.transaction() as conn:

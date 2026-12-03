@@ -16,6 +16,7 @@ from models import BudgetExceeded, ModelError
 from models.hardware import NativeHardwareProbe
 
 from .client import CoordinatorClient, CoordinatorDenied, CoordinatorUnavailable, LeaseLost, WORKER_ID
+from .contracts import WORKFLOW_MODES
 from .worker_tasks import TaskRefused, eligible_model_name, execute_task, hardware_summary, local_inventory
 
 BASE = "/api/cluster/worker/"
@@ -43,6 +44,8 @@ class Settings:
     poll_seconds: int = 3
     case_seconds: int = 120
     max_tokens: int = 24_000
+    idle_poll_seconds: int = 30
+    workflow: bool = False
 
     @classmethod
     def from_env(cls, env=None):
@@ -53,6 +56,9 @@ class Settings:
         evaluator = env.get("RELAY_WORKER_EVALUATOR", "0")
         if evaluator not in {"0", "1"}:
             raise ValueError("RELAY_WORKER_EVALUATOR must be 0 or 1")
+        workflow = env.get("RELAY_WORKER_WORKFLOW", "0")
+        if workflow not in {"0", "1"}:
+            raise ValueError("RELAY_WORKER_WORKFLOW must be 0 or 1")
         model_url = env.get("RELAY_WORKER_MODEL_URL", cls.model_url)
         validate_inventory_target(model_url, (models[0] if models else "worker",))
         return cls(
@@ -65,6 +71,8 @@ class Settings:
             poll_seconds=_integer(env.get("RELAY_WORKER_POLL_SECONDS", 3), 1, 30, "poll interval"),
             case_seconds=_integer(env.get("RELAY_WORKER_CASE_SECONDS", 120), 1, 600, "worker timeout"),
             max_tokens=_integer(env.get("RELAY_WORKER_MAX_TOKENS", 24_000), 1, 100_000, "worker model budget"),
+            idle_poll_seconds=_integer(env.get("RELAY_WORKER_IDLE_POLL_SECONDS", 30), 1, 30, "idle poll ceiling"),
+            workflow=workflow == "1",
         )
 
 
@@ -111,6 +119,8 @@ class Worker:
         if self._announcement is None or (refresh and monotonic() - self._inventory_stamp >= 30):
             hardware = hardware_summary(await asyncio.to_thread(self.hardware_probe))
             models = await self.inventory(self.settings.model_url, self.settings.models)
+            if self.settings.workflow:
+                hardware["workflow_modes"] = list(WORKFLOW_MODES)
             self._announcement = {"revision": self.revision["sha"], "hardware": hardware, "models": models}
             self._inventory_stamp = monotonic()
         value = await self._call("heartbeat", self._announcement)
@@ -139,11 +149,11 @@ class Worker:
                 raise LeaseLost("Worker paused")
             await self._acknowledge("renew", lease)
 
-    async def _execute_task(self, task, timeout, max_tokens):
+    async def _execute_task(self, task, timeout, max_tokens, **options):
         try:
             async with asyncio.timeout(timeout):
                 output = await self.execute(task, settings=self.settings, revision=self.revision,
-                                            timeout=timeout, max_tokens=max_tokens)
+                                            timeout=timeout, max_tokens=max_tokens, **options)
             return {"success": True, "result": output}
         except TimeoutError:
             error = "task_timeout"
@@ -195,7 +205,12 @@ class Worker:
             return await self._finish(lease, {"success": False, "result": {}, "error": "task_timeout"})
         timeout = min(self.settings.case_seconds, remaining)
         max_tokens = min(self.settings.max_tokens, task["max_tokens"])
-        work = asyncio.create_task(self._execute_task(task, timeout, max_tokens))
+
+        async def progress(checkpoint):
+            await self._acknowledge("checkpoint", {**lease, "checkpoint": checkpoint})
+
+        options = {"progress": progress} if task["kind"] == "workflow" else {}
+        work = asyncio.create_task(self._execute_task(task, timeout, max_tokens, **options))
         renewal = asyncio.create_task(self._keepalive(lease, max(.25, heartbeat["lease_seconds"] / 3)))
         try:
             done, _ = await asyncio.wait((work, renewal), return_when=asyncio.FIRST_COMPLETED)
@@ -215,16 +230,24 @@ class Worker:
 
     async def serve(self, once=False):
         failures = 0
+        idle_delay = self.settings.poll_seconds
+        idle_ceiling = max(self.settings.poll_seconds, self.settings.idle_poll_seconds)
         while True:
             try:
                 worked = await self.run_once()
                 failures = 0
                 if once:
                     return
-                delay = self.settings.poll_seconds if not worked else .25
+                if worked:
+                    idle_delay = self.settings.poll_seconds
+                    delay = .25
+                else:
+                    delay = idle_delay
+                    idle_delay = min(idle_ceiling, idle_delay * 2)
             except CoordinatorUnavailable:
                 if once:
                     raise
+                idle_delay = self.settings.poll_seconds
                 failures = min(failures + 1, 6)
                 delay = min(60, 2 ** failures)
             await asyncio.sleep(delay + uniform(0, delay / 4))

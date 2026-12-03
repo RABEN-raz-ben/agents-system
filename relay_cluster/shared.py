@@ -5,8 +5,8 @@ from hashlib import sha256
 import json
 import re
 
-from memory.conversations import PROJECT_ID
 from memory.retrieval import tokens
+from memory.scope import PROJECT_ID
 
 
 SHARED_SCHEMA = """

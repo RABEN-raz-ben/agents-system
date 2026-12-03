@@ -15,7 +15,7 @@ const permissionsText = value => {
 };
 const moment = value => value ? new Date(value).toLocaleString(document.documentElement.lang) : "—";
 
-export function clusterInvitations(project, signal, refreshCluster) {
+export function clusterInvitations(project, signal, refreshCluster, {hosted=false}={}) {
   const member = identifier();
   const worker = identifier();
   const projectIds = el("input",{required:true,value:project,maxlength:800,autocomplete:"off"});
@@ -23,6 +23,7 @@ export function clusterInvitations(project, signal, refreshCluster) {
   const share = el("input",{type:"checkbox"});
   const prompt = el("input",{type:"checkbox",checked:true});
   const evaluation = el("input",{type:"checkbox",checked:true});
+  const workflow = el("input",{type:"checkbox"});
   const submit = el("button",{type:"submit",class:"primary"},t("Create invitation","יצירת הזמנה"));
   const invitation = el("div",{class:"stack"});
   const members = el("div",{class:"stack"});
@@ -77,7 +78,7 @@ export function clusterInvitations(project, signal, refreshCluster) {
   const invitationForm = el("form",{class:"form stack",onsubmit:async event=>{
     event.preventDefault();
     const projects = [...new Set(projectIds.value.split(",").map(value=>value.trim()).filter(Boolean))];
-    const kinds = [prompt.checked && "prompt",evaluation.checked && "evaluation"].filter(Boolean);
+    const kinds = [prompt.checked && "prompt",evaluation.checked && "evaluation",hosted && workflow.checked && "workflow"].filter(Boolean);
     if (!projects.length || !kinds.length) {
       status.textContent=t("Choose a project and a worker task type.","יש לבחור פרויקט וסוג משימה למחשב.");
       return;
@@ -107,7 +108,8 @@ export function clusterInvitations(project, signal, refreshCluster) {
   el("fieldset",{},el("legend",{},t("Member permissions","הרשאות המשתמש")),
     field(t("Submit tasks","שליחת משימות"),submitTasks),field(t("Share records for review","שיתוף רשומות לבדיקה"),share)),
   el("fieldset",{},el("legend",{},t("Worker capabilities","יכולות המחשב")),
-    field(t("Model tasks","משימות מודל"),prompt),field(t("Evaluations","הערכות"),evaluation)),
+    field(t("Model tasks","משימות מודל"),prompt),field(t("Evaluations","הערכות"),evaluation),
+    hosted && field(t("Relay workflows","תהליכי עבודה של Relay"),workflow)),
   actions(submit));
 
   async function loadMembers() {

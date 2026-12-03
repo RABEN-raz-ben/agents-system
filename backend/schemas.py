@@ -1,16 +1,12 @@
 from typing import Annotated, Literal
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import Field, StrictBool
 
+from backend.api_types import Input, Project
 from orchestration.strength import STRENGTH_CAPS, Strength
 
-Project = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$")]
 Short = Annotated[str, Field(min_length=1, max_length=160)]
 WorkerIDs = Annotated[list[Short], Field(min_length=1, max_length=STRENGTH_CAPS["strong"])]
 Content = Annotated[str, Field(min_length=1, max_length=64000)]
-
-
-class Input(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class Job(Input):

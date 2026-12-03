@@ -1,0 +1,98 @@
+# אתר Relay מרכזי ב־Vercel
+
+אתר Relay הקיים וה־Coordinator חולקים כתובת HTTPS אחת. ה־Coordinator מגיש בקשות קצרות ושומר את הסמכות על משימות, חכירות, משתמשים ותוצאות ב־PostgreSQL. ה־Workers שואלים את ה־API מה לבצע, מריצים את המודלים אצלם ומעדכנים את התור. הדפדפן מתרענן בזמן שהעמוד גלוי. סביבת Relay המקומית נשארת זמינה גם בלי חשבון או חיבור לאשכול.
+
+```mermaid
+flowchart LR
+    Browser["Relay · desktop and mobile"] <-->|"HTTPS · browser key"| Vercel["Vercel · UI and Coordinator"]
+    Vercel <-->|"TLS verify-full · capped login"| Render[("Render PostgreSQL · Frankfurt")]
+    Raz["Raz · local Relay and models"] <-->|"outbound HTTPS · Worker key"| Vercel
+    Ben["Ben · local Relay and models"] <-->|"outbound HTTPS · Worker key"| Vercel
+    Future["Future AI server"] <-->|"outbound HTTPS · Worker key"| Vercel
+```
+
+[תצוגת מובייל שנבדקה ב־Chrome עם נתונים סינתטיים](screenshots/vercel-control-plane-mobile-he.png)
+
+## לפני הפעלה בסביבה משותפת
+
+Vercel Hobby מיועד לשימוש אישי או לא מסחרי, וחיבור Git של פרויקט Hobby לריפו בבעלות Organization אינו נתמך. `RABEN-raz-ben/agents-system` ציבורי ובבעלות Organization. שימוש עסקי והחיבור המבוקש מצריכים צוות Vercel במסלול מתאים ואישור מפעיל. לפני העלאת נתונים פרטיים בדקו גם את תנאי עיבוד התוכן החלים על המסלול. [מגבלות Vercel](https://vercel.com/docs/limits#connecting-a-project-to-a-git-repository) · [תנאי השירות](https://vercel.com/legal/terms) · [מגבלות Functions](https://vercel.com/docs/functions/limitations)
+
+### 1. הכנת מסד Render הקיים
+
+1. ב־Render פתחו את המסד `relay_db_v50j` שיצרתם ב־Frankfurt. בדקו שהוא נגיש ושיש זמן מספיק לפני התפוגה. העתקו את שם המארח החיצוני מתוך **Connect → External Database URL**. עבור סביבת RABEN הערך שסופק הוא `dpg-dc8okj8m7kps73e0s0n0-a.frankfurt-postgres.render.com` בפורט `5432`. Vercel משתמש בכתובת החיצונית ובאימות מלא של TLS. [חיבור חיצוני ב־Render](https://render.com/docs/postgresql-creating-connecting#external-connections)
+2. במחשב המפעיל התקינו `./scripts/setup` ו־`.venv/bin/python -m pip install -r requirements-cluster.txt`. אם `libpq` של Homebrew מותקן בנפרד, הגדירו `DYLD_LIBRARY_PATH="$(brew --prefix libpq)/lib"` באותו תהליך. טענו ממנהל הסודות את כתובת בעל הסכמה לתוך `DATABASE_URL`, הגדירו `RELAY_CLUSTER_ENABLED=1` ואת המארח ושם המסד שבטבלה. לפני כל כתיבה הריצו `.venv/bin/python -m relay_cluster probe` ובדקו `tls: true` ו־`tls_mode: verify-full`.
+3. לאחר אישור לשינוי הסכמה, צרו גיבוי אם יש מידע קיים והפעילו `.venv/bin/python -m relay_cluster migrate` ואז `.venv/bin/python -m relay_cluster ready`. תהליך הפריסה אינו מחיל סכימה. חשבון בעל הסכמה משמש למיגרציה ולשחזור ממחשב מפעיל.
+4. באמצעות חשבון ניהול מורשה צרו login נפרד לשרת. לדוגמה ב־`psql` במחשב המפעיל, כשסוד החיבור של המפעיל מוזן דרך מנהל הסודות. `\password` מבקש להזין את הסיסמה בלי להוסיף אותה לפקודת SQL גלויה. חשבון הסביבה המשותפת כפוף לתקרת חיבורים ברמת PostgreSQL, כולל חיבורים ממופעי Functions שונים.
+
+```sql
+CREATE ROLE relay_control LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 12;
+\password relay_control
+GRANT CONNECT ON DATABASE relay_db_v50j TO relay_control;
+GRANT USAGE ON SCHEMA relay_cluster TO relay_control;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA relay_cluster TO relay_control;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA relay_cluster TO relay_control;
+REVOKE INSERT, UPDATE, DELETE ON relay_cluster.schema_version, relay_cluster.cluster_identity,
+  relay_cluster.cluster_policy FROM relay_control;
+REVOKE UPDATE, DELETE ON relay_cluster.audit FROM relay_control;
+```
+
+צרו במנהל הסודות כתובת חיצונית מלאה לחשבון `relay_control` עם הסיסמה החדשה. שמרו גם את כתובת בעל הסכמה, כמפתח נפרד במקום שבשליטת המפעיל. אם חשבון Render הקיים אינו מורשה ליצור login עם תקרה, הפעלת Vercel ממתינה ל־login מתאים. כאשר נמצאת תצורת יציאה קבועה שאישרתם, אפשר להתאים לה את רשימת הכניסה ב־Render. [ניהול גישה ל־PostgreSQL](https://render.com/docs/postgresql-creating-connecting)
+
+### 2. פריסה ראשונה ב־Vercel
+
+1. לאחר אישור פרסום הענף, ייבאו את הריפו לתוך צוות Vercel מורשה. בחרו את שורש הריפו ו־FastAPI. `app.py` חושף את `backend.control_plane:app` ל־Vercel. `vercel.json` בוחר `fra1` ומגביל כל Function ל־15 שניות. ה־Frontend הקיים מוגש מאותו מקור. אין צורך בתהליך שרת מתמשך או בשירות Render נוסף. [Vercel FastAPI](https://vercel.com/docs/frameworks/backend/fastapi) · [אזורי Vercel](https://vercel.com/docs/regions)
+2. הגדירו את המשתנים ב־**Project Settings → Environment Variables**. צרו את `RELAY_CONTROL_ADMIN_TOKEN` במנהל הסודות באמצעות מחולל קריפטוגרפי ל־32 בתים לפחות בקידוד URL-safe. הגדירו את הסודות בסביבת Production בלבד. אם דרושה Preview, הגדירו עבורה מסד, חשבונות ומפתחות נפרדים שאושרו לבדיקה. הימנעו משיתוף סודות עם המחשבים והדפדפן שאינו מנהל. [Vercel Environment Variables](https://vercel.com/docs/environment-variables)
+3. הפעילו פריסה מאושרת. גלישה ל־`/healthz` מאמתת שהמתאם נגיש. בדקו `GET /api/ready` עם מפתח מנהל שמוזן באמצעות מנהל הסודות, או היכנסו ובדקו את סטטוס המסד בלוח האשכול. התחילו בפרויקט משותף חדש, Worker אחד ומשימת Fixture לפני הרחבת השימוש.
+
+| משתנה | שימוש |
+| --- | --- |
+| `DATABASE_URL` | Secret בצד השרת של ה־Coordinator. כתובת Render החיצונית של `relay_control`. הסכמה התומכת היא `postgresql` או `postgres`. TLS מוגדר בפועל ל־`verify-full`. |
+| `RELAY_CONTROL_ADMIN_TOKEN` | Secret להזדהות מנהל מערכת. מפתחות המשתמשים וה־Workers מונפקים בנפרד. |
+| `RELAY_CLUSTER_EXPECTED_DB_HOST` | שם המארח החיצוני שמופיע ב־Render. מומלץ להגדיר כדי להצמיד את היעד. |
+| `RELAY_CLUSTER_EXPECTED_DB_NAME` | `relay_db_v50j` בסביבת RABEN. |
+| `RELAY_CLUSTER_DB_TRANSPORT` | `external`, ברירת המחדל. |
+| `RELAY_CLUSTER_POOL_SIZE` | חיבור אחד כברירת מחדל ועד שניים בכל מופע. חיבור פיזי חוזר ל־PostgreSQL בסיום הטרנזקציה כשהתור המקומי פנוי. |
+| `RELAY_CONTROL_DB_CONNECTION_LIMIT` | תקרה מתוכננת ל־login הגלובלי. ברירת המחדל 12 והטווח 1–24. ערך `CONNECTION LIMIT` ב־PostgreSQL חייב להיות חיובי ובתקרה זו. |
+| `RELAY_CLUSTER_EXPIRES_AT`, `RELAY_CLUSTER_STORAGE_BYTES` | תאריך תפוגה מהלוח, עם אזור זמן מפורש, וסף נפח שמוגדר במערכת. |
+| `RELAY_CLUSTER_CA_FILE` | אופציונלי לספק PostgreSQL עם CA ייעודי. ברירת המחדל משתמשת ב־certifi. |
+
+### 3. משתמשים וצירוף המחשבים של רז ובן
+
+1. באתר המרכזי היכנסו כמנהל ובחרו **אשכול מחשוב**. רשמו את הפרויקט ב־PostgreSQL. צרו שם מפתח דפדפן אישי לכל משתמש והעניקו הרשאות לפרויקטים המתאימים בלבד. המשתמש מזין את המפתח האישי באתר והוא נשמר בזיכרון הדף למשך ההפעלה. העבירו מפתחות בערוץ פרטי. פעולת רוטציה פוסלת את המפתח הקודם.
+2. מאותו מסך יוצרים הזמנה נפרדת לכל מחשב. השתמשו במזהי Worker ברורים, למשל `raz-mac` ו־`ben-laptop`, ובהרשאות למשימות `prompt`, `workflow` או `evaluation` לפי מדיניות בעל המחשב. `fixture` מיועדת לבדיקת קישור. העבירו במאובטח את קוד ההזמנה החד־פעמי, כתובת האתר ומזהה האשכול. מפתח הדפדפן האישי אינו קוד ההזמנה.
+3. בכל מחשב התקינו את גרסת Relay המאושרת. ב־macOS או Linux השתמשו ב־`./scripts/setup`; ב־Windows השתמשו ב־WSL2. הגדירו את הערכים הבאים בקובץ המקומי הפרטי או במנהל הסודות שמשמש את המחשב והפעילו `./scripts/start`.
+
+```sh
+export RELAY_SHARED_URL='https://REPLACE_WITH_RELAY_ORIGIN'
+export RELAY_SHARED_CLUSTER_ID='REPLACE_WITH_CLUSTER_ID'
+export RELAY_SHARED_WORKER=1
+export RELAY_WORKER_MODELS='REPLACE_WITH_INSTALLED_OLLAMA_MODEL_NAMES'
+export RELAY_WORKER_WORKFLOW=1
+./scripts/start
+```
+
+4. בדפדפן המקומי פתחו **Relay משותפת** והדביקו את קוד ההזמנה. Relay מאמתת את מזהה האשכול, שומרת זהות למחשב ומקימה Worker בהפעלות הבאות. `RELAY_WORKER_MODELS` מכיל רק שמות מותקנים, ויכול להיות שונה לחלוטין בין המחשבים. ברירת המחדל ל־Ollama היא `http://127.0.0.1:11434/v1`. הפעילו `RELAY_WORKER_WORKFLOW=1` רק במחשב שאת בעליו אישרתם למסלול סוכנים מקומי. הגדירו `RELAY_WORKER_EVALUATOR=1` רק במחשב שאושר להרצת הערכות. אין צורך בפורט נכנס או בחיבור ישיר מה־Worker ל־Render. [צירוף מלווה Relay](RABEN_SHARED_RELAY.md#צירוף-המחשב-שלך-והמחשב-של-בן) · [Worker עצמאי לשרת](DISTRIBUTED_RELAY.md#add-a-computer)
+5. באתר המרכזי בחרו פרויקט ומחשב, או בחירה אוטומטית. משימות נשמרות גם כשהמחשבים כבויים. לאחר עליית Worker, התור בודק הרשאה, מלאי מודלים ומגבלות. ההתקדמות מציגה שלב עבודה ותוצאה, עם מזהה ה־Worker והמודל. אם העובד איבד את החכירה, רק תוצאה עם חכירה בתוקף מתקבלת.
+
+## ידע, תוצרים והערכות
+
+התור המרכזי מכיר ב־Prompt, ב־Workflow מקומי עם Direct, Specialist או Multi-Agent, בהערכות ובבדיקת Fixture. מסלול ה־Workflow משתמש ב־Relay המקומית עם מצע עבודה זמני, ב־Ollama מקומי ובידע מאומת של הפרויקט אם ביקשתם להתייחס אליו. גישה לטרמינל, Git, מחקר, קבצי פרויקט ובניית אפליקציות נשארת במסלולים המקומיים הקיימים הדורשים הרשאה ובידוד. יש למסור קבצים וארכיונים דרך ערוץ פרויקט נפרד שאישר המפעיל. האתר מקבל טקסט ותקצירי JSON מוגבלים. תוצאות הערכה מוצגות כראיה לאחר סקירה ופרסום של הדוח המסונן. ה־Coordinator שומר גם השערות לשיפור. ניסוי קוד, דירוג על Holdout והחלטת שחרור מבוצעים בתהליך המקומי הקיים עם אישור המפעיל.
+
+## גיבוי, מעבר ושדרוג
+
+- ה־Coordinator מציג נפח במסד ומתריע ב־80% ובשבוע האחרון כאשר מוגדר תאריך תפוגה. מסד Free של Render מוגבל ל־1 GB ול־30 יום, ללא גיבויים מנוהלים. הגבול ממשיך לחול גם כשהיישום ב־Vercel. [Render Free](https://render.com/docs/free#free-postgres)
+- גבו בעזרת `relay_cluster backup` מהמחשב המפעיל למיקום מוצפן שבשליטתכם. אמתו חותם, תרגלו `relay_cluster restore` למסד זמני, והחילו במסד חדש רק באישור. השחזור שומר מזהה אשכול, ידע, הרשאות ובעלות, ומבטל חכירות ומפתחות מחשב ודפדפן ישנים. הנפיקו הזמנות Worker חדשות וסובבו מפתחות דפדפן אחרי החלפה. [פקודות גיבוי ומעבר](DISTRIBUTED_RELAY.md#backup-restore-and-switch-providers)
+- לפני עדכון גרסאות עצרו קבלת משימות חדשות כל עוד יש חכירות פעילות, גבו והפעילו את המיגרציה על יעד מאושר. תנו ל־login את ההרשאות הדרושות לטבלאות חדשות כפי שמוגדר בתיעוד המיגרציה. עדכנו את ה־Coordinator ואז את ה־Workers. בדקו `GET /api/ready`, זהות אשכול ו־Fixture לפני פתיחת התור. החזירו יחד גרסה, סכמה ונתונים תואמים לפי תרגיל השחזור.
+
+## אימות ללא פריסה
+
+```sh
+RELAY_TEST_PG_BIN="$(pg_config --bindir)" .venv/bin/python -m scripts.cluster_test_database \
+  .venv/bin/python -m unittest -v tests.test_cluster_process tests.test_control_identity tests.test_control_plane
+RELAY_TEST_PG_BIN="$(pg_config --bindir)" .venv/bin/python -m scripts.cluster_test_database --migrate \
+  .venv/bin/python -m tests.browser.run --flow control-plane
+```
+
+הבדיקות מריצות PostgreSQL זמני, תהליכי Coordinator מתחלפים ושני Workers נפרדים. קטלוגי Ollama ותשובות המודל בבדיקת התהליכים מתוסרטים. נפרד מהם אפשר להתניע את `backend.control_plane:app` ב־Uvicorn על `127.0.0.1` עם `RELAY_CONTROL_ADMIN_TOKEN`, `DATABASE_URL` זמני ו־`RELAY_CLUSTER_LOCAL_DEV=1`. בדיקות פריסה בפועל מול Vercel ו־Render והצטרפות שני המחשבים הפיזיים דורשות אישור וסביבת יעד מתאימה.
+
+לאימות מודל מותקן מקומית, הפעילו במחשב מאושר את Ollama והגדירו `RELAY_CONTROL_MODEL_PROOF` לשם המודל המדויק. הריצו רק את `tests.test_cluster_process.ClusterProcessTests.test_control_plane_with_one_installed_model` באותה פקודת PostgreSQL זמני. הבדיקה שולחת משימת Direct אחת ומאמתת תשובה, זהות מודל ומדידת שימוש.

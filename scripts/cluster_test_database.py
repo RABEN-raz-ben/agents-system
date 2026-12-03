@@ -63,12 +63,21 @@ def temporary_database(*, tls=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--migrate", action="store_true", help="Initialize the newly created test database before launching the command")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if not args.command:
         parser.error("pass a test command to run inside the disposable database scope")
     try:
         with temporary_database() as (main_dsn, restore_dsn):
+            if args.migrate:
+                from relay_cluster.db import Database
+
+                database = Database(main_dsn, {"RELAY_CLUSTER_LOCAL_DEV": "1"})
+                try:
+                    database.migrate()
+                finally:
+                    database.close()
             environment = {**os.environ, "RELAY_CLUSTER_TEST_DSN": main_dsn,
                            "RELAY_CLUSTER_RESTORE_TEST_DSN": restore_dsn}
             return subprocess.call(args.command, env=environment)

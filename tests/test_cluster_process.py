@@ -11,7 +11,7 @@ import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory, TemporaryFile
-from threading import Barrier, BrokenBarrierError, Thread
+from threading import Barrier, BrokenBarrierError, Event, Thread
 from time import monotonic, sleep
 import unittest
 from urllib.parse import urlsplit
@@ -33,10 +33,28 @@ listener = socket.socket(fileno=int(sys.argv[1]))
 config = uvicorn.Config(create_app(dict(os.environ)), log_config=None, access_log=False, log_level="error")
 uvicorn.Server(config).run(sockets=[listener])
 """
+CONTROL_APP = """
+import sys
+
+class LocalModulesForbidden:
+    def find_spec(self, name, path=None, target=None):
+        denied = {'models', 'execution', 'agents', 'tools', 'sqlite3', 'backend.app', 'orchestration.adaptive'}
+        if any(name == module or name.startswith(module + '.') for module in denied):
+            raise AssertionError('Coordinator imported a local execution dependency: ' + name)
+
+sys.meta_path.insert(0, LocalModulesForbidden())
+import socket
+import uvicorn
+from backend.control_plane import app
+
+listener = socket.socket(fileno=int(sys.argv[1]))
+config = uvicorn.Config(app, log_config=None, access_log=False, log_level='error')
+uvicorn.Server(config).run(sockets=[listener])
+"""
 
 
 @contextmanager
-def model_fixture(name, pin, rendezvous):
+def model_fixture(name, pin, rendezvous, recovery=None):
     prompts = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -69,12 +87,19 @@ def model_fixture(name, pin, rendezvous):
                 self.reply({}, 400)
                 return
             prompts.append(request["messages"])
-            # A single serial worker cannot complete this pair. Both processes must reach the provider.
-            try:
-                rendezvous.wait(timeout=8)
-            except BrokenBarrierError:
-                self.reply({}, 503)
-                return
+            if recovery and "synthetic crash marker" in json.dumps(request["messages"]):
+                arrived, release = recovery
+                if not arrived.is_set():
+                    arrived.set()
+                    release.wait(timeout=8)
+                    return
+            else:
+                # A single serial worker cannot complete this pair.
+                try:
+                    rendezvous.wait(timeout=8)
+                except BrokenBarrierError:
+                    self.reply({}, 503)
+                    return
             self.reply({"model": name, "choices": [{"message": {"content": f"fixture result from {name}"},
                                                    "finish_reason": "stop"}],
                         "usage": {"prompt_tokens": 50, "completion_tokens": 6}})
@@ -103,6 +128,75 @@ def _stop(process):
 @unittest.skipIf(sys.platform == "win32", "Inherited loopback listener requires POSIX")
 class ClusterProcessTests(unittest.TestCase):
     def test_two_workers_pick_distinct_models_and_share_reviewed_evaluation(self):
+        self._run_two_workers(hosted=False)
+
+    def test_control_plane_restart_durable_queue_and_two_workers(self):
+        self._run_two_workers(hosted=True)
+
+    @unittest.skipUnless(os.getenv("RELAY_CONTROL_MODEL_PROOF"), "Requires a locally approved, installed Ollama model")
+    def test_control_plane_with_one_installed_model(self):
+        dsn = os.environ["RELAY_CLUSTER_TEST_DSN"]
+        address = urlsplit(dsn)
+        self.assertIn(address.hostname, {"127.0.0.1", "::1"})
+        self.assertEqual(address.path, "/relay_cluster_test")
+        model = os.environ["RELAY_CONTROL_MODEL_PROOF"]
+        env = {key: os.environ[key] for key in ("PATH", "DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH") if key in os.environ}
+        key = secrets.token_urlsafe(32)
+        project = "real-model-" + secrets.token_hex(5)
+        with ExitStack() as stack:
+            db = Database(dsn, {"RELAY_CLUSTER_LOCAL_DEV": "1"})
+            stack.callback(db.close)
+            db.migrate()
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                listener.listen()
+                origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+                coordinator = subprocess.Popen([sys.executable, "-c", CONTROL_APP, str(listener.fileno())],
+                                               cwd=ROOT, pass_fds=(listener.fileno(),),
+                                               env={**env, "DATABASE_URL": dsn, "RELAY_CONTROL_ADMIN_TOKEN": key,
+                                                    "RELAY_CLUSTER_LOCAL_DEV": "1"})
+                stack.callback(_stop, coordinator)
+            client = stack.enter_context(httpx.Client(base_url=origin, trust_env=False, timeout=5,
+                                                       headers={"Authorization": f"Bearer {key}"}))
+            deadline = monotonic() + 5
+            while True:
+                try:
+                    client.get("/api/ready").raise_for_status()
+                    break
+                except httpx.TransportError:
+                    if coordinator.poll() is not None or monotonic() >= deadline:
+                        raise
+                    sleep(.05)
+            base = "/api/cluster/projects/" + project
+            client.put(base).raise_for_status()
+            issued = client.post("/api/cluster/workers", json={"worker_id": project, "projects": [project],
+                                                               "kinds": ["workflow"], "max_tokens": 1024})
+            issued.raise_for_status()
+            worker = subprocess.Popen([sys.executable, "-m", "relay_cluster.worker"], cwd=ROOT,
+                                      env={**env, "RELAY_COORDINATOR_URL": origin, "RELAY_WORKER_ID": project,
+                                           "RELAY_WORKER_TOKEN": issued.json()["token"], "RELAY_WORKER_MODELS": model,
+                                           "RELAY_WORKER_WORKFLOW": "1", "RELAY_WORKER_POLL_SECONDS": "1"})
+            stack.callback(_stop, worker)
+            submitted = client.post(base + "/tasks", json={"request_key": "arithmetic", "kind": "workflow",
+                "payload": {"prompt": "What is 7 + 11? Reply with just the decimal integer, no punctuation.", "mode": "direct"},
+                "requirements": {"model_name": model}, "max_tokens": 1024, "timeout_seconds": 35, "max_attempts": 1})
+            submitted.raise_for_status()
+            deadline = monotonic() + 42
+            while True:
+                record = client.get(base + "/tasks/" + submitted.json()["id"]).raise_for_status().json()
+                if record["status"] in {"succeeded", "failed", "cancelled"}:
+                    break
+                if worker.poll() is not None or monotonic() >= deadline:
+                    self.fail("Approved local workflow did not finish within its budget")
+                sleep(.2)
+            self.assertEqual(record["status"], "succeeded", record["error"])
+            self.assertEqual(record["model"], model)
+            self.assertEqual(record["result"]["answer"].strip(), "18")
+            self.assertEqual(record["result"]["execution"]["mode"], "direct")
+            print("Local model workflow:", {"model": record["model"], "usage": record["result"]["usage"],
+                  "elapsed_seconds": round(42 - (deadline - monotonic()), 3)})
+
+    def _run_two_workers(self, *, hosted):
         dsn = os.environ["RELAY_CLUSTER_TEST_DSN"]
         address = urlsplit(dsn)
         if address.hostname not in {"127.0.0.1", "::1"} or address.path != "/relay_cluster_test":
@@ -126,19 +220,25 @@ class ClusterProcessTests(unittest.TestCase):
         with ExitStack() as stack:
             home = stack.enter_context(TemporaryDirectory(prefix="relay-cluster-process-"))
             rendezvous = Barrier(2)
-            instances = [stack.enter_context(model_fixture(name, digest, rendezvous))
+            crash_started, release_fixture = Event(), Event()
+            recovery = (crash_started, release_fixture) if hosted else None
+            instances = [stack.enter_context(model_fixture(name, digest, rendezvous, recovery))
                          for name, digest in zip(modes, digests)]
             coord_env = {**portable_env, "DATA_DIR": home, "ADMIN_TOKEN": admin_token, "MODEL_PROVIDER": "mock",
                          "OPERATOR_TOKEN": secrets.token_urlsafe(32), "VIEWER_TOKEN": secrets.token_urlsafe(32),
                          "RELAY_AUTOMATIONS_DISABLED": "1", "DATABASE_URL": dsn,
                          "RELAY_CLUSTER_ENABLED": "1", "RELAY_CLUSTER_LOCAL_DEV": "1"}
+            if hosted:
+                coord_env = {**portable_env, "RELAY_CONTROL_ADMIN_TOKEN": admin_token,
+                             "RELAY_CLUSTER_LOCAL_DEV": "1"}
             def start_coordinator(database_url):
                 diagnostics = stack.enter_context(TemporaryFile(mode="w+t"))
                 with socket.socket() as listener:
                     listener.bind(("127.0.0.1", 0))
                     listener.listen(16)
                     url = f"http://127.0.0.1:{listener.getsockname()[1]}"
-                    process = subprocess.Popen([sys.executable, "-c", APP, str(listener.fileno())], cwd=ROOT,
+                    process = subprocess.Popen([sys.executable, "-c", CONTROL_APP if hosted else APP,
+                                                str(listener.fileno())], cwd=ROOT,
                                                env={**coord_env, "DATABASE_URL": database_url},
                                                pass_fds=(listener.fileno(),), stdout=subprocess.DEVNULL,
                                                stderr=diagnostics)
@@ -158,13 +258,14 @@ class ClusterProcessTests(unittest.TestCase):
                         sleep(.03)
 
             url, client, coordinator = start_coordinator(dsn)
-            client.post("/api/projects", json={"id": project, "title": "Synthetic worker project"}).raise_for_status()
+            if not hosted:
+                client.post("/api/projects", json={"id": project, "title": "Synthetic worker project"}).raise_for_status()
             base = "/api/cluster/projects/" + project
             client.put(base).raise_for_status()
             tokens = []
             for worker in worker_ids:
                 enrollment = client.post("/api/cluster/workers", json={"worker_id": worker, "projects": [project],
-                                                                     "kinds": ["prompt", "evaluation"]})
+                                                                     "kinds": ["prompt", "evaluation", "workflow"]})
                 enrollment.raise_for_status()
                 tokens.append(enrollment.json()["token"])
 
@@ -176,6 +277,8 @@ class ClusterProcessTests(unittest.TestCase):
                        "RELAY_WORKER_TOKEN": tokens[index], "RELAY_WORKER_MODELS": modes[index],
                        "RELAY_WORKER_MODEL_URL": instances[index][0], "RELAY_WORKER_EVALUATOR": "1",
                        "RELAY_WORKER_POLL_SECONDS": "1"}
+                if hosted:
+                    env["RELAY_WORKER_WORKFLOW"] = "1"
                 worker = subprocess.Popen([sys.executable, "-m", "relay_cluster.worker"], cwd=ROOT, env=env,
                                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
                 stack.callback(worker.stderr.close)
@@ -223,16 +326,27 @@ class ClusterProcessTests(unittest.TestCase):
             client.post(base + "/knowledge/unverified-order",
                         json={"record": hypothesis, "expected_version": 0}).raise_for_status()
             foreign = project + "-other"
-            client.post("/api/projects", json={"id": foreign, "title": "Separate synthetic project"}).raise_for_status()
+            if not hosted:
+                client.post("/api/projects", json={"id": foreign, "title": "Separate synthetic project"}).raise_for_status()
             foreign_base = "/api/cluster/projects/" + foreign
             client.put(foreign_base).raise_for_status()
             foreign_lesson = {**knowledge, "body": "FOREIGN-ONLY is a different reviewed migration invariant."}
             client.post(foreign_base + "/knowledge/reviewed-order",
                         json={"record": foreign_lesson, "expected_version": 0}).raise_for_status()
-            jobs = [enqueue(f"prompt-{index}", "prompt",
-                            {"prompt": "Summarize the approved invariant.", "memory_query": "migration invariant"},
+            task_kind = "workflow" if hosted else "prompt"
+            payload = {"prompt": "Summarize the approved invariant.", "memory_query": "migration invariant"}
+            if hosted:
+                payload["mode"] = "direct"
+            jobs = [enqueue(f"prompt-{index}", task_kind, payload,
                             {"model_name": name, "model_digest": "sha256:" + digest, "context_tokens": 2048})
                     for index, (name, digest) in enumerate(zip(modes, digests))]
+            if hosted:
+                self.assertEqual([task_record(job)["waiting_reason"] for job in jobs], ["no_eligible_worker"] * 2)
+                self.assertEqual(client.get("/api/agents").status_code, 404)
+                self.assertIn("/app.js", client.get("/").text)
+                _stop(coordinator)
+                url, client, coordinator = start_coordinator(dsn)
+                self.assertEqual([task_record(job)["status"] for job in jobs], ["queued"] * 2)
             workers = [launch(0), launch(1)]
             solved = complete(jobs, workers)
             for index, (name, digest, record) in enumerate(zip(modes, digests, solved)):
@@ -240,6 +354,8 @@ class ClusterProcessTests(unittest.TestCase):
                 self.assertEqual(record["worker_id"], worker_ids[index])
                 self.assertEqual(record["attempt"], 1)
                 self.assertEqual(record["result"]["answer"], f"fixture result from {name}")
+                if hosted:
+                    self.assertEqual(record["result"]["execution"]["mode"], "direct")
                 self.assertEqual(record["selected_model"]["digest"], "sha256:" + digest)
                 prompts = instances[index][1]
                 self.assertEqual(len(prompts), 1)
@@ -247,6 +363,32 @@ class ClusterProcessTests(unittest.TestCase):
                 self.assertIn("PRESERVE-ORDER", observed)
                 self.assertNotIn("DO-NOT-SEND", observed)
                 self.assertNotIn("FOREIGN-ONLY", observed)
+
+            if hosted:
+                interrupted = enqueue("worker-crash", "workflow", {
+                    "mode": "direct", "prompt": "Describe the synthetic crash marker in one sentence.",
+                }, {"worker_id": worker_ids[0], "model_name": modes[0]})
+                self.assertTrue(crash_started.wait(timeout=8), "Worker must reach the isolated model transport")
+                active = task_record(interrupted)
+                until = monotonic() + 2
+                while active["progress"] == "running" and monotonic() < until:
+                    sleep(.03)
+                    active = task_record(interrupted)
+                self.assertEqual(active["status"], "leased")
+                self.assertEqual(active["worker_id"], worker_ids[0])
+                self.assertEqual(active["progress"], "planned")
+                workers[0].kill()
+                workers[0].wait(timeout=5)
+                release_fixture.set()
+                # Advance the disposable lease's deadline without a 15 second wall-clock wait.
+                lease_db = Database(dsn, {"RELAY_CLUSTER_LOCAL_DEV": "1"})
+                stack.callback(lease_db.close)
+                with lease_db.transaction() as conn:
+                    conn.execute("UPDATE tasks SET lease_until=clock_timestamp() WHERE id=%s", (interrupted,))
+                workers[0] = launch(0)
+                [recovered] = complete([interrupted], workers)
+                self.assertEqual((recovered["status"], recovered["attempt"], recovered["worker_id"]),
+                                 ("succeeded", 2, worker_ids[0]))
 
             receipts = []
             for index in range(2):
@@ -282,7 +424,10 @@ class ClusterProcessTests(unittest.TestCase):
                 unavailable_dsn = f"postgresql://offline@127.0.0.1:{unavailable_pg.getsockname()[1]}/relay_cluster_test"
                 offline_url, offline_client, stopped_db = start_coordinator(unavailable_dsn)
                 self.assertEqual(offline_client.get("/api/cluster/overview").status_code, 503)
-                offline_client.get("/api/projects/" + project).raise_for_status()
+                if hosted:
+                    self.assertEqual(offline_client.get("/api/projects").status_code, 503)
+                else:
+                    offline_client.get("/api/projects/" + project).raise_for_status()
                 with AdminTransfer(offline_url, admin_token) as transfer:
                     self.assertEqual(outbox.flush(transfer)["unavailable"], 1)
                 self.assertEqual([item["state"] for item in outbox.status()], ["pending", "pending"])

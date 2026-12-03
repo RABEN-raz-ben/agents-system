@@ -5,8 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
-from backend.cluster import Enqueue, Feedback, Identifier, Knowledge, Limit, ReviewedEvaluation, WorkerGrants
-from backend.schemas import Input, Project
+from backend.cluster import Enqueue, Feedback, Identifier, Knowledge, Limit, ReviewedEvaluation, WorkerGrants, _project
+from backend.api_types import Input, Project
 from relay_cluster.membership import Membership
 from relay_cluster.shared import SharedStore
 from security.ingress import administrator
@@ -43,12 +43,21 @@ def _header(request, name):
     return entries[0]
 
 
+def _browser(request):
+    return getattr(request.state, "role", None) == "hosted_member"
+
+
 def _access(request, project=None, permission="read"):
-    if getattr(request.state, "role", None) != "member":
+    browser = _browser(request)
+    if not browser and getattr(request.state, "role", None) != "member":
         raise HTTPException(401, "A valid member identity is required")
     token = _header(request, "authorization")
     if not token.startswith("Bearer "):
         raise HTTPException(401, "A valid member identity is required")
+    if browser:
+        return request.app.state.control_identity.access(
+            token.removeprefix("Bearer "), project=project, permission=permission,
+        )
     return _authority(request).access(
         _header(request, "x-relay-member"), token.removeprefix("Bearer "),
         _header(request, "x-relay-cluster-id"), project=project, permission=permission,
@@ -82,12 +91,12 @@ def revoke(request: Request, member_id: Identifier):
 
 @admin.get("/projects/{project}/member-evaluations")
 def pending_evaluations(request: Request, project: Project, limit: Limit = 20):
-    return {"evaluations": _authority(request).pending_evaluations(project, limit)}
+    return {"evaluations": _authority(request).pending_evaluations(_project(request, project), limit)}
 
 
 @admin.post("/projects/{project}/member-evaluations/{run_id}/publish")
 def publish_evaluation(request: Request, project: Project, run_id: ClusterID, body: ReviewedEvaluation):
-    return _authority(request).publish_evaluation(project, run_id, body.digest)
+    return _authority(request).publish_evaluation(_project(request, project), run_id, body.digest)
 
 
 @member.get("/state")
@@ -123,39 +132,41 @@ def workers(request: Request, project: Project):
 @member.get("/projects/{project}/tasks")
 def tasks(request: Request, project: Project):
     with _access(request, project) as (db, principal):
-        return {"tasks": _authority(request).tasks(db.connection, project, principal["member_id"])}
+        return {"tasks": _authority(request).tasks(db.connection, project, principal["member_id"], browser=_browser(request))}
 
 
 @member.get("/projects/{project}/tasks/{task_id}")
 def task_detail(request: Request, project: Project, task_id: Identifier):
     with _access(request, project) as (db, principal):
-        return _authority(request).task(db, project, principal["member_id"], task_id)
+        return _authority(request).task(db, project, principal["member_id"], task_id, browser=_browser(request))
 
 
 @member.post("/projects/{project}/tasks", status_code=202)
 def enqueue(request: Request, project: Project, body: Enqueue):
     with _access(request, project, "submit") as (db, principal):
-        return _authority(request).enqueue(db, principal["member_id"], project, **body.model_dump())
+        return _authority(request).enqueue(db, principal["member_id"], project, browser=_browser(request), **body.model_dump())
 
 
 @member.post("/projects/{project}/tasks/{task_id}/cancel")
 def cancel(request: Request, project: Project, task_id: Identifier):
     with _access(request, project, "submit") as (db, principal):
-        return _authority(request).cancel(db, principal["member_id"], project, task_id)
+        return _authority(request).cancel(db, principal["member_id"], project, task_id, browser=_browser(request))
 
 
 @member.post("/projects/{project}/knowledge/{item_id}")
 def share_knowledge(request: Request, project: Project, item_id: Identifier, body: Knowledge):
     with _access(request, project, "share") as (db, principal):
         return _authority(request).share_knowledge(
-            db, principal["member_id"], project, item_id, body.record, body.expected_version,
+            db, principal["member_id"], project, item_id, body.record, body.expected_version, browser=_browser(request),
         )
 
 
 @member.post("/projects/{project}/evaluations", status_code=202)
 def submit_evaluation(request: Request, project: Project, body: Feedback):
     with _access(request, project, "share") as (db, principal):
-        return _authority(request).submit_evaluation(db.connection, principal["member_id"], project, body.receipt)
+        return _authority(request).submit_evaluation(
+            db.connection, principal["member_id"], project, body.receipt, browser=_browser(request),
+        )
 
 
 def install(app, database):

@@ -7,6 +7,7 @@ import re
 import uuid
 
 from .conversation_research import expire_review
+from .scope import PROJECT_ID
 from .store import checked_limit, decoded, identifier, now, packed, text_field
 
 ACTIVE = {"queued", "running"}
@@ -14,7 +15,6 @@ TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
 MODES = {"auto", "direct", "specialist", "multi_agent", "workflow"}
 MAX_DISPATCHES = 3
 MAX_NODE_ATTEMPTS = 4
-PROJECT_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}")
 INTERRUPTED = {"code": "interrupted", "message": "Execution was interrupted", "retryable": True}
 
 

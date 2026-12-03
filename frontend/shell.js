@@ -171,6 +171,7 @@ export function createShell({
   chooseProject,
   returnToChat,
   loadProjectChoices,
+  showProjectInput = true,
   languageButton,
   logout,
   view,
@@ -340,7 +341,7 @@ export function createShell({
         el("bdi", { dir: "auto" }, project),
       ),
     );
-  } else {
+  } else if (showProjectInput) {
     const apply = el("button", {type:"submit", class:"project-submit", hidden:true},
       t("Switch project", "מעבר לפרויקט"));
     const choices = el("datalist", {id:"project-options"});

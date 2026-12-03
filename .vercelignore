@@ -1,0 +1,16 @@
+.data
+.git
+.venv
+.env
+.env.*
+.playwright-cli
+.playwright-mcp
+backups
+output
+private-evaluations
+*.gguf
+*.safetensors
+*.sqlite*
+*.key
+*.p12
+*.pfx

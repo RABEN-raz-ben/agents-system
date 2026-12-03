@@ -36,7 +36,11 @@ let sectionTarget;
 let lastChatProject = null;
 const main = document.querySelector("#app");
 export const t = (en, he) => (language === "he" ? he : en);
-const pages = () => ({
+const isHosted = () => session?.mode === "control";
+const pages = () => isHosted() ? {
+  clusterPeer: t("Shared Relay", "Relay משותפת"),
+  ...(session.role === "admin" && { cluster: t("Compute cluster", "אשכול מחשוב") }),
+} : ({
   ...(session.features?.workspace && {
     workspace: t("Workspace", "סביבת עבודה"),
   }),
@@ -233,9 +237,10 @@ function login() {
           token = key.value.trim();
           const info = await api("session");
           setReportSession(info);
-          agents = await api("agents");
+          agents = info.mode === "control" ? [] : await api("agents");
           session = info;
-          page = pages().conversations ? "conversations" : session.features?.workspace ? "workspace" : "tasks";
+          page = isHosted() ? "clusterPeer" :
+            pages().conversations ? "conversations" : session.features?.workspace ? "workspace" : "tasks";
           key.value = "";
           render();
         } catch (e) {
@@ -343,9 +348,11 @@ function render() {
     view = el("main", { class: "content", id: "workspace-content", tabindex:"-1", "aria-label":titles[page] });
   const {shell, rail, titleSlot, historyRail, closeDrawer, openSidebar, dispose} = createShell({
     t, titles, page, project, role:session.role, choose, chooseProject, languageButton:langButton, logout, view,
+    showProjectInput: !isHosted() || page === "cluster",
     recents:conversationState.get(project)?.recents ?? [],
     returnToChat,
-    loadProjectChoices: titles.conversations ? (signal) => api("projects", "GET", undefined, signal) : null,
+    loadProjectChoices: titles.conversations || (isHosted() && page === "cluster")
+      ? (signal) => api("projects", "GET", undefined, signal) : null,
   });
   disposeShell = dispose;
   main.replaceChildren(el("a", { class: "skip-link", href: "#workspace-content" }, t("Skip to content", "דילוג לתוכן")), shell);
@@ -369,8 +376,8 @@ function render() {
   }
   if (page === "agents") agentsPage(view);
   if (page === "laboratory") disposePage = laboratoryPage(view);
-  if (page === "cluster") disposePage = clusterPage(view,project);
-  if (page === "clusterPeer") disposePage = clusterPeerPage(view,project);
+  if (page === "cluster") disposePage = clusterPage(view,project,{hosted:isHosted(),chooseProject});
+  if (page === "clusterPeer") disposePage = clusterPeerPage(view,project,{hosted:isHosted(),admin:session.role==="admin"});
   if (page === "skills") disposePage = skillsPage(view,state);
   if (page === "knowledge") disposePage = knowledgePage(view, state);
   if (page === "recipes") safe(() => recipesPage(view, state))();

@@ -275,6 +275,18 @@ textarea {
 .note pre {
   max-height: 160px;
 }
+.note .shared-result {
+  white-space: pre-wrap;
+  max-height: 45vh;
+}
+.shared-task-consent {
+  display: flex;
+  align-items: center;
+}
+.shared-task-consent input {
+  width: auto;
+  flex-shrink: 0;
+}
 .facts {
   margin: 0;
   display: grid;

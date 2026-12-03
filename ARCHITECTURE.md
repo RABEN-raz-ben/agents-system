@@ -240,3 +240,7 @@ The optional PostgreSQL Coordinator arbitrates scoped worker leases, shared know
 ## Shared RABEN Relay
 
 A companion Relay pairs once to a pinned coordinator identity, uses separate member and worker credentials, and forwards explicitly scoped operations. Unsent transfers remain in the companion's private outbox. [RABEN enrollment](docs/RABEN_SHARED_RELAY.md)
+
+## Hosted control plane
+
+`backend/control_plane.py` mounts the shared Frontend and PostgreSQL-backed Coordinator without importing the local workbench, model gateway, or agent runtime. `relay_cluster/control_identity.py` holds independent named browser identities and project grants. `relay_cluster/worker.py` pulls authorized tasks and `relay_cluster/worker_tasks.py` dispatches them locally, including explicitly enabled adaptive workflows. PostgreSQL leases and authentication state survive function replacement. [Deployment and topology](docs/VERCEL_CONTROL_PLANE.md)

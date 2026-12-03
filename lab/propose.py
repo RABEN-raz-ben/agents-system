@@ -8,9 +8,6 @@ from dataclasses import dataclass
 import json
 import re
 
-from models import Gateway, ModelError, RunBudget
-from .local_inventory import installed_identities
-
 _MAX_ROWS = 320
 _CASE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\Z")
 _LATENCY_MS = 10_000
@@ -276,6 +273,9 @@ def _critic_fields(text):
 
 async def refine_proposal(proposal, *, model, model_url, max_tokens, timeout=20, transport=None):
     """Optional local adviser. Its bounded output cannot change the reviewed recipe."""
+    from models import Gateway, ModelError, RunBudget
+    from .local_inventory import installed_identities
+
     if type(max_tokens) is not int or not 256 <= max_tokens <= 8192 or type(timeout) is not int or not 1 <= timeout <= 60:
         raise ValueError("Approve a local adviser budget of 256–8192 tokens and 1–60 seconds")
     if type(proposal) is not dict:

@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import certifi
 
-SCHEMA = 2
+SCHEMA = 5
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 
@@ -92,17 +92,20 @@ class Database:
             return None
         return cls(env.get("DATABASE_URL", ""), env)
 
-    def __init__(self, url, env):
+    def __init__(self, url, env, *, serverless=False):
         options = connection_options(url, env)
         self.tls_mode = options["sslmode"]
-        size = _integer(env, "RELAY_CLUSTER_POOL_SIZE", 4, 1, 12)
+        if serverless and self.tls_mode == "require":
+            raise ClusterError("invalid_configuration")
+        size = _integer(env, "RELAY_CLUSTER_POOL_SIZE", 1 if serverless else 4, 1, 2 if serverless else 12)
+        role_ceiling = _integer(env, "RELAY_CONTROL_DB_CONNECTION_LIMIT", 12, 1, 24)
         self.daily_tokens = _integer(env, "RELAY_CLUSTER_DAILY_TOKENS", 500_000, 1, 10_000_000)
         self.storage_budget = _integer(env, "RELAY_CLUSTER_STORAGE_BYTES", 1_000_000_000, 1_000_000, 100_000_000_000)
         self.expires_at = _expiry(env.get("RELAY_CLUSTER_EXPIRES_AT"))
         try:
             import psycopg
             from psycopg.rows import dict_row
-            from psycopg_pool import ConnectionPool, PoolTimeout
+            from psycopg_pool import ConnectionPool, NullConnectionPool, PoolTimeout
         except ImportError:
             raise ClusterError("driver_unavailable") from None
         class RedactedConnection(psycopg.Connection):
@@ -120,10 +123,29 @@ class Database:
             "capacity": (psycopg.errors.LockNotAvailable, psycopg.errors.QueryCanceled, psycopg.errors.DiskFull),
             "conflict": (psycopg.IntegrityError, psycopg.errors.SerializationFailure, psycopg.errors.DeadlockDetected),
         }
-        self.pool = ConnectionPool(url, kwargs={**options, "row_factory": dict_row}, min_size=0, max_size=size,
-                                   timeout=2, max_idle=45, reconnect_timeout=5, num_workers=2,
-                                   connection_class=RedactedConnection,
-                                   check=ConnectionPool.check_connection, open=True, name="relay-coordinator")
+        def validate_runtime(connection):
+            try:
+                row = connection.execute("""SELECT rolsuper,rolconnlimit,
+                    (SELECT max(version) FROM schema_version) AS schema FROM pg_roles WHERE rolname=current_user""").fetchone()
+                if row is None or row["rolsuper"] or not 1 <= row["rolconnlimit"] <= role_ceiling:
+                    raise ClusterError("invalid_configuration")
+                if row["schema"] != SCHEMA:
+                    raise ClusterError("schema_unready")
+                connection.rollback()
+            except Exception:
+                connection.close()
+                raise
+
+        pool_class = NullConnectionPool if serverless else ConnectionPool
+        # A function instance can disappear without a shutdown hook. Return physical
+        # connections after each transaction and enforce a ceiling at PostgreSQL.
+        policy = {"configure": validate_runtime} if serverless and self.tls_mode == "verify-full" else {}
+        self.pool = pool_class(url, kwargs={**options, "row_factory": dict_row}, min_size=0, max_size=size,
+                               timeout=2, max_waiting=4 if serverless else 0, max_idle=45,
+                               reconnect_timeout=5, num_workers=1 if serverless else 2,
+                               connection_class=RedactedConnection,
+                               check=None if serverless else ConnectionPool.check_connection,
+                               open=True, name="relay-coordinator", **policy)
 
     @contextmanager
     def transaction(self):
@@ -151,16 +173,30 @@ class Database:
                 version = conn.execute("SELECT max(version) AS version FROM relay_cluster.schema_version").fetchone()["version"]
                 if version == SCHEMA:
                     return {"schema": SCHEMA, "applied": False}
-                if version != 1:
+                if version is None or not 1 <= version < SCHEMA:
                     raise ClusterError("schema_unready")
             else:
                 conn.execute(SCHEMA_PATH.read_text())
                 conn.execute(SHARED_SCHEMA)
                 conn.execute("INSERT INTO cluster_policy(daily_tokens) VALUES (%s)", (self.daily_tokens,))
                 conn.execute("INSERT INTO schema_version(version) VALUES (1)")
-            conn.execute(SCHEMA_PATH.with_name("v2.sql").read_text())
-            conn.execute("INSERT INTO schema_version(version) VALUES (%s)", (SCHEMA,))
+                version = 1
+            for next_version in range(version + 1, SCHEMA + 1):
+                conn.execute(SCHEMA_PATH.with_name(f"v{next_version}.sql").read_text())
+                conn.execute("INSERT INTO schema_version(version) VALUES (%s)", (next_version,))
         return {"schema": SCHEMA, "applied": True}
+
+    def limit_requests(self, connection, actor, maximum):
+        row = connection.execute("""INSERT INTO control_request_limits(actor, minute, requests)
+            VALUES (%s, date_trunc('minute', transaction_timestamp()), 1)
+            ON CONFLICT(actor) DO UPDATE SET minute=EXCLUDED.minute,
+                requests=CASE WHEN control_request_limits.minute=EXCLUDED.minute
+                              THEN control_request_limits.requests+1 ELSE 1 END
+            WHERE control_request_limits.minute<EXCLUDED.minute OR
+                  (control_request_limits.minute=EXCLUDED.minute AND control_request_limits.requests<%s)
+            RETURNING requests""", (actor, maximum)).fetchone()
+        if row is None:
+            raise ClusterError("rate_limit")
 
     def probe(self):
         """Verify access without creating or updating the shared schema."""

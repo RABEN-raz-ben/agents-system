@@ -7,7 +7,7 @@ import secrets
 
 from .contracts import KINDS, bounded, matching
 from .db import ClusterError
-from .queue import Queue, _REQUEST_KEY, _event, _scope, _task_view
+from .queue import Queue, _QUEUE_REASON, _REQUEST_KEY, _event, _scope, _task_view
 from .routing import ONLINE_SECONDS
 from .shared import SharedConflict, SharedStore, canonical, content_digest, validate_knowledge, validate_receipt
 
@@ -23,6 +23,10 @@ MAX_PENDING_EVALUATIONS = 60
 
 def _fingerprint(token):
     return sha256(token.encode()).hexdigest()
+
+
+def _owners(member_id, browser):
+    return (None, member_id) if browser else (member_id, None)
 
 
 class _Transaction:
@@ -212,58 +216,64 @@ class Membership:
     @staticmethod
     def workers(conn, project):
         return conn.execute(
-            """SELECT w.id,active,last_seen,hardware,models,revision,
+            """SELECT w.id,active,last_seen,hardware,models,revision,kinds,max_parallel,max_tokens,
                       active AND coalesce(last_seen>clock_timestamp()-make_interval(secs=>%s),false) AS available
                FROM workers w WHERE EXISTS(SELECT 1 FROM memberships WHERE worker_id=w.id AND project=%s)
                ORDER BY id LIMIT 64""", (ONLINE_SECONDS, project),
         ).fetchall()
 
     @staticmethod
-    def tasks(conn, project, member_id):
+    def tasks(conn, project, member_id, *, browser=False):
         rows = conn.execute(
-            """SELECT t.id,t.project,t.kind,t.status,t.attempt,t.worker_id,t.created_at,t.updated_at,t.error,
-                      coalesce(m.member_id=%s,false) AS owned
+            f"""SELECT t.id,t.project,t.kind,t.status,t.attempt,t.worker_id,t.created_at,t.updated_at,t.error,
+                       t.checkpoint,t.selected_model,t.available_at,{_QUEUE_REASON},
+                      coalesce(m.member_id=%s OR m.control_user_id=%s,false) AS owned
                FROM tasks t LEFT JOIN cluster_member_tasks m ON m.task_id=t.id
                WHERE t.project=%s ORDER BY t.created_at DESC,t.id LIMIT 60""",
-            (member_id, project),
+            (ONLINE_SECONDS, *_owners(member_id, browser), project),
         ).fetchall()
         return [dict(_task_view(row), owned=row["owned"]) for row in rows]
 
     @staticmethod
-    def task(database, project, member_id, task_id):
-        view = Queue(database).task(project, task_id)
-        own = database.connection.execute(
-            "SELECT 1 FROM cluster_member_tasks WHERE task_id=%s AND member_id=%s", (task_id, member_id)
-        ).fetchone()
-        return dict(view, owned=own is not None)
+    def _owns_task(conn, task_id, member_id, browser):
+        return conn.execute(
+            "SELECT 1 FROM cluster_member_tasks WHERE task_id=%s AND (member_id=%s OR control_user_id=%s)",
+            (task_id, *_owners(member_id, browser)),
+        ).fetchone() is not None
 
     @staticmethod
-    def enqueue(database, member_id, project, **job):
+    def task(database, project, member_id, task_id, *, browser=False):
+        view = Queue(database).task(project, task_id)
+        return dict(view, owned=Membership._owns_task(database.connection, task_id, member_id, browser))
+
+    @staticmethod
+    def enqueue(database, member_id, project, *, browser=False, **job):
         if job["kind"] not in KINDS - {"fixture"}:
             raise ClusterError("invalid_input")
         client_key = matching(job.pop("request_key"), _REQUEST_KEY)
-        key = "member:" + _fingerprint(member_id + "\0" + client_key)
+        namespace = "web:" if browser else "member:"
+        key = namespace + _fingerprint(member_id + "\0" + client_key)
         task = Queue(database).enqueue(project, key, **job)
         database.connection.execute(
-            "INSERT INTO cluster_member_tasks(task_id,member_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
-            (task["id"], member_id),
+            """INSERT INTO cluster_member_tasks(task_id,member_id,control_user_id)
+               VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""",
+            (task["id"], *_owners(member_id, browser)),
         )
         return task
 
     @staticmethod
-    def cancel(database, member_id, project, task_id):
-        if not database.connection.execute(
-            "SELECT 1 FROM cluster_member_tasks WHERE task_id=%s AND member_id=%s", (task_id, member_id)
-        ).fetchone():
+    def cancel(database, member_id, project, task_id, *, browser=False):
+        if not Membership._owns_task(database.connection, task_id, member_id, browser):
             raise ClusterError("unauthorized")
         return Queue(database).cancel(project, task_id)
 
     @staticmethod
-    def share_knowledge(database, member_id, project, item_id, record, expected_version):
+    def share_knowledge(database, member_id, project, item_id, record, expected_version, *, browser=False):
         validate_knowledge(record)
         if record["verification"] != "unverified":
             raise ClusterError("unauthorized")
-        actor = "member-" + _fingerprint(member_id)[:32]
+        namespace = "web-" if browser else "member-"
+        actor = namespace + _fingerprint(member_id)[:32]
         SharedStore._project(database.connection, project, lock=True)
         existing = database.connection.execute(
             "SELECT actor,body FROM knowledge WHERE project=%s AND id=%s", (project, item_id)
@@ -274,16 +284,18 @@ class Membership:
         return SharedStore(database).put_knowledge(project, item_id, record, expected_version, actor)
 
     @staticmethod
-    def submit_evaluation(conn, member_id, project, receipt):
+    def submit_evaluation(conn, member_id, project, receipt, *, browser=False):
         validate_receipt(receipt)
         digest = content_digest(receipt)
         SharedStore._project(conn, project, lock=True)
         existing = conn.execute(
-            "SELECT id,member_id,digest FROM cluster_evaluation_submissions WHERE project=%s AND id=%s",
+            """SELECT id,member_id,control_user_id,digest FROM cluster_evaluation_submissions
+               WHERE project=%s AND id=%s""",
             (project, receipt["id"]),
         ).fetchone()
         if existing:
-            if existing["member_id"] != member_id or existing["digest"] != digest:
+            owners = (existing["member_id"], existing["control_user_id"])
+            if owners != _owners(member_id, browser) or existing["digest"] != digest:
                 raise SharedConflict("Evaluation submission differs")
             return {"id": existing["id"], "digest": digest}
         pending = conn.execute(
@@ -293,8 +305,9 @@ class Membership:
         if pending["count"] >= MAX_PENDING_EVALUATIONS:
             raise ClusterError("capacity")
         conn.execute(
-            "INSERT INTO cluster_evaluation_submissions(project,id,member_id,digest,body) VALUES (%s,%s,%s,%s,%s::jsonb)",
-            (project, receipt["id"], member_id, digest, canonical(receipt)),
+            """INSERT INTO cluster_evaluation_submissions(project,id,member_id,control_user_id,digest,body)
+               VALUES (%s,%s,%s,%s,%s,%s::jsonb)""",
+            (project, receipt["id"], *_owners(member_id, browser), digest, canonical(receipt)),
         )
         _event(conn, "member_evaluation_pending", project=project)
         return {"id": receipt["id"], "digest": digest}
@@ -305,7 +318,7 @@ class Membership:
         with self.db.transaction() as conn:
             SharedStore._project(conn, project)
             return conn.execute(
-                """SELECT id,member_id,digest,body,submitted_at FROM cluster_evaluation_submissions
+                """SELECT id,member_id,control_user_id,digest,body,submitted_at FROM cluster_evaluation_submissions
                    WHERE project=%s AND published_at IS NULL ORDER BY submitted_at DESC,id LIMIT %s""", (project, limit),
             ).fetchall()
 

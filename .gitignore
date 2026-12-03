@@ -16,4 +16,5 @@ private-evaluations/
 *.pfx
 .playwright-cli/
 .playwright-mcp/
+.vercel/
 .DS_Store

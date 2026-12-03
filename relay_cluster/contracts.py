@@ -6,7 +6,8 @@ import re
 
 from .db import ClusterError
 
-KINDS = frozenset({"prompt", "evaluation", "fixture"})
+KINDS = frozenset({"prompt", "workflow", "evaluation", "fixture"})
+WORKFLOW_MODES = ("direct", "specialist", "multi_agent")
 KEY = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"(?:sha256:)?[0-9a-f]{64}"
@@ -58,7 +59,7 @@ def identity(value):
 def inventory(hardware, models, revision):
     mandatory = {"cpu_cores", "ram_mib", "vram_mib", "os", "arch"}
     if (type(hardware) is not dict or not mandatory <= hardware.keys()
-            or hardware.keys() - (mandatory | {"available_ram_mib", "available_vram_mib", "load_percent"})
+            or hardware.keys() - (mandatory | {"available_ram_mib", "available_vram_mib", "load_percent", "workflow_modes"})
             or type(models) is not list or len(models) > 24):
         raise ClusterError("invalid_input")
     for key in ("os", "arch"):
@@ -69,6 +70,11 @@ def inventory(hardware, models, revision):
             bounded(hardware[key], 0, 16_777_216)
     if hardware.get("load_percent") is not None:
         bounded(hardware["load_percent"], 0, 100)
+    modes = hardware.get("workflow_modes", [])
+    if (type(modes) is not list or len(modes) > len(WORKFLOW_MODES)
+            or any(type(mode) is not str or mode not in WORKFLOW_MODES for mode in modes)
+            or len(set(modes)) != len(modes)):
+        raise ClusterError("invalid_input")
     pins = set()
     required = {"provider", "name", "digest"}
     optional = {"context_tokens", "quantization", "languages", "tools", "version"}
@@ -112,10 +118,13 @@ def workload(kind, payload, requirements):
             matching(value, patterns[key])
     if "model_digest" in requirements:
         requirements["model_digest"] = "sha256:" + requirements["model_digest"].removeprefix("sha256:")
-    if kind == "prompt":
-        if not {"prompt"} <= payload.keys() <= {"prompt", "memory_query", "include_dependencies"}:
+    if kind in {"prompt", "workflow"}:
+        required = {"prompt", "mode"} if kind == "workflow" else {"prompt"}
+        if not required <= payload.keys() <= required | {"memory_query", "include_dependencies"}:
             raise ClusterError("invalid_input")
         text(payload["prompt"], 12000)
+        if kind == "workflow" and payload["mode"] not in WORKFLOW_MODES:
+            raise ClusterError("invalid_input")
         if "memory_query" in payload:
             text(payload["memory_query"], 480)
         if "include_dependencies" in payload and type(payload["include_dependencies"]) is not bool:

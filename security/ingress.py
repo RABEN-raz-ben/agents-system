@@ -10,12 +10,15 @@ from fastapi import HTTPException, Request
 from starlette._utils import get_route_path
 from starlette.responses import JSONResponse
 from .credentials import Access
-from . import mac_login
 
 
-def _content_security_policy(request, path, response):
+def _content_security_policy(request, path, response, *, hosted):
     styles = b"style-src 'self'; "
-    if (path in {"/", "/index.html"} and request.method in {"GET", "HEAD"}
+    if not hosted and path in {"/", "/index.html"} and request.method in {"GET", "HEAD"}:
+        from . import mac_login
+    else:
+        mac_login = None
+    if (mac_login is not None
             and response["status"] == 200
             and mac_login.canonical_loopback_request(request)
             and request.headers.getlist("sec-fetch-site") in ([], ["none"], ["same-origin"])
@@ -73,6 +76,7 @@ _MEMBER_PATH = re.compile(r"/api/cluster/member/(?:state|projects/[A-Za-z0-9_-]+
 _CLUSTER_ID = re.compile(r"[a-f0-9]{32}")
 _WORKER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _WORKER_AUTH = re.compile(r"Bearer [A-Za-z0-9_-]{32,160}")
+_HOSTED_AUTH = re.compile(r"Bearer web_[A-Za-z0-9_-]{43}")
 
 
 def _secure_worker_transport(request):
@@ -90,8 +94,9 @@ def _secure_worker_transport(request):
 class Ingress:
     limit = 384 * 1024
 
-    def __init__(self, app, access, mac_login_path=None, *, worker_api=False):
+    def __init__(self, app, access, mac_login_path=None, *, worker_api=False, hosted=False):
         self.worker_api = worker_api
+        self.hosted = hosted
         self.app = app
         self.access = access
         self.windows = Windows()
@@ -111,7 +116,7 @@ class Ingress:
                     (b"x-content-type-options", b"nosniff"),
                     (b"referrer-policy", b"no-referrer"),
                     (b"x-frame-options", b"DENY"),
-                    (b"content-security-policy", _content_security_policy(request, path, message)),
+                    (b"content-security-policy", _content_security_policy(request, path, message, hosted=self.hosted)),
                 ]
             await send(message)
 
@@ -121,6 +126,8 @@ class Ingress:
             )
 
         if path == "/mac-login/pair":
+            from . import mac_login
+
             if self.mac_login_path is None or not mac_login.local_request(request, pairing=True):
                 return await reject(404, "Unavailable")
             if request.method != "POST" or request.headers.getlist("x-relay-pair") != ["1"]:
@@ -138,12 +145,17 @@ class Ingress:
                 return await reject(403, "Pairing denied")
             return await JSONResponse({"secret": secret})(scope, receive, headers)
         if path.startswith("/api/"):
+            if self.hosted and not _secure_worker_transport(request):
+                return await reject(403, "Secure coordinator connection required")
             peer = request.client.host if request.client else "local"
             auth = request.headers.getlist("authorization")
             worker_request = self.worker_api and path in _WORKER_PATHS
             joining = self.worker_api and (request.method, path) in _JOIN_ENDPOINTS
             member = self.worker_api and _MEMBER_PATH.fullmatch(path)
-            if joining or member:
+            hosted_member = self.hosted and (member or path == "/api/session") and len(auth) == 1 and _HOSTED_AUTH.fullmatch(auth[0])
+            if hosted_member:
+                role = "hosted_member"
+            elif joining or member:
                 if not _secure_worker_transport(request):
                     return await reject(403, "Secure coordinator connection required")
                 identities = request.headers.getlist("x-relay-member")
@@ -161,6 +173,9 @@ class Ingress:
                         and _WORKER_AUTH.fullmatch(auth[0]) and _WORKER_ID.fullmatch(identities[0]) else None)
             else:
                 role = self.access.identify(auth[0]) if len(auth) == 1 else None
+                if self.mac_login_path is not None:
+                    from . import mac_login
+
                 if (not role and self.mac_login_path is not None and len(auth) == 1
                         and auth[0].startswith("Bearer mac.") and mac_login.local_request(request)
                         and mac_login.valid_session(self.mac_login_path, auth[0], self.access.keys["operator"])):
@@ -219,8 +234,11 @@ def writer(request: Request):
 
 def administrator(request: Request):
     if request.state.role != "admin":
-        request.app.state.store.audit(
-            request.state.role, "access.denied", {"capability": "admin"}
-        )
+        if not getattr(request.app.state, "control_plane", False):
+            request.app.state.store.audit(request.state.role, "access.denied", {"capability": "admin"})
         raise HTTPException(403, "An administrator key is required")
+    if getattr(request.app.state, "control_plane", False) and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        database = request.app.state.cluster_db
+        with database.transaction() as conn:
+            database.limit_requests(conn, "admin", 90)
     return "admin"

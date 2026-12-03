@@ -222,3 +222,5 @@ The next evaluation gates are independent protected structures, wider live resea
 ## Distributed Relay
 
 Qualify approved mixed physical hosts, vendor failover and a reviewed cross-host improvement candidate using an independently evaluated fresh cohort. [Distributed commands](docs/DISTRIBUTED_RELAY.md)
+
+Qualify the hosted Coordinator on an approved Vercel plan with a capped Render runtime login. Exercise separate browser identities and both physical Workers before sharing project data. [Hosted acceptance path](docs/VERCEL_CONTROL_PLANE.md)

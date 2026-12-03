@@ -2,6 +2,8 @@
 
 Commands below run from the release checkout. Record its Git commit and keep a private copy of the matching configuration. A native installation and a Compose installation can exchange the same archive.
 
+Use the dedicated [Vercel Coordinator and Render guide](docs/VERCEL_CONTROL_PLANE.md) for the central RABEN site.
+
 ## Physical Ubuntu deployment
 
 For a new dedicated host, follow the [day-one Ubuntu installer](SERVER_SETUP.md). It installs the systemd service from a reviewed root-owned checkout. The native development launcher below is still useful on a workstation. Use the [migration and rollback sequence](MIGRATION_GUIDE.md), [backup and restore commands](BACKUP_AND_RECOVERY.md), and [disaster recovery checklist](DISASTER_RECOVERY.md) when transferring production state.

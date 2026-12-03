@@ -1,6 +1,7 @@
 import { api, t } from "./app.js";
 import { actions, button, el, facts, field, panel } from "./dom.js";
 import { clusterInvitations } from "./cluster-invitations.js";
+import { clusterUsers } from "./cluster-users.js";
 
 const statusNames = {
   queued: ["Queued", "בתור"],
@@ -12,7 +13,8 @@ const statusNames = {
   uncertain: ["Needs review", "דורשת בדיקה"],
   blocked: ["Blocked", "חסומה"],
 };
-const taskKinds = {prompt: ["Model task", "משימת מודל"], evaluation: ["Evaluation", "הערכה"], fixture: ["Control", "בקרה"]};
+const taskKinds = {prompt: ["Model task", "משימת מודל"], workflow: ["Relay workflow", "תהליך עבודה של Relay"],
+  evaluation: ["Evaluation", "הערכה"], fixture: ["Control", "בקרה"]};
 const title = (labels, value) => labels[value] ? t(...labels[value]) : String(value ?? "—");
 const time = value => value ? new Date(value).toLocaleString(document.documentElement.lang) : "—";
 const number = value => new Intl.NumberFormat(document.documentElement.lang).format(value);
@@ -26,7 +28,7 @@ const numeric = (min, max, value) => el("input", {type:"number",min,max,value,re
 const privateToken = token => el("input", {type:"password",value:token,readonly:true,autocomplete:"off",spellcheck:"false",
   "aria-label":t("Worker key", "מפתח מחשב")});
 
-function inventory(worker, update, credentials) {
+function inventory(worker, update, credentials, hosted) {
   const hardware = worker.hardware || {};
   const availability = !worker.active ? t("Paused","מושהה") : worker.available ? t("Online","מחובר") : t("Offline","מנותק");
   const control = button(worker.active ? t("Pause","השהיה") : t("Resume","המשך"),
@@ -49,7 +51,7 @@ function inventory(worker, update, credentials) {
       model.context_tokens ? " · " + model.context_tokens + " " + t("context tokens","טוקנים בהקשר") : "",
       model.quantization ? " · " + model.quantization : ""))) : null,
     actions(control),
-    !worker.active && !worker.active_leases ? workerPolicy(worker,update,credentials) : null);
+    !worker.active && !worker.active_leases ? workerPolicy(worker,update,credentials,hosted) : null);
 }
 
 function taskRow(task, update, inspect) {
@@ -66,11 +68,12 @@ function taskRow(task, update, inspect) {
       "projects/" + encodeURIComponent(task.project) + "/tasks/" + encodeURIComponent(task.id) + "/cancel","POST",{}))) : null);
 }
 
-function grantFields(initial) {
+function grantFields(initial, hosted) {
   const projects = el("input",{required:true,maxlength:800,value:initial.projects.join(", "),autocomplete:"off"});
   const parallel = numeric(1,4,initial.max_parallel);
   const budget = numeric(1,96_000,initial.max_tokens);
-  const kinds = ["prompt","evaluation",...(initial.kinds.includes("fixture") ? ["fixture"] : [])];
+  const kinds = ["prompt","evaluation",...(hosted || initial.kinds.includes("workflow") ? ["workflow"] : []),
+    ...(initial.kinds.includes("fixture") ? ["fixture"] : [])];
   const allowed = kinds.map(kind=>[kind,el("input",{type:"checkbox",checked:initial.kinds.includes(kind)})]);
   const warning = el("p",{role:"alert",hidden:true});
   return {
@@ -109,9 +112,9 @@ function showCredential(credentials, registered) {
   credentials.scrollIntoView({block:"nearest"});
 }
 
-function enrollment(project, update, credentials) {
+function enrollment(project, update, credentials, hosted) {
   const workerId = el("input",{required:true,maxlength:64,pattern:"[A-Za-z0-9][A-Za-z0-9_\\-]{0,63}",autocomplete:"off"});
-  const grants = grantFields({projects:[project],kinds:["prompt","evaluation"],max_parallel:1,max_tokens:12000});
+  const grants = grantFields({projects:[project],kinds:["prompt","evaluation"],max_parallel:1,max_tokens:12000},hosted);
   const submit = el("button",{type:"submit",class:"primary"},t("Enroll worker","רישום מחשב"));
   return el("form",{class:"form stack",onsubmit:async event=>{
     event.preventDefault();
@@ -126,8 +129,8 @@ function enrollment(project, update, credentials) {
   }},field(t("Worker identifier","מזהה המחשב"),workerId),grants.controls,actions(submit));
 }
 
-function workerPolicy(worker, update, credentials) {
-  const grants = grantFields(worker);
+function workerPolicy(worker, update, credentials, hosted) {
+  const grants = grantFields(worker,hosted);
   const path = "workers/"+encodeURIComponent(worker.id);
   const submit = el("button",{type:"submit",class:"primary"},t("Save permissions","שמירת הרשאות"));
   const confirm = el("input",{type:"checkbox",required:true});
@@ -196,7 +199,7 @@ function enqueue(project, update, status) {
   actions(submit));
 }
 
-export function clusterPage(view, project) {
+export function clusterPage(view, project,{hosted=false,chooseProject}={}) {
   const life = new AbortController();
   const status = el("p",{role:"status","aria-live":"polite"});
   const health = el("div",{class:"stack"});
@@ -212,14 +215,30 @@ export function clusterPage(view, project) {
     const result = await update(event.currentTarget,projectPath,"PUT");
     if (result) status.textContent=t("Project sharing enabled.","השיתוף לפרויקט הופעל.");
   });
-  view.append(actions(refresh,register,field(t("Cluster scope","היקף האשכול"),scope)),status,health,
-    clusterInvitations(project,life.signal,load),
+  const createProject = ()=>{
+    const id=el("input",{required:true,autocomplete:"off",dir:"ltr",maxlength:48,pattern:"[A-Za-z0-9][A-Za-z0-9_\\-]{0,47}"});
+    const submit=el("button",{type:"submit",class:"primary"},t("Create shared project","יצירת פרויקט משותף"));
+    return el("details",{class:"note"},el("summary",{},t("Create shared project","יצירת פרויקט משותף")),
+      el("form",{class:"form stack",onsubmit:async event=>{
+        event.preventDefault();
+        const next=id.value.trim();
+        const result=await update(submit,"projects/"+encodeURIComponent(next),"PUT");
+        if (!result) return;
+        id.value="";
+        if (next!==project) chooseProject(next);
+        else status.textContent=t("Shared project is ready.","הפרויקט המשותף זמין.");
+      }},field(t("Project identifier","מזהה פרויקט"),id),actions(submit)));
+  };
+  view.append(actions(refresh,!hosted && register,field(t("Cluster scope","היקף האשכול"),scope)),status,health,
+    hosted && panel(t("Shared projects","פרויקטים משותפים"),createProject()),
+    hosted && clusterUsers(project,life.signal),
+    clusterInvitations(project,life.signal,load,{hosted}),
     el("div",{class:"schedule-dashboard"},
       panel(t("Workers","מחשבים"),machines,
         el("details",{class:"note"},el("summary",{},t("Enroll worker","רישום מחשב")),
-          enrollment(project,update,credentials)),credentials),
+          enrollment(project,update,credentials,hosted)),credentials),
       panel(t("Distributed tasks","משימות מבוזרות"),tasks,
-        el("details",{class:"note"},el("summary",{},t("Queue task","שליחה לתור")),enqueue(project,update,status)))),
+        !hosted && el("details",{class:"note"},el("summary",{},t("Queue task","שליחה לתור")),enqueue(project,update,status)))),
     panel(t("Shared evaluation and knowledge","הערכה וידע משותפים"),records));
 
   async function inspect(task,control,output) {
@@ -261,10 +280,7 @@ export function clusterPage(view, project) {
     if (!quiet) status.textContent=t("Loading coordinator status…","מצב המתאם בטעינה…");
     const request = path => api("cluster/"+path,"GET",undefined,life.signal,{allowMissing:true,localErrors:true});
     try {
-      const [overview, evaluation, knowledge, pending] = await Promise.allSettled([
-        request("overview"),request(projectPath+"/evaluations"),request(projectPath+"/knowledge"),
-        request(projectPath+"/member-evaluations"),
-      ]);
+      const [overview] = await Promise.allSettled([request("overview")]);
       if (life.signal.aborted) return;
       if (overview.status==="rejected") {
         health.replaceChildren();
@@ -273,10 +289,11 @@ export function clusterPage(view, project) {
         return;
       }
       const data = overview.value;
+      const registered=data.projects?.find(row=>row.id===project);
       const db = data.database;
       const recovery = data.recovery || {};
       const budgets = Object.fromEntries((data.budgets || []).map(row=>[row.scope,row.reserved_tokens]));
-      const budget = data.projects?.find(row=>row.id===project)?.daily_tokens;
+      const budget = registered?.daily_tokens;
       if (!quiet) status.textContent="";
       health.replaceChildren(panel(t("Coordinator database","מסד הנתונים של המתאם"),
         facts([pair("Status","מצב",db.ready ? t("Ready","זמין") : t("Unavailable","לא זמין")),
@@ -293,14 +310,22 @@ export function clusterPage(view, project) {
       const openWorkers = new Set([...machines.querySelectorAll("details[open]")].map(row=>row.dataset.worker));
       const openTasks = new Set([...tasks.querySelectorAll("details[open]")].map(row=>row.dataset.task));
       machines.replaceChildren(...(shownWorkers.length ? shownWorkers.map(row=>{
-        const detail=inventory(row,update,credentials);detail.open=openWorkers.has(row.id);return detail;
+        const detail=inventory(row,update,credentials,hosted);detail.open=openWorkers.has(row.id);return detail;
       }) :
         [el("p",{class:"muted"},t("No enrolled workers.","טרם נרשמו מחשבים."))]));
       tasks.replaceChildren(...(shownTasks.length ? shownTasks.map(row=>{
         const detail=taskRow(row,update,inspect);detail.open=openTasks.has(row.id);return detail;
       }) :
         [el("p",{class:"muted"},t("No distributed tasks.","אין משימות מבוזרות."))]));
-      renderShared(evaluation,knowledge,pending);
+      if (!hosted || registered) {
+        const [evaluation,knowledge,pending]=await Promise.allSettled([
+          request(projectPath+"/evaluations"),request(projectPath+"/knowledge"),
+          request(projectPath+"/member-evaluations"),
+        ]);
+        if (!life.signal.aborted) renderShared(evaluation,knowledge,pending);
+      } else {
+        records.replaceChildren(el("p",{class:"muted"},t("Select a registered shared project.","יש לבחור פרויקט משותף רשום.")));
+      }
     } catch {
       if (!life.signal.aborted) status.textContent=t("Coordinator status unavailable.","מצב המתאם אינו זמין.");
     } finally { if (!life.signal.aborted) refresh.disabled=false; }
