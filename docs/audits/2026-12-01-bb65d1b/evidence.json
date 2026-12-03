@@ -1747,7 +1747,7 @@
     {
       "id": "EV-CI",
       "kind": "C",
-      "command": "GET /repos/RABEN-raz-ben/agents-system/actions/runs?head_sha=bb65d1bcbf06a3899ec8a99f1a86d236e667f985 ; github.fetch_commit_workflow_runs ; github.get_commit_combined_status",
+      "command": "GET /repos/razmazlih/agents-system/actions/runs?head_sha=bb65d1bcbf06a3899ec8a99f1a86d236e667f985 ; github.fetch_commit_workflow_runs ; github.get_commit_combined_status",
       "expected": "ריצה שהושלמה בהצלחה עבור ה־SHA המדויק",
       "actual": "urllib נכשל ב־URLError בשלוש קריאות קריאה בלבד (השינוי הנבדק, מימוש קודם, שלוש אחרונות). curl אבחוני נתקל ב־403 מה־proxy לפני שנוצר חיבור לאתר. מחבר GitHub החזיר רשימה ריקה לריצות PR ולסטטוסים המשולבים ל־SHA. המחבר מסנן ל־PR ואינו מכסה את כל ריצות push. בהודעת הקומיט מופיע [skip ci]. אין תוצאת הצלחה מוכחת.",
       "exit_code": null,

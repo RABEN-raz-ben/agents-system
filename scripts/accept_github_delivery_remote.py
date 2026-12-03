@@ -16,7 +16,7 @@ from integrations.adapter_support import json_response, request_json
 from integrations.net import PublicHTTP
 from integrations.sdk import IntegrationError
 
-REPO = "RABEN-raz-ben/agents-system"
+REPO = "razmazlih/agents-system"
 BASE = "main"
 API = "https://api.github.com/repos/" + REPO
 TEST_SUFFIX = re.compile(r"accept-[0-9a-f]{24}")

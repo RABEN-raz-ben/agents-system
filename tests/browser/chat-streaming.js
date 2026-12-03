@@ -41,7 +41,7 @@ async (page) => {
   const session = await page.request.get(new URL("/api/session", page.url()).href,
     {headers:{Authorization:"Bearer " + FIXTURE_ROLE_KEY}});
   const {report_build:build} = await session.json();
-  if (!diagnostic.includes("https://github.com/RABEN-raz-ben/agents-system") ||
+  if (!diagnostic.includes("https://github.com/razmazlih/agents-system") ||
       !diagnostic.includes("backend/conversations.py") || !diagnostic.includes("TESTING.md") ||
       !diagnostic.includes("tests/browser/run.py --flow chat-streaming") ||
       !diagnostic.includes("Relay " + build.version) ||

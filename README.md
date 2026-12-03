@@ -17,7 +17,7 @@
 נדרשים Git, דפדפן ו־Python 3.12 עם `venv`. ברירת המחדל היא **Mock**. אפשר להשלים שיחה ראשונה ב־CPU עם תשובות מדומות.
 
 ```sh
-git clone https://github.com/RABEN-raz-ben/agents-system.git
+git clone https://github.com/razmazlih/agents-system.git
 cd agents-system
 ./scripts/setup
 ./scripts/start

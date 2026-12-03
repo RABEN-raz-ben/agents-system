@@ -15,7 +15,7 @@ English documentation is available for [installation and operation](../DEPLOYMEN
 **1. מורידים ומתקינים.** אם כבר יש עותק של המאגר, נכנסים לתיקייה שלו ומתחילים מ־`./scripts/setup`. כל הפקודות במדריך מורצות משורש המאגר, אלא אם מצוין אחרת.
 
 ```sh
-git clone https://github.com/RABEN-raz-ben/agents-system.git
+git clone https://github.com/razmazlih/agents-system.git
 cd agents-system
 ./scripts/setup
 ./scripts/start

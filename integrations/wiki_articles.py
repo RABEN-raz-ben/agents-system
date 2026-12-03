@@ -23,7 +23,7 @@ _FULL_TEXT_CHARS = 96_000
 _FULL_RESPONSE_BYTES = 192_000
 WIKIMEDIA_HEADERS = {
     "Accept": "application/json",
-    "User-Agent": "RelayWorkbench/1.0 (+https://github.com/RABEN-raz-ben/agents-system)",
+    "User-Agent": "RelayWorkbench/1.0 (+https://github.com/razmazlih/agents-system)",
 }
 WIKIMEDIA_STATUS_ERRORS = {429: ("provider_http_error", "Wikimedia rate-limited this request.")}
 
