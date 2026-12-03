@@ -18,6 +18,8 @@ A local Relay run with `qwen2.5:7b` assigned “Tactile Description Writer” an
 
 ## Chat research
 
+The expanded source list shows each site's domain and page title. Hover or keyboard focus reveals its excerpt, and the adjacent preview control supports touch. The source link opens in a new tab. Chrome verified those interactions, citation mapping and reload using synthetic sources. [Browser scenarios](TESTING.md#chat-interface)
+
 Five live chat research questions passed on the same local Qwen 3.6 27B revision. Each answer has exact passages from two independently reviewed publishers. Relay used 2–12 page attempts per question. All 838 offline tests and the Chrome chat research flow passed. The broader development and transfer benchmarks remain open. [Five-question results](docs/validation/live-independent-research-2026-12-02.json)
 
 Adaptive chat research was exercised with an installed Qwen 2.5 7B planner. It chose two sources for a version lookup and eight for a five-provider comparison. Offline HTTP fixtures verified continuation past three pages, independent price corroboration, and a partial result for a single publisher. Chrome verified that six fixture sources, including the fifth and sixth inline citations, survived reload. Live multi-publisher answer quality remains an open gate. [Research setup](docs/INTEGRATIONS.md#web-and-cited-research)

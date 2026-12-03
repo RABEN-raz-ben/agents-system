@@ -15,9 +15,18 @@ async (page) => {
     await page.getByLabel("מפתח גישה", {exact: true}).fill(FIXTURE_ROLE_KEY);
     await page.getByRole("button", {name: "כניסה לסביבת העבודה", exact: true}).click();
   }
+  const sourceLink = (url) => 'a.chat-source-card[href="' + url + '"]';
+  const sourceRow = (listing, url) => listing.locator(".chat-source-list > li").filter({has: page.locator(sourceLink(url))});
+  async function openPreview(listing, url) {
+    const row = sourceRow(listing, url);
+    await row.locator(".chat-source-preview-toggle").click();
+    const preview = row.locator(".chat-source-preview");
+    await preview.waitFor();
+    return preview;
+  }
   const sources = [
-    {host: "atlas.example.org", url: "https://atlas.example.org/census", title: "מפקד הציפורים הארצי"},
-    {host: "field.example.org", url: "https://field.example.org/observations", title: "יומן התצפיות בשמורה"},
+    {host: "atlas.example.org", url: "https://atlas.example.org/census", title: "מפקד הציפורים הארצי", passage: "נרשמו 17 מינים"},
+    {host: "field.example.org", url: "https://field.example.org/observations", title: "יומן התצפיות בשמורה", passage: "בשלוש נקודות תצפית"},
   ];
   await setup(base, {id: project, title: "תצפיות טבע"});
   await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
@@ -61,16 +70,72 @@ async (page) => {
   ensure(!await disclosure.locator(".chat-source-retrieval").isVisible(), "Retrieval metadata appeared outside the closed sources");
   await summary.focus();
   await summary.press("Enter");
-  await answer.getByText(/נרשמו 17 מינים/).filter({visible:true}).first().waitFor();
   await disclosure.locator(".chat-source-retrieval").waitFor();
   for (const source of sources) {
-    await answer.locator('.chat-citation[href="' + source.url + '"]').waitFor();
-    const card = disclosure.locator('.chat-source-card[href="' + source.url + '"]');
+    await answer.locator('.chat-citation[href="' + source.url + '"]').waitFor({state:"attached"});
+    const card = disclosure.locator(sourceLink(source.url));
     await card.waitFor();
     ensure((await card.innerText()).includes(source.host) && (await card.innerText()).includes(source.title),
       "Expanded source lost its destination or title");
+    const preview = sourceRow(disclosure, source.url).locator(".chat-source-preview");
+    await preview.waitFor({state:"attached"});
+    ensure(!await preview.isVisible() && !(await card.innerText()).includes(source.passage),
+      "Opening the source listing displayed an excerpt in a link row");
   }
   ensure(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Expanded mobile sources overflowed");
+
+  await page.setViewportSize({width:1280, height:920});
+  const atlas = disclosure.locator(sourceLink(sources[0].url));
+  const atlasPreview = sourceRow(disclosure, sources[0].url).locator(".chat-source-preview");
+  const fieldPreview = sourceRow(disclosure, sources[1].url).locator(".chat-source-preview");
+  await atlas.hover();
+  await atlasPreview.getByText(sources[0].passage, {exact:false}).waitFor();
+  ensure(!await fieldPreview.isVisible() && !(await atlasPreview.innerText()).includes(sources[1].passage),
+    "Hover displayed another source's excerpt");
+  await summary.hover();
+  await atlasPreview.waitFor({state:"hidden"});
+  await summary.press("Tab");
+  ensure(await atlas.evaluate(node => document.activeElement === node), "The source link was skipped in the tab order");
+  await atlasPreview.waitFor();
+  ensure(!await fieldPreview.isVisible(), "Keyboard focus displayed previews for multiple sources");
+
+  const context = page.context();
+  const landing = "Synthetic source document";
+  await context.route(sources[0].url, route => route.fulfill({contentType:"text/plain", body: landing}));
+  const [popup] = await Promise.all([page.waitForEvent("popup"), atlas.click()]);
+  await popup.waitForURL(sources[0].url);
+  await popup.getByText(landing, {exact:true}).waitFor();
+  await popup.close();
+  await context.unroute(sources[0].url);
+  ensure(page.url().startsWith(new URL(base).origin), "Opening a source navigated the chat tab");
+  await summary.hover();
+  await summary.focus();
+  await atlasPreview.waitFor({state:"hidden"});
+
+  await page.setViewportSize({width:390, height:844});
+  const device = await context.newCDPSession(page);
+  await device.send("Emulation.setTouchEmulationEnabled", {enabled:true, maxTouchPoints:5});
+  ensure(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "The preview touch check ran with a fine pointer");
+  const touchToggle = sourceRow(disclosure, sources[1].url).locator(".chat-source-preview-toggle");
+  async function tapPreviewControl() {
+    await touchToggle.scrollIntoViewIfNeeded();
+    const box = await touchToggle.boundingBox();
+    await device.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x:box.x + box.width / 2, y:box.y + box.height / 2}]});
+    await device.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  }
+  ensure((await touchToggle.getAttribute("aria-label")).includes("תצוגה מקדימה"), "The touch preview toggle had no Hebrew action label");
+  await tapPreviewControl();
+  await fieldPreview.getByText(sources[1].passage, {exact:false}).waitFor();
+  ensure(await touchToggle.getAttribute("aria-expanded") === "true" && !await atlasPreview.isVisible(),
+    "The touch control did not open only its own preview");
+  ensure(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "The touch preview overflowed the mobile viewport");
+  await tapPreviewControl();
+  await fieldPreview.waitFor({state:"hidden"});
+  ensure(await touchToggle.getAttribute("aria-expanded") === "false", "Closing the touch preview did not update its state");
+  await device.send("Emulation.setTouchEmulationEnabled", {enabled:false});
+  await device.detach();
+
+  await summary.focus();
   await summary.press("Space");
   ensure(!await disclosure.evaluate(el => el.open), "Space did not collapse the sources");
   await page.reload();
@@ -80,12 +145,14 @@ async (page) => {
   await summary.waitFor();
   ensure(!await disclosure.evaluate(el => el.open), "Restored source disclosure opened on its own");
   await summary.click();
-  await disclosure.locator('.chat-source-card[href="' + sources[1].url + '"]').waitFor();
+  await disclosure.locator(sourceLink(sources[1].url)).waitFor();
+  ensure(!await fieldPreview.isVisible(), "A restored source list started with an open preview");
   const screenshot = FIXTURE_SOURCES_SCREENSHOT;
   if (screenshot) {
     await page.setViewportSize({width: 1280, height: 920});
+    await openPreview(disclosure, sources[0].url);
     await summary.scrollIntoViewIfNeeded();
-    await summary.evaluate(el => el.blur());
+    await page.locator(":focus").evaluate(el => el.blur());
     await page.screenshot({path: screenshot, animations:"disabled", style:"#notice {visibility:hidden}"});
   }
   await page.setViewportSize({width:1280, height:920});
@@ -106,14 +173,17 @@ async (page) => {
   await draft.fill("כמה גולים ברצלונה קיבלה במשחק האחרון?");
   await draft.press("Enter");
   async function checkFallbackMatch() {
-    const citation = '.chat-citation[href="https://sport.example.org/match"]';
+    const url = "https://sport.example.org/match";
+    const citation = '.chat-citation[href="' + url + '"]';
     const match = page.locator(".assistant-message").filter({has: page.locator(citation)}).last();
     await match.locator(".reply-markdown > p").filter({hasText: "אימות הממצא בפרסום עצמאי נוסף"}).waitFor();
     const listing = match.locator(".chat-sources");
-    const excerpt = listing.getByText(/ספגה שני שערים/).first();
     await listing.locator("summary").waitFor();
-    ensure(!await excerpt.isVisible(), "The unverified match excerpt was expanded by default");
     await listing.locator("summary").click();
+    const preview = sourceRow(listing, url).locator(".chat-source-preview");
+    ensure(!await preview.isVisible(), "The unverified match excerpt was expanded by default");
+    await openPreview(listing, url);
+    const excerpt = preview.getByText(/ספגה שני שערים/).first();
     await excerpt.waitFor();
     ensure((await excerpt.innerText()).includes("30 בנובמבר") && (await excerpt.innerText()).includes("סביליה"),
       "The available match excerpt lost its date or opponent");
@@ -125,9 +195,12 @@ async (page) => {
   await draft.press("Enter");
   const competitor = page.locator(".assistant-message").last();
   await competitor.locator(".reply-markdown > p").first().waitFor();
-  await competitor.locator(".chat-sources summary").click();
-  await competitor.getByText(/Claude Code/).filter({visible:true}).first().waitFor();
-  await competitor.locator('.chat-citation[href="https://raw.githubusercontent.com/anthropics/claude-code/main/README.md"]').waitFor();
+  const competitors = competitor.locator(".chat-sources");
+  await competitors.locator("summary").click();
+  const claudeURL = "https://raw.githubusercontent.com/anthropics/claude-code/main/README.md";
+  const claudePreview = await openPreview(competitors, claudeURL);
+  await claudePreview.getByText(/Claude Code/).first().waitFor();
+  await competitor.locator('.chat-citation[href="' + claudeURL + '"]').waitFor();
   await page.getByRole("button", {name:"שיחה חדשה", exact:true}).click();
   const ferryQuestion = "Check online for current ferry prices and travel times between Northport and Harbor Point.";
   await draft.fill(ferryQuestion);
@@ -137,20 +210,21 @@ async (page) => {
     const listing = reply.locator("details.chat-sources");
     await listing.locator("summary").waitFor();
     await reply.locator(".reply-markdown > p").filter({hasText: "I could not verify a complete answer from these sources."}).waitFor();
-    const excerpts = listing.locator(".chat-source-evidence > blockquote");
-    ensure(await excerpts.count() > 0, "The failed verification lost its source excerpts");
-    ensure(!await excerpts.first().isVisible(), "Raw excerpts were visible before opening sources");
     await listing.locator("summary").click();
-    await excerpts.first().waitFor();
     const cards = listing.locator("a.chat-source-card");
-    ensure(await cards.count() === 6, "Research reply did not retain all six evidence cards");
+    const previews = listing.locator(".chat-source-preview");
+    ensure(await cards.count() === 6 && await previews.count() === 6, "Research reply did not retain all six source links and excerpts");
+    ensure(!await previews.filter({visible:true}).count(), "Opening the source list showed raw ferry excerpts");
     for (const number of [5, 6]) {
       const citation = reply.locator(".chat-citation").filter({hasText: new RegExp("^" + number + "$")});
-      await citation.first().waitFor();
+      await citation.first().waitFor({state:"attached"});
       const target = await citation.first().getAttribute("href");
-      ensure(/^https:\/\/ferry-(west|east|north|south|island|river)\.example\/archive$/.test(target),
-        "Late citation did not point to an approved fixture page");
-      await listing.locator('.chat-source-card[href="' + target + '"]').waitFor();
+      const terminal = /^https:\/\/ferry-(west|east|north|south|island|river)\.example\/archive$/.exec(target)?.[1];
+      ensure(terminal, "Late citation did not point to an approved fixture page");
+      const preview = await openPreview(listing, target);
+      ensure((await preview.innerText()).toLowerCase().includes("the " + terminal + " ferry terminal"),
+        "The ferry preview lost the excerpt for its linked source");
+      await citation.first().waitFor();
     }
   }
   await checkFerrySources();
