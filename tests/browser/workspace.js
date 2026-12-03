@@ -97,7 +97,7 @@ async (page) => {
   const screenshot = FIXTURE_WORKSPACE_SCREENSHOT_PATH;
   if (screenshot) {
     await page.setViewportSize({ width: 1450, height: 1100 });
-    await page.screenshot({ path: screenshot, fullPage: true });
+    await page.screenshot({ path: screenshot, fullPage: true, animations: "disabled" });
   }
   await work.getByRole("button", { name: new RegExp("^" + first) }).click();
   await heading("שולחן המשימות").waitFor();

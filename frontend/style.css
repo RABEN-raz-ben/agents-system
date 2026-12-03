@@ -2,16 +2,21 @@
    their own stylesheets. All surfaces use the resolved appearance palette. */
 :root {
   color-scheme: light;
-  --ink: #242925;
-  --muted: #616963;
-  --rail: #f6f7f5;
-  --paper: #ffffff;
+  --ink: #162824;
+  --muted: #506560;
+  --rail: #eef4f2;
+  --paper: #f9fbfa;
   --surface: #ffffff;
-  --soft: #eff1ee;
-  --tint: #e7f3ea;
-  --line: #d8ded8;
-  --sea: #1d694e;
+  --soft: #edf3f1;
+  --tint: #ddefe7;
+  --line: #d4e1dd;
+  --sea: #126049;
+  --brand: #114936;
   --on-accent: #ffffff;
+  --panel-radius: 1rem;
+  --control-radius: .7rem;
+  --elevation: 0 2px 4px rgb(18 58 46 / 4%), 0 12px 32px rgb(18 58 46 / 6%);
+  --elevation-popover: 0 8px 32px rgb(18 58 46 / 15%);
   --danger: #973c30;
   --danger-bg: #fae9e6;
   --warn: #735812;
@@ -23,16 +28,19 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #ebeeea;
-  --muted: #a6afa7;
-  --rail: #191c1a;
-  --paper: #202322;
-  --surface: #282c29;
-  --soft: #303632;
-  --tint: #264437;
-  --line: #414743;
-  --sea: #9ad8b4;
-  --on-accent: #142b20;
+  --ink: #e4efeb;
+  --muted: #a6b9b3;
+  --rail: #172421;
+  --paper: #101b18;
+  --surface: #1c2b27;
+  --soft: #263732;
+  --tint: #234238;
+  --line: #354b43;
+  --sea: #a2e2c5;
+  --brand: #115640;
+  --on-accent: #122d23;
+  --elevation: 0 2px 4px rgb(0 0 0 / 14%), 0 12px 32px rgb(0 0 0 / 16%);
+  --elevation-popover: 0 8px 32px rgb(0 0 0 / 30%);
   --danger: #f4b1a6;
   --danger-bg: #4a302c;
   --warn: #e2c97f;
@@ -62,19 +70,19 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible {
-  outline: 3px solid var(--sea);
-  outline-offset: 3px;
+  outline: 2px solid var(--sea);
+  outline-offset: 2px;
 }
 button {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--control-radius);
   background: var(--surface);
   color: var(--ink);
   padding: 0.55rem 0.95rem;
   font-weight: 600;
 }
-button:hover {
-  border-color: var(--sea);
+button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--sea) 40%, var(--line));
 }
 button.primary {
   background: var(--sea);
@@ -97,7 +105,7 @@ button.danger {
 .panel {
   border: 1px solid var(--line);
   background: var(--surface);
-  border-radius: 15px;
+  border-radius: var(--panel-radius);
   padding: clamp(16px, 2vw, 29px);
   min-width: 0;
 }
@@ -132,7 +140,7 @@ select {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
-  border-radius: 7px;
+  border-radius: var(--control-radius);
   padding: 0.62rem 0.74rem;
   max-width: 100%;
   min-width: 0;

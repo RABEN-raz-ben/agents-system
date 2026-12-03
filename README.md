@@ -25,7 +25,7 @@ cd agents-system
 2. מעתיקים מהקובץ המקומי `.env` את הערך של `OPERATOR_TOKEN` לשדה **מפתח גישה**, ולוחצים על **כניסה לסביבת העבודה**.
 3. שולחים בקשה, למשל ״הצע שלושה צעדים לארגון מסמכי הפרויקט״. בסיום פותחים את **תוכנית ביצוע**. גם אחרי עצירה עם Ctrl+C והפעלה חוזרת של `./scripts/start`, אפשר לחזור לשיחה מהיסטוריית הפרויקט.
 
-בסרגל הצד, **פרויקטים** נפתח בהדרגה ומציג את הפרויקט הפעיל ואת רשימת הפרויקטים לבחירה. **כלי עבודה** בכותרת פותח מסך עם תיאור של כל כלי. בשיחה, לחיצה על שורת **מקורות** ברוחב התשובה מרחיבה את קטעי המחקר. להעתקה או לשמירה בזיכרון מרחפים מעל הודעה, מתמקדים בפעולות שלה במקלדת או פותחים את כפתור שלוש הנקודות במסך מגע. [צילום כלי העבודה במובייל](docs/screenshots/work-tools-mobile-he.png)
+בסרגל הצד, **פרויקטים** מציג את הפרויקט הפעיל ואת רשימת הפרויקטים לבחירה. פתחו **כלי עבודה** בכותרת כדי לחפש כלי לפי שם או לפי התיאור שלו. בשיחה, לחיצה על שורת **מקורות** פותחת את קטעי המחקר ואת הקישורים לעמודים שנבדקו. להעתקה או לשמירה בזיכרון מרחפים מעל הודעה, עוברים לפעולות שלה במקלדת או פותחים את כפתור שלוש הנקודות במסך מגע. [כלי העבודה במובייל](docs/screenshots/work-tools-mobile-he.png) · [מקורות במחשב](docs/screenshots/chat-sources-he.png) · [מקורות במובייל](docs/screenshots/chat-sources-mobile-he.png)
 
 אפשר לפתוח את אותה כתובת בדפדפן המובנה ב־Codex, להפעיל את סמן ההערות ליד שורת הכתובת וללחוץ על רכיב ב־Relay כדי לצרף הערה לשיחת Codex. [מדריך ההערות של Codex](https://learn.chatgpt.com/docs/browser#comment-on-the-page)
 
@@ -91,6 +91,6 @@ English guides · [Installation](DEPLOYMENT.md) · [Architecture](ARCHITECTURE.m
 
 אם מופיע דוח שגיאה, בחרו **העתקת הפרומפט** והדביקו אותו בקודקס, גם בענן. הדוח כולל את המאגר, גרסת הקוד אם השרת מספק אותה, הפעולה שנצפתה, רצף בקשות קצר והוראות שחזור עם נתוני בדיקה. קודקס בענן צריך גישה למאגר. אם הקומיט קיים רק במחשב המקומי, הדוח עדיין מספק את תיאור הכשל והקבצים הראשונים לבדיקה. אפשר לבדוק את הודעת השגיאה המקורית לפני שמחליטים לצרף אותה. [גבולות פרטיות](SECURITY.md)
 
-קוד הממשק נמצא ב־[`frontend`](frontend). ‏[`shell.js`](frontend/shell.js) מנהל את סרגל הצד ומסך הכלים, [`conversations.js`](frontend/conversations.js) את בחירת הפרויקט והצ׳אט, ו־[`chat-sources.js`](frontend/chat-sources.js) את הצגת המקורות.
+קוד הממשק נמצא ב־[`frontend`](frontend). ‏[`style.css`](frontend/style.css) מגדיר את צבעי הערכות, השדות והכפתורים. ‏[`shell.js`](frontend/shell.js) ו־[`shell.css`](frontend/shell.css) מנהלים את הכניסה, סרגל הצד ומסך הכלים, ו־[`tools.css`](frontend/tools.css) מעצב את מסכי העבודה. ‏[`conversations.js`](frontend/conversations.js) ו־[`chat.css`](frontend/chat.css) מנהלים את בחירת הפרויקט והתצוגה של הצ׳אט. ‏[`chat-sources.js`](frontend/chat-sources.js) ו־[`chat-sources.css`](frontend/chat-sources.css) מציגים את המקורות.
 
 [`orchestration/web_intent.py`](orchestration/web_intent.py) מסווג בקשות חיפוש, [`backend/chat_research.py`](backend/chat_research.py) מחבר אותן לאישורי הצ׳אט, ו־[`integrations/research.py`](integrations/research.py) אוסף מקורות ומעביר אותם ל־[`research_evidence.py`](integrations/research_evidence.py) לבדיקת התמיכה בתשובה.

@@ -26,6 +26,7 @@ const paths = {
   tools: "M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v5H3z M14 15h7v5h-7z",
   settings: "M4 7h6m5 0h5M4 17h11m4 0h1 M10 4v6 M15 14v6",
   chat: "M20 14a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z",
+  back: "M20 12H4m7-7-7 7 7 7",
   chevron: "m7 10 5 5 5-5",
   close: "m6 6 12 12 M18 6 6 18",
 };
@@ -68,6 +69,13 @@ function workTools(t, titles, page, choose) {
     "aria-label": closeLabel, title: closeLabel, onclick: () => dialog.close(),
   }, icon("close"));
   const nav = el("nav", { id: "tool-nav", class: "tool-nav", "aria-labelledby": "work-tools-title" });
+  const searchLabel = t("Find a tool", "חיפוש כלי");
+  const noMatches = el("p", { class: "tools-no-matches", role: "status", hidden: true },
+    t("No tools match this search.", "לא נמצאו כלים שמתאימים לחיפוש."));
+  const search = el("input", {
+    type: "search", dir: "auto", "aria-label": searchLabel, "aria-controls": nav.id,
+    placeholder: searchLabel, oninput: filterTools,
+  });
   const groups = [
     [t("Project work", "עבודה בפרויקט"), {
       workspace: t("Plan work and follow the project’s progress.", "תכנון העבודה ומעקב אחר התקדמות הפרויקט."),
@@ -106,11 +114,30 @@ function workTools(t, titles, page, choose) {
     if (cards.length) nav.append(el("section", { class: "tool-group" },
       el("h3", {}, groupLabel), el("div", { class: "work-tool-grid" }, cards)));
   }
-  dialog.append(el("header", { class: "work-tools-head" }, el("h2", { id: "work-tools-title" }, label), close), nav);
+  function filterTools() {
+    const query = search.value.trim().toLocaleLowerCase();
+    let visibleCount = 0;
+    for (const group of nav.children) {
+      const cards = [...group.querySelectorAll(".work-tool-card")];
+      for (const card of cards) {
+        card.hidden = !card.textContent.toLocaleLowerCase().includes(query);
+        if (!card.hidden) visibleCount++;
+      }
+      group.hidden = cards.every(card => card.hidden);
+    }
+    noMatches.hidden = visibleCount > 0;
+  }
+  dialog.append(el("header", { class: "work-tools-head" },
+    el("div", { class: "work-tools-title-row" },
+      el("h2", { id: "work-tools-title" }, icon("tools"), label), close),
+    el("div", { class: "work-tools-search" }, icon("research"), search)),
+    nav, noMatches);
 
   const header = el("button", {
-    type: "button", class: "tool-launch", "aria-haspopup": "dialog", "aria-controls": dialog.id,
+    type: "button", class: "tool-launch", "aria-label": label, "aria-haspopup": "dialog", "aria-controls": dialog.id,
     onclick: event => {
+      search.value = "";
+      filterTools();
       event.currentTarget.focus({ preventScroll: true });
       dialog.showModal();
     },
@@ -159,13 +186,13 @@ export function createShell({
     field(t("Appearance", "מראה"), themeSelect),
     languageButton(),
     el("span", { class: "role" }, t("Access", "הרשאה"), " · ", role),
-    button(t("Sign out", "יציאה"), logout),
+    button(t("Sign out", "יציאה"), logout, "shell-sign-out"),
   );
   const settingsButton = el(
     "button",
     {
       type: "button",
-      class: "rail-action",
+      class: "rail-action settings-toggle",
       "aria-expanded": "false",
       "aria-controls": "settings-menu",
       onclick: () => {
@@ -275,11 +302,12 @@ export function createShell({
       { class: "top-start" },
       open,
       page !== "conversations" && titles.conversations
-        ? button(t("Back to chat", "חזרה לשיחה"), returnToChat, "return-chat")
+        ? el("button", { type: "button", class: "return-chat", onclick: returnToChat },
+          icon("back"), t("Back to chat", "חזרה לשיחה"))
         : el(
         "span",
         { class: "top-location" },
-        "Relay",
+        brand(),
       ),
       page === "conversations" ? titleSlot : null,
     ),

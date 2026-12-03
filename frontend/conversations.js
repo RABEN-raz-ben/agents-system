@@ -29,6 +29,10 @@ function lineIcon(pathData) {
   return svg;
 }
 
+function assistantSpeaker() {
+  return el("strong", {lang:"en"}, el("i", {class:"mark", "aria-hidden":"true"}), "Relay");
+}
+
 function copyMessageButton(message) {
   const label = t("Copy message", "העתקת הודעה");
   const icon = el("i", {class:"copy-icon", "aria-hidden":"true"});
@@ -435,6 +439,7 @@ export function conversationsPage(
       }),
     );
     const welcome = el("header", { class: "chat-welcome" },
+      el("i", {class: "mark", "aria-hidden": "true"}),
       el("h1", {}, t("How can I help?", "במה אפשר לעזור?")));
     const title = el("h1", { class: "chat-title", dir: "auto" }, conversation.title ?? "");
     if (saved.goalSeed && saved.goalSeed.id === id) {
@@ -684,7 +689,7 @@ export function conversationsPage(
           const preview = assistant && runPanels.get(message.run_id)?.finishAnswer();
           node = preview || el("li", {class:"message " + (assistant ? "assistant-message" : "user-message")});
           node.dataset.messageId = message.id;
-          const speaker = el("strong", {}, assistant ? "Relay" : t("You", "אתם"));
+          const speaker = assistant ? assistantSpeaker() : el("strong", {}, t("You", "אתם"));
           node.replaceChildren(speaker);
           if (assistant) {
             node.append(renderChatAnswer(message.content, allRuns.get(message.run_id)?.web_sources, t));
@@ -1006,7 +1011,7 @@ export function conversationsPage(
         if (!preview) {
           interrupted = el("small", {class:"muted", hidden:true}, t("Response interrupted", "התשובה נקטעה"));
           preview = el("li", {class:"message assistant-message", "data-streaming-answer":runId},
-            el("strong", {}, "Relay"), body, interrupted);
+            assistantSpeaker(), body, interrupted);
           runPanel.after(preview);
         } else {
           previewBody.replaceWith(body);

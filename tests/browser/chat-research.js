@@ -64,7 +64,14 @@ async (page) => {
   const disclosure = answer.locator("details.chat-sources");
   const summary = disclosure.locator("summary");
   await summary.waitFor();
+  await page.setViewportSize({width:320, height:680});
   await checkSourceWidth(summary);
+  ensure(await summary.evaluate(node => {
+    const label = node.querySelector("strong").getBoundingClientRect();
+    const host = node.querySelector("bdi").getBoundingClientRect();
+    return host.top >= label.bottom && node.getBoundingClientRect().height >= 44 &&
+      node.scrollWidth <= node.clientWidth + 1;
+  }), "Sources must show the hostname on its own row with a touch-sized target");
   ensure(!await disclosure.evaluate(el => el.open), "Sources expanded automatically");
   ensure(!await disclosure.locator(".chat-source-retrieval").isVisible(), "Retrieval metadata appeared outside the closed sources");
   await summary.focus();
@@ -82,6 +89,8 @@ async (page) => {
   ensure(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Expanded mobile sources overflowed");
   await summary.press("Space");
   ensure(!await disclosure.evaluate(el => el.open), "Space did not collapse the sources");
+  ensure(await summary.evaluate(node => node === document.activeElement), "Collapsing sources moved keyboard focus");
+  await page.setViewportSize({width:390, height:844});
   await page.reload();
   await signIn();
   await shell.savedProject(project);

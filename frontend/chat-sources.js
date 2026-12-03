@@ -26,16 +26,18 @@ function sourceDisclosure(sources, excerpts, retrieval, t) {
   const label = sources.length === 1 ? t("1 source", "מקור אחד") : t(`${sources.length} sources`, `${sources.length} מקורות`);
   return el("details", {class: "chat-sources", dir: document.documentElement.dir || "ltr"},
     el("summary", {}, el("span", {class: "chat-source-icon", "aria-hidden": "true"}),
-      el("span", {}, label), el("span", {class: "chat-source-origins"},
-        el("bdi", {dir: "ltr"}, hosts[0]), hosts.length > 1 ? el("bdi", {dir: "ltr"}, "+" + (hosts.length - 1)) : null)),
+      el("span", {class: "chat-source-heading"},
+        el("strong", {}, label),
+        el("span", {class: "chat-source-origins"},
+          el("bdi", {dir: "ltr"}, hosts[0]), hosts.length > 1 ? el("bdi", {dir: "ltr"}, "+" + (hosts.length - 1)) : null))),
     excerpts.length ? el("div", {class: "chat-source-evidence"},
       el("strong", {}, t("Source excerpts", "קטעים מהמקורות")), excerpts) : null,
     el("ol", {class: "chat-source-list", "aria-label": t("Sources", "מקורות")},
       sources.map(source => el("li", {}, el("a", {...linkAttrs(source), class: "chat-source-card"},
         el("span", {class: "chat-source-number", "aria-hidden": "true"}, source.number),
         el("span", {class: "chat-source-description"},
-          el("bdi", {class: "chat-source-domain", dir: "ltr"}, source.url.hostname),
           el("strong", {dir: "auto"}, source.title || source.url.hostname),
+          el("bdi", {class: "chat-source-domain", dir: "ltr"}, source.url.hostname),
           source.excerpt ? el("span", {class: "chat-source-excerpt", dir: "auto"}, source.excerpt) : null))))),
     retrieval);
 }

@@ -13,7 +13,7 @@
     document.documentElement.dataset.themePreference = preference;
     document.documentElement.dataset.theme = resolved;
     document.querySelector('meta[name="theme-color"]').content =
-      resolved === "dark" ? "#202322" : "#ffffff";
+      resolved === "dark" ? "#101b18" : "#f9fbfa";
   }
   applyTheme();
   system.addEventListener("change", applyTheme);

@@ -110,6 +110,16 @@ async (page) => {
     "A work tool is missing its description");
   ensure(await closeTools.evaluate(node => node === document.activeElement),
     "Opening work tools did not focus the dialog");
+  const toolSearch = toolsDirectory.getByRole("searchbox", {name:"חיפוש כלי", exact:true});
+  await toolSearch.fill("סביבת עבודה");
+  ensure(await toolsDirectory.getByRole("button", {name:"סביבת עבודה", exact:true}).isVisible() &&
+    !(await toolsDirectory.getByRole("button", {name:"תפעול", exact:true}).isVisible()),
+    "Searching work tools did not keep only matching tools available");
+  await toolSearch.fill("אין כלי תואם");
+  ensure(await toolsDirectory.getByRole("status").isVisible() &&
+    (await toolsDirectory.locator(".work-tool-card:visible").count()) === 0,
+    "An empty tool search did not explain that there were no matches");
+  await closeTools.focus();
   await page.keyboard.press("Escape");
   await toolsDirectory.waitFor({state: "hidden"});
   ensure(await toolsLauncher.evaluate(node => node === document.activeElement) && await message.inputValue() === starterDraft,

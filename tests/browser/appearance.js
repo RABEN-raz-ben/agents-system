@@ -34,6 +34,20 @@ async (page) => {
           const root = document.documentElement;
           if (root.lang !== lang || root.dir !== (lang === "he" ? "rtl" : "ltr")) return "incorrect document language or direction";
           if (root.scrollWidth > innerWidth) return `document width ${root.scrollWidth}px`;
+          const headerControls = [...document.querySelectorAll(".top button, .top input")]
+            .filter(control => control.checkVisibility())
+            .map(control => ({ label: control.getAttribute("aria-label") || control.textContent.trim(),
+              rect: control.getBoundingClientRect() }));
+          for (const [index, control] of headerControls.entries()) {
+            const {left, right, top, bottom} = control.rect;
+            if (left < -1 || right > innerWidth + 1) return `header control ${control.label} outside viewport`;
+            for (const other of headerControls.slice(index + 1)) {
+              const horizontalOverlap = Math.min(right, other.rect.right) - Math.max(left, other.rect.left);
+              const verticalOverlap = Math.min(bottom, other.rect.bottom) - Math.max(top, other.rect.top);
+              if (horizontalOverlap > 1 && verticalOverlap > 1)
+                return `header controls overlap: ${control.label} / ${other.label}`;
+            }
+          }
           const main = document.querySelector("main");
           if (!main || main.closest("[inert]")) return "main area is unavailable";
           if (id === "conversations") {
@@ -44,6 +58,8 @@ async (page) => {
           }
           const colors = getComputedStyle(root);
           if (!colors.colorScheme.includes(theme)) return "native controls use the wrong theme";
+          const browserChrome = document.querySelector('meta[name="theme-color"]').content;
+          if (browserChrome !== colors.getPropertyValue("--paper").trim()) return "browser chrome and page canvas use different colors";
           for (const node of main.querySelectorAll("button, input, textarea, select, summary, h1, h2, dd, .report")) {
             if (!node.checkVisibility()) continue;
             const bounds = node.getBoundingClientRect();
