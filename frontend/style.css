@@ -960,3 +960,67 @@ textarea {
 .error-report [role=status]:empty { display: none; }
 .error-report label:not([hidden]) { display: flex; align-items: center; gap: .5rem; }
 .error-report input[type=checkbox] { width: auto; }
+
+.learning-quick .learning-levels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: .65rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.learning-levels legend {
+  margin-block-end: .5rem;
+  font-weight: 650;
+}
+.form .learning-level {
+  display: flex;
+  align-items: flex-start;
+  gap: .6rem;
+  padding: .75rem;
+  cursor: pointer;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+.learning-level:has(input:checked) {
+  border-color: var(--action);
+  box-shadow: inset 0 0 0 1px var(--action);
+}
+.learning-level input[type="radio"] {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin: .2rem 0 0;
+  accent-color: var(--action);
+}
+.learning-level-copy {
+  display: grid;
+  gap: .18rem;
+}
+.learning-level-copy span {
+  color: var(--muted);
+  font-size: .86rem;
+}
+.learning-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .85rem;
+}
+.learning-start-actions p,
+.learning-quick-stats dl {
+  margin: 0;
+}
+.learning-options > summary,
+.shared-task-tools > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.learning-options[open] > div,
+.shared-task-tools[open] > div {
+  margin-block-start: .8rem;
+}
+.learning-quick [data-learning-session] > .note > .badge {
+  justify-self: start;
+}

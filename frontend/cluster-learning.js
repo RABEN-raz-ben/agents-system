@@ -223,17 +223,20 @@ function learningWorker(worker) {
     ]));
 }
 
-export function clusterLearning(projectPath, signal) {
+export function clusterLearning(projectPath, signal, {quick = false} = {}) {
   const path = "cluster/" + projectPath + "/learning";
   const content = el("div", {class:"stack"}, empty("Loading learning status…", "מצב הלמידה בטעינה…"));
   const feedback = el("p", {class:"muted learning-feedback", role:"status"});
   const section = panel(t("Continuous learning", "למידה רציפה"), feedback, content);
   section.classList.add("learning-dashboard");
+  if (quick) section.classList.add("learning-quick");
   let timer;
   let available = false;
   let request;
   let fingerprint;
   let mutating = false;
+  let defaultsLoaded = false;
+  let optionsOpen = false;
   const draft = {duration:"15", custom:15, profile:"balanced", worker:"", idle_only:true, auto_resume:true};
 
   signal.addEventListener("abort", () => clearTimeout(timer), {once:true});
@@ -266,7 +269,7 @@ export function clusterLearning(projectPath, signal) {
     if (request || mutating || signal.aborted) return request;
     request = api(path, "GET", undefined, signal, {allowMissing:true, localErrors:true})
       .then(async data => {
-        if (Array.isArray(data.sessions)) {
+        if (!quick && Array.isArray(data.sessions)) {
           try {
             const runtime = await api(path + "/runtime-policies", "GET", undefined, signal, {allowMissing:true, localErrors:true});
             data.runtimePolicies = runtime.policies;
@@ -360,6 +363,19 @@ export function clusterLearning(projectPath, signal) {
     };
     const check = name => el("input", {name, type:"checkbox", checked:draft[name], "data-learning-action":"session-" + name,
       onchange:event => { draft[name] = event.currentTarget.checked; }});
+    function levels() {
+      const descriptions = {
+        light: t("Uses less computing power", "משתמש פחות במשאבי המחשב"),
+        balanced: t("Recommended for most computers", "מומלץ לרוב המחשבים"),
+        dedicated: t("For a dedicated computer", "מתאים למחשב ייעודי"),
+      };
+      return el("fieldset", {class:"learning-levels"}, el("legend", {}, t("Learning level", "רמת למידה")),
+        Object.keys(profiles).map(value => el("label", {class:"learning-level"},
+          el("input", {type:"radio", name:"learning-profile", value, checked:draft.profile === value,
+            "data-learning-action":"session-profile-" + value, onchange:event => { draft.profile = event.currentTarget.value; }}),
+          el("span", {class:"learning-level-copy"}, el("strong", {}, label(profiles, value)),
+            el("span", {}, descriptions[value])))));
+    }
     function startForm() {
       const minutes = choice("duration", [["15", t("15 minutes", "15 דקות")], ["30", t("30 minutes", "30 דקות")],
         ["60", t("1 hour", "שעה")], ["180", t("3 hours", "3 שעות")], ["custom", t("Custom", "מותאם אישית")]]);
@@ -373,41 +389,75 @@ export function clusterLearning(projectPath, signal) {
       };
       minutes.addEventListener("change", toggleCustom);
       toggleCustom();
-      const submit = el("button", {type:"submit", class:"primary", "data-learning-action":"session-start"}, t("Start", "התחלה"));
+      const submit = el("button", {type:"submit", class:"primary", "data-learning-action":"session-start"}, quick ? t("Start learning", "התחלת למידה") : t("Start", "התחלה"));
       const roster = workers.map(worker => [worker.id, worker.id]);
       if (draft.worker && !roster.some(([id]) => id === draft.worker)) draft.worker = "";
+      const settings = [
+        field(t("Active learning time", "משך למידה פעיל"), minutes), customField,
+        field(t("Computer", "מחשב"), choice("worker", [["", t("Automatic", "בחירה אוטומטית")], ...roster])),
+        el("label", {class:"learning-check"}, check("idle_only"), t("Only when idle", "רק כשהמחשב פנוי")),
+        el("label", {class:"learning-check"}, check("auto_resume"), t("Resume automatically", "חידוש אוטומטי")),
+      ];
+      const options = el("details", {class:"learning-options", open:optionsOpen},
+        el("summary", {}, t("More options", "אפשרויות נוספות")), el("div", {class:"stack"}, settings));
+      options.addEventListener("toggle", () => { optionsOpen = options.open; });
+      const selectedTime = () => {
+        const value = draft.duration === "custom" ? draft.custom : draft.duration;
+        const time = t(`${value} min of active learning`, `${value} דקות למידה בפועל`);
+        return time + " · " + (draft.idle_only ? t("Only when idle", "רק כשהמחשב פנוי") :
+          t("May run while the computer is in use", "יכול לפעול גם כשהמחשב בשימוש"));
+      };
+      const summary = el("p", {class:"muted", "data-learning-defaults":""}, selectedTime());
+      for (const control of [minutes, custom]) control.addEventListener("input", () => { summary.textContent = selectedTime(); });
+      options.addEventListener("change", () => { summary.textContent = selectedTime(); });
       return el("form", {class:"form", "data-learning-session":"setup", onsubmit:event => {
         event.preventDefault();
         const duration_seconds = 60 * Number(draft.duration === "custom" ? draft.custom : draft.duration);
         update(submit, "POST", {generation:policy.generation, duration_seconds, profile:draft.profile,
           worker:draft.worker || null, idle_only:draft.idle_only, auto_resume:draft.auto_resume}, "/sessions");
       }},
-      field(t("Active learning time", "משך למידה פעיל"), minutes), customField,
-      field(t("Performance profile", "פרופיל ביצועים"), choice("profile", Object.keys(profiles).map(key => [key, label(profiles, key)]))),
-      field(t("Computer", "מחשב"), choice("worker", [["", t("Automatic", "בחירה אוטומטית")], ...roster])),
-      el("label", {class:"learning-check"}, check("idle_only"), t("Only when idle", "רק כשהמחשב פנוי")),
-      el("label", {class:"learning-check"}, check("auto_resume"), t("Resume automatically", "חידוש אוטומטי")),
-      el("p", {class:"muted"}, t("Approved local models · External AI cost $0", "מודלים מקומיים מאושרים · עלות AI חיצוני 0 דולר")),
-      actions(submit));
+      quick ? levels() : field(t("Performance profile", "פרופיל ביצועים"),
+        choice("profile", Object.keys(profiles).map(key => [key, label(profiles, key)]))),
+      quick ? el("div", {class:"learning-start-actions"}, submit, summary) : null,
+      quick ? options : settings,
+      quick ? null : el("p", {class:"muted"}, t("Approved local models · External AI cost $0", "מודלים מקומיים מאושרים · עלות AI חיצוני 0 דולר")),
+      quick ? null : actions(submit));
+    }
+    function sessionMessage(row) {
+      if (!quick || row.reason !== "waiting_for_budget") return label({...readiness, ...sessionReasons}, row.reason);
+      const renewal = new Date();
+      renewal.setUTCHours(24, 0, 0, 0);
+      const time = new Intl.DateTimeFormat(document.documentElement.lang, {dateStyle:"short", timeStyle:"short"}).format(renewal);
+      if (renewal >= new Date(row.expires_at)) {
+        return t(`Your results are saved. Start a new session after the daily allowance renews at ${time}.`,
+          `התוצאות נשמרו. אפשר להתחיל מחזור חדש אחרי חידוש המכסה ב־${time}.`);
+      }
+      return t(`Your results are saved. The daily allowance renews at ${time}.`,
+        `התוצאות נשמרו. המכסה היומית תתחדש ב־${time}.`);
     }
     const decisions = current && experiments.filter(item => current.experiments?.includes(item.id));
     return el("section", {class:"learning-section stack", "data-learning-session":"card"},
-      el("h3", {}, t("Learning session", "מחזור למידה")),
+      quick ? null : el("h3", {}, t("Learning session", "מחזור למידה")),
+      quick && !open ? startForm() : null,
       current ? el("div", {class:"note stack"},
-        statusTag(current.state), current.reason ? el("p", {class:"muted"}, label({...readiness, ...sessionReasons}, current.reason)) : null,
+        statusTag(current.state), current.reason ? el("p", {class:"muted"}, sessionMessage(current)) : null,
         current.draining ? el("p", {class:"muted"}, t(
           `Waiting for the active batch to finish. Lease time left ${duration(current.drain_seconds)}.`,
           `ממתינה לסיום מנת העבודה הפעילה. נותרו לחכירה ${duration(current.drain_seconds)}.`)) : null,
-        summary(current),
+        quick ? el("div", {class:"learning-quick-stats"}, facts([
+          pair("Checks completed", "בדיקות שהושלמו", format(current.completed)),
+          pair("Passed checks", "בדיקות שעברו", format(current.passed)),
+          pair("Active time", "זמן למידה בפועל", ratio(duration(current.active_seconds), duration(current.duration_seconds))),
+        ])) : summary(current),
         open ? actions(current.state === "paused" ? command("resume", "Resume", "חידוש", "primary") :
           command("pause", "Pause", "השהיה", ""), command("stop", "Stop", "סיום", "danger")) :
-          el("div", {class:"stack"}, el("strong", {}, t("Session summary", "סיכום המחזור")),
+          !quick && el("div", {class:"stack"}, el("strong", {}, t("Session summary", "סיכום המחזור")),
             decisions.length ? el("ul", {}, decisions.map(item => el("li", {}, hypothesis(item), " · ",
               label(stateLabels, item.state), item.reason ? " · " + label(reasons, item.reason) : ""))) :
               empty("No experiment batch was recorded in this session.", "לא נרשמה מנת ניסוי במחזור זה."),
             el("p", {class:"muted"}, t("Start a new session to continue a compatible partial experiment.",
               "אפשר להתחיל מחזור חדש כדי להמשיך ניסוי חלקי בתנאים תואמים.")))) : null,
-      open ? null : startForm(),
+      !quick && !open ? startForm() : null,
       rows.length > 1 ? el("details", {class:"note"}, el("summary", {}, t("Session history", "היסטוריית מחזורים")),
         el("ul", {}, rows.slice(1).map(row => el("li", {}, date(row.created_at), " · ", label(stateLabels, row.state),
           " · ", duration(row.active_seconds), " · ", t(`${format(row.completed)} graded batches`, `${format(row.completed)} מנות שנבדקו`))))) : null);
@@ -448,6 +498,24 @@ export function clusterLearning(projectPath, signal) {
 
   function render(data) {
     const {policy, status, champion, experiments, workers, budget} = data;
+    if (quick) {
+      if (!Array.isArray(data.sessions)) {
+        content.replaceChildren(empty("This coordinator does not support learning sessions.",
+          "נדרש עדכון של המתאם כדי להפעיל מחזור למידה."));
+        return;
+      }
+      if (!defaultsLoaded) {
+        defaultsLoaded = true;
+        const last = data.sessions[0];
+        if (last && experiments.some(row => row.state === "running" && last.experiments?.includes(row.id))) {
+          draft.profile = last.profile;
+          draft.idle_only = last.idle_only;
+          draft.auto_resume = last.auto_resume;
+        }
+      }
+      content.replaceChildren(sessionCard(data.sessions, workers, policy, experiments));
+      return;
+    }
     const active = experiments.filter(row => row.state === "running");
     const history = experiments.filter(row => row.state !== "running");
     const ready = history.filter(row => row.state === "reviewable").length;

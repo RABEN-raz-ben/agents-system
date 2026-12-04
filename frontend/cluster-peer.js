@@ -1,5 +1,6 @@
 import { api, t } from "./app.js";
 import { actions, button, el, facts, field, panel } from "./dom.js";
+import { clusterLearning } from "./cluster-learning.js";
 import { shareLocalRecord } from "./cluster-peer-sharing.js";
 
 const makeKey = () => crypto.randomUUID?.() ?? Date.now()+"-"+Math.random().toString(16).slice(2);
@@ -202,7 +203,12 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
     const current=++dataRevision;
     const path=selectionKey(project);
     const valid=()=>!life.signal.aborted && current===dataRevision;
-    content.replaceChildren(empty("Loading shared project…","טוען את הפרויקט המשותף…"));
+    const learningLife = hosted && admin ? new AbortController() : null;
+    const learning = learningLife && clusterLearning(path, learningLife.signal, {quick:true});
+    const work = el("div",{class:"stack"}, empty("Loading shared project…","טוען את הפרויקט המשותף…"));
+    content.replaceChildren(...(learning ? [learning.section, work] : [work]));
+    const stopLearning = () => learningLife?.abort();
+    stopPolling = stopLearning;
     try {
       // Switching projects can queue another set of reads while the coordinator's
       // previous requests still hold its bounded connection pool.
@@ -223,16 +229,20 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
         const taskList=el("div",{class:"stack"});
         const pollStatus=el("p",{class:"muted",role:"status",hidden:true});
         const polling=taskPolling(path,tasks.tasks,permissions,taskList,pollStatus,valid);
-        stopPolling=polling.stop;
-        content.replaceChildren(
-          ...(permissions.includes("submit") ? [panel(t("Send a task","שליחת משימה"),
-            queueForm(project,path,workers.workers,polling.refresh,valid))] : []),
-          panel(t("Task queue and results","תור משימות ותוצאות"),pollStatus,taskList),
-          workerPanel,knowledgePanel,evaluationPanel,
-        );
+        stopPolling=() => { stopLearning(); polling.stop(); };
+        const sendTask = permissions.includes("submit") && panel(t("Send a task","שליחת משימה"),
+          queueForm(project,path,workers.workers,polling.refresh,valid));
+        const taskQueue = panel(t("Task queue and results","תור משימות ותוצאות"),pollStatus,taskList);
+        if (learning) {
+          work.replaceChildren(el("details",{class:"panel shared-task-tools"},
+            el("summary",{},t("Shared tasks and results","משימות משותפות ותוצאות")),
+            el("div",{class:"stack"},sendTask,taskQueue,workerPanel,knowledgePanel,evaluationPanel)));
+        } else {
+          work.replaceChildren(...(sendTask ? [sendTask] : []),taskQueue,workerPanel,knowledgePanel,evaluationPanel);
+        }
       } else {
         const reload=()=>openProject(project,content,permissions);
-        content.replaceChildren(knowledgePanel,evaluationPanel,
+        work.replaceChildren(knowledgePanel,evaluationPanel,
           panel(t("Shared tasks","משימות משותפות"),...(tasks.tasks.length ? tasks.tasks.map(row=>
             taskCard(path,row,permissions,reload,valid))
             : [empty("No shared tasks yet.","אין עדיין משימות משותפות.")]),
@@ -243,8 +253,10 @@ export function clusterPeerPage(view,localProject,{hosted=false,admin=false}={})
       }
     } catch (error) {
       if (!valid()) return;
-      content.replaceChildren(empty("Shared project data is unavailable.","נתוני הפרויקט המשותף אינם זמינים."));
+      work.replaceChildren(empty("Shared project data is unavailable.","נתוני הפרויקט המשותף אינם זמינים."));
       if (!hosted && ([409,502,503].includes(error.status) || !error.status)) refreshState();
+    } finally {
+      if (valid()) learning?.refresh(true);
     }
   }
 

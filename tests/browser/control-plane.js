@@ -68,9 +68,22 @@ async page => {
     models:[{...expected,learning_weight_mib:4096}],revision:"a".repeat(40),
   });
   await learningHeartbeat(false);
+  await shell.navigate("Shared Relay");
+  await page.getByRole("combobox",{name:"Shared project",exact:true}).selectOption(project);
+  const quick=page.locator(".learning-quick");
+  check(!await page.getByLabel("Task instructions",{exact:true}).isVisible(),
+    "The task form crowds the learning start screen");
+  await quick.getByRole("radio",{name:/^Balanced/}).waitFor();
+  check(await quick.getByRole("radio").count()===3 && await quick.getByRole("radio",{name:/^Balanced/}).isChecked(),
+    "Quick learning does not show its three levels with Balanced selected");
+  await quick.getByRole("radio",{name:/^Eco/}).check();
+  check(await quick.getByRole("radio",{name:/^Eco/}).isChecked(),"The learning level cannot be changed");
+  await quick.getByRole("radio",{name:/^Balanced/}).check();
+  check(!await quick.getByLabel("Active learning time",{exact:true}).isVisible(),
+    "Quick start showed advanced fields before the user opened them");
   const startRequest=page.waitForRequest(request=>request.method()==="POST" && request.url()===learningUrl+"/sessions");
-  await sessionButton("start").click();
-  await sessionButton("pause").waitFor();
+  await quick.getByRole("button",{name:"Start learning",exact:true}).click();
+  await quick.locator('[data-learning-action="session-pause"]').waitFor();
   const start=(await startRequest).postDataJSON();
   check(start.duration_seconds===900 && start.profile==="balanced" && start.idle_only===true
     && start.auto_resume===true && start.worker==null,"The learning form did not submit its safe defaults");
@@ -98,6 +111,10 @@ async page => {
     JSON.stringify({completed:worked.completed,active:worked.active_seconds,remaining:worked.remaining_seconds}));
   await page.goto(origin);
   await signIn(FIXTURE_ADMIN_KEY);
+  await page.getByRole("combobox",{name:"Shared project",exact:true}).selectOption(project);
+  await quick.getByText("Checks completed",{exact:true}).waitFor();
+  check(await quick.getByText("Checks completed",{exact:true}).locator("xpath=following-sibling::dd[1]").textContent()==="1",
+    "The shared home did not display the saved learning result");
   await shell.navigate("Compute cluster");
   await shell.project(project);
   await sessionButton("pause").click();
@@ -228,14 +245,26 @@ async page => {
   await page.waitForFunction(()=>document.documentElement.dataset.theme==="light");
   check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),
     "The light learning dashboard overflows Hebrew mobile width");
+  await shell.navigate("Relay משותפת");
+  await page.getByRole("combobox",{name:"פרויקט משותף",exact:true}).selectOption(project);
+  await quick.getByRole("button",{name:"התחלת למידה",exact:true}).waitFor();
+  check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),
+    "Quick learning overflows Hebrew mobile width");
+  await page.emulateMedia({colorScheme:"dark"});
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark");
+  check(await quick.evaluate(node=>getComputedStyle(node).backgroundColor)==="rgb(18, 33, 61)",
+    "Quick learning did not use the dark surface");
+  await page.emulateMedia({colorScheme:"light"});
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==="light");
   if (FIXTURE_LEARNING_SCREENSHOT) {
-    await learningHebrew.screenshot({path:FIXTURE_LEARNING_SCREENSHOT,animations:"disabled"});
+    await quick.screenshot({path:FIXTURE_LEARNING_SCREENSHOT,animations:"disabled"});
   }
   await shell.account("English");
   await heading("Continuous learning").waitFor();
   check(await page.evaluate(()=>document.documentElement.dir==="ltr" && document.documentElement.scrollWidth<=innerWidth),
     "The learning dashboard overflows English mobile width");
   await page.setViewportSize({width:1280,height:720});
+  await shell.navigate("Compute cluster");
 
   const createPrivate=await page.request.put(url("cluster/projects/"+privateProject),admin);
   check(createPrivate.ok(),"Private test project could not be registered ("+createPrivate.status()+")");
@@ -359,6 +388,7 @@ async page => {
   await page.reload();
   await signIn(FIXTURE_ADMIN_KEY);
   await page.getByRole("combobox",{name:"Shared project",exact:true}).selectOption(project);
+  await shell.details(/^Shared tasks and results$/);
   await page.getByRole("combobox",{name:"Shared task type",exact:true}).selectOption("evaluation");
   await page.getByRole("combobox",{name:"Evaluation strategy",exact:true}).selectOption("dynamic");
   await page.getByLabel("Evaluation seed",{exact:true}).fill("shared-cohort");
