@@ -9,7 +9,7 @@ const stateLabels = {
   retired: ["Retired", "הופסק"],
   queued: ["Queued", "בתור"], leased: ["Assigned", "הוקצה"], succeeded: ["Completed", "הושלם"],
   cancelled: ["Cancelled", "בוטל"], pending: ["Pending", "ממתין"],
-  stopped: ["Stopped", "הסתיימה ביוזמת המפעיל"], complete: ["Budget completed", "תקציב המחזור נוצל"],
+  stopped: ["Stopped", "הסתיימה ביוזמת המפעיל"], complete: ["Finished", "הסתיים"],
   expired: ["Expired", "תוקף המחזור פג"], active: ["Active", "פעילה"], superseded: ["Replaced", "הוחלפה"],
   restore_hold: ["Held after recovery", "מושהית לאחר שחזור"],
 };
@@ -50,6 +50,8 @@ const sessionReasons = {
   operator_paused: ["Paused by the operator", "הושהתה על ידי המפעיל"],
   operator_stopped: ["Stopped by the operator", "הופסקה על ידי המפעיל"],
   session_expired: ["The 24-hour window ended", "חלון 24 השעות הסתיים"],
+  study_catalog_complete: ["All available checks for this model were completed.",
+    "הושלמו הבדיקות הזמינות עבור המודל הזה."],
   active_budget_limit: ["The next batch exceeds the remaining time", "אין די זמן פנוי לביצוע המנה הבאה"],
   waiting_for_work: ["Waiting for an eligible batch", "ממתינה למנת עבודה מתאימה"],
   waiting_for_selected_worker: ["Waiting for the selected computer", "ממתינה למחשב המשויך"],

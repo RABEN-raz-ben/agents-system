@@ -110,14 +110,16 @@ def _new_experiment(conn, policy, worker, session=None, *, preferred_model=None)
         FROM learning_experiments WHERE project=%s ORDER BY created_at DESC LIMIT %s""",
                             (project, limit)).fetchall()
     if len(previous) >= limit or session and sum(row["recent"] for row in previous) >= MONTHLY_EXPERIMENT_LIMIT:
-        return None
+        return None, False
     keys = {row["fingerprint"] for row in previous}
     current = _champion(conn, project, policy["champion"])
     profile = session["profile"] if session else None
     context = profile_limits(profile).context_tokens if profile else CONTEXT_TOKENS
+    matched_model = False
     for pin in sorted(worker["models"], key=lambda item: item["name"]):
         if (preferred_model and pin["name"] != preferred_model) or not _eligible_model(pin, context, profile):
             continue
+        matched_model = True
         compatible = current and (current["model"], current["model_digest"], current["revision"]) == (
             pin["name"], pin["digest"], worker["revision"])
         # A winner is scoped to the proven model/revision. A new scope starts from the default.
@@ -150,8 +152,8 @@ def _new_experiment(conn, policy, worker, session=None, *, preferred_model=None)
                 (uuid4().hex, project, fingerprint, pin["name"], pin["digest"], worker["revision"], policy["champion"],
                  as_json(baseline), as_json(candidate), area, hypothesis, as_json(plan))).fetchone()
             _audit(conn, project, "learning_started", ref=result["id"])
-            return result
-    return None
+            return result, False
+    return None, matched_model
 
 
 def _eligible_model(pin, context, profile):
@@ -284,12 +286,17 @@ def advance(conn, db, worker):
         if not _schedule_allowed(conn, project, db, limits.tokens, local):
             continue
         started = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"] if session else None
+        exhausted = False
         if not experiment:
-            experiment = _new_experiment(conn, policy, worker, session, preferred_model=local.model if local else None)
+            experiment, exhausted = _new_experiment(conn, policy, worker, session, preferred_model=local.model if local else None)
         if experiment:
             _queue_batch(conn, experiment, len(rows), worker)
             if session:
                 sessions.charge_coordinator(conn, session, started)
+            return
+        if local and exhausted:
+            sessions.close(conn, session, "complete", "study_catalog_complete")
+            _audit(conn, project, "learning_session_completed", ref=session["id"])
             return
         if session:
             conn.execute("UPDATE learning_sessions SET reason='no_new_hypotheses' WHERE id=%s", (session["id"],))

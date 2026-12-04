@@ -64,7 +64,7 @@ RELAY_LOCAL_LEARNING_DAILY_TOKENS=4000000
 RELAY_LOCAL_LEARNING_REST_SECONDS=6
 ```
 
-The Worker rests between checks, including across session boundaries, and keeps its local hardware veto and one-call limit. Rest periods count as waiting. The active budget may span longer than the selected wall time. The study can finish earlier if no useful next case remains or if it reaches another configured limit.
+The Worker rests between checks, including across session boundaries, and keeps its local hardware veto and one-call limit. Rest periods count as waiting. The active budget may span longer than the selected wall time. A dedicated session closes with its unused active time intact once its configured model has exhausted the available hypotheses. Hardware and quota waits remain distinct from this terminal outcome.
 
 ## Evaluation and adoption
 

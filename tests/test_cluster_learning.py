@@ -14,7 +14,9 @@ from relay_cluster.contracts import as_json
 from relay_cluster.db import ClusterError, Database
 from relay_cluster.learning import Learning
 from relay_cluster.local_learning import LocalLearning
-from relay_cluster.learning_protocol import DEFAULT, STEPS, TOKENS, batch, new_plan, stages, variant
+from relay_cluster.learning_protocol import (
+    DEFAULT, STEPS, TOKENS, adaptive_proposals, baseline_for_profile, batch, new_plan, stages, variant,
+)
 from relay_cluster.queue import Queue
 from scripts.cluster_test_database import temporary_database
 from tests.test_cluster_postgres import DSN
@@ -284,6 +286,34 @@ class LearningPostgresTests(unittest.TestCase):
             with local_db.transaction() as conn:
                 reserved = conn.execute("SELECT reserved_tokens FROM daily_usage WHERE scope='lab'").fetchone()
                 self.assertEqual(reserved["reserved_tokens"], 25_000)
+
+    def test_local_finish_preserves_unused_time_after_supported_hypotheses_are_exhausted(self):
+        self.enroll("node-a")
+        self.heartbeat("node-a")
+        baseline = baseline_for_profile("balanced")
+        plan = new_plan(funnel=True, profile="balanced", idle_only=True)
+        plan["hardware_scope"] = {key: HOST[key] for key in ("cpu_cores", "ram_mib", "vram_mib", "arch", "os")}
+        local_db = Database(self.url, {**ENV, **LOCAL_TEST_ENV})
+        self.addCleanup(local_db.close)
+        learning = Learning(local_db)
+        queue = Queue(local_db)
+        session_id = learning.start_session("lab", 0, duration_seconds=900, profile="balanced",
+                                            idle_only=True, auto_resume=True, worker="node-a")["sessions"][0]["id"]
+        hypotheses = adaptive_proposals(baseline, [], profile="balanced")
+        with local_db.transaction() as conn:
+            for area, hypothesis, candidate in hypotheses:
+                conn.execute("""INSERT INTO learning_experiments
+                    (id,project,fingerprint,model,model_digest,revision,baseline,candidate,area,hypothesis,plan,state,reason)
+                    VALUES (%s,'lab',%s,%s,%s,%s,%s,%s,%s,%s,%s,'inconclusive','screen_no_signal')""",
+                    (secrets.token_hex(16), secrets.token_hex(32), MODEL["name"], MODEL["digest"], REVISION,
+                     as_json(baseline), as_json(candidate), area, hypothesis, as_json(plan)))
+        self.assertIsNone(queue.claim("node-a"))
+        snapshot = learning.view("lab")
+        session = snapshot["sessions"][0]
+        self.assertEqual((session["id"], session["state"], session["reason"]), (session_id, "complete", "study_catalog_complete"))
+        self.assertEqual((session["active_seconds"], session["remaining_seconds"]), (0, 900))
+        self.assertEqual(len(snapshot["experiments"]), len(hypotheses))
+        self.assertIsNone(queue.claim("node-a"))
 
     def test_automatic_worker_assignment_does_not_override_manual_recovery_preference(self):
         self.enroll("node-a")
