@@ -75,7 +75,9 @@ async def send_message(request: Request, project: Project, conversation: RunID, 
         mode = candidate
     return await request.app.state.conversation_runs.submit(
         project, conversation, message.prompt, mode=mode, strength=message.strength, actor=request.state.role,
-        editable_paths=message.editable_paths, replies=[reply.model_dump() for reply in message.replies])
+        editable_paths=message.editable_paths, replies=[reply.model_dump() for reply in message.replies],
+        **({"runtime_route": (message.runtime_family, message.runtime_language)}
+           if message.runtime_family is not None or message.runtime_language is not None else {}))
 
 
 @router.get(_RUN)

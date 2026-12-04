@@ -15,6 +15,8 @@ SELECTORS = {
     "unit": {
         "test_push_commits", "test_strategy_evolution.StrategyContractTests",
         "test_cluster_worker", "test_learning_worker", "test_cluster_learning.LearningProtocolTests",
+        "test_learning_cohorts", "test_learning_artifacts.RepairTests", "test_case_proposals.ProposalControlTests",
+        "test_runtime_policy.RuntimeEligibilityTests", "test_adaptive_learning.AdaptivePlanTests",
         "test_cluster_peer", "test_cluster_shared.SharedProjectionTests",
         "test_cluster_postgres.ClusterConfigTests",
         "test_dynamic_workflow", "test_dynamic_families", "test_dynamic_system_cases", "test_dynamic_evaluation.GeneratorTests",
@@ -39,6 +41,7 @@ SELECTORS = {
         "test_research_workflow",
         "test_cluster_api", "test_cluster_postgres", "test_cluster_learning", "test_cluster_shared", "test_cluster_process", "test_cluster_join_process",
         "test_cluster_membership", "test_control_identity", "test_control_plane",
+        "test_adaptive_learning", "test_runtime_policy", "test_case_proposals", "test_learning_artifacts.RepairQueueTests",
         "test_dynamic_conversation", "test_strategy_evolution.StrategyExperimentTests",
         "test_dynamic_evaluation", "test_dynamic_live",
         "test_commit_checks",
@@ -69,6 +72,7 @@ SELECTORS = {
     "container": {
         "test_lab_workspace.WorkspaceTests.test_actual_isolated_retrieval",
         "test_memory_ingestion.OCIParserAcceptance",
+        "test_learning_artifacts.IsolatedRepairTests",
         "test_dynamic_artifacts.DynamicArtifactTests.test_real_loopback_observer_and_candidate_uid",
         "test_dynamic_artifacts.DynamicArtifactTests.test_real_app_browser_and_persistence",
         "test_dynamic_artifacts.DynamicArtifactTests.test_real_isolated_repair_rejects_unfixed_starter",

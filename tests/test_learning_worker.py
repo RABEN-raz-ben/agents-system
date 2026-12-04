@@ -6,10 +6,13 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from lab.dynamic.cohort import digest
+from lab.dynamic.cohort import digest, generate
+from lab.dynamic.grading import structured_grade
 from models import BudgetExceeded, ModelError
 from models.hardware import GPU, Hardware, Inventory
 from relay_cluster.learning_worker import PROFILES, learning_status
+from relay_cluster.db import ClusterError
+from relay_cluster.learning_receipts import VERSIONS, score_case
 from relay_cluster.worker import Settings, Worker
 from relay_cluster.worker_tasks import TaskRefused, execute_task, hardware_summary, local_inventory
 from scripts.benchmark import make_gateway
@@ -29,6 +32,68 @@ def job(*cases, mode="model"):
             "payload": {"protocol": 1, "experiment_id": "learning-test", "cohort_digest": digest(cases),
                         "strategy": {"version": 1, "mode": mode, "settings": None},
                         "cases": cases}}
+
+
+class LearningReceiptTests(unittest.TestCase):
+    def setUp(self):
+        self.case = generate("quick", "sanitized-learning-receipts", family_ids=(2,))[0]
+        self.strategy = {"mode": "auto", "version": 1, "settings": None}
+        self.wire = {"id": self.case.public.id, "status": "answered", "mode": "direct", "elapsed_ms": 200,
+                     "answer": json.dumps(self.case.expected), "tokens": 39, "calls": 1,
+                     "usage": {"measured_tokens": 39, "measured_calls": 1, "uncertain_calls": 0}}
+
+    def score(self, wire, protocol=2):
+        return score_case(self.case, wire, self.strategy, protocol=protocol, max_tokens=12000, max_seconds=60)
+
+    def test_grade_equivalence_and_allowlisted_diagnosis_without_text(self):
+        first = next(iter(self.case.expected))
+        for answer, reason in ((self.wire["answer"], "passed"), ("invalid", "invalid_output"),
+                               ("{}", "missing_fields"), (json.dumps({**self.case.expected, first: "private-text"}),
+                                                        "incorrect_values"),
+                               (json.dumps({**self.case.expected, "private-text": True}), "unexpected_claims")):
+            with self.subTest(reason=reason):
+                row = self.score({**self.wire, "answer": answer})
+                grade = structured_grade(self.case, answer)
+                self.assertEqual(row["passed"], grade.passed)
+                self.assertEqual(row["grader_reason"], grade.reason)
+                self.assertEqual(row["dimensions"], grade.dimensions)
+                self.assertEqual(row["reason"], reason)
+                self.assertEqual((row["requested_mode"], row["actual_mode"]), ("auto", "direct"))
+                self.assertNotIn("private-text", json.dumps(row))
+                self.assertTrue({"answer", "expected", "inputs", "rubric", "queue_ms", "wall_ms"}.isdisjoint(row))
+
+    def test_unconfirmed_response_preserves_reservation_without_measured_quality(self):
+        wire = {**self.wire, "answer": None, "mode": None, "status": "timeout",
+                "calls": 2, "tokens": 400, "usage": {"measured_tokens": 39, "measured_calls": 1, "uncertain_calls": 1}}
+        row = self.score(wire)
+        self.assertFalse(row["token_usage_known"])
+        self.assertEqual((row["measured_tokens"], row["charged_tokens"]), (39, 400))
+        self.assertEqual((row["reason"], row["dimensions"], row["grader_reason"]), ("timeout", {}, None))
+
+    def test_forged_worker_claims_and_impossible_measurements_are_rejected(self):
+        for update in ({"grader_reason": "passed"}, {"dimensions": {}}, {"reason": "security"},
+                       {"actual_mode": "dynamic"}, {"mode": "model"}, {"calls": True},
+                       {"usage": {**self.wire["usage"], "measured_calls": False}},
+                       {"usage": {**self.wire["usage"], "measured_tokens": 38}},
+                       {"usage": {**self.wire["usage"], "raw": "private"}},
+                       {"usage": {"measured_calls": 0, "measured_tokens": 0, "uncertain_calls": 1}}):
+            with self.subTest(update=update), self.assertRaises(ClusterError):
+                self.score({**self.wire, **update})
+
+    def test_legacy_transport_and_score_keep_their_original_shape(self):
+        legacy = dict(self.wire)
+        del legacy["usage"]
+        row = self.score(legacy, protocol=1)
+        self.assertEqual(set(row), {"id", "family", "passed", "security", "outcome", "tokens", "calls", "elapsed_ms", "mode"})
+        with self.assertRaises(ClusterError):
+            self.score(legacy, protocol=2)
+        with self.assertRaises(ClusterError):
+            self.score(self.wire, protocol=1)
+
+    def test_v2_fixed_routes_cannot_claim_a_dynamic_plan(self):
+        self.strategy["mode"] = "direct"
+        with self.assertRaises(ClusterError):
+            self.score({**self.wire, "mode": "dynamic"})
 
 
 class WorkerLearningReadinessTests(unittest.IsolatedAsyncioTestCase):
@@ -64,14 +129,15 @@ class WorkerLearningReadinessTests(unittest.IsolatedAsyncioTestCase):
     async def test_opt_in_and_clean_checkout_gate_are_visible_in_heartbeat(self):
         worker = Worker(Settings.from_env({}), None, REVISION, hardware_probe=lambda: HOST,
                         inventory=AsyncMock(return_value=[MODEL]))
-        with patch.object(worker, "_call", return_value={"active": True, "lease_seconds": 15}) as call, \
+        with patch.object(worker, "_call", return_value={"active": True, "lease_seconds": 15,
+                                                          "learning_receipt_protocol": 2}) as call, \
                 patch("relay_cluster.worker_tasks.os.getloadavg", return_value=(0., 0., 0.)):
             await worker._heartbeat()
             self.assertNotIn("learning", call.await_args.args[1]["hardware"])
             worker.settings = Settings.from_env({"RELAY_WORKER_LEARNING_PROFILE": "Light"})
             await worker._heartbeat()
             status = call.await_args.args[1]["hardware"]["learning"]
-            self.assertEqual(status, {"profile": "light", "ready": True, "reason": None,
+            self.assertEqual(status, {"profile": "light", "ready": True, "reason": None, "receipt_protocol": 2,
                                       "max_tokens": 6_000, "max_seconds": 35})
             worker.revision = {**REVISION, "dirty": True}
             await worker._heartbeat()
@@ -184,6 +250,68 @@ class WorkerLearningExecutionTests(unittest.IsolatedAsyncioTestCase):
                          {"id": PUBLIC_CASE["id"], "answer": '{"sum":6}', "tokens": 69,
                           "calls": 1, "status": "answered", "mode": "model"})
         progress.assert_awaited_once_with({"phase": "working", "completed_cases": 1, "cases": 1})
+
+    async def test_v2_reports_only_provider_measured_usage_including_detached_calls(self):
+        for mode, measured, failing in (("model", True, False), ("model", False, False), ("direct", True, False),
+                                        ("model", False, True)):
+            task = job(mode=mode)
+            task["payload"].update(protocol=2, versions=dict(VERSIONS))
+
+            def respond(request):
+                if failing:
+                    raise httpx.ReadError("synthetic transport failure", request=request)
+                counts = {"prompt_eval_count": 60, "eval_count": 9} if measured else {}
+                return httpx.Response(200, json={"model": MODEL["name"], "message": {"content": '{"sum":6}'},
+                                                "done": True, "done_reason": "stop", **counts})
+
+            def inject_transport(*args, **kwargs):
+                gateway = make_gateway(*args, **kwargs)
+                gateway._transport = httpx.MockTransport(respond)
+                return gateway
+
+            with self.subTest(mode=mode, measured=measured, failing=failing), patch(
+                "relay_cluster.learning_worker.inspect_inventory", return_value=({MODEL["name"]: MODEL["digest"]}, "installed")
+            ), patch("relay_cluster.learning_worker.make_gateway", side_effect=inject_transport):
+                result = await self.run_case(task)
+                self.assertEqual(result["versions"], VERSIONS)
+                case, = result["cases"]
+                self.assertEqual(case["status"], "model_error" if failing else "answered")
+                self.assertGreater(case["tokens"], 0)
+                self.assertEqual(case["usage"], {"measured_calls": int(measured), "measured_tokens": 69 if measured else 0,
+                                                 "uncertain_calls": int(failing)})
+
+    async def test_v2_envelope_rejects_unsupported_versions_before_model_admission(self):
+        for versions in ({}, {**VERSIONS, "strategy": True}, {**VERSIONS, "grader": "unverified"}):
+            task = job()
+            task["payload"].update(protocol=2, versions=versions)
+            with self.assertRaisesRegex(TaskRefused, "invalid_learning_case"):
+                await self.run_case(task)
+        self.inventory_probe.assert_not_awaited()
+
+    async def test_proposal_only_envelope_rejects_broader_model_limits(self):
+        from relay_cluster.proposal_contract import SECONDS, TOKENS, advice_payload
+
+        task = {**job(), "payload": advice_payload("1" * 32, 2)}
+        for token_limit, seconds in ((TOKENS + 1, SECONDS), (TOKENS, SECONDS + 1)):
+            with self.assertRaisesRegex(TaskRefused, "learning_limits"):
+                await self.run_case({**task, "max_tokens": token_limit, "timeout_seconds": seconds},
+                                    timeout=seconds - 1, max_tokens=token_limit)
+        self.inventory_probe.assert_not_awaited()
+
+    async def test_v2_detached_failure_retains_only_observed_allowlisted_status(self):
+        task = job(mode="direct")
+        task["payload"].update(protocol=2, versions=VERSIONS)
+        for code, expected in (("denied", "capability_denied"), ("sandbox_unavailable", "environment_blocked"),
+                               ("tool_error", "tool_error"), ("unrecognized-private-code", "unknown")):
+            fake = ({"error": {"code": code, "detail": "private runner text"}, "status": "failed"}, [])
+            with patch("relay_cluster.learning_worker.inspect_inventory",
+                       return_value=({MODEL["name"]: MODEL["digest"]}, "installed")), patch(
+                           "relay_cluster.learning_worker.run_detached_conversation", new=AsyncMock(return_value=fake)):
+                receipt = await self.run_case(task)
+            row, = receipt["cases"]
+            self.assertEqual(row["status"], expected)
+            self.assertIsNone(row["answer"])
+            self.assertNotIn("private", json.dumps(receipt))
 
     async def test_refuses_artifacts_private_fields_dirty_checkout_and_host_pressure(self):
         with patch("relay_cluster.learning_worker.make_gateway") as gateway:

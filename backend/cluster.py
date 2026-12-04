@@ -99,6 +99,8 @@ class LearningVersion(Input):
 class LearningPolicy(LearningVersion):
     enabled: StrictBool
     auto_promote: StrictBool | None = None
+    adaptive_enabled: StrictBool | None = None
+    changed_paths: Annotated[list[str], Field(max_length=20)] | None = None
 
 
 class LearningPromotion(LearningVersion):
@@ -182,6 +184,11 @@ def learning_status(request: Request, project: Project):
 @admin.patch("/projects/{project}/learning")
 def learning_policy(request: Request, project: Project, body: LearningPolicy):
     return _learning(request).configure(_project(request, project), **body.model_dump())
+
+
+@admin.get("/projects/{project}/learning/registration/{experiment_id}")
+def learning_registration(request: Request, project: Project, experiment_id: str):
+    return _learning(request).registration(_project(request, project), experiment_id)
 
 
 @admin.post("/projects/{project}/learning/promote")
@@ -331,13 +338,18 @@ def finish(request: Request, body: Finish, worker_id: str = Depends(_identity)):
 
 
 def install(app, database):
+    from backend.runtime_policy import router as runtime_policies
     from relay_cluster.db import ClusterError
     from relay_cluster.queue import Queue
     from relay_cluster.shared import SharedConflict
 
     app.state.cluster_db = database
     app.state.cluster_queue = Queue(database)
+    app.include_router(runtime_policies)
+    from .cluster_proposals import router as proposals_router
+
     app.include_router(admin)
+    app.include_router(proposals_router)
     app.include_router(worker)
 
     @app.exception_handler(SharedConflict)

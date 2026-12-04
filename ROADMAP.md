@@ -4,6 +4,8 @@
 
 Complete a protected paired study with two independently operated Workers and representative workloads. Measure the real scheduling throughput and hardware headroom before adjusting the background quota. The current release evaluates bounded routing and planning variants. General hypothesis and software generation, new tool qualification, independent production adoption and any open-weight training remain future lanes. [Learning operator guide](docs/CONTINUOUS_LEARNING.md)
 
+Run a capped pair on an authorized installed model and qualify the synthetic repair lane on an enforcing broker. Complete the preregistered study with representative workloads before attempting a protected real-task comparison. Additional problem structures need registered independent verifiers and code review. [Research gates](docs/VALIDATION_BACKLOG.md#continuous-learning-gates)
+
 ## Hosted Relay acceptance
 
 Qualify a second physical Worker, sustained operation within the account quotas and Render recovery with a reviewed backup. Keep public research, project files, terminal work and software delivery in their approved local lanes until their hosted trust boundaries are verified. [Control plane](docs/VERCEL_CONTROL_PLANE.md)

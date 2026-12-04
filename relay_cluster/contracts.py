@@ -64,7 +64,7 @@ def inventory(hardware, models, revision):
     mandatory = {"cpu_cores", "ram_mib", "vram_mib", "os", "arch"}
     if (type(hardware) is not dict or not mandatory <= hardware.keys()
             or hardware.keys() - (mandatory | {"available_ram_mib", "available_vram_mib", "load_percent", "workflow_modes",
-                                               "strategy_evaluation", "learning"})
+                                               "strategy_evaluation", "learning", "runtime_context_tokens", "device_digest"})
             or type(models) is not list or len(models) > 24):
         raise ClusterError("invalid_input")
     for key in ("os", "arch"):
@@ -75,15 +75,21 @@ def inventory(hardware, models, revision):
             bounded(hardware[key], 0, 16_777_216)
     if hardware.get("load_percent") is not None:
         bounded(hardware["load_percent"], 0, 100)
+    if "device_digest" in hardware:
+        matching(hardware["device_digest"], r"[a-f0-9]{64}")
+    if "runtime_context_tokens" in hardware:
+        bounded(hardware["runtime_context_tokens"], 512, 2_000_000)
     if "strategy_evaluation" in hardware and type(hardware["strategy_evaluation"]) is not bool:
         raise ClusterError("invalid_input")
     if "learning" in hardware:
         learning = hardware["learning"]
         required_learning = {"profile", "ready", "reason", "max_tokens", "max_seconds"}
-        if (type(learning) is not dict or learning.keys() != required_learning
+        if (type(learning) is not dict or not required_learning <= learning.keys() <= required_learning | {"receipt_protocol"}
                 or learning["profile"] not in ("light", "balanced", "dedicated")
                 or type(learning["ready"]) is not bool):
             raise ClusterError("invalid_input")
+        if "receipt_protocol" in learning:
+            bounded(learning["receipt_protocol"], 2, 2)
         if learning["reason"] is not None:
             matching(learning["reason"], r"[a-z][a-z0-9_]{0,39}")
         bounded(learning["max_tokens"], 1, 32000)

@@ -6,8 +6,10 @@
 |---|---|---|
 | Paired Coordinator research and adjudication | VERIFIED | Disposable PostgreSQL, real HTTP administrative and Worker lease endpoints, two enrolled identities and synthetic responses. Full fixture runs exercise promotion, a separate regression veto and rollback. |
 | Representative research quality | IMPLEMENTED_NOT_VERIFIED | Complete 30 development and 30 fresh pairs plus six mandatory controls with pinned installed models and two physical Workers. Repeat on a privately held evaluation cohort. |
-| Hosted operation and resource consumption | IMPLEMENTED_NOT_VERIFIED | Migrate the disposable hosted target to schema 6 and verify the relay role and Worker lifecycle. Soak within approved limits and measure research throughput, foreground latency and physical resource use. |
-| General research artifacts and production adoption | NOT_IMPLEMENTED | Plan an independent evaluator for new skills, tooling and software artifacts. The research champion currently feeds subsequent compatible studies. |
+| Hosted operation and resource consumption | IMPLEMENTED_NOT_VERIFIED | Migrate the disposable hosted target to schema 9 and verify the relay role and Worker lifecycle. Soak within approved limits and measure research throughput, foreground latency and physical resource use. |
+| Adaptive diagnostics and proposal validation | VERIFIED with disposable synthetic data | Select and replay an adaptive plan, score through the normal queue, and review a bounded proposal through HTTP. |
+| Isolated practical diagnosis | BLOCKED in selected Cloud runtime | Run the enforcing repair-image gate for family 12. Cloud Docker reports missing CPU, memory, swap and PID controls. |
+| Scoped Runtime approval and rollback | VERIFIED with scripted local transport | Activation with protected evidence at the target scope requires separate operator approval. |
 
 ## Adaptive strategy gates
 

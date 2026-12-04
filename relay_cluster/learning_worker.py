@@ -8,19 +8,32 @@ from lab.dynamic.adapters import public_prompt
 from lab.dynamic.cohort import digest
 from lab.dynamic.contract import LANGUAGES, PublicTask
 from lab.local_inventory import inspect_inventory, validate_inventory_target
-from models import BudgetExceeded, ModelError, ProviderIdentityError, RunBudget
+from models import BudgetExceeded, ModelError, ProviderIdentityError, ProviderUnavailable, RunBudget
 from models.hardware import OllamaInventory
+from models.resources import ResourceUnavailable
 from scripts.benchmark import make_gateway
 from strategy_contract import DynamicStrategy, SINGLE_AGENT_STRATEGY
 
 from .contracts import KEY, json_object, matching, strategy_variant, text
 from .db import ClusterError
+from .learning_receipts import EXECUTION_MODES, MAX_ANSWER_BYTES, RECEIPT_PROTOCOL, VERSIONS, valid_versions
 from .worker_tasks import TaskRefused, hardware_summary
 
 _MAX_CASES = 3
-_MAX_ANSWER_BYTES = 4_000
 _CONTEXT_TOKENS = 8_192
-_ACTUAL_MODES = frozenset({"model", "direct", "specialist", "multi_agent", "workflow", "dynamic"})
+
+_RUN_FAILURES = {
+    "denied": "capability_denied", "scope_denied": "capability_denied", "capability_denied": "capability_denied",
+    "policy_denied": "capability_denied", "broker_unavailable": "environment_blocked",
+    "sandbox_unavailable": "environment_blocked", "sandbox_timeout": "timeout", "tool_error": "tool_error",
+    "model_error": "model_error", "model_unavailable": "model_error",
+}
+
+
+class _RunFailure(ModelError):
+    def __init__(self, code):
+        self.outcome = _RUN_FAILURES.get(code, "unknown")
+        super().__init__(self.outcome)
 
 
 @dataclass(frozen=True)
@@ -70,7 +83,7 @@ def learning_status(settings, revision, hardware, summary, models):
         reason = "no_compatible_model"
     else:
         reason = _host_block(profile_name, hardware, summary)
-    return {"profile": profile_name, "ready": reason is None, "reason": reason,
+    return {"profile": profile_name, "ready": reason is None, "reason": reason, "receipt_protocol": RECEIPT_PROTOCOL,
             "max_tokens": min(profile.tokens, settings.max_tokens),
             "max_seconds": min(profile.seconds, settings.case_seconds)}
 
@@ -79,8 +92,16 @@ def _cases(payload):
     """Validate the public envelope separately from Coordinator admission."""
     try:
         json_object(payload)
-        if (set(payload) != {"protocol", "experiment_id", "cohort_digest", "strategy", "cases"}
-                or type(payload["protocol"]) is not int or payload["protocol"] != 1
+        if payload.get("purpose") == "case_proposal":
+            from .proposal_contract import solver_envelope
+
+            payload = solver_envelope(payload)
+        fields = {"protocol", "experiment_id", "cohort_digest", "strategy", "cases"}
+        protocol = payload.get("protocol")
+        if protocol == RECEIPT_PROTOCOL:
+            fields.add("versions")
+        if (set(payload) != fields or type(protocol) is not int or protocol not in (1, RECEIPT_PROTOCOL)
+                or protocol == RECEIPT_PROTOCOL and not valid_versions(payload["versions"])
                 or type(payload["cases"]) is not list or not 1 <= len(payload["cases"]) <= _MAX_CASES):
             raise ClusterError("invalid_input")
         matching(payload["experiment_id"], KEY)
@@ -91,8 +112,15 @@ def _cases(payload):
         cases = []
         for public in payload["cases"]:
             if (type(public) is not dict or set(public) != {"id", "prompt", "inputs", "language", "lane"}
-                    or public["lane"] != "structured" or public["language"] not in LANGUAGES):
+                    or public["language"] not in LANGUAGES):
                 raise ClusterError("invalid_input")
+            if public["lane"] != "structured":
+                if protocol != RECEIPT_PROTOCOL or public["lane"] != "artifact":
+                    raise ClusterError("invalid_input")
+                from .learning_artifacts import is_public_repair
+
+                if not is_public_repair(public):
+                    raise ClusterError("invalid_input")
             matching(public["id"], KEY)
             text(public["prompt"], 12_000)
             json_object(public["inputs"], 16_000)
@@ -134,7 +162,7 @@ async def _confirm_pin(endpoint, model):
         raise TaskRefused("model_identity_changed")
 
 
-async def _answer(gateway, case, variant, budget, model):
+async def _answer(gateway, case, variant, budget, model, measurements):
     prompt = public_prompt(case)
     mode = variant["mode"]
     if mode == "model":
@@ -144,6 +172,9 @@ async def _answer(gateway, case, variant, budget, model):
         )
         if reply.simulated or reply.provider != "local" or reply.model != model:
             raise ProviderIdentityError("Unconfirmed learning model identity")
+        if not reply.estimated:
+            measurements["measured_calls"] += 1
+            measurements["measured_tokens"] += reply.input_tokens + reply.output_tokens
         if reply.truncated:
             raise ModelError("Incomplete learning reply")
         return reply.text, "model"
@@ -155,6 +186,10 @@ async def _answer(gateway, case, variant, budget, model):
     )
     if any(event["simulated"] or event["provider"] != "local" or event["model"] != model for event in events):
         raise ProviderIdentityError("Unconfirmed learning model identity")
+    for event in events:
+        if event.get("estimated") is False:
+            measurements["measured_calls"] += 1
+            measurements["measured_tokens"] += event["input_tokens"] + event["output_tokens"]
     code = (record["error"] or {}).get("code")
     if code == "model_identity_unconfirmed":
         raise ProviderIdentityError("Unconfirmed learning model identity")
@@ -162,22 +197,25 @@ async def _answer(gateway, case, variant, budget, model):
         raise TimeoutError
     if code == "budget_exhausted":
         raise BudgetExceeded("Learning budget exhausted")
-    if record["status"] != "completed" or not events or record["result"]["simulated"]:
+    if record["status"] != "completed":
+        raise _RunFailure(code)
+    if not events or record["result"]["simulated"]:
         raise ModelError("Incomplete learning reply")
     actual_mode = (record["plan"] or {}).get("mode")
-    if actual_mode not in _ACTUAL_MODES:
+    if actual_mode not in EXECUTION_MODES:
         raise ModelError("Learning reply has no supported execution mode")
     return record["result"]["answer"], actual_mode
 
 
-async def _solve(case, gateway, variant, model, tokens, seconds):
+async def _solve(case, gateway, variant, model, tokens, seconds, protocol):
     budget = RunBudget(max_tokens=tokens, max_cost_usd=0, timeout_seconds=seconds)
+    measurements = {"measured_calls": 0, "measured_tokens": 0}
     answer, mode = None, None
     try:
         async with asyncio.timeout(seconds):
-            candidate, actual_mode = await _answer(gateway, case, variant, budget, model)
+            candidate, actual_mode = await _answer(gateway, case, variant, budget, model, measurements)
         if (not isinstance(candidate, str) or not candidate.strip() or "\0" in candidate
-                or len(candidate.encode()) > _MAX_ANSWER_BYTES or not budget.calls or budget.uncertain_calls):
+                or len(candidate.encode()) > MAX_ANSWER_BYTES or not budget.calls or budget.uncertain_calls):
             raise ModelError("Unusable learning reply")
         answer, mode, status = candidate, actual_mode, "answered"
     except ProviderIdentityError:
@@ -186,13 +224,27 @@ async def _solve(case, gateway, variant, model, tokens, seconds):
         status = "budget"
     except TimeoutError:
         status = "timeout"
+    except _RunFailure as error:
+        status = error.outcome if protocol == RECEIPT_PROTOCOL else "model_error"
+    except ResourceUnavailable:
+        status = "environment_blocked" if protocol == RECEIPT_PROTOCOL else "model_error"
+    except ProviderUnavailable as error:
+        status = "model_error"
+        if protocol == RECEIPT_PROTOCOL:
+            if error.reason == "timeout":
+                status = "timeout"
+            elif error.reason in ("local_resources", "out_of_memory"):
+                status = "environment_blocked"
     except (ModelError, UnicodeError):
         status = "model_error"
     usage = budget.snapshot()
     if usage["total_tokens"] > tokens or budget.cost or budget.reserved_tokens:
         raise TaskRefused("budget_exhausted")
-    return {"id": case.id, "answer": answer, "tokens": usage["total_tokens"], "calls": usage["calls"],
-            "elapsed_ms": usage["elapsed_ms"], "status": status, "mode": mode}
+    result = {"id": case.id, "answer": answer, "tokens": usage["total_tokens"], "calls": usage["calls"],
+              "elapsed_ms": usage["elapsed_ms"], "status": status, "mode": mode}
+    if protocol == RECEIPT_PROTOCOL:
+        result["usage"] = {**measurements, "uncertain_calls": budget.uncertain_calls}
+    return result
 
 
 async def execute_learning(task, *, model, settings, revision, timeout, max_tokens, probe, progress):
@@ -203,7 +255,15 @@ async def execute_learning(task, *, model, settings, revision, timeout, max_toke
     if model is None:
         raise TaskRefused("model_required")
     validate_inventory_target(settings.model_url, (model["name"],))
-    variant, cases = _cases(task["payload"])
+    payload = task["payload"]
+    variant, cases = _cases(payload)
+    protocol = payload["protocol"]
+    if payload.get("purpose") == "case_proposal":
+        from . import proposal_contract
+
+        if (max(task["max_tokens"], max_tokens) > proposal_contract.TOKENS
+                or max(task["timeout_seconds"], timeout) > proposal_contract.SECONDS):
+            raise TaskRefused("learning_limits")
     profile = PROFILES[settings.learning_profile]
     if (task["max_tokens"] > min(profile.tokens, settings.max_tokens)
             or task["timeout_seconds"] > min(profile.seconds, settings.case_seconds)
@@ -225,15 +285,19 @@ async def execute_learning(task, *, model, settings, revision, timeout, max_toke
     for index, case in enumerate(cases):
         remaining = deadline - clock.time()
         if remaining <= 0:
-            results.append({"id": case.id, "answer": None, "tokens": 0, "calls": 0,
-                            "elapsed_ms": 0, "status": "timeout", "mode": None})
+            result = {"id": case.id, "answer": None, "tokens": 0, "calls": 0,
+                      "elapsed_ms": 0, "status": "timeout", "mode": None}
+            if protocol == RECEIPT_PROTOCOL:
+                result["usage"] = {"measured_tokens": 0, "measured_calls": 0, "uncertain_calls": 0}
         else:
             result = await _solve(case, gateway, variant, model["name"], max_tokens // len(cases),
-                                  min(seconds, remaining))
-            results.append(result)
+                                  min(seconds, remaining), protocol)
+        results.append(result)
         if progress:
             await progress({"phase": "working", "completed_cases": index + 1, "cases": len(cases)})
     await _confirm_pin(settings.model_url, model)
-    payload = task["payload"]
-    return {"protocol": 1, "experiment_id": payload["experiment_id"], "cohort_digest": payload["cohort_digest"],
-            "model_digest": model["digest"], "cases": results}
+    result = {"protocol": protocol, "experiment_id": payload["experiment_id"], "cohort_digest": payload["cohort_digest"],
+              "model_digest": model["digest"], "cases": results}
+    if protocol == RECEIPT_PROTOCOL:
+        result["versions"] = dict(VERSIONS)
+    return result

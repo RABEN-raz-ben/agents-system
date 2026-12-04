@@ -26,7 +26,8 @@ _MAX_DB = 512_000
 _MAX_SOURCE = 65_536
 
 
-def _candidate(inputs, reply):
+def candidate_snapshot(inputs, reply):
+    """Return bounded staged files, or None for an invalid candidate submission."""
     try:
         submitted = object_reply(reply)
         if set(submitted) != {"files"} or type(submitted["files"]) is not dict:
@@ -178,7 +179,7 @@ def _browser(sandbox, inputs, files, deadline, cancel):
 def verify_artifact(case, reply, sandbox, *, timeout=25, cancel=None):
     """Stage bounded source and challenge stimuli; score independent observations in the host."""
     inputs = case.public.inputs
-    snapshot = _candidate(inputs, reply)
+    snapshot = candidate_snapshot(inputs, reply)
     if snapshot is None:
         return dict.fromkeys(case.rubric, False)
     deadline = monotonic() + timeout
@@ -206,7 +207,7 @@ def verify_artifact(case, reply, sandbox, *, timeout=25, cancel=None):
 def artifact_adapter(sandbox):
     """Async adapter with a cancellation signal for the blocking OCI broker."""
     async def run(case, reply, timeout):
-        if _candidate(case.public.inputs, reply) is None:
+        if candidate_snapshot(case.public.inputs, reply) is None:
             raise CandidateSubmissionError("Invalid artifact submission")
         cancel = Event()
         task = asyncio.create_task(asyncio.to_thread(verify_artifact, case, reply, sandbox, timeout=timeout, cancel=cancel))

@@ -150,6 +150,8 @@ def restore(db, url, env, archive, *, signer, gpg_home, apply=False):
     with db.transaction() as conn:
         conn.execute("UPDATE workers SET active=false,last_seen=NULL")
         conn.execute("UPDATE learning_policies SET enabled=false,generation=generation+1 WHERE enabled")
+        conn.execute("""UPDATE learning_runtime_policies SET state='restore_hold'
+                        WHERE state IN ('pending','active')""")
         joined = conn.execute("""UPDATE cluster_members SET revoked_at=clock_timestamp()
                                  WHERE revoked_at IS NULL RETURNING worker_id""").fetchall()
         for row in joined:

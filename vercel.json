@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "fastapi",
+  "git": {
+    "deploymentEnabled": {
+      "codex/adaptive-learning": false
+    }
+  },
   "regions": ["fra1"],
   "functions": {
     "app.py": {

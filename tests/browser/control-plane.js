@@ -48,6 +48,11 @@ async page => {
   const learningUrl=url("cluster/projects/"+project+"/learning");
   const learningButton=name=>learning.getByRole("button",{name,exact:true});
   await learning.getByText("No experiment decisions yet.",{exact:true}).waitFor();
+  await learningButton("Enable adaptive research").click();
+  await learningButton("Turn off adaptive research").waitFor();
+  const optedIn=(await (await page.request.get(learningUrl,admin)).json()).policy;
+  check(optedIn.adaptive_enabled===true && optedIn.enabled===false && optedIn.auto_promote===false,
+    "Adaptive opt-in changed the independent pause or research selection settings");
   await learningButton("Resume learning").click();
   await learningButton("Pause learning").waitFor();
   check((await (await page.request.get(learningUrl,admin)).json()).policy.enabled===true,
@@ -56,12 +61,15 @@ async page => {
   await learningButton("Resume learning").waitFor();
   await learningButton("Enable automatic selection").click();
   await learningButton("Require review").waitFor();
-  check((await (await page.request.get(learningUrl,admin)).json()).policy.auto_promote===true,
-    "The coordinator did not persist automatic research selection");
+  const automatic=(await (await page.request.get(learningUrl,admin)).json()).policy;
+  check(automatic.auto_promote===true && automatic.adaptive_enabled===true,
+    "The coordinator did not preserve both research policies");
+  await learningButton("Turn off adaptive research").click();
+  await learningButton("Enable adaptive research").waitFor();
   await learningButton("Require review").click();
   await learningButton("Enable automatic selection").waitFor();
   const paused=(await (await page.request.get(learningUrl,admin)).json());
-  check(paused.policy.enabled===false && paused.status==="paused" && paused.policy.auto_promote===false,
+  check(paused.policy.enabled===false && paused.status==="paused" && paused.policy.auto_promote===false && paused.policy.adaptive_enabled===false,
     "The learning policy did not remain paused and require review");
   await page.route(learningUrl,route=>route.fulfill({status:503,json:{detail:"fixture outage"}}),{times:1});
   await button("Refresh").click();
@@ -69,6 +77,25 @@ async page => {
   check(await learningButton("Resume learning").count()===0,"An unavailable policy retained live controls");
   await button("Refresh").click();
   await learningButton("Resume learning").waitFor();
+  const proposalUrl=learningUrl + "/proposals";
+  const proposed=await page.request.post(proposalUrl,{...admin,data:{descriptor:{family:2,variation:"partial_correction",difficulty:"easy"}}});
+  check(proposed.status()===201,"The disposable proposal could not be created");
+  const proposalId=(await proposed.json()).id;
+  await button("Refresh").click();
+  const proposal=learning.locator(`[data-learning-detail="proposal-${proposalId}"]`);
+  await proposal.locator(":scope > summary").click();
+  await proposal.getByLabel("Run the verifier on this proposal.",{exact:true}).check();
+  await proposal.getByRole("button",{name:"Validate proposal",exact:true}).click();
+  await proposal.getByLabel("Allow these cases in future diagnostic studies.",{exact:true}).check();
+  await proposal.getByRole("button",{name:"Approve diagnostic proposal",exact:true}).click();
+  await proposal.locator(":scope > summary").filter({hasText:"Approved for diagnostic use"}).waitFor();
+  check((await (await page.request.get(proposalUrl,admin)).json()).proposals[0].state==="approved",
+    "Diagnostic approval was not persisted");
+  await learning.getByText("No runtime strategy approvals recorded.",{exact:true}).waitFor();
+  await proposal.getByLabel("Exclude this proposal from future selection.",{exact:true}).check();
+  await proposal.getByRole("button",{name:"Reject proposal",exact:true}).click();
+  await proposal.locator(":scope > summary").filter({hasText:"Rejected"}).waitFor();
+  await proposal.locator(":scope > summary").click();
 
   // A transport fixture exercises the visual projection only. The control
   // plane test does not manufacture evaluated outcomes in PostgreSQL.
@@ -83,9 +110,18 @@ async page => {
     reason:"regression",updated_at:"2025-12-31T08:00:00Z",
     metrics:{fresh:{...comparison,candidate_passed:4,gains:0,regressions:1}}};
   const inFlight={...reviewable,id:"c".repeat(32),state:"running",hypothesis:"Synthetic active experiment",metrics:null};
+  const partialReceipt={passed:false,reason:"missing_fields",dimensions:{completeness:.5},requested_mode:"dynamic",
+    actual_mode:"direct",measured_calls:1,uncertain_calls:1,measured_tokens:60,charged_tokens:140,execution_ms:22};
+  inFlight.evaluation={kind:"adaptive_synthetic",capability_status:"diagnostic",
+    runtime_eligibility:{status:"blocked",reason:"protected_evidence_required"}};
+  inFlight.research={selection:[{family:2,difficulty:"easy",language:"he",selection_reason:"targeted",adjustment_reason:"decrease"}],
+    hypothesis:{change:"Study fixture",rationale:"Synthetic study reason",estimate:{tokens:1000,seconds:20,max_attempts:1}}};
+  inFlight.observations=[{phase:"diagnostic",family:2,difficulty:"easy",language:"he",case_id:"ui-case-1",
+    baseline:partialReceipt,candidate:{passed:false}}];
   const lightWorker={id:"ui-light-fixture",online:true,eligible:false,hardware:{learning:{profile:"light",ready:true,
     max_tokens:6000,max_seconds:35}}};
-  const projection={...paused,policy:{...paused.policy},experiments:[inFlight,reviewable,rejected],workers:[lightWorker]};
+  const projection={...paused,status:"running",policy:{...paused.policy,enabled:true,adaptive_enabled:true},
+    adaptive_wait:"compatible_worker_required",experiments:[inFlight,reviewable,rejected],workers:[lightWorker]};
   await page.route(learningUrl,route=>route.fulfill({json:projection}));
   let promotedBody;
   await page.route(learningUrl+"/promote",route=>{
@@ -109,6 +145,7 @@ async page => {
     return route.fulfill({json:{}});
   });
   await button("Refresh").click();
+  await learning.getByText("Waiting for a compatible worker",{exact:true}).waitFor();
   const chart=learning.locator("figure").filter({hasText:"Recent paired results on fresh cases"});
   await chart.getByText("4 / 8",{exact:true}).waitFor();
   const ratio=await chart.locator(".learning-score-fill.baseline").first().evaluate(fill =>
@@ -144,12 +181,47 @@ async page => {
 
   const activeExperiment=learning.locator(`[data-experiment="${inFlight.id}"]`);
   await activeExperiment.getByText(inFlight.hypothesis,{exact:true}).click();
+  await activeExperiment.getByText("Diagnostic difficulty can change. Capability comparisons use fixed cases at matched difficulty.",{exact:true}).waitFor();
+  await activeExperiment.getByText("Study design and selection reasons",{exact:true}).click();
+  await activeExperiment.getByText("Synthetic study reason",{exact:true}).waitFor();
+  await activeExperiment.getByText("Follow up on measured evidence · Lowered after previous results",{exact:true}).waitFor();
+  await activeExperiment.getByText("Recent case receipts",{exact:true}).click();
+  await activeExperiment.getByText("Diagnostic · Family 2 · Easy · Hebrew",{exact:true}).click();
+  const baselineReceipt=activeExperiment.getByRole("heading",{name:"Baseline receipt",exact:true}).locator("..");
+  const candidateReceipt=activeExperiment.getByRole("heading",{name:"Candidate receipt",exact:true}).locator("..");
+  await baselineReceipt.getByText("Completeness 50%",{exact:true}).waitFor();
+  await baselineReceipt.getByText("Missing required fields",{exact:true}).waitFor();
+  check(await baselineReceipt.getByText("Executed strategy",{exact:true}).locator("+ dd").innerText()==="Direct",
+    "Receipt substituted the requested strategy for the actual strategy");
+  check(await baselineReceipt.getByText("Charged tokens",{exact:true}).locator("+ dd").innerText()==="140" &&
+    await candidateReceipt.getByText("Measured tokens",{exact:true}).locator("+ dd").innerText()==="Unknown",
+    "Receipt combined billed and measured usage or turned absent data into zero");
+  await learning.getByText("No runtime strategy approvals recorded.",{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Open case receipts overflow mobile width");
+  await page.setViewportSize({width:1280,height:720});
   await activeExperiment.getByText("Close this experiment",{exact:true}).click();
   await activeExperiment.getByLabel("End this experiment and continue with other hypotheses.",{exact:true}).check();
   await activeExperiment.getByRole("button",{name:"Retire experiment",exact:true}).click();
   await activeExperiment.getByText("Retired",{exact:true}).waitFor();
   check(retirementBody?.generation===paused.policy.generation+2 && retirementBody.experiment_id===inFlight.id,
     "Retirement omitted the active experiment or current policy generation");
+  const runtimeUrl=learningUrl+"/runtime-policies";
+  await page.route(runtimeUrl,route=>route.fulfill({json:{policies:[{id:"runtime-fixture",state:"active",version:1,
+    scope:{family:2,language:"he",model:"scoped-test-model",revision:"f".repeat(40)},candidate:{max_agents:1,max_parallel:1},
+    review_digest:"e".repeat(64)}]}}));
+  await button("Refresh").click();
+  const applied=learning.locator('[data-learning-detail="runtime-runtime-fixture"]');
+  await applied.getByText("scoped-test-model · Active",{exact:true}).click();
+  await applied.getByText("Family 2",{exact:true}).waitFor();
+  await page.unroute(runtimeUrl);
+  delete projection.policy.adaptive_enabled;
+  projection.status="paused";
+  projection.policy.enabled=false;
+  await button("Refresh").click();
+  await learning.getByRole("heading",{name:"Runtime strategy approvals",exact:true}).waitFor({state:"detached"});
+  check(await learningButton("Enable adaptive research").count()===0 && await learningButton("Resume learning").count()===1,
+    "A legacy coordinator lost its existing controls or exposed unsupported adaptive actions");
   await page.unroute(learningUrl);
   await page.unroute(learningUrl+"/promote");
   await page.unroute(learningUrl+"/rollback");
