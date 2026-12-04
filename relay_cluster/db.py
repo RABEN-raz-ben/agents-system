@@ -95,6 +95,9 @@ class Database:
     def __init__(self, url, env, *, serverless=False):
         options = connection_options(url, env)
         self.tls_mode = options["sslmode"]
+        from .local_learning import LocalLearning
+
+        self.local_learning = LocalLearning.from_env(env, loopback=self.tls_mode == "disable")
         if serverless and self.tls_mode == "require":
             raise ClusterError("invalid_configuration")
         size = _integer(env, "RELAY_CLUSTER_POOL_SIZE", 1 if serverless else 4, 1, 2 if serverless else 12)

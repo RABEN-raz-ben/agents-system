@@ -139,10 +139,12 @@ def _reap(conn):
     )
 
 
-def _reserve(conn, project, tokens, *, background=False):
+def _reserve(conn, project, tokens, *, background=False, local_learning=None):
     # Serialize reservations without requiring the runtime role to write cluster policy.
     # Each attempt consumes its allowance even after an uncertain dispatch or worker crash.
     conn.execute("SELECT pg_advisory_xact_lock(712558420205)")
+    if local_learning:
+        return local_learning.reserve(conn, tokens)
     policy = conn.execute("SELECT daily_tokens FROM cluster_policy").fetchone()["daily_tokens"]
     scoped = _project(conn, project)["daily_tokens"]
     quotas = (("*", policy), (project, scoped))
@@ -486,10 +488,11 @@ class Queue:
                                        THEN (m.value->>'learning_context_tokens')::int ELSE (m.value->>'context_tokens')::int END,0)
                         ))
                      )
-                     AND t.max_tokens <= (SELECT daily_tokens FROM projects WHERE id=t.project) - coalesce((
+                     AND ((t.kind='learning' AND t.project=%s) OR
+                         t.max_tokens <= (SELECT daily_tokens FROM projects WHERE id=t.project) - coalesce((
                          SELECT reserved_tokens FROM daily_usage
                          WHERE scope=t.project AND day=(transaction_timestamp() AT TIME ZONE 'UTC')::date
-                     ), 0)
+                     ), 0))
                      AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.requires_id
                                      WHERE d.task_id=t.id AND p.status<>'succeeded')
                    ORDER BY (t.kind='learning'),t.available_at,t.created_at,t.id LIMIT 32""",
@@ -497,7 +500,8 @@ class Queue:
                  _available(worker, "ram_mib"), _available(worker, "vram_mib"),
                  as_json(worker["hardware"].get("workflow_modes", [])),
                  worker["hardware"].get("strategy_evaluation") is True,
-                 worker["hardware"].get("learning", {}).get("ready") is True, as_json(worker["models"])),
+                 worker["hardware"].get("learning", {}).get("ready") is True, as_json(worker["models"]),
+                 self.db.local_learning.project if self.db.local_learning and self.db.local_learning.worker == worker_id else None),
             ).fetchall()
             for candidate in rows:
                 if candidate["kind"] == "learning" and leases:
@@ -520,8 +524,14 @@ class Queue:
                     session, allowed = lease_session(conn, row, worker, policy)
                     if not allowed:
                         continue
+                local = self.db.local_learning
+                if not (local and background and local.permits(
+                        row["project"], session, worker_id, row["requirements"]["model_name"])):
+                    local = None
+                if local and local.cooling(conn):
+                    continue
                 options = model_options(row, worker)
-                if not options or not _reserve(conn, row["project"], row["max_tokens"], background=background):
+                if not options or not _reserve(conn, row["project"], row["max_tokens"], background=background, local_learning=local):
                     continue
                 model = select_model(conn, worker, row, options)
                 runtime_policy = None

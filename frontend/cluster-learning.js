@@ -60,6 +60,7 @@ const sessionReasons = {
   idle_unavailable: ["Idle status is unavailable", "מצב חוסר הפעילות אינו זמין"],
   idle_unknown: ["The operating system did not report idle status", "מערכת ההפעלה לא דיווחה על פעילות המשתמש"],
   cooldown: ["Waiting for the computer to stabilize", "ממתינה להתייצבות המחשב"],
+  learning_rest: ["Short break between checks to reduce computer load", "הפסקה קצרה בין בדיקות כדי להפחית עומס על המחשב"],
   swap_pressure: ["Swap activity is high", "עומס על זיכרון ההחלפה"],
   gpu_memory: ["Insufficient graphics memory", "אין די זיכרון גרפי פנוי"],
   gpu_busy: ["The graphics processor is busy", "המעבד הגרפי עסוק"],

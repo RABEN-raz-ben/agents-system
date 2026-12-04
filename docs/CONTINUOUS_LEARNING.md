@@ -52,6 +52,20 @@ Learning retains one quarter of the daily project and cluster allowances and als
 
 At the existing 100,000-token daily project quota, the 25,000-token learning share permits two legacy attempts per UTC quota day. Balanced screening fits four attempts a day at 6,000 tokens each, and full evaluation fits three a day at 8,000 tokens each. A six-pair screen thus takes at least three quota days, and a passing study through all stages takes at least 47 quota days under those assumptions, compared with at least 66 for the legacy 132 attempts. These are bounds from reservation limits, assuming no retries and no tighter cap. Twelve comparable attempts at the legacy cap reserve 144,000 tokens; the twelve Balanced screening attempts reserve 72,000. Neither calculation measures consumption or wall-clock model speed.
 
+### Dedicated local learning
+
+An isolated, loopback-only Coordinator can reserve a separate daily allowance for a named project, Worker and model. This option requires all five settings below, a numeric loopback PostgreSQL address, and `RELAY_CLUSTER_LOCAL_DEV=1`. Bind the Coordinator to loopback. Shared, hosted and paid inference routes use their existing limits. Normal tasks keep priority and their own quotas. Every learning lease still consumes its full reservation, including uncertain attempts. Existing background reservations count toward the dedicated daily ceiling when switching modes.
+
+```sh
+RELAY_LOCAL_LEARNING_PROJECT=learning-local
+RELAY_LOCAL_LEARNING_WORKER=mac-learning
+RELAY_LOCAL_LEARNING_MODEL=qwen2.5:7b
+RELAY_LOCAL_LEARNING_DAILY_TOKENS=4000000
+RELAY_LOCAL_LEARNING_REST_SECONDS=6
+```
+
+The Worker rests between checks, including across session boundaries, and keeps its local hardware veto and one-call limit. Rest periods count as waiting. The active budget may span longer than the selected wall time. The study can finish earlier if no useful next case remains or if it reaches another configured limit.
+
 ## Evaluation and adoption
 
 | Stage | Evidence and next decision |

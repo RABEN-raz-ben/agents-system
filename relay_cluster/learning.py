@@ -26,9 +26,9 @@ def _lock(conn, project, *, wait=True):
     return conn.execute(f"SELECT {fn}(hashtextextended(%s, 712558420210)) AS locked", (project,)).fetchone()["locked"]
 
 
-def _schedule_allowed(conn, project, db, tokens):
+def _schedule_allowed(conn, project, db, tokens, local=None):
     # Read-only preflight. Queue.claim serializes the actual reservation.
-    if not _fits_budget(_budget(conn, project), tokens):
+    if not _fits_budget(local.budget(conn) if local else _budget(conn, project), tokens):
         return False
     row = conn.execute("""SELECT pg_database_size(current_database()) AS bytes,
         (SELECT count(*) FROM tasks WHERE project=%s AND status IN ('queued','leased')) AS pending""",
@@ -102,7 +102,7 @@ def _promote(conn, policy, experiment):
     _set_state(conn, experiment, "promoted", experiment["reason"], experiment["metrics"])
 
 
-def _new_experiment(conn, policy, worker, session=None):
+def _new_experiment(conn, policy, worker, session=None, *, preferred_model=None):
     project = policy["project"]
     limit = SESSION_EXPERIMENT_LIMIT if session else EXPERIMENT_LIMIT
     previous = conn.execute("""SELECT fingerprint,parent,model,model_digest,revision,baseline,candidate,metrics,plan,state,reason,
@@ -116,7 +116,7 @@ def _new_experiment(conn, policy, worker, session=None):
     profile = session["profile"] if session else None
     context = profile_limits(profile).context_tokens if profile else CONTEXT_TOKENS
     for pin in sorted(worker["models"], key=lambda item: item["name"]):
-        if not _eligible_model(pin, context, profile):
+        if (preferred_model and pin["name"] != preferred_model) or not _eligible_model(pin, context, profile):
             continue
         compatible = current and (current["model"], current["model_digest"], current["revision"]) == (
             pin["name"], pin["digest"], worker["revision"])
@@ -276,11 +276,16 @@ def advance(conn, db, worker):
             limits = profile_limits(session["profile"], exploratory=True) if session else work_limits({"plan": {}}, 0)
         if not _fit_worker(worker, limits, session["profile"] if session else None) or (session and not sessions.available_time(conn, session, limits.seconds)):
             continue
-        if not _schedule_allowed(conn, project, db, limits.tokens):
+        local = db.local_learning
+        candidate_model = experiment["model"] if experiment else local.model if local else None
+        if not (local and local.permits(project, session, worker["id"], candidate_model)
+                and any(pin["name"] == local.model for pin in worker["models"])):
+            local = None
+        if not _schedule_allowed(conn, project, db, limits.tokens, local):
             continue
         started = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"] if session else None
         if not experiment:
-            experiment = _new_experiment(conn, policy, worker, session)
+            experiment = _new_experiment(conn, policy, worker, session, preferred_model=local.model if local else None)
         if experiment:
             _queue_batch(conn, experiment, len(rows), worker)
             if session:
@@ -381,8 +386,17 @@ class Learning:
             budget = _budget(conn, project)
             session_history = sessions.public_sessions(conn, project, workers)
             live_session = next((row for row in session_history if row["state"] in ("waiting", "running", "paused")), None)
+            local = self.db.local_learning
+            running = next((row for row in records if row["state"] == "running"), None)
+            model = running["model"] if running else local.model if local else None
+            if local and local.permits(project, live_session, local.worker, model):
+                budget = local.budget(conn)
+            else:
+                local = None
             if live_session and live_session["reason"] == "waiting_for_work":
                 live_session["reason"] = _waiting_reason(live_session, records, batches, budget, workers)
+                if local and live_session["reason"] == "waiting_for_work" and local.cooling(conn):
+                    live_session["reason"] = "learning_rest"
         state = "paused" if not policy["enabled"] else "running" if any(
             row["state"] == "running" for row in experiments) else "waiting"
         if policy["session_managed"] and session_history:

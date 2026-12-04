@@ -29,3 +29,9 @@ The macOS unit lane passed all 306 tests. The broad integration lane passed 745 
 The archived [legacy real-model results](continuous-learning-2026-12-03.md) are the historical comparison. A sustained old/new timing comparison on the same task inputs, a protected real-task study, two physical Workers, host-attributed memory and GPU utilization, and foreground latency under sustained learning remain separate acceptance gates. Development used a disposable local Coordinator and no live migration, permission update or deployment.
 
 [Learning operations](../CONTINUOUS_LEARNING.md) · [Runtime approval, rollback and trust](../RUNTIME_POLICY.md)
+
+## Local budget and pacing rehearsal
+
+On 2026-12-04, the local Mac Worker reported 1,870 tokens for four model checks. Their 24,000 reserved tokens left 1,000 of the 25,000-token shared learning allowance, so the session waited with almost all of its 15-minute active budget available.
+
+The same local session resumed with an explicit allowance for `learning-local`, `mac-learning` and the installed `qwen2.5:7b`. The Coordinator included the original 24,000 reservations when enabling the local allowance. At the comparison checkpoint PostgreSQL retained eight graded checks, compared with four before the change. The Worker reported 3,910 tokens in total. The shortest observed rest between the new checks was 23.1 seconds, above the configured six-second minimum. The Coordinator also reported GPU-busy and recovery waits. Four original and four additional real model answers failed their checks. The rehearsal verified continued execution and pacing, with the 15-minute active budget still open.

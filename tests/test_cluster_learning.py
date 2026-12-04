@@ -13,11 +13,20 @@ from lab.dynamic.cohort import canonical, digest
 from relay_cluster.contracts import as_json
 from relay_cluster.db import ClusterError, Database
 from relay_cluster.learning import Learning
+from relay_cluster.local_learning import LocalLearning
 from relay_cluster.learning_protocol import DEFAULT, STEPS, TOKENS, batch, new_plan, stages, variant
 from relay_cluster.queue import Queue
 from scripts.cluster_test_database import temporary_database
 from tests.test_cluster_postgres import DSN
 
+
+LOCAL_TEST_ENV = {
+    "RELAY_LOCAL_LEARNING_PROJECT": "lab",
+    "RELAY_LOCAL_LEARNING_WORKER": "node-a",
+    "RELAY_LOCAL_LEARNING_MODEL": "fixture-model",
+    "RELAY_LOCAL_LEARNING_DAILY_TOKENS": "36000",
+    "RELAY_LOCAL_LEARNING_REST_SECONDS": "6",
+}
 
 REVISION = "a" * 40
 ENV = {"RELAY_CLUSTER_LOCAL_DEV": "1", "RELAY_CLUSTER_DAILY_TOKENS": "8000000"}
@@ -27,6 +36,21 @@ HOST = {"cpu_cores": 8, "ram_mib": 16384, "vram_mib": 0, "arch": "arm64", "os": 
 
 
 class LearningProtocolTests(unittest.TestCase):
+    def test_local_learning_allowance_needs_loopback_and_exact_scope(self):
+        self.assertIsNone(LocalLearning.from_env({}, loopback=True))
+        for env, loopback in ((LOCAL_TEST_ENV, False), ({**LOCAL_TEST_ENV, "VERCEL": "1"}, True),
+                              ({"RELAY_LOCAL_LEARNING_PROJECT": "lab"}, True),
+                              ({**LOCAL_TEST_ENV, "RELAY_LOCAL_LEARNING_REST_SECONDS": "0"}, True)):
+            with self.assertRaisesRegex(ClusterError, "invalid_configuration"):
+                LocalLearning.from_env(env, loopback=loopback)
+        local = LocalLearning.from_env(LOCAL_TEST_ENV, loopback=True)
+        self.assertTrue(local.permits("lab", {"worker": None}, "node-a", "fixture-model"))
+        for values in (("another", {"worker": None}, "node-a", "fixture-model"),
+                       ("lab", None, "node-a", "fixture-model"),
+                       ("lab", {"worker": None}, "node-b", "fixture-model"),
+                       ("lab", {"worker": None}, "node-a", "different-model")):
+            self.assertFalse(local.permits(*values))
+
     def test_preregistered_groups_are_disjoint_and_batch_has_public_fields_only(self):
         experiment = {"id": "1" * 32, "plan": new_plan(), "baseline": DEFAULT, "candidate": variant("model")}
         groups = [set(digest(case.public.inputs) for case in stages(experiment["plan"], name))
@@ -216,6 +240,50 @@ class LearningPostgresTests(unittest.TestCase):
         self.assertEqual((job["max_tokens"], job["timeout_seconds"], job["payload"]["governor"]["context_tokens"]),
                          (4500, 30, 4096))
         self.finish("node-a", job, self.result(job))
+
+    def test_local_allowance_carries_over_reservations_and_paces_a_resumed_study(self):
+        self.enroll("node-a")
+        self.heartbeat("node-a")
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE projects SET daily_tokens=100000 WHERE id='lab'")
+        session_id = self.learning.start_session("lab", 0, duration_seconds=900, profile="balanced",
+                                                 idle_only=True, auto_resume=True, worker="node-a")["sessions"][0]["id"]
+        for _ in range(4):
+            job = self.queue.claim("node-a") or self.queue.claim("node-a")
+            self.finish("node-a", job, self.result(job))
+        self.assertIsNone(self.queue.claim("node-a"))
+        self.assertEqual(self.learning.view("lab")["sessions"][0]["reason"], "waiting_for_budget")
+
+        with ExitStack() as stack:
+            local_db = Database(self.url, {**ENV, **LOCAL_TEST_ENV})
+            stack.callback(local_db.close)
+            self.queue, self.learning = Queue(local_db), Learning(local_db)
+            waiting = self.learning.view("lab")
+            self.assertEqual(waiting["budget"]["project"], {"limit": 36_000, "reserved": 24_000})
+            self.assertEqual(waiting["sessions"][0]["reason"], "learning_rest")
+            self.assertIsNone(self.queue.claim("node-a"))
+            self.assertIsNone(self.queue.claim("node-a"))
+
+            self.queue.enqueue("lab", "foreground-check", "fixture", {"value": 1}, max_tokens=1000)
+            foreground = self.queue.claim("node-a")
+            self.assertEqual(foreground["kind"], "fixture")
+            self.finish("node-a", foreground, {"value": 1})
+            for completed in (5, 6):
+                with local_db.transaction() as conn:
+                    conn.execute("UPDATE learning_session_attempts SET started_at=started_at-interval '20 seconds'")
+                next_job = self.queue.claim("node-a") or self.queue.claim("node-a")
+                self.assertEqual(next_job["payload"]["experiment_id"], job["payload"]["experiment_id"])
+                self.finish("node-a", next_job, self.result(next_job))
+                status = self.learning.view("lab")
+                self.assertEqual((status["sessions"][0]["id"], status["sessions"][0]["completed"]), (session_id, completed))
+                self.assertEqual(status["budget"]["project"]["reserved"], completed * 6000)
+            self.assertIsNone(self.queue.claim("node-a"))
+            view = self.learning.view("lab")
+            self.assertEqual(view["sessions"][0]["reason"], "waiting_for_budget")
+            self.assertGreater(view["sessions"][0]["remaining_seconds"], 850)
+            with local_db.transaction() as conn:
+                reserved = conn.execute("SELECT reserved_tokens FROM daily_usage WHERE scope='lab'").fetchone()
+                self.assertEqual(reserved["reserved_tokens"], 25_000)
 
     def test_automatic_worker_assignment_does_not_override_manual_recovery_preference(self):
         self.enroll("node-a")
