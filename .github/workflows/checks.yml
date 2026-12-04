@@ -25,6 +25,8 @@ jobs:
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && !github.event.deleted
         run: python3 -m scripts.push_commits
       - run: python3 -m scripts.check_validation_inputs
+      - name: Verify the archived audit scorecard and evidence hashes
+        run: python3 -B docs/audits/2026-12-01-bb65d1b/verify_scorecard.py
       - name: Verify the host unit and render each installer plan
         run: |
           systemd-analyze verify infrastructure/host/relay-workbench.service
