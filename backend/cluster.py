@@ -104,7 +104,7 @@ class LearningPolicy(LearningVersion):
 class LearningSessionStart(LearningVersion):
     duration_seconds: Annotated[int, Field(strict=True, ge=60, le=28800)] = 900
     profile: Literal["light", "balanced", "dedicated"] = "balanced"
-    idle_only: StrictBool = True
+    idle_only: StrictBool = False
     auto_resume: StrictBool = True
     worker: Identifier | None = None
 

@@ -51,7 +51,7 @@ class Settings:
     workflow: bool = False
     context_tokens: int | None = None
     learning_profile: str = "off"
-    learning_idle_only: bool = True
+    learning_idle_only: bool = False
 
     @classmethod
     def from_env(cls, env=None):
@@ -68,7 +68,7 @@ class Settings:
         learning_profile = env.get("RELAY_WORKER_LEARNING_PROFILE", "off").lower()
         if learning_profile != "off" and learning_profile not in LEARNING_PROFILES:
             raise ValueError("RELAY_WORKER_LEARNING_PROFILE must be off, light, balanced or dedicated")
-        learning_idle_only = env.get("RELAY_WORKER_LEARNING_IDLE_ONLY", "1")
+        learning_idle_only = env.get("RELAY_WORKER_LEARNING_IDLE_ONLY", "0")
         if learning_idle_only not in {"0", "1"}:
             raise ValueError("RELAY_WORKER_LEARNING_IDLE_ONLY must be 0 or 1")
         model_url = env.get("RELAY_WORKER_MODEL_URL", cls.model_url)

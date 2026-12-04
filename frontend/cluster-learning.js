@@ -240,7 +240,7 @@ export function clusterLearning(projectPath, signal, {quick = false} = {}) {
   let mutating = false;
   let defaultsLoaded = false;
   let optionsOpen = false;
-  const draft = {duration:"15", custom:15, profile:"balanced", worker:"", idle_only:true, auto_resume:true};
+  const draft = {duration:"15", custom:15, profile:"balanced", worker:"", idle_only:false, auto_resume:true};
 
   signal.addEventListener("abort", () => clearTimeout(timer), {once:true});
 

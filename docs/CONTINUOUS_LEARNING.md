@@ -9,7 +9,7 @@ Relay runs background studies for an opted-in shared project. The Coordinator ow
 ## הפעלה בעברית
 
 1. מקימים Coordinator ומצרפים Worker בעל הרשאת `learning` בפרויקט. ב־Worker מגדירים `RELAY_WORKER_LEARNING_PROFILE` ואת המודלים המקומיים המותרים. המודל נבחר מתוך אלה שה־Worker דיווח עליהם כמותקנים ומתאימים. [חיבור מחשב](DISTRIBUTED_RELAY.md#add-a-computer) · [הגדרת Vercel](VERCEL_CONTROL_PLANE.md)
-2. במסך **Relay משותפת**, כרטיס **למידה רציפה** מופיע בראש הפרויקט למנהלים. בוחרים **חסכוני**, **מאוזן** או **ביצועים**, ולוחצים **התחלת למידה**. ברירת המחדל היא 15 דקות עבודה, רמה מאוזנת, עבודה בזמן חוסר פעילות וחידוש אוטומטי. בחירת מחשב ומשך נמצאת תחת **אפשרויות נוספות**. כרטיס פעיל מציג תוצאות וסיבה להמתנה. אפשר לסגור את הדפדפן לאחר שמופיע המחזור. מסך **אשכול מחשוב** מכיל את פרטי המחקר והמדיניות.
+2. במסך **Relay משותפת**, כרטיס **למידה רציפה** מופיע בראש הפרויקט למנהלים. בוחרים **חסכוני**, **מאוזן** או **ביצועים**, ולוחצים **התחלת למידה**. ברירת המחדל היא 15 דקות עבודה, רמה מאוזנת, עבודה גם כשהמחשב בשימוש וחידוש אוטומטי. בחירת מחשב ומשך נמצאת תחת **אפשרויות נוספות**. כרטיס פעיל מציג תוצאות וסיבה להמתנה. אפשר לסגור את הדפדפן לאחר שמופיע המחזור. מסך **אשכול מחשוב** מכיל את פרטי המחקר והמדיניות.
 3. זמן המתנה מוצג בנפרד מזמן עבודה. **השהיה** עוצרת את שיגור העבודות עד **חידוש** מפורש. **סיום** סוגר את המחזור. עבודה שכבר החלה יכולה להסתיים או להיעצר בגבול הבטוח שלה. מחזור חדש באותו פרופיל ובאותם תנאי חוסר פעילות יכול להמשיך ניסוי חלקי עם Worker תואם. תוקף מחזור הוא עד 24 שעות מתחילתו.
 4. בתוצאות מופיעים המבחנים שהושלמו, השוואה מזווגת בין האסטרטגיות והחלטה אם להרחיב, לפסול או להעביר לביקורת. תוצאת סינון היא ראיה ראשונית. **בחירה למחקר** משפיעה על ניסויים עתידיים תואמים. מדיניות ביצוע למשימות רגילות דורשת מסלול ראיות ואישור נפרד.
 
@@ -25,7 +25,7 @@ A participating Worker needs a `learning` enrollment grant, matching revision, c
 | Balanced | `balanced` | 6,000 tokens, 35 seconds | 8,000 tokens, 45 seconds | 8,192 |
 | Performance | `dedicated` | 8,000 tokens, 45 seconds | 10,000 tokens, 55 seconds | 8,192 |
 
-Admission also depends on local memory, model weights and context headroom, reported power and thermal conditions, workload, and the Worker's enrollment limits. Idle Only reads the macOS IOHIDSystem idle duration or a supported local Linux graphical session's logind idle hint. The local Worker defaults to requiring 90 seconds of idle time and a 15-second recovery cooldown. It waits if the idle signal is unavailable. Only readiness and reason codes go to the Coordinator. A dedicated headless operator can explicitly set `RELAY_WORKER_LEARNING_IDLE_ONLY=0` and choose a session with Idle Only disabled. Local restrictions govern every lease.
+Admission also depends on local memory, model weights and context headroom, reported power and thermal conditions, workload, and the Worker's enrollment limits. Idle Only reads the macOS IOHIDSystem idle duration or a supported local Linux graphical session's logind idle hint. Manually started sessions allow user activity by default. When Idle Only is selected, the Worker requires 90 seconds of idle time and waits if the idle signal is unavailable. The Worker uses a 15-second recovery cooldown. Only readiness and reason codes go to the Coordinator. Set `RELAY_WORKER_LEARNING_IDLE_ONLY=1` to enforce Idle Only on that Worker for every lease.
 
 Each learning Worker makes at most one inference request at a time. When the Worker drains, it stops subsequent model calls and allows the bounded work already in flight to finish. A timeout or a lost lease triggers a cooldown. Inference goes to the approved local model and the learning path carries a zero-dollar external budget. Ollama's physical resource release after a disconnected request requires separate verification.
 
@@ -36,7 +36,7 @@ Use 15 minutes, 30 minutes, one hour, three hours, or a custom duration. The API
   "generation": 0,
   "duration_seconds": 900,
   "profile": "balanced",
-  "idle_only": true,
+  "idle_only": false,
   "auto_resume": true,
   "worker": null
 }

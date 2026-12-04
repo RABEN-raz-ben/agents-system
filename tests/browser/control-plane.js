@@ -64,7 +64,7 @@ async page => {
   const learningHeartbeat=idle=>workerRequest(learner,"heartbeat",{
     hardware:{cpu_cores:8,ram_mib:16384,vram_mib:0,os:"synthetic",arch:"arm64",
       learning:{profile:"balanced",ready:true,reason:null,max_tokens:12000,max_seconds:60,
-        session_protocol:2,idle_ready:idle,idle_reason:idle ? null : "user_active",requires_idle:true}},
+        session_protocol:2,idle_ready:idle,idle_reason:idle ? null : "user_active",requires_idle:false}},
     models:[{...expected,learning_weight_mib:4096}],revision:"a".repeat(40),
   });
   await learningHeartbeat(false);
@@ -85,19 +85,17 @@ async page => {
   await quick.getByRole("button",{name:"Start learning",exact:true}).click();
   await quick.locator('[data-learning-action="session-pause"]').waitFor();
   const start=(await startRequest).postDataJSON();
-  check(start.duration_seconds===900 && start.profile==="balanced" && start.idle_only===true
+  check(start.duration_seconds===900 && start.profile==="balanced" && start.idle_only===false
     && start.auto_resume===true && start.worker==null,"The learning form did not submit its safe defaults");
   const started=(await learningState()).sessions[0];
-  check(started.state==="waiting" && started.reason==="user_active" && started.remaining_seconds===900,
-    "User activity did not keep the full session budget waiting");
-  check((await workerRequest(learner,"claim",{})).task===null,"An active-user Worker received learning work");
+  check(started.reason!=="user_active" && started.remaining_seconds===900,
+    "User activity blocked a manually started session");
 
   await page.goto("about:blank");
-  await learningHeartbeat(true);
   await workerRequest(learner,"claim",{});
   const {task:study}=await workerRequest(learner,"claim",{});
   check(study?.kind==="learning" && study.max_tokens===6000 && study.timeout_seconds===35,
-    "An idle Worker did not claim bounded screening work without the workbench open");
+    "A Worker with active user input did not claim bounded screening work without the workbench open");
   const [firstCase]=study.payload.cases;
   await workerRequest(learner,"finish",{
     task_id:study.id,lease_token:study.lease_token,success:true,

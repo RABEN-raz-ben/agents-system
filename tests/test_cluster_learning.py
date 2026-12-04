@@ -111,7 +111,7 @@ class LearningPostgresTests(unittest.TestCase):
     def heartbeat(self, worker, *, idle=True, profile="balanced", ready=True):
         self.queue.heartbeat(worker, self.session_host(idle=idle, profile=profile, ready=ready), [{**MODEL, "learning_weight_mib": 4096}], REVISION)
 
-    def test_session_admin_defaults_idle_pause_resume_stop_and_partial_recovery(self):
+    def test_session_admin_defaults_respect_worker_idle_veto_and_allow_partial_recovery(self):
         self.enroll("node-a")
         self.heartbeat("node-a", idle=False)
         key = secrets.token_urlsafe(32)
@@ -126,7 +126,7 @@ class LearningPostgresTests(unittest.TestCase):
             current = response.json()["sessions"][0]
             session_id = current["id"]
             self.assertEqual((current["duration_seconds"], current["profile"], current["idle_only"], current["auto_resume"]),
-                             (900, "balanced", True, True))
+                             (900, "balanced", False, True))
             self.assertEqual((current["state"], current["reason"], current["remaining_seconds"]), ("waiting", "user_active", 900))
             self.assertEqual(client.post(route + "/sessions", headers=admin, json={"generation": 1}).status_code, 409)
             self.assertIsNone(self.queue.claim("node-a"))
@@ -170,7 +170,7 @@ class LearningPostgresTests(unittest.TestCase):
             self.assertEqual(old["sessions"][0]["completed"], 2)
             self.assertEqual(old["experiments"][0]["metrics"]["exploratory"]["paired"], 1)
             self.learning.start_session("lab", old["policy"]["generation"], duration_seconds=900,
-                                        profile="balanced", idle_only=True, auto_resume=True, worker="node-a")
+                                        profile="balanced", idle_only=False, auto_resume=True, worker="node-a")
             continued = self.queue.claim("node-a") or self.queue.claim("node-a")
             self.assertEqual(continued["payload"]["experiment_id"], job["payload"]["experiment_id"])
             self.assertNotIn(continued["id"], {job["id"], followup["id"]})

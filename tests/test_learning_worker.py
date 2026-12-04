@@ -66,7 +66,7 @@ class WorkerLearningReadinessTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_opt_in_and_clean_checkout_gate_are_visible_in_heartbeat(self):
         worker = Worker(Settings.from_env({}), None, REVISION, hardware_probe=lambda: HOST,
-                        inventory=AsyncMock(return_value=[MODEL]), activity_probe=lambda: 120)
+                        inventory=AsyncMock(return_value=[MODEL]), activity_probe=lambda: 0)
         with patch.object(worker, "_call", return_value={"active": True, "lease_seconds": 15}) as call, \
                 patch("relay_cluster.worker_tasks.os.getloadavg", return_value=(0., 0., 0.)):
             await worker._heartbeat()
@@ -76,7 +76,7 @@ class WorkerLearningReadinessTests(unittest.IsolatedAsyncioTestCase):
             status = call.await_args.args[1]["hardware"]["learning"]
             self.assertEqual(status, {"profile": "light", "ready": True, "reason": None,
                                       "max_tokens": 6_000, "max_seconds": 35, "session_protocol": 2,
-                                      "idle_ready": True, "idle_reason": None, "requires_idle": True})
+                                      "idle_ready": False, "idle_reason": "user_active", "requires_idle": False})
             worker.revision = {**REVISION, "dirty": True}
             await worker._heartbeat()
             status = call.await_args.args[1]["hardware"]["learning"]
