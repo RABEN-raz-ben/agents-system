@@ -60,6 +60,37 @@ class GradeTests(unittest.TestCase):
         self.assertGreater(report["wilson_95"][1], .2)
 
 
+class PairedComparisonTests(unittest.TestCase):
+    def receipt(self, config, *observations):
+        inputs = dict.fromkeys(("cohort", "oracle_commitment", "generator", "evaluator",
+                                "budget", "evidence", "constraints"), "same")
+        inputs["config"] = config
+        rows = [{"id": case_id, "outcome": outcome, "seconds": 1, "calls": 1,
+                 "tokens": 12, "cost_usd": 0, "dimensions": {}}
+                for case_id, outcome in observations]
+        return {"inputs": inputs, "rows": rows}
+
+    def test_duplicate_candidate_cannot_hide_a_regression(self):
+        before = self.receipt("baseline", ("a", "pass"))
+        after = self.receipt("candidate", ("a", "fail"), ("a", "pass"))
+        with self.assertRaisesRegex(ValueError, "duplicate candidate case ID"):
+            paired(before, after)
+
+    def test_duplicate_baseline_is_rejected_even_when_candidate_matches(self):
+        before = self.receipt("baseline", ("a", "pass"), ("a", "fail"))
+        after = self.receipt("candidate", ("a", "fail"))
+        with self.assertRaisesRegex(ValueError, "duplicate baseline case ID"):
+            paired(before, after)
+
+    def test_unique_pairs_keep_regressions_gains_and_unpaired_cases(self):
+        before = self.receipt("baseline", ("a", "pass"), ("b", "fail"), ("c", "pass"))
+        after = self.receipt("candidate", ("c", "blocked"), ("b", "pass"), ("a", "fail"))
+        result = paired(before, after)
+        self.assertEqual((result["paired"], result["unpaired"]), (2, 1))
+        self.assertEqual(result["regressions"], ["a"])
+        self.assertEqual(result["gains"], ["b"])
+
+
 class EvaluationTests(unittest.IsolatedAsyncioTestCase):
     async def test_packet_boundary_and_operational_failures(self):
         cases = generate("quick", "boundary", family_ids=(1,))
