@@ -1,5 +1,7 @@
 # Task ledger
 
+- [ ] Qualify one repository repair and one Hebrew website follow-up with the new guidance, a pinned installed model, independent checks and the authorized execution image. [Engineering skills checkpoint](docs/SKILLS_DELIVERY_STATUS.md)
+
 ## Continuous Learning
 
 - [x] Drive research from authorized Worker polls, checkpoint it in PostgreSQL and expose the administrative dashboard.

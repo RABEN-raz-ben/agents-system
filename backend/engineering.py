@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/projects/{project}/engineering", dependencies=[D
 
 Operation = Literal[
     "files.list", "files.read", "files.write", "files.patch", "files.diff", "files.import",
-    "code.search", "code.dependencies", "git.status", "git.diff", "git.branch", "git.commit",
+    "code.search", "code.dependencies", "git.prepare", "git.status", "git.diff", "git.branch", "git.commit",
     "git.worktree", "terminal.run", "browser.check", "artifact.export", "dependency.fetch",
     "repository.review", "repository.adopt", "repository.rollback",
     "checkout.status", "checkout.attach", "checkout.list", "checkout.read", "checkout.search", "checkout.materialize", "checkout.run",

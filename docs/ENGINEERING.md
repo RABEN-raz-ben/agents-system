@@ -62,3 +62,13 @@ With the execution image and Ollama already available, run the actual HTTP to br
 ```
 
 The static scenario requires a real offline npm build, runs Chromium at mobile and desktop widths, and loads the published preview and ZIP. The SQLite scenario runs a Python server as a separate UID from Chromium, adds a record through the UI and checks for it after navigating back. The harness independently repeats browser checks against the bytes it downloaded. The runner uses the preinstalled model through a private endpoint, defaulting to loopback port 21583. [Acceptance results](../STATUS.md)
+
+## Engineering skill evidence
+
+Website design loads the release-pinned browser-qa instructions. The engineering run uses its existing isolated browser to evaluate the frozen journey at mobile and desktop widths. Supported assertions include exact visible text, form labels and computed document direction. Browser receipts include counts of console errors, uncaught exceptions, failed requests and HTTP errors when the installed driver reports them. A count may include a purposely rejected request. Inspect it alongside the actions and acceptance criteria. The screenshot is linked to the broker-verified source digest.
+
+When a recognized edit request follows a completed website delivery in the same conversation, the designer receives the previous verified design and source manifest. Implementation starts from the prior verified edits. Relay preserves files omitted from the next edit, verifies the full candidate again and records the preceding run and source revision. A changed managed source or dependency base blocks continuation. Operator-managed files remain separate from the downloadable candidate.
+
+For a local Git handoff, use **Conversations → Engineering consultation → git-delivery**, select paths in a broker-managed Git workspace and describe the change. The project Engineering API accepts the same request as `git.prepare` with `{"paths":["src/example.py"]}`. Review the branch, HEAD, diff and file digests. Preparation performs no staging, commit or network action. A fresh branch or changed selected files require a fresh review. Run applicable project checks before committing.
+
+To commit only this selection, send `git.commit` with a single-line `message` and the exact returned `review` to the existing administrator approval and action endpoints. Unrelated staged changes stay in the index. Selected paths with staged work, unsupported deletions, transient artifacts and common credential markers require manual review. The marker check covers recognizable formats only. Existing GitHub publication and reconciliation are separate approved operations.

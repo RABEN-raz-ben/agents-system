@@ -12,7 +12,7 @@ from memory.knowledge import Knowledge
 from memory.retrieval import tokens
 from memory.store import Store, identifier
 from .skill_contract import (MAX_OUTPUT, MAX_SECONDS, canonical, capabilities, catalog, check_argument,
-                             digest, validate_definition, validate_inputs)
+                             digest, parameterize_definition, validate_definition, validate_inputs)
 
 SLUG = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 HEBREW_MARKS = re.compile(r"[\u0591-\u05bd\u05bf-\u05c2\u05c4-\u05c5\u05c7]")
@@ -133,12 +133,19 @@ def _origin(value, project):
     if value is None:
         return None
     keys = {"project", "receipt_id", "scope", "slug", "version", "digest"}
-    if (type(value) is not dict or value.keys() != keys or value["project"] != project
+    if (type(value) is not dict or value.keys() not in (keys, keys | {"parameterize", "creator"}) or value["project"] != project
             or type(value["receipt_id"]) is not str or not re.fullmatch(r"[a-zA-Z0-9_-]{1,96}", value["receipt_id"])
             or value["scope"] not in ("global", "project") or type(value["slug"]) is not str
             or not SLUG.fullmatch(value["slug"]) or type(value["version"]) is not int or value["version"] < 1
             or type(value["digest"]) is not str or not re.fullmatch(r"[0-9a-f]{64}", value["digest"])):
         raise ValueError("Invalid verified skill origin")
+    if "parameterize" in value:
+        from .engineering_skills import skill_pin
+        if value["creator"] != skill_pin("skill-creator"):
+            raise SkillConflict("The skill creator changed before the draft could be saved")
+        params = value["parameterize"]
+        if type(params) is not dict or params.keys() != {"step", "argument", "trigger"}:
+            raise ValueError("Invalid parameterized origin")
     return canonical(value)
 
 
@@ -252,8 +259,19 @@ class SkillRegistry:
             raise SkillConflict("The derivation requires a matching verified project receipt")
         head = self._head(source)
         row = self._version(source, origin["version"])
+        original = json.loads(row["definition"])
+        expected = original
+        if "parameterize" in origin:
+            expected = parameterize_definition(original, **origin["parameterize"])
+            trigger = expected["title"].casefold()
+            active = self.db.execute("""SELECT v.definition FROM reviewed_skills h JOIN reviewed_skill_versions v
+                ON (v.owner,v.slug,v.version)=(h.owner,h.slug,h.active_version) WHERE h.owner IN ('',?)""", (project,))
+            for installed in active:
+                current = json.loads(installed["definition"])
+                if any(name.strip().casefold() == trigger for name in [current["title"], *current["triggers"]]):
+                    raise SkillConflict("An enabled skill already answers this trigger")
         if (head["active_version"] != origin["version"] or head["generation"] != receipt["generation"]
-                or digest(definition) != receipt["digest"] or row["definition"] != canonical(definition)
+                or digest(original) != receipt["digest"] or expected != definition
                 or row["digest"] != receipt["digest"] or receipt["step_count"] != len(definition["steps"])
                 or not row["validated"] or not self._passed(row)):
             raise SkillConflict("The reviewed source or its receipt changed")

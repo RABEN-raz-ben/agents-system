@@ -7,6 +7,7 @@ from pydantic import Field
 
 from backend.schemas import Input, Project
 from security.ingress import administrator, writer
+from tools.engineering_skills import skill_catalog
 
 
 router = APIRouter(prefix="/api/projects/{project}/skills", dependencies=[Depends(writer)])
@@ -31,7 +32,14 @@ class Run(Input):
     inputs: dict = Field(default_factory=dict)
 
 
+class Parameterize(Input):
+    step: Annotated[int, Field(strict=True, ge=0, le=5)]
+    argument: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+    trigger: Annotated[str, Field(min_length=1, max_length=160)]
+
+
 class Derive(Input):
+    parameterize: Parameterize | None = None
     receipt_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
     slug: Slug
     expected_generation: Generation
@@ -46,6 +54,12 @@ def service(request, project):
 def catalog(request: Request, project: Project):
     registry = service(request, project).registry
     return {"items": registry.list(project), "capabilities": registry.catalog()}
+
+
+@router.get("/engineering")
+def engineering_catalog(request: Request, project: Project):
+    service(request, project)
+    return {"items": skill_catalog()}
 
 
 @router.get("/receipts")
@@ -66,7 +80,8 @@ def detail(request: Request, project: Project, scope: Scope, slug: Slug, version
 @router.post("/derive", status_code=201)
 def derive(request: Request, project: Project, body: Derive, role: str = Depends(administrator)):
     return service(request, project).derive(project, body.slug, body.receipt_id,
-                                            expected_generation=body.expected_generation, actor=role)
+                                            expected_generation=body.expected_generation, actor=role,
+                                            parameterize=body.parameterize.model_dump() if body.parameterize else None)
 
 
 @router.post("/{scope}/{slug}/draft", status_code=201)

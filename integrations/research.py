@@ -9,6 +9,7 @@ from collections import Counter, deque
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+from tools.engineering_skills import PackageError, skill_instructions
 from models import Gateway, ModelError, RunBudget
 from models.routing import RouteRequest
 from orchestration.hebrew import mixed_words
@@ -558,12 +559,12 @@ def _anchored_claim(row, question, evidence, titles=None):
     return row
 
 
-async def _model_claims(gateway, question, sources, budget=None):
+async def _model_claims(gateway, question, sources, budget=None, *, guidance=""):
     if gateway is None or gateway.settings.routes.get("research", gateway.settings.provider) == "mock":
         return []
     try:
         budget = budget or RunBudget(max_tokens=12_000, max_cost_usd=0, timeout_seconds=40)
-        system = _SYSTEM
+        system = _SYSTEM + ("\n" + guidance if guidance else "")
         if re.search(r"[א-ת]", question):
             system += " The requested answer language is Hebrew."
         elif re.match(r"(?:please |look up |research |search |find |what |why |how |which |when |who |where )", question, re.I):
@@ -645,11 +646,19 @@ def _source_evidence(source, query):
 
 
 async def run(provider, arguments, *, credential, transport, private, gateway, activity=None, approved_destinations=(),
-              limits=None, source_cache=None, cache_scope=(), expires_at=None, chat_request=False):
+              limits=None, source_cache=None, cache_scope=(), expires_at=None, chat_request=False, skill_pins=()):
     trace = ResearchTrace(limits or ResearchLimits(), transport, activity, expires_at=expires_at)
+    guidance = ""
+    if skill_pins:
+        try:
+            if len(skill_pins) != 1 or skill_pins[0].get("slug") != "deep-research":
+                raise PackageError("Unexpected skill on research approval")
+            guidance = skill_instructions(skill_pins[0])
+        except PackageError as error:
+            raise IntegrationError("skill_changed", "The reviewed research skill is unavailable. Submit a new question.") from error
     try:
         return await _gather(provider, arguments, credential, private, gateway, approved_destinations,
-                             trace, source_cache, cache_scope)
+                             trace, source_cache, cache_scope, guidance)
     except IntegrationError as error:
         if chat_request and error.code in {"no_sources", "search_unavailable", "provider_unavailable",
                                            "provider_http_error", "weather_unavailable", "sports_unavailable",
@@ -667,7 +676,7 @@ async def run(provider, arguments, *, credential, transport, private, gateway, a
 
 
 async def _gather(provider, arguments, credential, private, gateway, approved_destinations,
-                  trace, source_cache, cache_scope):
+                  trace, source_cache, cache_scope, guidance):
     query = arguments["query"].strip()
     if len(query) < 5:
         raise IntegrationError("invalid_query", "Provide a research question")
@@ -819,7 +828,7 @@ async def _gather(provider, arguments, credential, private, gateway, approved_de
             activity("synthesize")
         try:
             async with asyncio.timeout_at(deadline):
-                rows = await _model_claims(gateway, query, selected, budget)
+                rows = await _model_claims(gateway, query, selected, budget, guidance=guidance)
                 if not rows:
                     return []
                 checked = await _supported_claims(gateway, query, rows, budget, sources=selected, require_corroboration=adaptive)

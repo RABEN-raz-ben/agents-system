@@ -29,7 +29,7 @@ from .protocol import (
 # Model-generated file edits are applied to a candidate snapshot, never to the managed source.
 _WORKSPACE_OPS = frozenset({
     "files.list", "files.read", "files.write", "files.patch", "files.diff", "files.import",
-    "code.search", "code.dependencies", "git.status", "git.diff", "git.branch",
+    "code.search", "code.dependencies", "git.prepare", "git.status", "git.diff", "git.branch",
     "git.commit", "git.worktree",
 })
 _TICKET_TTL = 900

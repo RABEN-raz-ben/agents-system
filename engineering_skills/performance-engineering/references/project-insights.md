@@ -1,0 +1,1 @@
+Project insights aggregate recent project runs. A cumulative elapsed time can include retries. The observed token count describes the sampled workload. Use the run count and revision when explaining the sample. Mixed tasks, missing measurements, and unobserved cost preclude a matched before-and-after estimate.

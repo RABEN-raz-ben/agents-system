@@ -100,3 +100,9 @@ The review binds a fresh destination, release version, archived state and patch 
 ## Dynamic Evaluation
 
 The Dynamic Evaluation Engine adds thirty seeded families, independent grading, and paired comparison to the same private ledger. [Run, reproduce, and extend an evaluation](DYNAMIC_EVALUATION.md).
+
+### Engineering skill revision in controlled investigations
+
+The private configuration comparison records the `controlled-self-improvement` package version and digest in its inputs and result. Staging rechecks this binding. After a package change, repeat the comparison before staging a new candidate. The existing rollback path restores the previously approved configuration. Historical comparisons created before package pinning retain their original evidence contract.
+
+A missing tool produces a readiness investigation. It cannot by itself justify a routing experiment. The optional local proposal adviser reads the selected package instructions through the model gateway and has the operator's configured time and token ceiling. Its output is advisory. The registered evaluator and review flow still decide whether the candidate is eligible for staging.

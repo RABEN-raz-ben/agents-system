@@ -21,6 +21,35 @@ class WorkspaceTests(unittest.TestCase):
             "path": path, "content": text, "expected_sha256": expected, **more,
         })
 
+    def test_delivery_review_commits_only_pinned_paths_preserving_parallel_work(self):
+        self.write("baseline.txt", "initial")
+        self.workspace.invoke("git.commit", {"message": "Baseline"})
+        self.write("other.txt", "parallel")
+        self.write("feature.py", "print(42)\n")
+        result = self.workspace.invoke("git.prepare", {"paths": ["feature.py"]})
+        self.assertEqual(result["review"]["branch"], "main")
+        self.assertEqual(result["review"]["skill"]["slug"], "git-delivery")
+        self.assertIn("+print(42)", result["changes"][0]["diff"])
+        args = {"message": "Add feature", "review": result["review"]}
+        self.workspace.git._run(("add", "--", "other.txt"))
+        digest = result["review"]["digests"]["feature.py"]
+        self.write("feature.py", "print(43)\n", digest)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.workspace.invoke("git.commit", args)
+        args["review"] = self.workspace.invoke("git.prepare", {"paths": ["feature.py"]})["review"]
+        receipt = self.workspace.invoke("git.commit", args)
+        self.assertEqual(receipt["files"], ["feature.py"])
+        self.assertEqual(self.workspace.git._run(("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"))["stdout"], "feature.py\n")
+        self.assertEqual(self.workspace.git._run(("diff", "--cached", "--name-only"))["stdout"], "other.txt\n")
+
+    def test_git_delivery_rejects_secret_and_unreviewable_paths(self):
+        self.workspace.invoke("git.status", {})
+        self.write("keys.txt", "-----BEGIN " + "PRIVATE KEY-----")
+        self.write("debug.tmp", "transient")
+        for path in ("keys.txt", "debug.tmp", "../foreign"):
+            with self.subTest(path=path), self.assertRaises((ValueError, ExecutionError)):
+                self.workspace.invoke("git.prepare", {"paths": [path]})
+
     def test_digest_bound_edit_exact_patch_and_diff(self):
         first = self.write("src/app.py", "print('first')\nprint('last')\n")
         with self.assertRaises(FileExistsError):

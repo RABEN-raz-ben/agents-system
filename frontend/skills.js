@@ -150,11 +150,19 @@ export function skillsPage(view, {session, project}) {
       items.map(row=>el("option",{value:row.receipt_id},row.slug," · ",versionTitle(row.version)," · ",row.created_at)));
     recentReceipt.value = receiptInput.value;
   }
+  const parameterStep = el("input",{type:"number",min:1,max:6,value:1});
+  const parameterName = el("input",{dir:"ltr",maxlength:32});
+  const newTrigger = el("input",{dir:"auto",maxlength:160});
   const derive = admin ? el("details",{class:"panel"},el("summary",{},t("Create a draft from a receipt","יצירת טיוטה מאסמכתה")),
     el("form",{class:"form",onsubmit:run(async()=>{
-      const row = await call("/derive","POST",{receipt_id:receiptInput.value.trim(),slug:derivedSlug.value.trim(),expected_generation:0});
+      const row = await call("/derive","POST",{receipt_id:receiptInput.value.trim(),slug:derivedSlug.value.trim(),expected_generation:0,
+        ...(parameterName.value.trim() ? {parameterize:{step:Number(parameterStep.value)-1,
+          argument:parameterName.value.trim(),trigger:newTrigger.value.trim()}} : {})});
       matches.replaceChildren(); await refresh(); await inspect(row,row.version);
     })},field(t("Recent executions","הרצות אחרונות"),recentReceipt),field(t("Receipt ID","מזהה אסמכתה"),receiptInput),field(t("New skill ID","מזהה המיומנות החדשה"),derivedSlug),
+    el("details",{},el("summary",{},t("Turn a constant into a required input","הפיכת ערך קבוע לקלט חובה")),
+      field(t("Step number","מספר צעד"),parameterStep),field(t("Text argument","שם ארגומנט הטקסט"),parameterName),
+      field(t("New trigger phrase","ביטוי הפעלה חדש"),newTrigger)),
     submit(t("Create derived draft","יצירת טיוטה נגזרת")))) : null;
   view.append(notice,body);
   body.append(el("div",{class:"schedule-dashboard skills-layout"},

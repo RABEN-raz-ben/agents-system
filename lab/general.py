@@ -10,7 +10,7 @@ import sys
 from time import monotonic
 
 from automation.lab_intents import DEFAULT_LIMITS, effective_limits, validate_limits, validated
-from memory.task_observations import SIGNALS
+from tools.engineering_skills import skill_pin
 
 from .config_experiments import evaluation_manifest
 from .config_worker import LIMIT_UNAVAILABLE
@@ -27,12 +27,12 @@ def _families(request, observations, limit):
         return ["workflow", "routing"][:limit]
     # Operational symptoms select investigations. Synthetic replay cannot establish the cause
     # of an opaque production incident. Unrelated incidents are retained for manual review.
-    categories = [SIGNALS[s] for row in observations["rows"]
+    signals = [s for row in observations["rows"]
                   if row["provenance"] != "simulated" for s in row["signals"]]
     eligible = []
-    if "planning" in categories:
+    if "invalid_plan" in signals:
         eligible.append("workflow")
-    if "planning" in categories or "tool_use" in categories:
+    if "invalid_plan" in signals or "tool_call_rejected" in signals:
         eligible.append("routing")
     return eligible[:limit]
 
@@ -89,6 +89,7 @@ def run_general(ledger, *, request=None, limits=None, heldout_path=None, researc
     limits = validate_limits(DEFAULT_LIMITS if limits is None else limits)
     if request:
         limits = effective_limits(request["limits"], limits)
+    skill = skill_pin("controlled-self-improvement")
     observations = request["observations"] if request else {"version": 1, "rows": []}
     analysis = analyze_observations(observations)
     families = _families(request, observations, limits["max_candidates"])
@@ -96,7 +97,7 @@ def run_general(ledger, *, request=None, limits=None, heldout_path=None, researc
     digest = sha256(manifest).hexdigest()
     ledger.register_dataset(digest, "config-evaluation-v1", manifest)
     run = ledger.begin("general-improvement", dataset=digest, request=request["id"] if request else None,
-                       inputs={"limits": limits, "families": families, "scope": "project" if request else "public-probes"})
+                       inputs={"skill": skill, "limits": limits, "families": families, "scope": "project" if request else "public-probes"})
     with report_directory(ledger.home, run) as directory:
         try:
             research = research or {"mode": "offline", "feeds": []}
@@ -137,7 +138,7 @@ def run_general(ledger, *, request=None, limits=None, heldout_path=None, researc
             qualified = [c["id"] for c in candidates if c["verdict"] == "qualified_for_review"]
             verdict = "qualified_for_review" if qualified else "regressed" if any(
                 c["verdict"] == "regressed" for c in candidates) else "inconclusive"
-            report = {"run_id": run, "dataset_sha256": digest, "verdict": verdict, "candidates": candidates,
+            report = {"skill": skill, "run_id": run, "dataset_sha256": digest, "verdict": verdict, "candidates": candidates,
                       "publication": "private_lab", "scope": "registered planning and specialist routing probes",
                       "unmapped_incidents": bool(observations["rows"] and not families),
                       "research": {"sources": {f["id"]: f["status"] for f in research["feeds"]},
@@ -170,6 +171,9 @@ def verified_config_candidate(ledger, run_id, candidate_id):
     run = ledger.inspect(run_id)
     if run["kind"] != "general-improvement" or run["status"] != "completed":
         raise ValueError("A completed configuration comparison is required")
+    pin = run["inputs"].get("skill")
+    if pin is not None and (pin != run["result"].get("skill") or pin != skill_pin("controlled-self-improvement")):
+        raise ValueError("The improvement skill changed. Repeat the comparison before staging.")
     steps = {s["step"]: s["evidence"] for s in run["checkpoints"]}
     candidates = [c for c in run["result"]["candidates"] if c["id"] == candidate_id and c["verdict"] == "qualified_for_review"]
     if len(candidates) != 1 or candidate_id not in steps.get("request-review", {}).get("pending", []):

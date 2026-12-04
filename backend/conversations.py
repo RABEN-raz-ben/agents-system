@@ -10,7 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import Field
 
 from backend.schemas import ConversationCreate, ConversationMessage, Project, ProjectCreate
-from backend.strategy_routing import broker_strategy, continues_project_work
+from backend.strategy_routing import broker_strategy, continues_project_work, review_only
 from execution.protocol import ExecutionError
 from security.ingress import writer
 
@@ -59,23 +59,49 @@ def conversation(request: Request, project: Project, conversation: RunID,
 @router.post("/{project}/conversations/{conversation}/messages", status_code=202)
 async def send_message(request: Request, project: Project, conversation: RunID, message: ConversationMessage):
     broker = request.app.state.execution_broker
+    editable_paths = message.editable_paths
     mode = message.mode
+    engineering_skill = message.engineering_skill
+    if mode in {"engineering", "application", "repository"} and review_only(message.prompt):
+        editable_paths = None
+        if mode == "repository":
+            mode = "repository_inspect"
+        else:
+            mode, engineering_skill = "engineering_consult", "feature-engineering"
     automatic = mode == "auto" and not message.replies
     candidate = broker_strategy(message.prompt) if automatic else mode
-    if broker and automatic and candidate is None and continues_project_work(message.prompt):
+    if broker and automatic and review_only(message.prompt):
+        latest = request.app.state.store.conversations.conversation(project, conversation, limit=1)["runs"]
+        if latest and latest[-1].get("strategy") == "repository":
+            candidate = "repository_inspect"
+    if broker and automatic and (candidate == "repository" or candidate is None and continues_project_work(message.prompt)):
         latest = request.app.state.store.conversations.conversation(project, conversation, limit=1)["runs"]
         if latest and latest[-1]["status"] == "completed":
-            candidate = latest[-1].get("strategy")
-    if candidate in {"application", "repository", "engineering"}:
+            previous_strategy = latest[-1].get("strategy")
+            candidate = candidate or previous_strategy
+            if candidate == previous_strategy == "repository":
+                previous = request.app.state.store.conversations.run(project, conversation, latest[-1]["id"])
+                scope = previous["plan"].get("scope", {})
+                if scope.get("access") == "inspect":
+                    candidate = "repository_inspect"
+                else:
+                    editable_paths = scope.get("editable_paths")
+    if mode == "engineering_consult" and message.engineering_skill == "git-delivery" and editable_paths:
+        if broker is None or "repository" not in await broker.strategies(project):
+            raise ExecutionError("capability_denied", "Git preparation requires a repository-capable project broker")
+    if candidate in {"application", "repository", "engineering", "repository_inspect"}:
         strategies = await broker.strategies(project) if broker else ()
         if not strategies:
             raise ExecutionError("broker_unavailable", "The execution broker is unavailable")
-        if candidate not in strategies:
+        required_strategy = "repository" if candidate == "repository_inspect" else candidate
+        if required_strategy not in strategies:
             raise ExecutionError("capability_denied", "The configured broker does not support this conversation mode")
         mode = candidate
     return await request.app.state.conversation_runs.submit(
         project, conversation, message.prompt, mode=mode, strength=message.strength, actor=request.state.role,
-        editable_paths=message.editable_paths, replies=[reply.model_dump() for reply in message.replies])
+        **({"performance_experiment": True} if message.performance_experiment else {}),
+        **({"engineering_skill": engineering_skill} if engineering_skill is not None else {}),
+        editable_paths=editable_paths, replies=[reply.model_dump() for reply in message.replies])
 
 
 @router.get(_RUN)

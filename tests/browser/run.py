@@ -486,7 +486,7 @@ def main():
             verify_flow("skills.js", "RELAY_SKILL_BROWSER_PASS", FIXTURE_ADMIN_KEY=key,
                         FIXTURE_OPERATOR_KEY=operator, FIXTURE_VIEWER_KEY=viewer)
             print("Browser E2E passed: reviewed skill versions, validation, testing, discovery, execution, "
-                  "project boundaries, disable and rollback (real SQLite, deterministic actions).")
+                  "project boundaries, disable, rollback and a pinned engineering consultation (real SQLite, Mock model).")
 
         def verify_plan():
             verify_flow("chat-plan.js", "RELAY_PLAN_BROWSER_PASS", FIXTURE_ROLE_KEY=key,

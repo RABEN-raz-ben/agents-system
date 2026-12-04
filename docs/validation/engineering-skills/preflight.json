@@ -1,0 +1,53 @@
+{
+  "suite": "managed-crm",
+  "started_utc": "2026-12-04T16:10:31+00:00",
+  "commit_sha": "99e4c49467b2fab8ff66b2305379cfbb0ec4bdb9",
+  "limits": {
+    "turns_per_attempt": 2,
+    "parallel_turns": 1,
+    "max_design_calls_per_turn": 2,
+    "max_output_tokens_per_call": 4096,
+    "model_timeout_seconds": 75,
+    "turn_timeout_seconds": 180,
+    "observation_timeout_seconds": 200,
+    "max_cost_usd": 0
+  },
+  "model": {
+    "provider": "local",
+    "runtime": "ollama",
+    "name": "qwen2.5:7b",
+    "endpoint": "http://127.0.0.1:11434/v1",
+    "digest": null,
+    "expected_digest": null,
+    "inventory": "endpoint_unavailable",
+    "fallback": null,
+    "max_tokens_per_turn": 32000
+  },
+  "readiness": {
+    "ready_for_approved_attempt": false,
+    "blockers": [
+      "endpoint_unavailable"
+    ],
+    "host": {
+      "platform": {
+        "system": "Linux",
+        "architecture": "x86_64"
+      },
+      "isolation": {
+        "non_root": true,
+        "sqlite_strict": true,
+        "linux_process_controls": true
+      },
+      "browser": {
+        "node": true,
+        "chromium": true,
+        "cli": true,
+        "pinned_dependencies": true
+      },
+      "blockers": []
+    }
+  },
+  "evidence_class": "preflight_only",
+  "inference_authorized": false,
+  "status": "BLOCKED"
+}

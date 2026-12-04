@@ -2,6 +2,7 @@
 
 import json
 
+from tools.engineering_skills import skill_instructions
 from execution.app_schema import AppError, revision, validate_spec
 from execution.protocol import ExecutionError
 from models.routing import RouteRequest
@@ -33,7 +34,13 @@ class ApplicationEngineer:
     def __init__(self, broker, gateway, registry):
         self.broker, self.gateway, self.registry = broker, gateway, registry
 
-    async def run(self, project, goal, budget, emit, persist, state=None, *, replies=None):
+    async def run(self, project, goal, budget, emit, persist, state=None, *, replies=None, skill=None):
+        system = GUIDE
+        if skill is not None:
+            if skill.get("slug") != "feature-engineering":
+                raise ExecutionError("conflict", "Unexpected application guidance")
+            system += "\n" + skill_instructions(skill)
+            emit("skill.selected", skill)
         current = await self.broker.call(project, "application.inspect")
         if state is None:
             state = {"base": current["revision"], "decisions": 0, "provenance": [],
@@ -49,7 +56,7 @@ class ApplicationEngineer:
                 persist(state)
                 emit("application.stage", {"stage": "design", "attempt": state["decisions"]})
                 reply = await self.gateway.generate(
-                    agent=self.registry["software_engineer"].model, system=GUIDE + ("\n" + EXCERPT_INSTRUCTIONS if replies else ""),
+                    agent=self.registry["software_engineer"].model, system=system + ("\n" + EXCERPT_INSTRUCTIONS if replies else ""),
                     prompt=json.dumps({"operator_request": goal, "approved_application": current["spec"],
                                        **({"replies": replies} if replies else {}),
                                        "validation_error": state["correction"]}, ensure_ascii=False),
@@ -99,5 +106,5 @@ class ApplicationEngineer:
                                        "tests_passed": checks["passed"]})
             summary = {k: proof[k] for k in ("base_revision", "candidate_revision", "tests")}
             return {"answer": f"Prepared an application for administrator review. {checks['passed']} declared cases passed.",
-                    "application": dict(summary, provenance=state["provenance"]),
+                    "application": dict(summary, provenance=state["provenance"], **({"skill": skill} if skill else {})),
                     "simulated": any(p["simulated"] for p in state["provenance"]), "sources": []}

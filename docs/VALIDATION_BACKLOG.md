@@ -1,5 +1,7 @@
 # Validation backlog for phases 8–14
 
+The 13 engineering packages have source, fixture and selected runtime evidence. The full offline lanes, isolated generated-site browser journey and local-model comparison are open. [Per-skill gates and reproduction](SKILLS_DELIVERY_STATUS.md)
+
 ## Continuous Learning gates
 
 | Capability | Status | Next observation |

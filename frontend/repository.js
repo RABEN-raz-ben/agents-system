@@ -122,15 +122,17 @@ function showList(label, items, render) {
 export function repositoryProgress(run, events) {
   const checkpoint = run.steps?.repository?.checkpoint;
   const outcome = run.result?.repository;
+  const pack = run.result?.context_pack;
   const update = events.findLast((event) => event.kind === "repository.stage")?.detail;
-  if (!checkpoint && !outcome && !update) return null;
+  if (!checkpoint && !outcome && !pack && !update) return null;
   const current = outcome ?? checkpoint ?? {};
   const limits = update?.limits ?? checkpoint?.limits ?? {};
   const counter = (used, limit) => limit == null ? used : String(used ?? 0) + " / " + limit;
   const review = run.result?.verification ?? checkpoint?.verification;
   const remaining = update?.remaining_tasks ?? current.remaining_tasks ?? [];
   const rows = [
-    [t("Stage", "שלב"), stageName(update?.stage ?? checkpoint?.stage)],
+    [t("Stage", "שלב"), pack ? t("Source inspection complete", "חקירת המקור הסתיימה") : stageName(update?.stage ?? checkpoint?.stage)],
+    [t("Source revision", "גרסת קוד המקור"), pack?.source_sha256],
     [t("Strategy", "אסטרטגיה"), update?.strategy ?? current.strategy],
     [t("Actions", "פעולות"), counter(update?.actions ?? current.actions, limits.actions)],
     [t("Model calls", "קריאות למודל"), counter(update?.model_calls ?? checkpoint?.model_calls, limits.model_calls)],
@@ -149,6 +151,7 @@ export function repositoryProgress(run, events) {
   const changes = current.diff?.changes ?? [];
   return el("section", { class: "plan-criteria" },
     el("h3", {}, t("Repository progress", "התקדמות במאגר הקוד")), facts(rows),
+    showList(t("Information gaps", "פערי מידע"), pack?.gaps, gap => gap),
     showList(t("Work plan", "תוכנית העבודה"), current.plan, (step) => step),
     showList(t("Remaining tasks", "משימות שנותרו"), remaining, (step) => step),
     observations.length ? el("details", { class: "plan-evidence", "data-repository-receipts": "", "data-plan-section": "repository-receipts" },

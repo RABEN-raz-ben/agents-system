@@ -70,6 +70,16 @@ class _Text(_SelectorAction):
         return self
 
 
+class _Direction(Strict):
+    type: Literal["expect_direction"]
+    direction: Literal["rtl", "ltr"]
+
+
+class _Label(_SelectorAction):
+    type: Literal["expect_label"]
+    text: Annotated[str, Field(min_length=1, max_length=256)]
+
+
 class _Navigate(Strict):
     type: Literal["navigate"]
     path: Annotated[str, Field(min_length=1, max_length=240)]
@@ -77,7 +87,7 @@ class _Navigate(Strict):
     _local_path = field_validator("path")(_page_path)
 
 
-Action = Annotated[_Click | _Text | _Navigate, Field(discriminator="type")]
+Action = Annotated[_Click | _Text | _Navigate | _Direction | _Label, Field(discriminator="type")]
 
 
 class BrowserCheck(Strict):
@@ -109,7 +119,8 @@ class BrowserCheck(Strict):
 
 
 class _BrowserAssertion(Strict):
-    type: Literal["http_status", "click", "fill", "expect_text", "expect_text_exact", "navigate", "responsive"]
+    type: Literal["http_status", "click", "fill", "expect_text", "expect_text_exact", "navigate", "responsive",
+                  "expect_direction", "expect_label"]
     passed: bool
 
 
@@ -121,7 +132,15 @@ class _Viewport(Strict):
     checks: list[_BrowserAssertion] = Field(min_length=1, max_length=10)
 
 
+class _Diagnostics(Strict):
+    console_errors: Annotated[int, Field(ge=0)]
+    uncaught_exceptions: Annotated[int, Field(ge=0)]
+    network_failures: Annotated[int, Field(ge=0)]
+    http_errors: Annotated[int, Field(ge=0)]
+
+
 class _Report(Strict):
+    diagnostics: _Diagnostics | None = None
     passed: bool
     viewports: list[_Viewport] = Field(max_length=3)
     error: _ERRORS | None
@@ -163,6 +182,7 @@ def check_browser(sandbox, snapshot, check, *, wheels=None, cancel=None, timeout
                    or (check.require_responsive and row.checks[-1].passed != (
                        row.document_width is not None and row.document_width <= row.width + 1))
                    for row in report.viewports)
+            or report.passed and report.diagnostics and report.diagnostics.uncaught_exceptions > 0
             or report.passed and (report.error is not None or bitmap is None or widths != check.viewports
                                   or not all(item.passed for row in report.viewports for item in row.checks))
             or not report.passed and report.error is None):

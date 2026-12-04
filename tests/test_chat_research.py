@@ -24,6 +24,7 @@ from integrations.research import _model_claims, _supports_answer
 from integrations.research_destinations import LINKED_SOURCE_SCOPE
 from integrations.research_plan import ResearchLimits
 from orchestration.capacity import JobCapacity
+from tools.engineering_skills import skill_instructions, skill_pin
 from tests.test_integrations import Fixture, WEB
 from tests.test_sports_research import schedule
 
@@ -89,6 +90,17 @@ class ChatResearchTests(unittest.TestCase):
     def activity(self, run):
         return [event["detail"] for event in self.call("GET", run + "/events")
                 if event["kind"] == "research.activity"]
+
+    def test_chat_research_checks_reviewed_skill_before_network_access(self):
+        self.profile()
+        run = self.send(self.question)
+        decision = self.pending()
+        pins = self.call("GET", run)["plan"]["engineering_skills"]
+        self.assertEqual(pins, [skill_pin("deep-research")])
+        with patch.dict("os.environ", RELAY_DISABLED_ENGINEERING_SKILLS="deep-research"):
+            receipt = self.call("POST", decision, {"approve": True}, role="ADMIN")
+        self.assertEqual((receipt["status"], receipt["error"]["code"]), ("failed", "skill_changed"))
+        self.assertEqual(self.web.calls, [])
 
     def test_long_public_question_requires_fresh_review_and_keeps_late_conditions(self):
         from orchestration.web_intent import public_search_text
@@ -1080,7 +1092,10 @@ class GroundedAnswerTests(unittest.IsolatedAsyncioTestCase):
         for answer, expected in (("Barcelona conceded 2 goals.", True), ("Barcelona conceded 9 goals.", False)):
             row = {"text": answer, "source": "S1", "quote": quote}
             gateway.generate.return_value = SimpleNamespace(text=json.dumps({"claims": [row]}), simulated=False)
-            result = await _model_claims(gateway, "How many goals did Barcelona concede?", [source])
+            guidance = skill_instructions(skill_pin("deep-research"))
+            result = await _model_claims(gateway, "How many goals did Barcelona concede?", [source], guidance=guidance)
+            self.assertIn(guidance, gateway.generate.call_args.kwargs["system"])
+            self.assertNotIn(quote, gateway.generate.call_args.kwargs["system"])
             self.assertEqual(bool(result), expected)
             payload = json.loads(gateway.generate.call_args.kwargs["prompt"])
             self.assertIn("as_of_utc", payload)

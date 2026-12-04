@@ -54,6 +54,9 @@ class GeneralCycleTests(unittest.TestCase):
             self.assertEqual(len(cli("status", "--learnings")), 1)
             with LabLedger(Path(home)) as lab:
                 first = eligible["id"]
+                with patch("lab.general.skill_pin", return_value={"version": 2}):
+                    with self.assertRaisesRegex(ValueError, "improvement skill changed"):
+                        verified_config_candidate(lab, report["run_id"], first)
                 bound = verified_config_candidate(lab, report["run_id"], first)
                 self.assertEqual(bound["evaluation"]["candidate_sha256"], first)
                 with self.assertRaises(ValueError):
@@ -74,6 +77,16 @@ class GeneralCycleTests(unittest.TestCase):
             self.assertEqual(lab.learning_history(), [])
             self.assertFalse(lab.queue(request))
             self.assertIsNone(lab.take({"controlled-improvement"}))
+
+    def test_missing_tool_is_diagnosed_without_creating_a_routing_candidate(self):
+        with TemporaryDirectory() as home, LabLedger(Path(home)) as lab:
+            lab.queue(envelope(["tool_unavailable"]))
+            request = lab.take({"controlled-improvement"})
+            with patch("lab.general._worker", side_effect=AssertionError("unjustified trial")):
+                report = run_general(lab, request=request)
+            self.assertEqual(report["skill"]["slug"], "controlled-self-improvement")
+            self.assertEqual(report["candidates"], [])
+            self.assertEqual(report["verdict"], "inconclusive")
 
     def test_expired_unmapped_project_research_never_reports_a_completed_run(self):
         with TemporaryDirectory() as home, LabLedger(Path(home)) as lab:

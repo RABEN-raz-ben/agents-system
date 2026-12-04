@@ -20,6 +20,7 @@ from execution.broker import Broker
 from memory.continuity import compact
 from memory.knowledge import Knowledge, MemoryConflict
 from memory.store import CONVERSATION_SCHEMA, ENGINEERING_SCHEMA, INTEGRATION_SCHEMA, SCHEMA, SCHEMA_VERSION, Store, check_schema
+from tools.engineering_skills import skill_instructions, skill_pin
 from scripts.archive import backup, restore, verify
 
 EXACT = "Relay persists decisions in SQLite with page tag mercury-42."
@@ -121,6 +122,24 @@ class ProjectMemoryTests(unittest.TestCase):
         self.call("DELETE", self.base + "/" + selected["id"],
                   {"confirm_id": selected["id"], "expected_revision": 1}, role="ADMIN")
         self.assertFalse(self.call("GET", path)["messages"][0].get("memory_saved"))
+
+    def test_memory_guidance_follows_current_project_evidence(self):
+        row = self.create()
+        query = "Recall the storage design for mercury-42"
+        pin = skill_pin("learning-memory")
+        guidance = skill_instructions(pin)
+        gateway = self.app.state.engine.gateway
+        with patch.object(gateway, "generate", wraps=gateway.generate) as generate:
+            _, _, run = self.finished_turn("one", query)
+            self.assertEqual(run["result"]["memory_skill"], pin)
+            self.assertTrue(any(guidance in call.kwargs["system"] for call in generate.await_args_list))
+            self.assertTrue(all(EXACT not in call.kwargs["system"] for call in generate.await_args_list))
+            self.edit(row, status="stale")
+            for project in ("one", "two"):
+                generate.reset_mock()
+                _, _, run = self.finished_turn(project, query)
+                self.assertNotIn("memory_skill", run["result"])
+                self.assertTrue(all(guidance not in call.kwargs["system"] for call in generate.await_args_list))
 
     def test_quick_save_recognizes_an_explicit_decision_label(self):
         path, messages, _ = self.finished_turn("one", "החלטה: הממשק יוצג בעברית")
@@ -380,6 +399,22 @@ class ProjectMemoryTests(unittest.TestCase):
 
 
 class MemoryRecoveryTests(unittest.TestCase):
+    def test_credential_markers_never_enter_memory_or_model_retrieval(self):
+        with closing(Store(":memory:")) as store:
+            knowledge = Knowledge(store)
+            fields = dict(category="decision", trust="user_recorded", title="Access",
+                          evidence_key="", model_context=True, actor="operator")
+            token = "ghp_" + "X" * 24
+            with self.assertRaisesRegex(ValueError, "credential material"):
+                knowledge.create("default", content=token, **fields)
+            clean = knowledge.create("default", content="Request access from the operator", **fields)
+            # Simulate an old database populated before credential markers were checked.
+            with patch("memory.knowledge.contains_credential_material", return_value=False):
+                legacy = knowledge.create("default", content="Access " + token, **fields)
+            hits = knowledge.candidates("default", "Access", context=True)
+            self.assertEqual({row["id"] for row in hits}, {clean["id"]})
+            knowledge.delete("default", legacy["id"], legacy["revision"], "admin")
+
     def test_two_editors_of_same_revision_persist_only_the_winning_update(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "shared.sqlite3"

@@ -85,6 +85,23 @@ class ProjectSkillAcceptance(unittest.IsolatedAsyncioTestCase):
         return await self.send('POST', project + '/memory', {'category': 'decision', 'title': title,
             'content': content, 'model_context': allow}, status=201)
 
+    async def test_engineering_catalog_and_read_only_contract(self):
+        path = self.scope + "/skills/engineering"
+        await self.send("GET", path, role="VIEWER", status=403)
+        await self.send("GET", "/api/projects/absent/skills/engineering", status=404)
+        catalog = (await self.send("GET", path))["items"]
+        pin = next(item for item in catalog if item["slug"] == "quality-improvement")
+        self.assertEqual(set(pin), {"slug", "version", "digest", "description"})
+        chat = (await self.send("POST", self.scope + "/conversations", {"title":"Review"}, status=201))["id"]
+        messages = self.scope + "/conversations/" + chat + "/messages"
+        for body in ({"mode":"engineering_consult"},
+                     {"mode":"repository", "engineering_skill":"feature-engineering"},
+                     {"mode":"repository_inspect", "editable_paths":["a.py"]},
+                     {"mode":"engineering_consult", "engineering_skill":"auto", "performance_experiment":True},
+                     {"mode":"engineering_consult", "engineering_skill":"performance-engineering", "performance_experiment":"yes"},
+                     {"mode":"engineering_consult", "engineering_skill":"../outside"}):
+            await self.send("POST", messages, dict(body, prompt="Review"), status=422)
+
     async def test_scope_discovery_provenance_derived_reuse_and_privileges(self):
         term = 'signal-marsh-47'
         main = await self.note(self.scope, 'Marsh station', term + ' is kept in this project.', allow=True)
@@ -122,6 +139,36 @@ class ProjectSkillAcceptance(unittest.IsolatedAsyncioTestCase):
         await self.send('POST', path + '/disable', {'version': enabled['version'], 'expected_generation': enabled['generation']}, role='ADMIN')
         await self.send('POST', self.scope + '/skills/derive', dict(derive, slug='old-copy'), role='ADMIN', status=409)
         await self.send('POST', path + '/run', payload, status=409)
+
+    async def test_creator_generalizes_a_literal_after_receipt_and_requires_separate_review(self):
+        source = self.definition()
+        source.update(inputs={}, steps=[{"action": "text.normalize", "arguments": {"text": "  Ship A ", "lowercase": True}}],
+                      tests=[{"inputs": {}, "expect": [{"step": 0, "field": "text", "equals": "ship a"}]}])
+        path = self.scope + "/skills/project/fixed-label"
+        draft = await self.send("POST", path + "/draft", {"definition": source, "expected_generation": 0}, status=201, role="ADMIN")
+        await self.enable(path, draft)
+        receipt = await self.send("POST", path + "/run", {"version": 1, "inputs": {}})
+        route = self.scope + "/skills/derive"
+        params = {"step": 0, "argument": "text", "trigger": "normalize dispatch labels"}
+        request = {"receipt_id": receipt["receipt_id"], "expected_generation": 0, "slug": "dispatch-label", "parameterize": params}
+        await self.send("POST", route, request, status=403)
+        await self.send("POST", route, dict(request, parameterize=dict(params, argument="shell")), status=422, role="ADMIN")
+        await self.send("POST", self.other + "/skills/derive", request, status=404, role="ADMIN")
+        derived = await self.send("POST", route, request, role="ADMIN", status=201)
+        self.assertEqual(derived["origin"]["parameterize"], params)
+        self.assertEqual(derived["creator"]["slug"], "skill-creator")
+        self.assertEqual(derived["capabilities"], ["text.transform"])
+        self.assertIsNone(derived["active_version"])
+        self.assertNotEqual(derived["digest"], receipt["digest"])
+        next_path = self.scope + "/skills/project/dispatch-label"
+        run = {"version": 1, "inputs": {"text": "  NEW    LABEL 42  "}}
+        await self.send("POST", next_path + "/run", run, status=409)
+        await self.enable(next_path, derived)
+        result = await self.send("POST", next_path + "/run", run)
+        self.assertEqual(result["output"], {"text": "new label 42"})
+        await self.send("POST", next_path + "/run", {"version": 1, "inputs": {}}, status=422)
+        await self.send("POST", route, dict(request, slug="duplicate"), role="ADMIN", status=409)
+        self.assertEqual((await self.send("GET", self.scope + "/skills/discover", params={"q": "sailboat"}))["items"], [])
 
     async def test_global_skill_resolves_each_project_data_and_schedule_redelivery_survives_restart(self):
         path, draft = await self.draft('river-survey', scope='global')

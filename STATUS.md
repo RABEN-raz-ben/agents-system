@@ -1,5 +1,7 @@
 # Status
 
+The local engineering skills checkpoint covers 13 packages. Real Git and SQLite scenarios and a Chromium operator flow passed. Installed-model repair and sandboxed website acceptance remain open. [Evidence and restart point](docs/SKILLS_DELIVERY_STATUS.md)
+
 ## Continuous Learning · 2026-12-03
 
 The feature branch adds an opt-in PostgreSQL research lane with Coordinator grading, lease recovery, paired comparisons, policy-controlled promotion and rollback of the project's research champion. The Compute Cluster dashboard shows progress and policy in Hebrew and English. The disposable synthetic workflow exercised promotion and a regression veto. A clean `qwen2.5:7b` smoke returned 0/1 in both arms, with no research promotion. Full real-model and two-physical-host qualification remain open. [Configuration](docs/CONTINUOUS_LEARNING.md) · [Validation](docs/validation/continuous-learning-2026-12-03.md)

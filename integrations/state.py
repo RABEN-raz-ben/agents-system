@@ -389,6 +389,13 @@ class IntegrationState:
                 WHERE r.id=? AND c.project=? AND json_extract(r.plan,'$.strategy')='research'""",
                 (approval_id, project)).fetchone() is not None
 
+    def chat_research_plan(self, project, approval_id):
+        with self.store._lock:
+            row = self.db.execute("""SELECT r.plan FROM conversation_runs r JOIN conversations c ON c.id=r.conversation
+                WHERE r.id=? AND c.project=? AND json_extract(r.plan,'$.strategy')='research'""",
+                (approval_id, project)).fetchone()
+            return decoded(row, "plan")["plan"] if row else None
+
     def research_activity(self, project, approval_id, stage, host=None):
         # Manual Research requests have no linked turn. An already approved request can
         # finish after a chat cancellation; only a still-active turn gets live events.

@@ -1,5 +1,7 @@
 # Security model
 
+Engineering packages live in the reviewed code release. Selection can add professional guidance to a local model request. Host adapters own every operation, including project-scoped reads, candidate isolation, selected-path Git preparation and distinct approval of a commit. [Threat boundaries and limitations](docs/SKILLS_DELIVERY_STATUS.md)
+
 ## Continuous Learning trust boundary
 
 Learning requires a project administrator's policy, a project-bound Worker grant and local opt-in. The usual enrollment credentials, lease expiry, scope checks and retry accounting apply. The Coordinator owns the study catalogue, cohort commitments, grading and promotion gates. Worker leases carry structured synthetic inputs and declarative strategy variants. The Coordinator accepts a bounded answer envelope and persists grades, resource reports and a receipt hash. Administrative promote, retire and rollback operations are bound to the current policy generation. Worker identity and model pins supply provenance within the operator's trust domain. Stronger execution attestation and privately held external evaluation remain open. [Learning and recovery limits](docs/CONTINUOUS_LEARNING.md)

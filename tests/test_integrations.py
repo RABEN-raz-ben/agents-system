@@ -340,6 +340,7 @@ class IntegrationAPITests(unittest.IsolatedAsyncioTestCase):
         for files in ([], [original, original], [{**original, "path": ".github/workflows/run.yml"}],
                       [{**original, "path": ".env"}], [{**original, "content": "x" * 24001}],
                       [{**original, "content": "\x01" * 24000}], [{**original, "content": TOKEN}],
+                      [{**original, "content": "-----BEGIN " + "PRIVATE KEY-----"}],
                       [{**original, "mode": "120000"}], [{**original, "content": None}]):
             self.fixture.exported_files = files
             result = await self.call("POST", prepare, args)

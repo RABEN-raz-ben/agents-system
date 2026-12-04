@@ -289,7 +289,8 @@ class ProjectWorkspace:
             "files.diff": ({"path", "content", "expected_sha256"}, set()),
             "code.search": ({"query"}, {"kind"}), "code.dependencies": (set(), set()),
             "git.status": (set(), set()), "git.diff": (set(), {"staged"}),
-            "git.branch": (set(), {"name"}), "git.commit": ({"message"}, set()),
+            "git.branch": (set(), {"name"}), "git.commit": ({"message"}, {"review"}),
+            "git.prepare": ({"paths"}, set()),
             "git.worktree": ({"name"}, set()),
         }
         if not isinstance(operation, str) or operation not in operations:

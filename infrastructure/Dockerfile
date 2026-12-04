@@ -41,6 +41,7 @@ COPY execution execution
 COPY models models
 COPY memory memory
 COPY tools tools
+COPY engineering_skills engineering_skills
 COPY integrations integrations
 COPY frontend frontend
 # Native checkouts can have owner-only permissions (umask 077).

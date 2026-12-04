@@ -13,7 +13,12 @@ import subprocess
 import time
 from pathlib import Path
 
+from security.credential_material import contains_credential_material
 
+from .protocol import digest, source_path
+
+
+_TRANSIENT = (".tmp", ".bak", ".swp", ".pyc", ".log")
 _NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
 _MAX_OUTPUT = 32 * 1024
 _MAX_GIT_BYTES = 64 * 1024 * 1024
@@ -184,6 +189,8 @@ class WorkspaceGit:
         return [worktree_name(name) for name in branches["stdout"].splitlines()]
 
     def invoke(self, operation, args, worktree, files):
+        if operation == "git.prepare" and not self.directory.is_dir():
+            raise ValueError("Prepare delivery from an existing broker-owned Git repository")
         used = self._ensure_repository()
         if operation == "git.status":
             result = self._run(("status", "--porcelain=v1", "--branch", "--untracked-files=all"), worktree=worktree)
@@ -194,6 +201,16 @@ class WorkspaceGit:
                 raise ValueError("The staged flag must be a boolean")
             command = ("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--color=never")
             return self._run(command + (("--cached",) if staged else ()), worktree=worktree)
+        if operation == "git.prepare":
+            return self._prepare(args["paths"], worktree, files)
+        if operation == "git.commit" and "review" in args:
+            review = args["review"]
+            if not isinstance(review, dict):
+                raise ValueError("Expected a reviewed delivery manifest")
+            prepared = self._prepare(review.get("paths"), worktree, files)
+            if prepared["review"] != review:
+                raise ValueError("Delivery review changed. Inspect the current branch and files")
+            return self._commit(args["message"], worktree, files, used, selected=review["paths"])
         if operation == "git.commit":
             return self._commit(args["message"], worktree, files, used)
         branches = self._branches(worktree)
@@ -219,7 +236,49 @@ class WorkspaceGit:
         self.existing_worktree(name)
         return {"worktree": name, "branch": name}
 
-    def _commit(self, message, worktree, files, used):
+    def _prepare(self, paths, worktree, files):
+        from tools.engineering_skills import skill_pin
+        from .workspace import _bounded_diff
+
+        if not isinstance(paths, list) or not 1 <= len(paths) <= 24:
+            raise ValueError("Select one to 24 changed paths")
+        paths = sorted(source_path(path) for path in paths)
+        if len(paths) != len(set(paths)) or not set(paths) <= files.keys():
+            raise ValueError("Select distinct existing files in the broker snapshot")
+        head = self._run(("rev-parse", "--verify", "--quiet", "HEAD"), worktree=worktree, allowed=(0, 1))
+        branch = self._run(("symbolic-ref", "--short", "HEAD"), worktree=worktree)["stdout"].strip()
+        revision = head["stdout"].strip() or None
+        staged = self._run(("diff", "--cached", "--quiet", "--", *paths), worktree=worktree, allowed=(0, 1))
+        if staged["exit_code"]:
+            raise ValueError("Selected files have staged work. Review and preserve that index separately")
+        changes = []
+        size = 0
+        for path in paths:
+            content = files[path]
+            if path.lower().endswith(_TRANSIENT) or contains_credential_material(content):
+                raise ValueError("Selected file contains transient or credential material")
+            known = bool(revision and self._run(("ls-tree", "--name-only", "HEAD", "--", path),
+                                                 worktree=worktree)["stdout"])
+            if known:
+                diff = self._run(("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "HEAD", "--", path),
+                                 worktree=worktree)
+                patch = diff["stdout"]
+            else:
+                diff = _bounded_diff(path, None, content)
+                patch = diff["diff"]
+            if diff["truncated"]:
+                raise ValueError("Selected diff exceeds the review limit")
+            if known and not patch:
+                raise ValueError("A selected file has no changes")
+            size += len(patch.encode())
+            if size > _MAX_OUTPUT or contains_credential_material(patch.encode()):
+                raise ValueError("Selected diff exceeds the limit or contains credential material")
+            changes.append({"path": path, "diff": patch})
+        review = {"head": revision, "branch": branch, "paths": paths,
+                  "digests": {p: digest(files[p]) for p in paths}, "skill": skill_pin("git-delivery")}
+        return {"review": review, "changes": changes}
+
+    def _commit(self, message, worktree, files, used, *, selected=None):
         if (not isinstance(message, str) or not message.strip() or len(message.encode("utf-8")) > 512
                 or any(ord(char) < 32 or ord(char) == 127 for char in message)):
             raise ValueError("Use a single bounded Git commit message")
@@ -229,6 +288,24 @@ class WorkspaceGit:
         if names["truncated"]:
             raise ValueError("Git staging paths exceed the permitted size")
         allowed = sorted(set(names["stdout"].split("\x00")) & files.keys())
+        if selected is not None:
+            if not set(selected) <= set(allowed):
+                raise ValueError("Selected paths are ignored or unavailable")
+            tracked = self._run(("ls-files", "-z", "--", *selected), worktree=worktree)
+            if tracked["truncated"]:
+                raise ValueError("Git staging paths exceed the permitted size")
+            new = sorted(set(selected) - set(tracked["stdout"].split("\x00")))
+            if new:
+                self._run(("add", "--intent-to-add", "--", *new), worktree=worktree)
+            try:
+                self._run(("commit", "--only", "--quiet", "--no-gpg-sign", "-m", message, "--", *selected),
+                          worktree=worktree)
+            except ValueError:
+                if new:
+                    self._run(("rm", "--cached", "--", *new), worktree=worktree)
+                raise
+            sha = self._run(("rev-parse", "--verify", "HEAD"), worktree=worktree)["stdout"].strip()
+            return {"commit": sha, "files": selected}
         if allowed:
             self._run(("add", "--all", "--", *allowed), worktree=worktree)
         staged = self._run(("diff", "--cached", "--name-only", "--no-renames", "-z"), worktree=worktree)

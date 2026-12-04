@@ -24,9 +24,26 @@ _ADVICE = re.compile(r"\b(?:do not (?:build|implement|modify|edit)|don't (?:buil
                      r"(?:בלי|ללא) (?:מימוש|שינוי|שינויים|כתיבת קוד)|(?:רק|בלבד) (?:הסבר|תכנון|דוגמה))\b", re.I)
 
 
+def review_only(prompt):
+    return bool(re.search(
+        r"\b(?:read[- ]only|review only|just explain|only explain|(?:do not|don['’]t) (?:change|edit|modify|write) (?:any (?:code|files)|the code|code)|רק תסביר|סקירה בלבד|לקריאה בלבד|"
+        r"אל (?:תשנה|תערוך|תכתוב) (?:את )?(?:ה?קוד|ה?קבצים))\b", prompt, re.I))
+
+
+def ambiguous_write_request(prompt):
+    # Automatic broker dispatch accepts a single, unquoted directive. The user
+    # can explicitly select a broker mode for a multi-line specification.
+    if any(marker in prompt for marker in ('"', '“', '”', '‘', '’', '`', '\n', '«', '»')):
+        return True
+    if re.search(r"(?:^|\s)'[^']+'", prompt):
+        return True
+    return bool(_ADVICE.search(prompt) or review_only(prompt) or re.search(
+        r"\b(?:do not|don['’]t|never|without|avoid|אל|בלי|ללא)\b", prompt, re.I))
+
+
 def broker_strategy(prompt):
     prompt = prompt.strip()
-    if _ADVICE.search(prompt):
+    if ambiguous_write_request(prompt):
         return None
     if _MANAGED.match(prompt):
         return "application"
@@ -56,5 +73,5 @@ _PROJECT_TARGET = re.compile(
 
 def continues_project_work(prompt):
     instruction = prompt.strip().splitlines()[0] if prompt.strip() else ""
-    return bool(_EDIT.match(instruction) and not _ADVICE.search(prompt)
+    return bool(_EDIT.match(instruction) and not ambiguous_write_request(prompt)
                 and _PROJECT_TARGET.search(instruction.partition(":")[0]))

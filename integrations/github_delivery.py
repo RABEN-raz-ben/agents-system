@@ -3,6 +3,8 @@
 from hashlib import sha256
 from urllib.parse import quote, urlencode
 
+from security.credential_material import contains_credential_material
+
 from .adapter_support import http_request, json_response, list_schema, object_schema, request_json, text_schema
 from .net import MAX_REQUEST_BYTES
 from .sdk import Capability, IntegrationError, WriteNotSent, validate_value
@@ -71,6 +73,8 @@ def manifest(provider, pins, branch, export):
         if row["before_blob"] is not None:
             _sha(row["before_blob"])
         encoded = content.encode("utf-8")
+        if contains_credential_material(encoded):
+            raise IntegrationError("capability_denied", "Selected source contains credential material")
         total += len(encoded)
         contents[path] = content
         files.append({"path": path, "mode": row["mode"], "before_blob": row["before_blob"],

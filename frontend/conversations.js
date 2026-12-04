@@ -558,6 +558,55 @@ export function conversationsPage(
         "Leave blank to use eligible existing modules. List up to 24 exact paths to restrict edits or permit a new file.",
         "אפשר להשאיר ריק כדי להשתמש במודולים המותרים הקיימים. ניתן לציין עד 24 נתיבים מדויקים להגבלת עריכות או להוספת קובץ.",
       )), projectInstructions(project, request.signal));
+    const deliveryPaths = el("textarea", {dir:"ltr", rows:2});
+    deliveryPaths.value = draftState.deliveryPaths ?? "";
+    const deliveryField = field(t("Files to include in the local delivery diff (optional, one per line)",
+      "קבצים להכללה בהשוואת המסירה המקומית (אופציונלי, נתיב בכל שורה)"), deliveryPaths);
+    deliveryField.hidden = true;
+    deliveryPaths.addEventListener("input", () => {
+      draftState.deliveryPaths = deliveryPaths.value;
+      drafts.set(id, draftState);
+    });
+    const experiment = el("input", {type:"checkbox"});
+    const experimentField = field(t("Run a bounded local benchmark", "הרצת מדד ביצועים מקומי מוגבל"), experiment);
+    experimentField.hidden = true;
+    const picker = el("select", {dir:"ltr", "aria-label":t("Engineering skill", "מיומנות הנדסית")});
+    const pickerHelp = el("small", {class:"muted", dir:"auto", role:"status"});
+    const pickerPanel = el("div", {class:"stack chat-repository-options", hidden:mode.value !== "engineering_consult"},
+      field(t("Engineering skill", "מיומנות הנדסית"), picker), pickerHelp, deliveryField, experimentField);
+    let engineeringCatalog = [];
+    function showSkillDescription() {
+      deliveryField.hidden = picker.value !== "git-delivery";
+      experimentField.hidden = picker.value !== "performance-engineering";
+      if (experimentField.hidden) experiment.checked = false;
+      pickerHelp.textContent = engineeringCatalog.find(item => item.slug === picker.value)?.description ?? "";
+    }
+    async function loadEngineeringCatalog() {
+      if (mode.value !== "engineering_consult" || engineeringCatalog.length) return;
+      pickerHelp.textContent = t("Loading skills…", "המיומנויות נטענות…");
+      try {
+        const catalog = await read("projects/" + route(project) + "/skills/engineering", request.signal);
+        if (!visible()) return;
+        engineeringCatalog = catalog.items;
+        picker.replaceChildren(el("option", {value:"auto"}, t("Choose from my request", "בחירה לפי הבקשה שלי")),
+          ...engineeringCatalog.map(item => el("option", {value:item.slug}, item.slug, " · v", String(item.version))));
+        picker.value = engineeringCatalog.some(item => item.slug === draftState.engineeringSkill) ? draftState.engineeringSkill : "auto";
+        showSkillDescription();
+        if (!engineeringCatalog.length) {
+          picker.replaceChildren();
+          pickerHelp.textContent = t("No engineering skills available.", "אין מיומנויות הנדסיות זמינות.");
+        }
+      } catch (error) {
+        if (visible()) pickerHelp.textContent = error.message;
+      }
+      if (visible()) updateControls();
+    }
+    picker.addEventListener("change", () => {
+      draftState.engineeringSkill = picker.value;
+      drafts.set(id, draftState);
+      showSkillDescription();
+      updateControls();
+    });
     const optionsLabel = t("Chat options", "אפשרויות שיחה");
     const selection = el("span", {class:"chat-mode-label"});
     const optionsToggle = el("button", {type:"button", class:"chat-options-toggle",
@@ -606,6 +655,9 @@ export function conversationsPage(
       draftState.mode = mode.value;
       drafts.set(id, draftState);
       repositoryOptions.hidden = mode.value !== "repository";
+      pickerPanel.hidden = mode.value !== "engineering_consult";
+      void loadEngineeringCatalog();
+      updateControls();
       showMode();
       setOptions(false, draft);
     });
@@ -778,10 +830,10 @@ export function conversationsPage(
       const panel = runPanels.get(latest?.id);
       const busy = active(panel?.record ?? latest);
       const completeReplies = replies.length > 0 && replies.every(reply => reply.comment.trim());
-      send.disabled = pending || busy || !deliveryChoices.hidden || (!draft.value.trim() && !completeReplies);
+      send.disabled = pending || busy || !deliveryChoices.hidden || (mode.value === "engineering_consult" && !picker.value) || (!draft.value.trim() && !completeReplies);
       retrySend.disabled = pending || (!reloadNeeded && !draftState.receipt && (failedSubmission ? busy : send.disabled));
       send.hidden = busy;
-      mode.disabled = pending || busy;
+      mode.disabled = picker.disabled = pending || busy;
       optionsToggle.disabled = pending || busy;
       if (strength) strength.control.disabled = pending || busy;
       if (pending || busy) setOptions(false);
@@ -885,8 +937,9 @@ export function conversationsPage(
         throw Error(t("Shorten the passages or replies to fit 16,000 characters.", "יש לקצר את הקטעים או התגובות לעד 16,000 תווים יחד."));
       const receipt = {resend:Boolean(resend), after:conversation.messages.at(-1)?.id ?? 0, typedText, prompt, originalReplies, submitted};
       let posted = false;
-      const editablePaths = paths.value.split("\n").map((path) => path.trim()).filter(Boolean);
-      if (!resend && mode.value === "repository" && editablePaths.length > 24)
+      const gitDelivery = mode.value === "engineering_consult" && picker.value === "git-delivery";
+      const editablePaths = (gitDelivery ? deliveryPaths : paths).value.split("\n").map((path) => path.trim()).filter(Boolean);
+      if (!resend && (gitDelivery || mode.value === "repository") && editablePaths.length > 24)
         throw Error(t("Choose up to 24 paths.", "אפשר לבחור עד 24 נתיבים."));
       failedSubmission = resend;
       pending = true;
@@ -901,9 +954,12 @@ export function conversationsPage(
       const selectedStrength = resend ? resend.run.strength : strength?.value();
       const payload = {
         prompt, mode: priorMode ?? mode.value,
+        ...(!resend && mode.value === "engineering_consult" ? {engineering_skill:picker.value} : {}),
+        ...(!resend && mode.value === "engineering_consult" && picker.value === "performance-engineering" && experiment.checked
+          ? {performance_experiment:true} : {}),
         ...(selectedStrength ? {strength: selectedStrength} : {}),
         ...(submitted.length ? {replies:submitted} : {}),
-        ...(!resend && mode.value === "repository" && editablePaths.length ? { editable_paths: editablePaths } : {}),
+        ...(!resend && (gitDelivery || mode.value === "repository") && editablePaths.length ? { editable_paths: editablePaths } : {}),
       };
       async function submit() {
         if (draftState.receipt) {
@@ -914,9 +970,18 @@ export function conversationsPage(
             return null;
           }
         }
-        if (resend && payload.mode === "repository") {
+        if (resend && ["repository", "engineering_consult"].includes(payload.mode)) {
           const original = await read(url + "/runs/" + route(resend.run.id), request.signal);
-          if (original.plan?.scope?.editable_paths) payload.editable_paths = original.plan.scope.editable_paths;
+          if (original.strategy === "engineering_consult") {
+            payload.mode = "engineering_consult";
+            payload.engineering_skill = original.plan.engineering_skill?.slug ?? "auto";
+            if (payload.engineering_skill === "performance-engineering" && original.plan.performance_experiment)
+              payload.performance_experiment = true;
+            if (payload.engineering_skill === "git-delivery" && original.plan.delivery_paths)
+              payload.editable_paths = original.plan.delivery_paths;
+          }
+          if (original.plan?.scope?.access === "inspect") payload.mode = "repository_inspect";
+          if (payload.mode === "repository" && original.plan?.scope?.editable_paths) payload.editable_paths = original.plan.scope.editable_paths;
         }
         const result = await postMessage(payload, receipt);
         if (result) {
@@ -982,7 +1047,7 @@ export function conversationsPage(
       replyEditor.list, draft,
       el("div", { class: "chat-compose-controls" },
         el("div", {class:"chat-compose-settings"}, currentProject, optionsGroup), sendingStatus, send, stop),
-      session.features?.repository ? repositoryOptions : null,
+      session.features?.repository ? repositoryOptions : null, pickerPanel,
     );
     draft.addEventListener("keydown", event => {
       if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229 ||
@@ -996,6 +1061,7 @@ export function conversationsPage(
     if (draftState.receipt) checkReceipt(draftState.receipt);
     renderConversation();
     updateControls();
+    void loadEngineeringCatalog();
     if (focus || (!id && document.activeElement === document.body)) draft.focus({ preventScroll: true });
     runPanels.get(conversation.runs.at(-1)?.id)?.watch();
 
@@ -1173,6 +1239,32 @@ export function conversationsPage(
               candidatePanel.replaceChildren(repositoryReview(project, candidate, session.role === "admin", signal));
             }
           }
+          const pins = new Map();
+          const result = runRecord.result;
+          for (const pin of [result?.engineering_skill, ...(result?.repository?.skills ?? []),
+            ...(result?.context_pack?.skills ?? [])]) {
+            if (pin?.digest) pins.set(pin.digest, pin);
+          }
+          for (const event of events) {
+            const pin = event.kind === "skill.selected" ? event.detail :
+              ["repository.skill", "engineering.skill"].includes(event.kind) ? event.detail.skill : null;
+            if (pin?.digest) pins.set(pin.digest, pin);
+          }
+          if (pins.size) plan.append(el("section", {class:"plan-criteria"},
+            el("h3", {}, t("Engineering skills used", "מיומנויות הנדסיות שהשתתפו")),
+            el("ul", {}, [...pins.values()].map(pin => el("li", {dir:"ltr", title:pin.digest}, pin.slug, " · v", String(pin.version)))),
+            result?.verification === "advisory" ? el("p", {class:"muted"}, result.simulated
+              ? t("Simulated read-only advice", "ייעוץ מדומה בקריאה בלבד") : t("Read-only model advice", "ייעוץ מודל בקריאה בלבד")) : null,
+            result?.observations && Object.keys(result.observations).length ? el("details", {"data-plan-section":"skill-observations"},
+              el("summary", {}, t("Diagnostic evidence", "ממצאי אבחון")),
+              el("pre", {class:"report", dir:"ltr"}, JSON.stringify(result.observations, null, 2))) : null));
+          const delivery = result?.git_delivery;
+          if (delivery) plan.append(el("section", {class:"plan-criteria"}, el("h3", {}, t("Local Git delivery", "מסירת Git מקומית")),
+            el("p", {class:"code break", dir:"ltr"}, delivery.review.branch, " · ", delivery.review.head ?? t("Initial branch", "ענף חדש")),
+            delivery.changes.map(change => el("details", {"data-plan-section":"git-diff-" + change.path},
+              el("summary", {dir:"ltr"}, change.path),
+              el("p", {class:"code break", dir:"ltr"}, delivery.review.digests[change.path]),
+              el("pre", {class:"report", dir:"ltr"}, change.diff)))));
           const olderContext = runRecord.result?.compacted?.excerpts;
           if (olderContext > 0) plan.append(empty(
             `Earlier conversation excerpts carried forward · ${olderContext}`,

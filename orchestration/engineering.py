@@ -8,6 +8,7 @@ from typing import Annotated
 from pydantic import Field, ValidationError
 
 from execution.protocol import Candidate, ExecutionError, SourceEdit, Strict, source_path
+from tools.engineering_skills import skill_pin, skill_instructions
 from models.routing import RouteRequest
 from orchestration.goals import EXCERPT_INSTRUCTIONS, Criterion, read_object
 from orchestration.planning import InvalidTask
@@ -34,7 +35,8 @@ Use in-page DOM events such as a button with type="button" and a click handler f
 Make browser verification check an actual required behavior. Its JSON object has server ("static" for
 index.html, "python" for app.py, or "node" for server.js), entry ("." for static, "dist" if appropriate,
 "app.py" or "server.js"), path (usually "/"), and actions. Action objects use type "click", "fill",
-"navigate", or "expect_text". Click needs selector, fill and expect_text need selector and text,
+"navigate", "expect_text", "expect_text_exact", "expect_label", or "expect_direction". Check a form control label
+with selector and text. Check document direction with direction rtl or ltr. Click needs selector, fill and expect_text need selector and text,
 navigate needs path. Use stable IDs, e.g. #task, #add, #result, and ensure at least one expect_text.
 For interactive requirements include click or fill and then assert the changed page. Select a
 simple dependency-free stack when it can meet the request. For a dynamic server listen on local port 4173.
@@ -224,7 +226,7 @@ class EngineeringRun:
             raw["actions"] = actions
         try:
             browser = BrowserCheck.model_validate(raw)
-            if (not any(action.type == "expect_text" and action.text.strip() for action in browser.actions)
+            if (not any(action.type in {"expect_text", "expect_text_exact"} and action.text.strip() for action in browser.actions)
                     or not browser.require_responsive or min(browser.viewports) > 480 or max(browser.viewports) < 1024
                     or design["single_file"] and browser.server == "static"):
                 raise ValueError("Missing browser assertion")
@@ -252,7 +254,7 @@ class EngineeringRun:
                 **({"development": development} if development else {}),
                 "symbols": workspace.get("symbols", [])[:16], "dependencies": workspace.get("dependencies", [])[:4]}
 
-    async def _implementation(self, step, goal, design, workspace, budget, emit, *, previous=None, failure=None, replies=None):
+    async def _implementation(self, step, goal, design, workspace, budget, emit, *, previous=None, failure=None, replies=None, continuation=None):
         browser = design["browser"]
         required = set(design.get("source_files", []))
         if browser["server"] != "static":
@@ -267,6 +269,11 @@ class EngineeringRun:
         data = {"requirements": goal, "design": design,
                 "required_source_files": sorted(required),
                 "workspace": self._model_workspace(workspace, excerpts=previous is None)}
+        inherited = continuation["edits"] if continuation else []
+        if inherited and previous is None:
+            data["required_source_files"] = sorted(required - {row["path"] for row in inherited})
+            data["previous_delivery"] = {"revision": continuation["revision"], "files": [
+                {"path": row["path"], "excerpt": row["content"][:1200]} for row in inherited]}
         if replies is not None:
             data["replies"] = replies
         if previous is not None:
@@ -274,7 +281,7 @@ class EngineeringRun:
                         failure_evidence=failure)
         def validate(proposal):
             paths = set()
-            merged = {row["path"]: row for row in previous or ()}
+            merged = {row["path"]: row for row in previous or inherited}
             for edit in proposal["edits"]:
                 path = source_path(edit["path"].removeprefix("./"))
                 if path.casefold() in paths or any(name.casefold() == path.casefold() and name != path
@@ -292,7 +299,7 @@ class EngineeringRun:
             if len(merged) > 24 or size > 60000:
                 raise InvalidReport("Source proposal exceeds the engineering edit limit")
             proposal = list(merged.values())
-            if previous is not None and proposal == previous:
+            if (previous is not None and proposal == previous) or (inherited and proposal == inherited):
                 raise InvalidReport("The repair must change the source that failed")
             return proposal
 
@@ -302,7 +309,7 @@ class EngineeringRun:
             return await self._model(step, system, data, Implementation, 3600, budget, emit,
                                      validate=validate, single_path=single_path)
         except InvalidReport:
-            if previous is not None or existing or single_path or not 2 <= len(required) <= 8:
+            if inherited or previous is not None or existing or single_path or not 2 <= len(required) <= 8:
                 raise
         # A small local model may handle one file at a time more reliably. Keep
         # the original manifest, broker checks and run budget for the fallback.
@@ -329,24 +336,39 @@ class EngineeringRun:
                                       "browser": result.get("browser"), "error": result.get("error")})
         return result
 
-    async def execute_step(self, step, *, plan, goal, context, prior, budget, project, run_id, emit, memory=None, replies=None):
+    async def execute_step(self, step, *, plan, goal, context, prior, budget, project, run_id, emit, memory=None, replies=None, continuation=None):
         if step.id == "design":
             workspace = await self.broker.call(project, "engineering.inspect")
+            if continuation and continuation["base"] != workspace["base"]:
+                raise ExecutionError("conflict", "The source or dependencies changed since the previous website delivery")
             history = [{"role": item["role"], "content": item["content"][:450]} for item in context[-4:]]
             older = next((item["content"] for item in context if item["role"] == "compacted"), None)
-            proposal = await self._model(step, _DESIGN, {
+            qa = skill_pin("browser-qa")
+            emit("engineering.skill", {"node_id": step.id, "skill": qa})
+            proposal = await self._model(step, _DESIGN + "\n" + skill_instructions(qa), {
                 "requirements": goal, "earlier_conversation": history,
+                **({"previous_delivery": {"design": continuation["design"], "revision": continuation["revision"],
+                                          "paths": [edit["path"] for edit in continuation["edits"]]}} if continuation else {}),
                 **({"replies": replies} if replies else {}),
                 "workspace": self._model_workspace(workspace, excerpts=False),
                 **({"older_conversation_extracts": older} if older else {}),
                 **({"project_evidence": memory["items"]} if memory else {}),
             }, Design, 950, budget, emit, validate=lambda value: self._check_design(value, goal))
             emit("engineering.designed", {"node_id": step.id, "steps": len(proposal["steps"])})
-            result = {"design": proposal, "workspace": workspace}
+            result = {"design": proposal, "workspace": workspace, "browser_skill": qa}
+            if continuation:
+                result["continuation"] = {"run_id": continuation["run_id"], "revision": continuation["revision"]}
             return dict(result, consulted_memory=memory) if memory else result
         design, workspace = prior["design"]["design"], prior["design"]["workspace"]
+        qa = prior["design"].get("browser_skill")
+        if qa is not None:
+            skill_instructions(qa)  # Fail closed on a changed package before resuming.
         if step.id == "implementation":
-            edits = await self._implementation(step, goal, design, workspace, budget, emit, replies=replies)
+            saved = prior["design"].get("continuation")
+            if saved != ({"run_id": continuation["run_id"], "revision": continuation["revision"]} if continuation else None):
+                raise ExecutionError("conflict", "The previously reviewed website delivery is unavailable")
+            edits = await self._implementation(step, goal, design, workspace, budget, emit, replies=replies,
+                                               continuation=continuation)
             emit("engineering.proposed", {"node_id": step.id, "files": len(edits)})
             return {"edits": edits}
         if step.id == "verification":
@@ -385,9 +407,10 @@ class EngineeringRun:
         )
         return {"answer": answer, "delivery": delivery,
                 "engineering": {"commands": evidence["commands"], "browser": evidence["browser"],
-                                "design": design["steps"]},
+                                "design": design["steps"], "skills": [qa] if qa else []},
                 "verification": {"status": "passed", "criteria": [
                     {"id": item.id, "description": item.description, "status": "passed", "method": "broker"}
                     for item in plan.criteria
                 ]},
-                "simulated": getattr(self.gateway, "_transport", None) is not None, "sources": []}
+                "simulated": (getattr(self.gateway, "_transport", None) is not None
+                              or bool(continuation and continuation["simulated"])), "sources": []}

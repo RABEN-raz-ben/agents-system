@@ -60,6 +60,7 @@ class Chrome:
         self.buffer = b""
         self.sequence = 0
         self.documents = {}
+        self.diagnostics = {"console_errors": 0, "uncaught_exceptions": 0, "network_failures": 0, "http_errors": 0}
         self.page = None
         self.frame = None
         self.context = None
@@ -132,7 +133,19 @@ class Chrome:
                         return {}
                     raise BrowserError("browser_command_failed")
                 return reply.get("result", {})
-            if reply.get("method") == "Network.responseReceived":
+            if reply.get("sessionId") != self.page:
+                continue
+            method = reply.get("method")
+            item = reply.get("params", {})
+            if method == "Runtime.consoleAPICalled" and item.get("type") == "error":
+                self.diagnostics["console_errors"] += 1
+            elif method == "Runtime.exceptionThrown":
+                self.diagnostics["uncaught_exceptions"] += 1
+            elif method == "Network.loadingFailed" and not item.get("canceled"):
+                self.diagnostics["network_failures"] += 1
+            if method == "Network.responseReceived":
+                if item.get("response", {}).get("status", 0) >= 400:
+                    self.diagnostics["http_errors"] += 1
                 item = reply.get("params", {})
                 if item.get("type") == "Document" and len(self.documents) < 128:
                     response = item.get("response", {})
@@ -144,6 +157,7 @@ class Chrome:
                               browser=True)["sessionId"]
         self.call("Page.enable")
         self.call("Network.enable")
+        self.call("Runtime.enable")
 
     def evaluate(self, expression):
         if self.context is None:
@@ -182,12 +196,25 @@ class Chrome:
     def action(self, step):
         if step["type"] == "navigate":
             return 200 <= self.navigate(step["path"]) < 400
-        script = """(() => {
+        script = r"""(() => {
             if (location.origin !== ORIGIN) return false;
+            if (ACTION.type === 'expect_direction') {
+                return getComputedStyle(document.documentElement).direction === ACTION.direction;
+            }
             const element = document.querySelector(ACTION.selector);
-            if (!element) return false;
-            if (ACTION.type === 'expect_text') return element.textContent.includes(ACTION.text);
-            if (ACTION.type === 'expect_text_exact') return element.textContent.trim() === ACTION.text;
+            if (!element || !element.getClientRects().length || getComputedStyle(element).visibility !== 'visible') return false;
+            if (ACTION.type === 'expect_label') {
+                const ids = (element.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean);
+                const reference = ids.map(id => document.getElementById(id)?.textContent || '').join(' ').trim();
+                const label = reference || element.getAttribute('aria-label') ||
+                    Array.from(element.labels || [], node => node.textContent).join(' ');
+                return label.trim() === ACTION.text;
+            }
+            if (ACTION.type === 'expect_text' || ACTION.type === 'expect_text_exact') {
+                const text = element.innerText;
+                if (typeof text !== 'string') return false;
+                return ACTION.type === 'expect_text' ? text.includes(ACTION.text) : text.trim() === ACTION.text;
+            }
             if (ACTION.type === 'click') {
                 if (element.disabled || !element.getClientRects().length) return false;
                 element.click();
@@ -288,9 +315,13 @@ def run(spec, isolated_backend):
                 chrome.screenshot()
                 result["screenshot"] = True
                 result["passed"] = all(check["passed"] for row in result["viewports"] for check in row["checks"])
-                if not result["passed"]:
+                if chrome.diagnostics["uncaught_exceptions"]:
+                    result["passed"] = False
+                    result["error"] = "browser_runtime_error"
+                elif not result["passed"]:
                     result["error"] = "browser_assertion_failed"
             finally:
+                result["diagnostics"] = chrome.diagnostics
                 chrome.close()
     except BrowserError as error:
         result["error"] = str(error)

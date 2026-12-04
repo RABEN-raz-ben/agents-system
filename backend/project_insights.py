@@ -53,7 +53,10 @@ def _summarize(rows):
 
 @router.get("/{project}/insights")
 def insights(project: Project, request: Request):
-    store = request.app.state.store
+    return project_sample(request.app.state.store, project)
+
+
+def project_sample(store, project):
     with store._lock:
         store.conversations.project(project)
         tasks = store._db.execute(

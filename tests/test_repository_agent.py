@@ -130,6 +130,51 @@ class RepositoryAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("PRIVATE", str(safe))
         self.assertNotIn("argv", broker_summary("verify", dict(raw, argv=["PRIVATE_COMMAND"])))
 
+    async def test_inspection_returns_only_observed_source_without_execution(self):
+        scope = {"access": "inspect"}
+        result = await self.run_agent(['{"plan":["Trace the public function"]}', '{"action":"read","path":"a.py"}',
+            '{"action":"report","summary":"value returns one","paths":["a.py"],"gaps":["External callers unknown"]}'],
+            scope=scope)
+        self.assertEqual(self.broker.ops, ["repository.inspect", "repository.explore"])
+        self.assertEqual(result["context_pack"]["source_sha256"], ORIGINAL)
+        self.assertIn("return 1", result["sources"][0]["text"])
+        self.assertEqual(result["verification"]["status"], "source_references_checked")
+        self.assertEqual(self.copies[-1]["used_skills"], ["repository-intelligence"])
+        self.assertIn("bounded inventory", self.model.calls[-1]["system"])
+        self.assertNotIn("def value()", self.model.calls[-1]["system"])
+        self.assertIn("def value()", self.model.calls[-1]["prompt"])
+
+    async def test_inspection_denies_candidate_and_unobserved_citation(self):
+        for response, error in [
+                ({"action": "verify"}, ExecutionError),
+                ({"action": "patch", "edits": []}, ExecutionError),
+                ({"action": "report", "paths": ["a.py"], "summary": "Assumed", "gaps": []}, InvalidReport)]:
+            with self.subTest(response=response), self.assertRaises(error):
+                await self.run_agent(['{"plan":["Inspect"]}', json.dumps(response)], scope={"access": "inspect"})
+        self.assertEqual(set(self.broker.ops), {"repository.inspect"})
+
+    async def test_resume_rejects_changed_package_before_dispatch(self):
+        with self.assertRaises(asyncio.CancelledError):
+            await self.run_agent([asyncio.CancelledError()])
+        saved = copy.deepcopy(self.copies[-1])
+        saved["skill_pins"]["quality-improvement"] = {}
+        self.broker.ops.clear()
+        with self.assertRaisesRegex(ExecutionError, "skill revisions"):
+            await self.run_agent([], state=saved)
+        self.assertFalse(self.broker.ops)
+        self.assertFalse(self.model.calls)
+
+    async def test_legacy_checkpoint_preserves_original_model_instructions(self):
+        with self.assertRaises(asyncio.CancelledError):
+            await self.run_agent([asyncio.CancelledError()])
+        legacy = copy.deepcopy(self.copies[-1])
+        legacy.update(version=1)
+        del legacy["skill_pins"], legacy["used_skills"]
+        with self.assertRaises(asyncio.CancelledError):
+            await self.run_agent([asyncio.CancelledError()], state=legacy)
+        self.assertNotIn("bounded inventory", self.model.calls[-1]["system"])
+        self.assertNotIn("skill_pins", self.copies[-1])
+
     async def test_operation_budget_survives_resume(self):
         with self.assertRaises(asyncio.CancelledError):
             await self.run_agent([asyncio.CancelledError()])

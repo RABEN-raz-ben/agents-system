@@ -1,5 +1,7 @@
 # Implementation roadmap
 
+The next engineering skills milestone is a budget-matched development pilot across the base, guided and simple paths, followed by independently evaluated fresh tasks. [Current evidence and pilot limits](docs/SKILLS_DELIVERY_STATUS.md)
+
 ## Continuous Learning acceptance
 
 Complete a protected paired study with two independently operated Workers and representative workloads. Measure the real scheduling throughput and hardware headroom before adjusting the background quota. The current release evaluates bounded routing and planning variants. General hypothesis and software generation, new tool qualification, independent production adoption and any open-weight training remain future lanes. [Learning operator guide](docs/CONTINUOUS_LEARNING.md)

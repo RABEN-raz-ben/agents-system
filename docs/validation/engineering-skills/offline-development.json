@@ -1,0 +1,918 @@
+{
+  "kind": "supplemental offline module runs on a changing development tree",
+  "base": "99e4c49467b2fab8ff66b2305379cfbb0ec4bdb9",
+  "per_module_timeout_seconds": 15,
+  "concurrency": 3,
+  "modules": [
+    {
+      "lane": "unit",
+      "module": "tests.test_acceptance_profile",
+      "scheduled": 6,
+      "exit": 1,
+      "outcome": "failed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_automation_triggers",
+      "scheduled": 8,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_bilingual_memory",
+      "scheduled": 2,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_cloud_policy",
+      "scheduled": 6,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_cluster_learning",
+      "scheduled": 1,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_cluster_peer",
+      "scheduled": 4,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_cluster_postgres",
+      "scheduled": 3,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_cluster_shared",
+      "scheduled": 9,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_cluster_worker",
+      "scheduled": 26,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_development_lock",
+      "scheduled": 9,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_development_profiles",
+      "scheduled": 7,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_dynamic_artifacts",
+      "scheduled": 10,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_dynamic_evaluation",
+      "scheduled": 4,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_dynamic_families",
+      "scheduled": 6,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_dynamic_system_cases",
+      "scheduled": 7,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_dynamic_workflow",
+      "scheduled": 11,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_engine",
+      "scheduled": 3,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_engineering_packages",
+      "scheduled": 3,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_execution_delivery",
+      "scheduled": 3,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_hardware_resources",
+      "scheduled": 16,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_lab_evaluation",
+      "scheduled": 5,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_lab_proposals",
+      "scheduled": 3,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_learning_worker",
+      "scheduled": 12,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_memory_retrieval",
+      "scheduled": 2,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_offline_suites",
+      "scheduled": 4,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_push_commits",
+      "scheduled": 7,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_repository_agent",
+      "scheduled": 20,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_repository_edits",
+      "scheduled": 10,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_repository_workflow",
+      "scheduled": 3,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_research_evidence",
+      "scheduled": 29,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_research_links",
+      "scheduled": 20,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_sports_research",
+      "scheduled": 2,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_strategy_evolution",
+      "scheduled": 4,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_validation_evidence",
+      "scheduled": 26,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "unit",
+      "module": "tests.test_web_intent",
+      "scheduled": 10,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_adaptive",
+      "scheduled": 21,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_adaptive_gateway",
+      "scheduled": 6,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_api",
+      "scheduled": 21,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_app_package",
+      "scheduled": 3,
+      "exit": 1,
+      "outcome": "failed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_app_runtime",
+      "scheduled": 9,
+      "exit": 1,
+      "outcome": "failed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_app_schema",
+      "scheduled": 8,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_app_server",
+      "scheduled": 7,
+      "exit": 1,
+      "outcome": "failed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_application_approvals",
+      "scheduled": 2,
+      "exit": 1,
+      "outcome": "failed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_application_workflow",
+      "scheduled": 7,
+      "exit": 1,
+      "outcome": "failed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_archive",
+      "scheduled": 15,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_automation_state",
+      "scheduled": 21,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_automation_webhooks",
+      "scheduled": 3,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_automations_api",
+      "scheduled": 16,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_benchmark",
+      "scheduled": 13,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_broker_admission",
+      "scheduled": 1,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_capability_workflows",
+      "scheduled": 11,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_chat_research",
+      "scheduled": 45,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_cluster_api",
+      "scheduled": 5,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_cluster_join_process",
+      "scheduled": 1,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_cluster_learning",
+      "scheduled": 5,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_cluster_membership",
+      "scheduled": 4,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_cluster_postgres",
+      "scheduled": 15,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_cluster_process",
+      "scheduled": 2,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_cluster_shared",
+      "scheduled": 3,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_commit_checks",
+      "scheduled": 3,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_compose_state",
+      "scheduled": 6,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_control_identity",
+      "scheduled": 3,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_control_plane",
+      "scheduled": 3,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_conversation_runs",
+      "scheduled": 10,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_development_acceptance",
+      "scheduled": 5,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_development_cache",
+      "scheduled": 9,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_development_environment",
+      "scheduled": 4,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_development_sandbox",
+      "scheduled": 7,
+      "exit": 1,
+      "outcome": "failed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_dynamic_conversation",
+      "scheduled": 6,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_dynamic_evaluation",
+      "scheduled": 5,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_dynamic_live",
+      "scheduled": 5,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_engine",
+      "scheduled": 15,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_engineering",
+      "scheduled": 12,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_engineering_diagnostics",
+      "scheduled": 7,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_engineering_followup_scope",
+      "scheduled": 1,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_evaluate",
+      "scheduled": 4,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_execution_delivery",
+      "scheduled": 5,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_execution_sandbox",
+      "scheduled": 11,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_execution_strength",
+      "scheduled": 5,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_execution_workspace",
+      "scheduled": 15,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_extensions",
+      "scheduled": 2,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_external",
+      "scheduled": 10,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_history",
+      "scheduled": 7,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_ingress",
+      "scheduled": 5,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_integration_providers",
+      "scheduled": 38,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_integrations",
+      "scheduled": 21,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_config_experiments",
+      "scheduled": 6,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_config_release",
+      "scheduled": 4,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_engineering",
+      "scheduled": 6,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_evaluation",
+      "scheduled": 4,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_general",
+      "scheduled": 7,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_handoff",
+      "scheduled": 7,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_lessons",
+      "scheduled": 2,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_maintenance",
+      "scheduled": 5,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_model_policy",
+      "scheduled": 5,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_observations",
+      "scheduled": 5,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_proposals",
+      "scheduled": 1,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_release",
+      "scheduled": 1,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_research_assessment",
+      "scheduled": 5,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_reviews",
+      "scheduled": 1,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_lab_workspace",
+      "scheduled": 3,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_managed_acceptance",
+      "scheduled": 13,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_managed_model_proof",
+      "scheduled": 7,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_mcp",
+      "scheduled": 14,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_memory",
+      "scheduled": 14,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_memory_ingestion",
+      "scheduled": 9,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_memory_patterns",
+      "scheduled": 6,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_memory_retrieval",
+      "scheduled": 9,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_model_admin",
+      "scheduled": 12,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_model_stream",
+      "scheduled": 5,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_models",
+      "scheduled": 17,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_project_memory",
+      "scheduled": 19,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_recipes",
+      "scheduled": 5,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_repository_adoption",
+      "scheduled": 8,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_repository_agent",
+      "scheduled": 1,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_repository_checks",
+      "scheduled": 14,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_repository_skill_integration",
+      "scheduled": 1,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_repository_workflow",
+      "scheduled": 8,
+      "exit": 1,
+      "outcome": "failed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_research_privacy",
+      "scheduled": 4,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_research_traversal",
+      "scheduled": 12,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_research_workflow",
+      "scheduled": 13,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_server_host",
+      "scheduled": 8,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_setup",
+      "scheduled": 4,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_skill_acceptance",
+      "scheduled": 6,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_skills",
+      "scheduled": 10,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_strategy_evolution",
+      "scheduled": 4,
+      "exit": 124,
+      "outcome": "module deadline"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_system_archive",
+      "scheduled": 9,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_tools",
+      "scheduled": 12,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_validation_inputs",
+      "scheduled": 1,
+      "exit": 0,
+      "outcome": "passed"
+    },
+    {
+      "lane": "integration",
+      "module": "tests.test_website_acceptance",
+      "scheduled": 6,
+      "exit": 1,
+      "outcome": "failed"
+    }
+  ]
+}

@@ -45,6 +45,8 @@ scripts/validation_evidence.py
 !scripts/fixtures/knowledge_retrieval.json
 !security/*.py
 !tools/*.py
+!engineering_skills/*/SKILL.md
+!engineering_skills/*/references/*.md
 !frontend/*.js
 !frontend/index.html
 !frontend/relay.png

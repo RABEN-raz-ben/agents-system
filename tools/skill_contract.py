@@ -181,3 +181,25 @@ def validate_definition(definition):
 
 def capabilities(definition):
     return sorted({ACTIONS[step["action"]][0] for step in definition["steps"]})
+
+
+def parameterize_definition(source, *, step, argument, trigger):
+    """Derive a v1 workflow by turning one authored text literal into a required input."""
+    definition = json.loads(canonical(source))
+    if type(step) is not int or not 0 <= step < len(definition["steps"]):
+        raise ValueError("Select a source step")
+    selected = definition["steps"][step]
+    _, required, optional, _ = ACTIONS[selected["action"]]
+    if (type(argument) is not str or (required | optional).get(argument) != "text"
+            or type(selected["arguments"].get(argument)) is not str or argument in definition["inputs"]):
+        raise ValueError("Select a distinct literal text argument")
+    _text(trigger, 160)
+    if trigger.casefold().strip() in {t.casefold().strip() for t in [source["title"], *source["triggers"]]}:
+        raise ValueError("Choose a distinct trigger for the new behavior")
+    literal = selected["arguments"][argument]
+    definition["inputs"][argument] = {"type": "text", "required": True}
+    selected["arguments"][argument] = {"input": argument}
+    for case in definition["tests"]:
+        case["inputs"][argument] = literal
+    definition.update(title=trigger.strip(), triggers=[trigger.strip()])
+    return validate_definition(definition)

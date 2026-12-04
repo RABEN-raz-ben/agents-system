@@ -5,6 +5,7 @@ import json
 import uuid
 
 from memory.store import now
+from tools.skill_contract import parameterize_definition
 from tools.skills import SkillConflict, SkillRegistry, validate_inputs
 
 
@@ -79,7 +80,7 @@ class SkillService:
                 """, (project, limit))
             return [dict(row) for row in rows]
 
-    def derive(self, project, slug, receipt_id, *, expected_generation, actor):
+    def derive(self, project, slug, receipt_id, *, expected_generation, actor, parameterize=None):
         if expected_generation != 0:
             raise SkillConflict("Choose a new project skill name for the derived workflow")
         with self.store._lock:
@@ -92,8 +93,15 @@ class SkillService:
                     or original["generation"] != receipt["generation"] or not original["tested"]):
                 raise SkillConflict("The source skill changed. Execute the reviewed version again")
             origin = {name: receipt[name] for name in ("project", "scope", "slug", "version", "digest")}
-            return self.registry.draft(project, "project", slug, original["definition"], expected_generation=0,
+            definition = original["definition"]
+            if parameterize is not None:
+                from tools.engineering_skills import skill_pin
+                creator = skill_pin("skill-creator")
+                definition = parameterize_definition(definition, **parameterize)
+                origin.update(parameterize=parameterize, creator=creator)
+            draft = self.registry.draft(project, "project", slug, definition, expected_generation=0,
                                        origin={**origin, "receipt_id": receipt_id}, actor=actor)
+            return dict(draft, creator=creator) if parameterize is not None else draft
 
     def match(self, project, goal, *, text_input=None, automatic=False):
         if automatic and (not goal.strip() or len(goal.encode()) > 4096):

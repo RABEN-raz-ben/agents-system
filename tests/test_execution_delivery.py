@@ -117,6 +117,8 @@ class BrowserProtocolTests(TestCase):
             {"actions": [{"type": "click", "selector": "button", "text": "extra field"}]},
             {"actions": [{"type": "expect_text", "selector": "button", "text": " "}]},
             {"actions": [{"type": "navigate", "path": "file:///etc/passwd"}]},
+            {"actions": [{"type": "expect_direction", "direction": "other"}]},
+            {"actions": [{"type": "expect_label", "selector": "#name", "text": ""}]},
             {"viewports": [390, 390]}, {"viewports": [100000]},
         ):
             with self.subTest(record=record), self.assertRaises(ValidationError):
@@ -127,11 +129,13 @@ class BrowserProtocolTests(TestCase):
         check = BrowserCheck.model_validate({"viewports": [390], "actions": [
             {"type": "fill", "selector": "input", "text": "note"}, {"type": "click", "selector": "button"},
             {"type": "expect_text", "selector": "p", "text": "note"},
+            {"type": "expect_label", "selector": "input", "text": "שם"},
+            {"type": "expect_direction", "direction": "rtl"},
         ]})
         result = {"passed": True, "error": None, "screenshot": True, "isolated_backend": False, "viewports": [{
             "width": 390, "height": 800, "document_width": 390, "status": 200,
             "checks": [{"type": action, "passed": True} for action in
-                       ("http_status", "fill", "click", "expect_text", "responsive")],
+                       ("http_status", "fill", "click", "expect_text", "expect_label", "expect_direction", "responsive")],
         }]}
         bitmap = b"\x89PNG\r\n\x1a\nfixture"
         response = SimpleNamespace(exit_code=0, stdout=json.dumps(result), duration_ms=17,
@@ -145,6 +149,11 @@ class BrowserProtocolTests(TestCase):
         self.assertEqual(sandbox.run.call_args.args[1][0], "browser")
         self.assertEqual(json.loads(sandbox.run.call_args.args[1][1])["actions"][0]["type"], "fill")
 
+        result["diagnostics"] = {"console_errors": 0, "uncaught_exceptions": 1, "network_failures": 0, "http_errors": 0}
+        response.stdout = json.dumps(result)
+        receipt, _ = check_browser(sandbox, {}, check)
+        self.assertFalse(receipt["passed"])
+        result["diagnostics"]["uncaught_exceptions"] = 0
         result["viewports"][0]["checks"][1]["passed"] = False
         response.stdout = json.dumps(result)
         receipt, screenshot = check_browser(sandbox, {}, check)

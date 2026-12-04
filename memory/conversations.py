@@ -196,7 +196,7 @@ class ConversationStore:
         data["project"] = project
         if self._db.execute("SELECT 1 FROM engineering_conversation_runs WHERE run_id=?", (run_id,)).fetchone():
             data["strategy"] = "engineering"
-        elif data["plan"] and data["plan"].get("strategy") in ("repository", "application", "skill", "research"):
+        elif data["plan"] and data["plan"].get("strategy") in ("repository", "application", "skill", "research", "engineering_consult"):
             data["strategy"] = data["plan"]["strategy"]
         data["resumable"] = self._resumable(data, self._latest(conversation)["id"])
         self._partial_answer(data)
@@ -262,7 +262,7 @@ class ConversationStore:
                 plan_strategy = info.pop("plan_strategy")
                 if info.pop("engineering"):
                     info["strategy"] = "engineering"
-                elif plan_strategy in {"repository", "application", "skill", "research"}:
+                elif plan_strategy in {"repository", "application", "skill", "research", "engineering_consult"}:
                     info["strategy"] = plan_strategy
                 info["resumable"] = self._resumable(info, latest["id"])
                 self._partial_answer(info)
@@ -301,6 +301,28 @@ class ConversationStore:
                 AND COALESCE(json_extract(r.plan,'$.individual_query_review'), 0)=0
                 """, (project, conversation)).fetchone()
             return row["query"] if row else None
+
+    def previous_website_candidate(self, project, conversation, run_id):
+        """Retrieve the immediately preceding verified candidate in this project and conversation."""
+        with self._store._lock:
+            current = self._run_row(project, conversation, run_id, "r.sequence")
+            previous = self._db.execute("""
+                SELECT id, status FROM conversation_runs WHERE conversation=? AND sequence<?
+                ORDER BY sequence DESC LIMIT 1
+            """, (conversation, current["sequence"])).fetchone()
+            if not previous or previous["status"] != "completed":
+                return None
+            record = self._run(project, conversation, previous["id"])
+            if record.get("strategy") != "engineering":
+                return None
+            design = record["steps"]["design"]["checkpoint"]
+            verified = record["steps"]["verification"]["checkpoint"]
+            delivered = record["result"]["delivery"]["source_sha256"]
+            if verified["evidence"]["source_sha256"] != delivered:
+                raise ValueError("Stored website verification differs from delivery")
+            return {"run_id": record["id"], "revision": delivered, "base": design["workspace"]["base"],
+                    "design": design["design"], "edits": verified["edits"],
+                    "simulated": record["result"].get("simulated") is not False}
 
     def context(self, conversation, run_id, *, max_chars=6000, max_messages=12):
         """Return a bounded prefix snapshot ordered before the current user turn."""
@@ -448,6 +470,17 @@ class ConversationStore:
             if not update.rowcount:
                 raise RuntimeError("Run plan could not be published")
             self._event(run_id, "run.planned", {"mode": plan["mode"], "nodes": len(plan["nodes"])})
+
+    def bind_engineering_skill(self, run_id, pin):
+        """Record the first selection before any model call; reuse it on retry."""
+        with self._store._write():
+            prior = self._db.execute("""SELECT detail FROM conversation_run_events
+                WHERE run_id=? AND kind='skill.selected' AND json_extract(detail,'$.slug')=?
+                ORDER BY id LIMIT 1""", (run_id, pin["slug"])).fetchone()
+            if prior:
+                return decoded(prior, "detail")["detail"]
+            self._event(run_id, "skill.selected", pin)
+            return pin
 
     def claim_replan(self, run_id, node_id):
         with self._store._write():

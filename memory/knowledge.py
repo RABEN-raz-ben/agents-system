@@ -6,6 +6,8 @@ import re
 import unicodedata
 import uuid
 
+from security.credential_material import contains_credential_material
+
 from .retrieval import tokens
 from .bilingual import personal_name_terms, translated_keywords
 from .store import checked_limit, decoded, now, packed, text_field
@@ -183,6 +185,9 @@ class Knowledge:
         evidence_key = evidence_key.strip()
         if len(evidence_key.encode("utf-8")) > 240 or any(ord(char) < 32 for char in evidence_key):
             raise ValueError("Invalid memory conflict key")
+        material = (title, content, evidence_key, source, sections)
+        if contains_credential_material(json.dumps(material, ensure_ascii=False).encode()):
+            raise ValueError("Remove credential material before saving project memory")
         normalized = unicodedata.normalize("NFKC", evidence_key).casefold()
         timestamp = now()
         if not current:
@@ -373,7 +378,9 @@ class Knowledge:
                 "revision": row["revision"], "updated_at": row["updated_at"], "label": row["label"],
                 "excerpt": row["excerpt"], "embedding_fingerprint": row["fingerprint"],
                 "source": _source(row),
-            } for row in rows]
+            } for row in rows if not contains_credential_material(json.dumps(
+                [row[key] for key in ("title", "excerpt", "label", "locator", "source_detail")],
+                ensure_ascii=False).encode())]
 
     def load_embeddings(self, model_key, fingerprints):
         if not _TOKEN.fullmatch(model_key) or not 1 <= len(fingerprints) <= MAX_CANDIDATES:

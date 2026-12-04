@@ -418,11 +418,13 @@ class IntegrationService:
 
                     provider.document_reader = research_document_reader(self.broker, project)
                     async with self.research_slots:
+                        chat_plan = self.state.chat_research_plan(project, key)
                         result, chat_answer = await research.run(
                             provider, item["arguments"], credential=secret, transport=self.transport,
                             private=private, gateway=self.gateway, activity=activity,
                             approved_destinations=item["destinations"], limits=self.research_limits,
-                            chat_request=self.state.is_chat_research(project, key),
+                            chat_request=chat_plan is not None,
+                            skill_pins=(chat_plan or {}).get("engineering_skills", []),
                             source_cache=self.source_cache, expires_at=deadline.when(),
                             cache_scope=(project, profile["id"], profile["epoch"], profile["revision"]),
                         )

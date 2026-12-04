@@ -1,5 +1,7 @@
 # Architecture
 
+Engineering guidance is distributed with the service and broker. The catalog exposes metadata, execution adapters check exact digests, and the existing conversation ledger accounts for model calls. Reviewed project workflows continue through the typed v1 registry. [Package contract](docs/SKILLS_DELIVERY_STATUS.md)
+
 ## Background research
 
 The execution engine handles user conversations and project work. Continuous Learning uses the same Coordinator queue and Worker inference runtime for its own typed `learning` jobs. After the foreground queue offers no eligible lease, an opted-in Worker's poll can advance one registered study in PostgreSQL. Each paired cohort keeps one Worker identity and the same model digest, checkout revision and resource ceiling for both arms. Coordinator-owned grading checks public synthetic task answers against private preregistered oracles. Accepted answers become sanitized scores. A qualifying research champion changes the incumbent for compatible future studies. [Learning protocol and limits](docs/CONTINUOUS_LEARNING.md)

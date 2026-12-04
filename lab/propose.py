@@ -273,6 +273,7 @@ def _critic_fields(text):
 
 async def refine_proposal(proposal, *, model, model_url, max_tokens, timeout=20, transport=None):
     """Optional local adviser. Its bounded output cannot change the reviewed recipe."""
+    from tools.engineering_skills import skill_instructions, skill_pin
     from models import Gateway, ModelError, RunBudget
     from .local_inventory import installed_identities
 
@@ -292,14 +293,15 @@ async def refine_proposal(proposal, *, model, model_url, max_tokens, timeout=20,
                                 "MODEL_TIMEOUT_SECONDS": str(timeout)}, transport=transport)
     budget = RunBudget(max_tokens=max_tokens, max_cost_usd=0, timeout_seconds=timeout)
     pins = await asyncio.to_thread(installed_identities, model_url, [model]) if live else None
-    adviser = {"model": model, "advice": None, "evidence": "unverified_local_model" if live else "transport_fixture"}
+    skill = skill_pin("controlled-self-improvement")
+    adviser = {"skill": skill, "model": model, "advice": None, "evidence": "unverified_local_model" if live else "transport_fixture"}
     if pins == {}:
         return dict(proposal, adviser=dict(adviser, status="blocked", reason="installed_loopback_model_unavailable",
                                            usage=budget.snapshot()))
     try:
         result = await gateway.generate(
             agent="lab_proposal", budget=budget, max_output_tokens=min(400, max_tokens // 4), allow_external=False,
-            system='Critique the given evaluation hypothesis. Return only a JSON object with strings "analysis", '
+            system=skill_instructions(skill) + '\n' + 'Critique the given evaluation hypothesis. Return only a JSON object with strings "analysis", '
                    '"risks" and "test_focus". You cannot apply changes, use tools or authorize actions.',
             prompt=prompt,
         )

@@ -12,6 +12,7 @@ from models import BudgetExceeded, ModelError
 from models.routing import RouteRequest
 from orchestration.goals import EXCERPT_INSTRUCTIONS, read_object
 from orchestration.reports import InvalidReport
+from tools.engineering_skills import skill_instructions, skill_pin
 
 
 MAX_ACTIONS, MAX_CALLS, MAX_REPAIRS = 30, 16, 3
@@ -44,6 +45,34 @@ REVIEW = POLICY + (
     'Independently review the candidate diff against the operator task and frozen test receipt. '
     'Return {"accept":true,"reason":"..."} if supported, otherwise {"accept":false,"reason":"one required repair"}.'
 )
+
+
+INSPECT = POLICY + (
+    'Investigate the task using only read, search, symbols and dependencies actions. '
+    'Return one action as JSON. Read with {"action":"read","path":"...","offset":0}. '
+    'Conclude with {"action":"report","summary":"analysis of what the evidence shows",'
+    '"paths":["inspected file"],"gaps":["remaining uncertainty"]}. Cite only source you actually read.'
+)
+MAINTENANCE_SKILLS = ("repository-intelligence", "feature-engineering", "autonomous-debugging", "quality-improvement")
+
+
+def context_report(value, reads):
+    if set(value) != {"action", "summary", "paths", "gaps"}:
+        raise InvalidReport("Expected a scoped context report")
+    summary, paths, gaps = value["summary"], value["paths"], value["gaps"]
+    cited = {row["path"] for row in reads if row["content"].strip()}
+    if (not isinstance(summary, str) or not 1 <= len(summary.strip()) <= 1800
+            or type(paths) is not list or not 1 <= len(paths) <= 3
+            or any(type(path) is not str or path not in cited for path in paths)
+            or type(gaps) is not list or len(gaps) > 5
+            or any(type(gap) is not str or not 1 <= len(gap.strip()) <= 200 for gap in gaps)):
+        raise InvalidReport("Context report requires bounded analysis and citations to inspected source")
+    return {"analysis": summary, "evidence": [row for row in reads if row["path"] in paths], "gaps": gaps}
+
+
+def repository_pins(scope):
+    slugs = ("repository-intelligence",) if scope.get("access") == "inspect" else MAINTENANCE_SKILLS
+    return {slug: skill_pin(slug) for slug in slugs}
 
 
 def packed(value):
@@ -264,7 +293,8 @@ class RepositoryAgent:
         signature = key([project, goal, scope])
         if state is None:
             state = {
-                "version": 1, "request": signature, "stage": "inspect", "base": None, "candidate": None,
+                "skill_pins": repository_pins(scope), "used_skills": [],
+                "version": 2, "request": signature, "stage": "inspect", "base": None, "candidate": None,
                 "editable_paths": [], "inventory": [], "plan": [], "remaining_tasks": ["Inspect the repository"],
                 "strategy": "direct", "model_calls": 0, "actions": 0, "repairs": 0,
                 "limits": {"actions": MAX_ACTIONS, "model_calls": MAX_CALLS, "repairs": MAX_REPAIRS,
@@ -274,8 +304,10 @@ class RepositoryAgent:
                 "verification": None, "adoption": None, "provenance": [], "seen": [], "candidates": [],
                 "stalls": 0, "read_paths": [], "read_context": [], "elapsed_ms": 0, "inflight_at": None,
             }
-        elif state.get("request") != signature or state.get("version") != 1:
+        elif state.get("request") != signature or state.get("version") not in (1, 2):
             raise ExecutionError("conflict", "Saved repository request or scope changed")
+        elif state["version"] == 2 and state.get("skill_pins") != repository_pins(scope):
+            raise ExecutionError("conflict", "Repository skill revisions changed. Start a new run")
         state = copy.deepcopy(state)
         # A hard stop prevents settlement. Charge the time since dispatch up to
         # the operation's ceiling before reissuing an idempotent broker query.
@@ -325,6 +357,10 @@ class _Iteration:
         self.emit(kind, dict(fields, action=action, **extra))
 
     async def broker(self, op, args):
+        if self.scope.get("access") == "inspect" and not (
+                op == "inspect" or op == "explore" and not args.get("edits")
+                and args.get("kind") in {"read", "search", "symbols", "dependencies"}):
+            raise ExecutionError("denied", "Inspection permits source queries only")
         if self.s["actions"] >= self.s["limits"]["actions"]:
             raise ExecutionError("action_limit", "Repository action budget exhausted")
         self.s["actions"] += 1
@@ -397,6 +433,9 @@ class _Iteration:
                                        "dependencies": packed(receipt.get("dependencies", []))[:800]},
                           guidance=packed(receipt.get("guidance"))[:2000],
                           remaining_tasks=["Plan the change using the inspected inventory"])
+        if self.scope.get("access") == "inspect":
+            self.save()
+            return
         if not paths or not receipt["checks"]["files"]:
             if development and development["authorization_request"]:
                 self.request_dependencies("inspection")
@@ -508,6 +547,23 @@ class _Iteration:
 
     async def model(self, role, system):
         s = self.s
+        if s.get("skill_pins"):
+            if self.scope.get("access") == "inspect":
+                slugs = ["repository-intelligence"]
+            elif s["stage"] == "review":
+                slugs = ["quality-improvement"]
+            elif s["stage"] == "plan":
+                slugs = ["repository-intelligence", "feature-engineering"]
+            elif s.get("verification") and not s["verification"]["ok"]:
+                slugs = ["autonomous-debugging"]
+            else:
+                slugs = ["quality-improvement"] if s["edits"] else ["repository-intelligence"]
+            for slug in slugs:
+                pin = s["skill_pins"][slug]
+                system += "\n" + skill_instructions(pin)
+                if slug not in s["used_skills"]:
+                    s["used_skills"].append(slug)
+                    self.event("repository.skill", slug, skill=pin)
         if self.replies:
             system += "\n" + EXCERPT_INSTRUCTIONS
         prompt = self.model_input(system)
@@ -564,7 +620,15 @@ class _Iteration:
                 s["rejected_candidate"] = s["candidate"]
                 self.setback(review["reason"])
         elif stage == "act":
-            proposal = await self.model("software_engineer", ACT)
+            readonly = self.scope.get("access") == "inspect"
+            proposal = await self.model("software_engineer", INSPECT if readonly else ACT)
+            if readonly and proposal.get("action") == "report":
+                s["report"] = context_report(proposal, s["read_context"])
+                s.update(stage="complete", remaining_tasks=[])
+                self.save()
+                return
+            if readonly and proposal.get("action") not in ("read", "search", "symbols", "dependencies"):
+                raise ExecutionError("denied", "Inspection permits source queries only")
             action = parse_action(proposal, s["editable_paths"])
             if "plan" in proposal:
                 s["remaining_tasks"] = s["plan"] = valid_plan(proposal["plan"])
@@ -671,12 +735,26 @@ class _Iteration:
 
     def result(self):
         s = self.s
+        used = [s["skill_pins"][slug] for slug in s.get("used_skills", [])]
+        if self.scope.get("access") == "inspect":
+            report = s["report"]
+            self.event("repository.stage", "complete")
+            return {"answer": report["analysis"], "context_pack": dict(report, project=self.project,
+                    base=s["base"], source_sha256=s["base_source"], skills=used),
+                    "sources": [{"id": f"{row['path']}@{row['offset']}", "title": row["path"],
+                                 "kind": "source", "text": row["content"], "truncated": True}
+                                for row in report["evidence"]],
+                    "verification": {"status": "source_references_checked", "method": "broker"},
+                    "simulated": any(p["simulated"] for p in s["provenance"])}
         if not s["verification"] or not s["verification"]["ok"] or not s["adoption"] or not s["provenance"]:
             raise InvalidReport("Repository completion lacks verified evidence")
         self.event("repository.stage", "complete")
+        repository = {k: s[k] for k in ("base", "adoption", "diff", "plan", "remaining_tasks",
+                                        "strategy", "provenance", "actions", "repairs")}
+        if used:
+            repository["skills"] = used
         return {"answer": f"Prepared a candidate for operator review. {s['verification']['tests']['run']} repository tests passed.",
-                "repository": {k: s[k] for k in ("base", "adoption", "diff", "plan", "remaining_tasks",
-                                                  "strategy", "provenance", "actions", "repairs")},
+                "repository": repository,
                 "verification": {"status": "passed", "method": "broker", "tests": s["verification"]["tests"],
                                  **({"test_files": s["verification"]["test_files"]} if "test_files" in s["verification"] else {}),
                                  **({"checkout": s["verification"]["checkout"]} if "checkout" in s["verification"] else {})},

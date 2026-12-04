@@ -117,12 +117,15 @@ export const modeLabels = () => ({
   engineering: t("Software engineering", "הנדסת תוכנה"),
   repository: t("Repository engineering", "הנדסת מאגר קוד"),
   application: t("Managed application", "יישום מנוהל"),
+  engineering_consult: t("Engineering consultation (read-only)", "ייעוץ הנדסי (קריאה בלבד)"),
+  repository_inspect: t("Inspect repository (read-only)", "חקירת מאגר קוד (קריאה בלבד)"),
   skill: t("Reviewed skill", "מיומנות מאושרת"),
 });
 
 export function availableModes(features) {
   return Object.entries(modeLabels()).filter(([value]) => {
-    if (value === "skill") return features?.skills;
+    if (value === "skill" || value === "engineering_consult") return features?.skills;
+    if (value === "repository_inspect") return features?.repository;
     return !["engineering", "repository", "application"].includes(value) || features?.[value];
   });
 }
@@ -163,6 +166,10 @@ function nodeStates(run, events) {
 
 export function verificationSummary(review, compact = true) {
   if (!review) return "";
+  if (review === "advisory") return t("Read-only advice", "ייעוץ בקריאה בלבד");
+  if (review === "prepared") return t("Ready for review", "מוכן לסקירה");
+  if (review === "needs_clarification") return t("Needs clarification", "דרושה הבהרה");
+  if (review.status === "source_references_checked") return t("Sources checked", "המקורות נבדקו");
   if (review.status === "simulated") return compact ? t("Simulated checks", "אימות מדומה")
     : t("Simulated verification (Mock)", "אימות מדומה (Mock)");
   if (review.status === "passed") return t("Checks passed", "הבדיקות עברו");
@@ -187,6 +194,7 @@ export function verificationSummary(review, compact = true) {
 }
 
 function checks(plan, review) {
+  if (typeof review === "string") return null;
   const rows = review?.criteria ?? plan.acceptance_criteria;
   if (!rows.length && !review) return null;
   const criterionLabels = {
@@ -274,7 +282,7 @@ function evidence(sources) {
           { class: "muted" },
           item.kind === "worker"
             ? t("Specialist finding", "ממצא של סוכן מומחה")
-            : t("Project note", "הערת פרויקט"),
+            : item.kind === "source" ? t("Source excerpt", "קטע מקור") : t("Project note", "הערת פרויקט"),
           " · ",
           el("bdi", {}, item.id),
           item.truncated ? t(" · Excerpt", " · קטע") : null,
@@ -368,7 +376,7 @@ export function executionPlan(run, events, agents, caps) {
     { class: "plan-content" },
     el("div", { class: "plan-intro" },
       el("div", { class: "plan-overview" },
-        el("p", { class: "plan-mode" }, modeLabels()[run.strategy] || modeLabels()[plan.mode] || plan.mode),
+        el("p", { class: "plan-mode" }, modeLabels()[plan.scope?.access === "inspect" ? "repository_inspect" : run.strategy] || modeLabels()[plan.mode] || plan.mode),
         plan.nodes.length > 1 ? el("span", {
           class: "plan-count", role: "progressbar",
           "aria-label": t("Plan completion", "התקדמות התוכנית"),
@@ -432,6 +440,6 @@ export function executionPlan(run, events, agents, caps) {
     checks(plan, run.result?.verification),
     engineeringFailure(events),
     engineeringDelivery(run.result),
-    evidence(run.result?.sources),
+    run.result?.verification === "advisory" ? null : evidence(run.result?.sources),
   );
 }

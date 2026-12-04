@@ -5,6 +5,7 @@ import asyncio
 from integrations.net import host_of
 from integrations.research_plan import refinement
 from integrations.sdk import IntegrationError
+from tools.engineering_skills import skill_pin
 from models import ModelError, RunBudget
 from models.routing import RouteRequest
 from orchestration.capacity import EngineBusy, EngineUnavailable
@@ -112,7 +113,7 @@ async def research_source_limit(query, gateway, capacity, limits):
 
 async def submit_research(store, integrations, project, conversation, prompt, max_tokens, actor, *, query, strength=None, capacity=None):
     plan = {
-        "strategy": "research", "version": 1, "mode": "workflow",
+        "strategy": "research", "version": 1, "engineering_skills": [skill_pin("deep-research")], "mode": "workflow",
         "rationale": "Check the question against public sources.",
         "nodes": [{"id": "research", "agent": "research", "kind": "research", "objective": prompt,
                    "dependencies": [], "capabilities": ["research.run"]}],
@@ -127,6 +128,7 @@ async def submit_research(store, integrations, project, conversation, prompt, ma
     record = store.create_run(project, conversation, prompt, "auto", max_tokens, actor=actor, plan=plan, strength=strength)
     run_id = record["id"]
     store.start(run_id)
+    store.event(run_id, "skill.selected", plan["engineering_skills"][0])
     try:
         sources = public_source_urls(query)
         hosts = {host_of(url) for url in sources}

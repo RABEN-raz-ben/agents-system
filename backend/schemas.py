@@ -1,5 +1,5 @@
 from typing import Annotated, Literal
-from pydantic import Field, StrictBool
+from pydantic import Field, StrictBool, model_validator
 
 from backend.api_types import Input, Project
 from orchestration.strength import STRENGTH_CAPS, Strength
@@ -69,6 +69,19 @@ class ConversationMessage(Input):
     strength: Strength = "medium"
     prompt: Annotated[str, Field(max_length=4000)]
     replies: list[ExcerptReply] = Field(default_factory=list, max_length=8)
-    mode: Literal["auto", "direct", "specialist", "multi_agent", "workflow", "dynamic", "engineering", "repository", "application", "skill"] = "auto"
+    mode: Literal["auto", "direct", "specialist", "multi_agent", "workflow", "dynamic", "engineering", "repository", "application", "skill", "engineering_consult", "repository_inspect"] = "auto"
+    performance_experiment: StrictBool = False
+    engineering_skill: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,47}$")] | None = None
     editable_paths: list[Annotated[str, Field(min_length=1, max_length=180)]] | None = Field(
         default=None, min_length=1, max_length=24)
+
+    @model_validator(mode="after")
+    def validate_engineering_selection(self):
+        if (self.mode == "engineering_consult") != (self.engineering_skill is not None):
+            raise ValueError("Select an engineering skill only in read-only consultation mode")
+        if self.performance_experiment and self.engineering_skill != "performance-engineering":
+            raise ValueError("Performance experiments require explicit performance-engineering selection")
+        if (self.editable_paths is not None and self.mode in {"engineering_consult", "repository_inspect"}
+                and self.engineering_skill != "git-delivery"):
+            raise ValueError("Read-only modes cannot include editable paths")
+        return self

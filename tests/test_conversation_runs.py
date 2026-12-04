@@ -16,6 +16,7 @@ from models import ProviderUnavailable
 from models.budget import Usage
 from orchestration import EngineBusy, EngineLimits
 from orchestration.goals import Criterion, GoalPlan, Step
+from tools.engineering_skills import PackageError, skill_instructions, skill_pin
 from scripts.archive import DATABASE, MANIFEST, backup, restore, verify
 
 
@@ -44,6 +45,24 @@ class ConversationStorageTests(unittest.TestCase):
             send(chat, "Try this")
             self.assertEqual(transcript(chat), ["Earlier", "Saved answer", "Try this"])
             self.assertEqual(transcript(other), ["Try this"])
+
+    def test_interrupted_memory_run_keeps_original_guidance_revision(self):
+        with closing(Store(":memory:")) as store:
+            chats = store.conversations
+            chat = chats.create_conversation("default", "Memory", actor="operator")["id"]
+            run = chats.create_run("default", chat, "Recall the decision", "direct", 400, actor="operator")["id"]
+            original = dict(skill_pin("learning-memory"), digest="0" * 64)
+            chats.start(run)
+            self.assertEqual(chats.bind_engineering_skill(run, original), original)
+            chats.finish(run, "interrupted")
+            chats.resume("default", chat, run, actor="operator")
+            chats.start(run)
+            saved = chats.bind_engineering_skill(run, skill_pin("learning-memory"))
+            self.assertEqual(saved, original)
+            with self.assertRaises(PackageError):
+                skill_instructions(saved)
+            events = chats.events("default", chat, run)
+            self.assertEqual([e["detail"] for e in events if e["kind"] == "skill.selected"], [original])
 
     def test_old_schema_upgrade_and_archive_preserves_original_for_rollback(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -193,6 +212,49 @@ class ConversationRunTests(unittest.IsolatedAsyncioTestCase):
         if job is not None:
             await asyncio.wait_for(asyncio.shield(job.task), 3)
         return self.repo.run(*self.key, run_id)
+
+    async def test_engineering_selection_projects_only_metadata_and_pins_result(self):
+        import httpx
+        from models.gateway import Gateway
+        from models.settings import Settings
+        from tools.engineering_skills import skill_instructions, skill_pin
+
+        requests = []
+        selection = ['{"slug":"performance-engineering"}', 'insufficient samples',
+                     '{"slug":null}', '{"slug":"../unknown"}']
+
+        def respond(request):
+            messages = json.loads(request.content)["messages"]
+            requests.append(messages)
+            return httpx.Response(200, json={"choices": [{"message": {"content": selection.pop(0)}}],
+                                             "usage": {"prompt_tokens": 30, "completion_tokens": 8}})
+
+        runner = _Fixture(_no_wait)
+        runner.gateway = Gateway(Settings.from_env({"MODEL_PROVIDER": "local", "MODEL_LOCAL_NAME": "fixture"}),
+                                 transport=httpx.MockTransport(respond))
+        service = await self.service(runner, EngineLimits(max_tokens=16000))
+
+        async def consult(prompt):
+            run = await service.submit(*self.key, prompt, mode="engineering_consult",
+                                       engineering_skill="auto", actor="operator")
+            return await self.wait(service, run["id"])
+
+        completed = await consult("למה זמן התגובה התארך?")
+        self.assertEqual(completed["status"], "completed", completed["error"])
+        pin = skill_pin("performance-engineering")
+        self.assertEqual(completed["result"]["engineering_skill"], pin)
+        self.assertEqual(completed["result"]["verification"], "advisory")
+        self.assertEqual(completed["usage"]["calls"], 2)
+        self.assertTrue(completed["result"]["simulated"])
+        self.assertNotIn(skill_instructions(pin), str(requests[0]))
+        self.assertIn(skill_instructions(pin), requests[1][0]["content"])
+        self.assertIn("project.insights", requests[1][1]["content"])
+        abstained = await consult("Which day follows Monday?")
+        self.assertEqual(abstained["result"]["verification"], "needs_clarification")
+        rejected = await consult("Try another specialty")
+        self.assertEqual(rejected["status"], "failed")
+        self.assertEqual(rejected["error"]["code"], "verification_failed")
+        self.assertFalse(selection)
 
     async def test_interrupt_resume_reuses_checkpoints_and_keeps_cumulative_budget(self):
         reached = asyncio.Event()

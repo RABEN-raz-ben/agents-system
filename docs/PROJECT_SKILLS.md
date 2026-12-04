@@ -57,6 +57,14 @@ Enumerate `GET /api/projects/{project}/skills` for the installed catalog and lim
 
 Administrator routes accept a generation and act on a reviewed identity. `POST /{scope}/{slug}/draft` takes `definition` and `expected_generation` (zero for a new identity). Use `/{validate,test,enable,disable,rollback}` after the identity with `version` and `expected_generation`. `POST /derive` takes a `receipt_id`, a new `slug` and `expected_generation: 0`. The server supplies the project, actor and permission set. It rejects stale versions and rechecks derivation provenance inside the database transaction.
 
+### Generalize one successful project step
+
+An administrator can turn a literal text argument in an executed skill into a required text input. In **Skills → Create a draft from a receipt**, select the successful receipt and expand **Turn a constant into a required input**. Choose the one-based step number, its text argument name and a new trigger. Check the existing catalog before choosing a new identity. For example, a workflow which normalized one dispatch label can become a reusable label normalizer. A request for an arbitrary new tool needs a separate host change.
+
+The API accepts an optional `parameterize` object on the existing `POST /derive` request. The API uses **zero-based** steps. For the first step, the object could be `{"step":0,"argument":"text","trigger":"normalize dispatch labels"}`. The source must still have the reviewed version, digest and generation recorded in the receipt. The operation preserves its actions, grants and example assertions, substitutes the original authored literal in each example's inputs, and records the source receipt, transformation and creator revision in the draft's provenance. Examples come from the reviewed definition. The execution receipt contributes no runtime input or output text.
+
+Review the new behavior and test a fresh input before enabling the exact draft. In the dispatch example, submitting `{"text":"  NEW    LABEL 42  "}` to a whitespace-normalizing workflow with lowercase enabled must return `{"text":"new label 42"}`. The normal review, activation, disabling and rollback controls apply. Omitting `parameterize` keeps the original exact-copy operation.
+
 ### Reuse a completed workflow
 
 A successful multi-step scheduled task can supply a draft for a new recurring workflow. Open its run history, choose reuse and select a new title and trigger. The administrator endpoint is `POST /api/projects/{project}/automations/runs/{run_id}/reuse`. It requires successful receipts for every step, checks the original scope against the current registry and returns the source run ID, plan digest and a draft. The original budget and expiry carry forward. The draft contains reviewed step arguments. Runtime results, credentials, activation approvals and webhook secrets stay out of it. Review and approve the new definition to activate it.

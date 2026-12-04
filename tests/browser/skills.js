@@ -70,6 +70,24 @@ async page => {
   await shell.plan();
   const routed = pane("Skill execution");
   await routed.waitFor();ensure((await routed.innerText()).includes(slug),"Conversation failed to identify the selected skill");
+  await shell.mode("engineering_consult");
+  const picker = field("Engineering skill");
+  await picker.selectOption("performance-engineering");
+  const experiment = field("Run a bounded local benchmark");
+  ensure(!await experiment.isChecked(), "Performance experiment must be explicitly requested");
+  await experiment.check();
+  await field("Message Relay").fill("What can we measure in this project?");
+  await button("Send message").click();
+  await page.locator(".run-status .badge").filter({hasText:"completed"}).nth(1).waitFor();
+  await shell.plan();
+  const consulted = pane("Engineering skills used");
+  await consulted.waitFor();
+  ensure((await consulted.innerText()).includes("performance-engineering · v1"), "Missing consultation revision");
+  await consulted.getByText("Diagnostic evidence").click();
+  const observations = JSON.parse(await consulted.locator("pre").textContent());
+  ensure(observations.source === "project.insights" && observations.experiment.status === "measured" &&
+    observations.experiment.samples.length > 1 && observations.experiment.samples.every(row => row.correct),
+    "Missing measured project evidence or incorrect synthetic benchmark result");
   await shell.account("Sign out");await signIn(FIXTURE_OPERATOR_KEY);
   await button(title+" v2",pane("Skill catalog")).click();await page.getByRole("combobox",{name:/^Inspect version/}).selectOption("1");
   await button("Run skill").waitFor();ensure(!(await button("New skill").count()),"Operator saw administrator controls");

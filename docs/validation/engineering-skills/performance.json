@@ -1,0 +1,125 @@
+{
+  "workload": "synthetic-recent-runs-v1",
+  "sqlite": "3.53.1",
+  "rows": 4096,
+  "threads": 37,
+  "limit": 12,
+  "pairs": 6,
+  "concurrency": 1,
+  "deadline_ms": 1000,
+  "input": 7,
+  "status": "measured",
+  "samples": [
+    {
+      "pair": 0,
+      "phase": "first",
+      "arm": "baseline",
+      "elapsed_ns": 27712,
+      "correct": true
+    },
+    {
+      "pair": 0,
+      "phase": "first",
+      "arm": "candidate",
+      "elapsed_ns": 15317,
+      "correct": true
+    },
+    {
+      "pair": 1,
+      "phase": "warm",
+      "arm": "candidate",
+      "elapsed_ns": 7489,
+      "correct": true
+    },
+    {
+      "pair": 1,
+      "phase": "warm",
+      "arm": "baseline",
+      "elapsed_ns": 17455,
+      "correct": true
+    },
+    {
+      "pair": 2,
+      "phase": "warm",
+      "arm": "baseline",
+      "elapsed_ns": 16535,
+      "correct": true
+    },
+    {
+      "pair": 2,
+      "phase": "warm",
+      "arm": "candidate",
+      "elapsed_ns": 6854,
+      "correct": true
+    },
+    {
+      "pair": 3,
+      "phase": "warm",
+      "arm": "candidate",
+      "elapsed_ns": 6747,
+      "correct": true
+    },
+    {
+      "pair": 3,
+      "phase": "warm",
+      "arm": "baseline",
+      "elapsed_ns": 17244,
+      "correct": true
+    },
+    {
+      "pair": 4,
+      "phase": "warm",
+      "arm": "baseline",
+      "elapsed_ns": 16534,
+      "correct": true
+    },
+    {
+      "pair": 4,
+      "phase": "warm",
+      "arm": "candidate",
+      "elapsed_ns": 7158,
+      "correct": true
+    },
+    {
+      "pair": 5,
+      "phase": "warm",
+      "arm": "candidate",
+      "elapsed_ns": 6497,
+      "correct": true
+    },
+    {
+      "pair": 5,
+      "phase": "warm",
+      "arm": "baseline",
+      "elapsed_ns": 16721,
+      "correct": true
+    },
+    {
+      "pair": 6,
+      "phase": "warm",
+      "arm": "baseline",
+      "elapsed_ns": 16441,
+      "correct": true
+    },
+    {
+      "pair": 6,
+      "phase": "warm",
+      "arm": "candidate",
+      "elapsed_ns": 6953,
+      "correct": true
+    }
+  ],
+  "plans": {
+    "baseline": [
+      "SCAN conversation_runs"
+    ],
+    "candidate": [
+      "SEARCH conversation_runs USING COVERING INDEX conversation_runs_by_conversation (conversation=?)"
+    ]
+  },
+  "median_warm_ns": {
+    "baseline": 16628.0,
+    "candidate": 6903.5
+  },
+  "scope": "Synthetic indexed lookup and forced table scan on the same in-memory database. First observations share the populated database cache. No production speedup was measured."
+}

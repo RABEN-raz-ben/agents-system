@@ -194,6 +194,9 @@ class StrategyTests(unittest.IsolatedAsyncioTestCase):
 
         async def generate(**kwargs):
             self.assertFalse(kwargs["allow_external"])
+            if not messages:
+                from tools.engineering_skills import skill_pin, skill_instructions
+                self.assertIn(skill_instructions(skill_pin("browser-qa")), kwargs["system"])
             messages.append(json.loads(kwargs["prompt"]))
             return SimpleNamespace(text=json.dumps(replies.pop(0)), provider="local", model="transport-fixture",
                                    simulated=False, input_tokens=1, output_tokens=1, cost_usd=0, latency_ms=1)
@@ -237,6 +240,102 @@ class EngineeringApiTests(unittest.IsolatedAsyncioTestCase):
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tests") as client:
                 yield app, client
+
+    async def test_chat_website_followup_inherits_verified_edits_and_refuses_changed_base(self):
+        from scripts.accept_repository_model import wait_finished
+
+        with TemporaryDirectory() as tmp:
+            async with self.start(Path(tmp) / "api", broker=True) as (app, client):
+                client.headers.update({"Authorization": "Bearer " + "o" * 40})
+                broker = app.state.execution_broker
+                runtime = app.state.conversation_runs.engineering
+                fixture = SimpleNamespace(_transport=object())
+                files = []
+                base = "a" * 64
+                design = {"summary": "Contact form", "design": "Local form", "steps": ["Test the form"],
+                          "browser": BROWSER, "source_files": ["index.html", "style.css"]}
+                proposals = [design, {"edits": [{"path": "index.html", "content": "<form></form>"},
+                                                {"path": "style.css", "content": "form{display:grid}"}]},
+                             design, {"edits": [{"path": "index.html", "content": "<form><input></form>"}]}]
+                async def generate(**args):
+                    payload = json.loads(args["prompt"])
+                    if len(proposals) <= 2:
+                        self.assertIn("previous_delivery", payload)
+                    return SimpleNamespace(text=json.dumps(proposals.pop(0)), provider="local", model="fixture",
+                                           simulated=False, input_tokens=1, output_tokens=1, cost_usd=0, latency_ms=1)
+                fixture.generate = generate
+
+                async def invoke(project, operation, args=None):
+                    self.assertEqual(project, "default")
+                    if operation == "engineering.inspect":
+                        return {"base": base, "wheels": [], "files": []}
+                    if operation == "engineering.verify":
+                        files.append({row["path"]: row["content"] for row in args["edits"]})
+                        return {"ok": True, "commands": [], "browser": {"passed": True},
+                                "ticket": "fixture", "source_sha256": fingerprint({
+                                    p: v.encode() for p, v in files[-1].items()})}
+                    self.assertEqual(operation, "engineering.deliver")
+                    return {"source_sha256": fingerprint({p: v.encode() for p, v in files[-1].items()})}
+                with patch.object(broker, "strategies", return_value=["engineering"]), patch.object(
+                        broker, "call", invoke), patch.object(runtime, "gateway", fixture):
+                    path = "/api/projects/default/conversations"
+                    chat = (await client.post(path, json={"title": "Contact"})).raise_for_status().json()
+                    path += "/" + chat["id"]
+                    async def message(prompt, mode):
+                        job = (await client.post(path + "/messages", json={
+                            "mode": mode, "prompt": prompt})).raise_for_status().json()
+                        return await wait_finished(client, path + "/runs/" + job["id"], timeout=10)
+                    original = await message("Build a contact website", "engineering")
+                    self.assertEqual(original["status"], "completed", original["error"])
+                    fixture._transport = None  # The prior candidate still has fixture provenance.
+                    changed = await message("Add an email field", "auto")
+                    self.assertEqual(changed["status"], "completed", changed["error"])
+                    self.assertTrue(changed["result"]["simulated"])
+                    self.assertEqual(files[1]["style.css"], files[0]["style.css"])
+                    self.assertNotEqual(files[1]["index.html"], files[0]["index.html"])
+                    self.assertEqual(changed["steps"]["design"]["checkpoint"]["continuation"]["run_id"], original["id"])
+                    base = "b" * 64
+                    stale = await message("Add another contact field", "auto")
+                    self.assertEqual((stale["status"], stale["error"]["code"]), ("failed", "conflict"))
+                    self.assertFalse(proposals)
+
+    async def test_chat_prepares_only_operator_selected_git_files(self):
+        from execution.workspace import ProjectWorkspace
+        from scripts.accept_repository_model import wait_finished
+
+        headers = {"Authorization": "Bearer " + "o" * 40}
+        with TemporaryDirectory() as tmp:
+            workspace = ProjectWorkspace(Path(tmp) / "project")
+            write = lambda path, text: workspace.invoke("files.write", {
+                "path": path, "content": text, "expected_sha256": None})
+            write("base.txt", "baseline")
+            workspace.invoke("git.commit", {"message": "Base"})
+            write("result.py", "print(42)")
+            write("parallel.txt", "unrelated")
+            async with self.start(Path(tmp) / "api", broker=True) as (app, client):
+                calls = []
+                async def invoke(project, operation, args):
+                    self.assertEqual(project, "default")
+                    calls.append(operation)
+                    return workspace.invoke(operation, args)
+                broker = app.state.execution_broker
+                with patch.object(broker, "strategies", return_value=("repository",)), patch.object(broker, "call", invoke):
+                    base = "/api/projects/default/conversations"
+                    chat = (await client.post(base, headers=headers, json={"title": "Delivery"})).json()
+                    path = base + "/" + chat["id"]
+                    client.headers.update(headers)
+                    request = {"mode": "engineering_consult", "engineering_skill": "git-delivery",
+                               "prompt": "הכן את השינוי לעיון", "editable_paths": ["result.py"]}
+                    run = (await client.post(path + "/messages", json=request)).raise_for_status().json()
+                    record = await wait_finished(client, path + "/runs/" + run["id"], timeout=10)
+                    self.assertEqual(record["status"], "completed", record["error"])
+                    result = record["result"]["git_delivery"]
+                    self.assertIn("+print(42)", result["changes"][0]["diff"])
+                    self.assertEqual(result["review"]["paths"], ["result.py"])
+                    self.assertEqual(calls, ["git.prepare"])
+                    self.assertEqual((await client.post(path + "/messages", json=dict(
+                        request, engineering_skill="auto"))).status_code, 422)
+            self.assertIn("?? parallel.txt", workspace.invoke("git.status", {})["stdout"])
 
     async def test_optional_runtime_and_admin_exact_approval(self):
         author = {"Authorization": "Bearer " + "o" * 40}
