@@ -81,12 +81,22 @@ def diagnostics(rows, *, evidence):
     return analyze_failures(normalized)
 
 
+def _index_case_rows(rows, role):
+    indexed = {}
+    for row in rows:
+        case_id = row["id"]
+        if case_id in indexed:
+            raise ValueError(f"Incomparable evaluation runs: duplicate {role} case ID")
+        indexed[case_id] = row
+    return indexed
+
+
 def paired(before, after):
     for key in ("cohort", "oracle_commitment", "generator", "evaluator", "budget", "evidence", "constraints"):
         if before["inputs"][key] != after["inputs"][key]:
             raise ValueError(f"Incomparable evaluation runs: {key}")
-    baseline = {row["id"]: row for row in before["rows"]}
-    candidate = {row["id"]: row for row in after["rows"]}
+    baseline = _index_case_rows(before["rows"], "baseline")
+    candidate = _index_case_rows(after["rows"], "candidate")
     if baseline.keys() != candidate.keys():
         raise ValueError("Incomparable evaluation runs: case IDs")
     regressions, gains = [], []
