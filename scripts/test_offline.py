@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SELECTORS = {
     "unit": {
         "test_push_commits", "test_strategy_evolution.StrategyContractTests",
-        "test_cluster_worker", "test_learning_worker", "test_cluster_learning.LearningProtocolTests",
+        "test_cluster_worker", "test_learning_worker", "test_personal_learning_worker", "test_cluster_learning.LearningProtocolTests",
         "test_learning_cohorts", "test_learning_artifacts.RepairTests", "test_case_proposals.ProposalControlTests",
         "test_runtime_policy.RuntimeEligibilityTests", "test_adaptive_learning.AdaptivePlanTests",
         "test_cluster_peer", "test_cluster_shared.SharedProjectionTests",

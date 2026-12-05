@@ -1,5 +1,7 @@
 # Task ledger
 
+- [ ] After release authorization, migrate the hosted Coordinator, apply the new table grants and verify browser control with the managed Mac Worker. [Operator setup](docs/CONTINUOUS_LEARNING.md#personal-learning-controls-on-mac)
+
 ## Continuous Learning
 
 - [x] Drive research from authorized Worker polls, checkpoint it in PostgreSQL and expose the administrative dashboard.

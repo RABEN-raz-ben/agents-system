@@ -1,5 +1,7 @@
 # Implementation roadmap
 
+Personal learning controls bring power, quota and paired progress into the browser for one explicitly configured project. The hosted cutover includes a schema upgrade and one-time Mac installation. [Operator setup](docs/CONTINUOUS_LEARNING.md#personal-learning-controls-on-mac)
+
 ## Continuous Learning acceptance
 
 Complete a protected paired study with two independently operated Workers and representative workloads. Measure the real scheduling throughput and hardware headroom before adjusting the background quota. The current release evaluates bounded routing and planning variants. General hypothesis and software generation, new tool qualification, independent production adoption and any open-weight training remain future lanes. [Learning operator guide](docs/CONTINUOUS_LEARNING.md)

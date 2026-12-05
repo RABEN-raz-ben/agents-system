@@ -381,6 +381,11 @@ class Queue:
         hardware, models, revision = inventory(hardware, models, revision)
         with self.db.transaction() as conn:
             worker_id = matching(worker_id, KEY)
+            scope = self.db.personal_learning
+            if scope and worker_id == scope.worker_id:
+                if not scope.enrolled(conn, _worker(conn, worker_id, lock=True)):
+                    raise ClusterError("unauthorized")
+                models = scope.pin_models(models)
             host, pins = as_json(hardware), as_json(models)
             row = conn.execute(
                 """UPDATE workers SET last_seen=clock_timestamp(),hardware=%s,models=%s,revision=%s
@@ -475,6 +480,12 @@ class Queue:
             worker = _worker(conn, worker_id, lock=True)
             if not worker["active"] or not worker["fresh"]:
                 return None
+            scope = self.db.personal_learning
+            personal_worker = bool(scope and worker_id == scope.worker_id)
+            if personal_worker:
+                if not scope.enrolled(conn, worker):
+                    return None
+                worker["models"] = scope.pin_models(worker["models"])
             _reap(conn)
             leases = conn.execute("SELECT count(*) AS count FROM tasks WHERE status='leased' AND worker_id=%s",
                                   (worker_id,)).fetchone()["count"]
@@ -483,6 +494,7 @@ class Queue:
             rows = conn.execute(
                 """SELECT t.* FROM tasks t JOIN memberships m ON m.project=t.project
                    WHERE m.worker_id=%s AND t.kind=ANY(%s) AND t.status='queued'
+                     AND (t.kind<>'learning' OR t.project IS DISTINCT FROM %s OR %s)
                      AND t.max_tokens<=%s AND t.attempt<t.max_attempts AND t.available_at<=clock_timestamp()
                      AND coalesce(t.requirements->>'revision',%s)=%s
                      AND coalesce(t.requirements->>'worker_id',%s)=%s
@@ -511,7 +523,8 @@ class Queue:
                      AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.requires_id
                                      WHERE d.task_id=t.id AND p.status<>'succeeded')
                    ORDER BY (t.kind='learning'),t.available_at,t.created_at,t.id LIMIT 32""",
-                (worker_id, worker["kinds"], worker["max_tokens"], worker["revision"], worker["revision"], worker_id, worker_id,
+                (worker_id, worker["kinds"], scope.project if scope else None, personal_worker,
+                 worker["max_tokens"], worker["revision"], worker["revision"], worker_id, worker_id,
                  _available(worker, "ram_mib"), _available(worker, "vram_mib"),
                  as_json(worker["hardware"].get("workflow_modes", [])),
                  worker["hardware"].get("strategy_evaluation") is True,
@@ -531,6 +544,8 @@ class Queue:
                     policy = conn.execute("SELECT * FROM learning_policies WHERE project=%s FOR SHARE SKIP LOCKED",
                                           (row["project"],)).fetchone()
                     if not policy or not policy["enabled"]:
+                        continue
+                    if scope and row["project"] == scope.project and not policy["adaptive_enabled"]:
                         continue
                     if row["request_key"].startswith("proposal:"):
                         from .case_proposals import fit_advice

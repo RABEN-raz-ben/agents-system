@@ -96,6 +96,19 @@ class LearningVersion(Input):
     generation: Annotated[int, Field(strict=True, ge=0, le=1_000_000)]
 
 
+class PersonalLearningControl(LearningVersion):
+    enabled: StrictBool
+
+
+class LearningControllerPoll(Input):
+    running: StrictBool
+
+
+class ResetLearningQuota(Input):
+    epoch: Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}:[0-9]{1,15}$")]
+    reserved: Annotated[int, Field(strict=True, ge=0, le=10_000_000)]
+
+
 class LearningPolicy(LearningVersion):
     enabled: StrictBool
     auto_promote: StrictBool | None = None
@@ -184,6 +197,24 @@ def learning_status(request: Request, project: Project):
 @admin.patch("/projects/{project}/learning")
 def learning_policy(request: Request, project: Project, body: LearningPolicy):
     return _learning(request).configure(_project(request, project), **body.model_dump())
+
+
+@admin.patch("/projects/{project}/learning/personal-control")
+def personal_learning_control(request: Request, project: Project, body: PersonalLearningControl):
+    from relay_cluster.personal_learning import checked_scope
+
+    project = _project(request, project)
+    checked_scope(request.app.state.cluster_db, project)
+    return _learning(request).configure(project, body.generation, body.enabled, False, adaptive_enabled=True)
+
+
+@admin.post("/projects/{project}/learning/reset-quota")
+def reset_learning_quota(request: Request, project: Project, body: ResetLearningQuota):
+    from relay_cluster.personal_learning import reset_quota
+
+    project = _project(request, project)
+    reset_quota(request.app.state.cluster_db, project, **body.model_dump())
+    return _learning(request).view(project)
 
 
 @admin.get("/projects/{project}/learning/registration/{experiment_id}")
@@ -320,6 +351,13 @@ def heartbeat(request: Request, body: Heartbeat, worker_id: str = Depends(_ident
 def claim(request: Request, _empty: Input, worker_id: str = Depends(_identity)):
     task = _queue(request).claim(worker_id)
     return {"task": asdict(task) if is_dataclass(task) else task}
+
+
+@worker.post("/personal-learning-control")
+def personal_learning_poll(request: Request, body: LearningControllerPoll, worker_id: str = Depends(_identity)):
+    from relay_cluster.personal_learning import controller_poll
+
+    return controller_poll(request.app.state.cluster_db, worker_id, body.running)
 
 
 @worker.post("/renew")

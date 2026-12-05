@@ -94,7 +94,7 @@ Treat transport, inference and quality as separate results. A disposable Postgre
 
 The full synthetic study exercised promotion and rollback. A short paired run on the clean implementation used `qwen2.5:7b` and scored 0/1 in both arms. The Dynamic baseline used 1,805 tokens and the raw-model candidate used 601. A protected real-model study remains open. [Revision-bound validation receipt](validation/continuous-learning-2026-12-03.md)
 
-To check the Coordinator UI on disposable PostgreSQL with an installed Chrome or Chromium and the project's browser prerequisites, run the existing `control-plane` flow. The optional [Hebrew mobile capture](screenshots/continuous-learning-mobile-he.png) shows the real interface in the paused state on a disposable project with synthetic review history and both learning switches paused.
+To check the Coordinator UI on disposable PostgreSQL with an installed Chrome or Chromium and the project's browser prerequisites, run the existing `control-plane` flow. The optional [Hebrew mobile capture](screenshots/continuous-learning-mobile-he.png) shows the personal learning panel waiting for quota on a disposable project with synthetic paired scores.
 
 ```sh
 RELAY_TEST_PG_BIN="$(pg_config --bindir)" .venv/bin/python -m scripts.cluster_test_database --migrate \
@@ -110,3 +110,52 @@ From a clean checkout on a machine explicitly available for development, use an 
 ```sh
 RELAY_TEST_PG_BIN="$(pg_config --bindir)" .venv/bin/python -m scripts.learning_smoke --model qwen2.5:7b
 ```
+
+## Personal learning controls on Mac
+
+On a Coordinator configured for personal learning, open **Learning → My learning**
+for the designated project as an administrator. Use **Turn on** to start or resume
+the existing study. **Turn off** stops new leases and lets the current attempt
+finish. The card distinguishes a sleeping or disconnected Mac, a draining Worker,
+a daily quota wait and active work. It shows completed pairs, graded observations
+and the model's measured token usage.
+
+The personal quota meter distinguishes reservations since the last manual reset,
+total reservations today and the shared daily allowance. **Reset personal quota**
+refreshes the learning-only project allowance for the current UTC day. The shared
+learning cap and the normal queue's token limits still apply. The operation leaves
+prior receipts and reservations in the quota history and uses a snapshot check to
+reject stale or duplicate requests. The next automatic reset is at midnight UTC.
+
+### One-time setup
+
+1. Apply the Coordinator schema upgrade with the migration identity. Grant the runtime
+   role the permissions listed in the [hosted control-plane guide](VERCEL_CONTROL_PLANE.md).
+   Configure `RELAY_PERSONAL_LEARNING_PROJECT` and `RELAY_PERSONAL_LEARNING_WORKER_ID`
+   for the one authorized project and Worker. The Worker must have exactly one
+   project membership, the `learning` grant and one execution slot.
+2. On the Mac, use a clean release checkout and the existing Worker token file
+   with permissions `0600`. Use the origin configured for that credential.
+   The installer copies a pinned release and its dependencies into a private
+   directory under `~/Library/Application Support/Relay`. It installs a user
+   LaunchAgent that checks the site every minute while the Mac is awake and
+   the user is logged in. Ollama must already serve the approved local model
+   at `127.0.0.1:11434`.
+3. If the project already has an active study, pass its full pinned Git SHA with
+   `--study-revision`. This runs the study with its original Worker code while
+   the controller uses the new release. Stop any earlier manually started
+   Worker process for this identity before loading the managed controller.
+   Run the setup command with the authorized origin, ID and private token file:
+
+   ```sh
+   .venv/bin/python -m scripts.install_personal_learning \
+     --origin "$RELAY_COORDINATOR_ORIGIN" \
+     --worker-id "$RELAY_PERSONAL_LEARNING_WORKER_ID" \
+     --token-file "$RELAY_WORKER_TOKEN_FILE"
+   ```
+
+The browser control sends an instruction to the Coordinator. The Mac checks
+that instruction using its narrow Worker token and starts the subprocess only
+when the scoped project permits it. A timeout or denial closes the claim loop
+and lets an accepted task drain. The Mac keeps the token in private local
+configuration. Controller logs are kept in the same private directory.

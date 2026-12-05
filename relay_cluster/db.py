@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import certifi
 
-SCHEMA = 9
+SCHEMA = 10
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 
@@ -99,6 +99,9 @@ class Database:
             raise ClusterError("invalid_configuration")
         size = _integer(env, "RELAY_CLUSTER_POOL_SIZE", 1 if serverless else 4, 1, 2 if serverless else 12)
         role_ceiling = _integer(env, "RELAY_CONTROL_DB_CONNECTION_LIMIT", 12, 1, 24)
+        from .personal_learning import PersonalLearningScope
+
+        self.personal_learning = PersonalLearningScope.from_env(env)
         self.daily_tokens = _integer(env, "RELAY_CLUSTER_DAILY_TOKENS", 500_000, 1, 10_000_000)
         self.storage_budget = _integer(env, "RELAY_CLUSTER_STORAGE_BYTES", 1_000_000_000, 1_000_000, 100_000_000_000)
         self.expires_at = _expiry(env.get("RELAY_CLUSTER_EXPIRES_AT"))

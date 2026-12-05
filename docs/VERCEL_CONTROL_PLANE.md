@@ -114,3 +114,33 @@ RELAY_TEST_PG_BIN="$(pg_config --bindir)" .venv/bin/python -m scripts.cluster_te
 הבדיקות מריצות PostgreSQL זמני, תהליכי Coordinator מתחלפים ושני Workers נפרדים. קטלוגי Ollama ותשובות המודל בבדיקת התהליכים מתוסרטים. נפרד מהם אפשר להתניע את `backend.control_plane:app` ב־Uvicorn על `127.0.0.1` עם `RELAY_CONTROL_ADMIN_TOKEN`, `DATABASE_URL` זמני ו־`RELAY_CLUSTER_LOCAL_DEV=1`. בדיקות פריסה בפועל מול Vercel ו־Render והצטרפות שני המחשבים הפיזיים דורשות אישור וסביבת יעד מתאימה.
 
 לאימות מודל מותקן מקומית, הפעילו במחשב מאושר את Ollama והגדירו `RELAY_CONTROL_MODEL_PROOF` לשם המודל המדויק. הריצו רק את `tests.test_cluster_process.ClusterProcessTests.test_control_plane_with_one_installed_model` באותה פקודת PostgreSQL זמני. הבדיקה שולחת משימת Direct אחת ומאמתת תשובה, זהות מודל ומדידת שימוש.
+
+## Personal learning rollout
+
+Personal learning controls require cluster schema 10 and an explicit Coordinator
+scope. For the personal deployment, configure
+`RELAY_PERSONAL_LEARNING_PROJECT=relay-personal` and
+`RELAY_PERSONAL_LEARNING_WORKER_ID=raz-mac-personal-learning` on the Coordinator.
+The built-in pin is the installed `qwen2.5:7b` digest recorded by the Worker.
+Use `RELAY_PERSONAL_LEARNING_MODEL_DIGEST` only for an explicitly approved
+replacement digest. Existing studies keep the revision and digest in their
+registration.
+
+Take and verify a backup before the coordinated release. Apply the additive
+migration with the schema owner, then grant the runtime role access to the two
+new tables:
+
+```sql
+GRANT SELECT, INSERT, UPDATE ON
+    relay_cluster.personal_learning_controllers,
+    relay_cluster.learning_quota_resets
+TO relay_control;
+```
+
+Check schema readiness and the project scope after the Coordinator release.
+Install the private Mac controller using the existing learning-only Worker
+credential and the current study's revision. Verify the Mac's first control poll,
+disable learning in the browser, wait for any leased task to settle, and verify
+that the managed subprocess exits. Re-enable from the site and confirm it
+resumes with the same study registration. Confirm the budget and results before
+using the manual reset in production. [Mac installer and quota controls](CONTINUOUS_LEARNING.md#personal-learning-controls-on-mac)

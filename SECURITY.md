@@ -1,5 +1,7 @@
 # Security model
 
+Personal learning power and quota reset use administrator authorization on the configured project. The control poll requires the dedicated learning-only Worker identity. Reset authorization is bound to the current quota snapshot. Shared and foreground limits continue to apply, and the model endpoint is pinned to loopback. [Personal learning controls](docs/CONTINUOUS_LEARNING.md#personal-learning-controls-on-mac)
+
 ## Continuous Learning trust boundary
 
 Learning requires a project administrator's policy, a project-bound Worker grant and local opt-in. The usual enrollment credentials, lease expiry, scope checks and retry accounting apply. The Coordinator owns the study catalogue, cohort commitments, grading and promotion gates. Worker leases carry structured synthetic inputs and declarative strategy variants. The Coordinator accepts a bounded answer envelope and persists grades, resource reports and a receipt hash. Administrative promote, retire and rollback operations are bound to the current policy generation. Worker identity and model pins supply provenance within the operator's trust domain. Stronger execution attestation and privately held external evaluation remain open. [Learning and recovery limits](docs/CONTINUOUS_LEARNING.md)

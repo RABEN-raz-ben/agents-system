@@ -149,6 +149,7 @@ def restore(db, url, env, archive, *, signer, gpg_home, apply=False):
     from .queue import _hash
     with db.transaction() as conn:
         conn.execute("UPDATE workers SET active=false,last_seen=NULL")
+        conn.execute("DELETE FROM personal_learning_controllers")
         conn.execute("UPDATE learning_policies SET enabled=false,generation=generation+1 WHERE enabled")
         conn.execute("""UPDATE learning_runtime_policies SET state='restore_hold'
                         WHERE state IN ('pending','active')""")
