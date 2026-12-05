@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SELECTORS = {
     "unit": {
         "test_push_commits", "test_strategy_evolution.StrategyContractTests",
-        "test_cluster_worker", "test_learning_worker", "test_personal_learning_worker", "test_cluster_learning.LearningProtocolTests",
+        "test_cluster_worker", "test_learning_worker", "test_personal_learning_worker", "test_local_learning_launcher.LauncherTests",
+        "test_cluster_learning.LearningProtocolTests",
         "test_learning_cohorts", "test_learning_artifacts.RepairTests", "test_case_proposals.ProposalControlTests",
         "test_runtime_policy.RuntimeEligibilityTests", "test_adaptive_learning.AdaptivePlanTests",
         "test_cluster_peer", "test_cluster_shared.SharedProjectionTests",
@@ -41,7 +42,8 @@ SELECTORS = {
         "test_research_workflow",
         "test_cluster_api", "test_cluster_postgres", "test_cluster_learning", "test_cluster_shared", "test_cluster_process", "test_cluster_join_process",
         "test_cluster_membership", "test_control_identity", "test_control_plane",
-        "test_adaptive_learning", "test_runtime_policy", "test_case_proposals", "test_learning_artifacts.RepairQueueTests",
+        "test_adaptive_learning", "test_runtime_policy", "test_case_proposals",
+        "test_local_learning_launcher.BootstrapTests", "test_learning_artifacts.RepairQueueTests",
         "test_dynamic_conversation", "test_strategy_evolution.StrategyExperimentTests",
         "test_dynamic_evaluation", "test_dynamic_live",
         "test_commit_checks",

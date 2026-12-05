@@ -17,7 +17,7 @@ Relay runs background studies for an opted-in shared project. The Coordinator ow
 
 ## Setup and controls
 
-Use a disposable Coordinator for the first run. Start with a database and scoped Worker credential governed by the normal [cluster migration and enrollment](DISTRIBUTED_RELAY.md#coordinator-setup) procedure. Apply cluster schema 9 with the migration identity and provide the Coordinator role access to the new learning tables before starting the application. A participating Worker needs the `learning` task grant for its project and a clean checkout of the study revision. The Worker never receives a database credential.
+Use a disposable Coordinator for the first run. Start with a database and scoped Worker credential governed by the normal [cluster migration and enrollment](DISTRIBUTED_RELAY.md#coordinator-setup) procedure. Apply the current cluster schema with the migration identity and provide the Coordinator role access to the new learning tables before starting the application. A participating Worker needs the `learning` task grant for its project and a clean checkout of the study revision. The Worker never receives a database credential.
 
 Set `RELAY_WORKER_LEARNING_PROFILE=balanced` in the Worker's private environment and start the Worker as usual. A machine allocated to research can use `dedicated`. `off` is the default setting and disables participation. The current study needs more resources than `light` permits. The configured profile, enrollment limits, model inventory and current resources all affect eligibility. The scheduler uses the reported revision and the exact installed local model identity when pinning a study. A worker can be enrolled for ordinary shared tasks without participating in learning. [Worker setup and limits](DISTRIBUTED_RELAY.md#add-a-computer)
 
@@ -110,6 +110,50 @@ From a clean checkout on a machine explicitly available for development, use an 
 ```sh
 RELAY_TEST_PG_BIN="$(pg_config --bindir)" .venv/bin/python -m scripts.learning_smoke --model qwen2.5:7b
 ```
+
+## Standalone local learning
+
+Use a clean checkout of `main` for a private Coordinator, PostgreSQL database, and
+one learning-only Worker on the same machine. This is separate from the hosted
+Coordinator and does not join an existing project. It does not inherit hosted
+database URLs, model-provider keys, or Worker credentials. All three local
+endpoints are loopback. The Worker uses an already installed Ollama model; the
+launcher does not download weights or turn on learning. Use an ordinary user,
+not root or sudo.
+
+- **Mac:** install Python 3.12, Ollama and PostgreSQL server tools including
+  `pg_config` (e.g. PostgreSQL 17). The wrapper also recognizes Homebrew
+  `postgresql@17` and the version 17 macOS installer path.
+- **Windows:** run the launcher inside Ubuntu on WSL2. Install the PostgreSQL
+  server, Python 3.12 with venv and Ollama inside WSL. Keep the checkout and
+  database on the Linux filesystem. Put the PostgreSQL bin directory on PATH.
+- **Linux:** use the same Python, Ollama and PostgreSQL prerequisites. An
+  already-installed model must meet the selected profile and the 8,192-token
+  learning context requirement. Start with `balanced`; the existing readiness
+  checks still apply.
+
+```sh
+git clone https://github.com/razmazlih/agents-system.git relay-learning
+cd relay-learning
+python3.12 -m venv .data/learning-venv
+.data/learning-venv/bin/python -m pip install -r requirements-cluster.txt
+ollama list
+./scripts/learning --model qwen2.5:7b
+```
+
+The tag in the example is only illustrative. Use the exact tag already installed and allowed on this machine. Use
+`--no-browser` if the launcher should only print the local URL. Open
+`http://127.0.0.1:8790` and enter the access key from the private file
+`.data/relay-learning-main/admin.key`. Select project `learning-local` and
+enable the desired learning policy yourself in the normal learning panel.
+The process does not bypass quotas or model admission. Use Ctrl+C to stop the
+local services; state remains in `.data/relay-learning-main/`.
+
+This path leaves any previous experiment's `.data/learning/` directory alone.
+Do not point it at the older database or a shared database. Back up the
+new directory privately while the launcher is stopped before updating Relay
+or PostgreSQL. For the hosted Mac Worker and its browser controls, continue
+with the separate setup below.
 
 ## Personal learning controls on Mac
 
