@@ -19,6 +19,7 @@ from relay_cluster.learning_protocol import (
 )
 from relay_cluster.queue import Queue
 from scripts.cluster_test_database import temporary_database
+from scripts.local_learning import PROJECT, WORKER, prepare_coordinator
 from tests.test_cluster_postgres import DSN
 
 
@@ -80,6 +81,22 @@ class LearningPostgresTests(unittest.TestCase):
         self.learning = Learning(self.db)
         self.queue.register_project("lab", daily_tokens=8_000_000)
         self.tokens = {}
+
+    def test_local_launcher_preserves_enrollment_and_rejects_a_different_key(self):
+        env = {**ENV, "RELAY_CLUSTER_ENABLED": "1", "DATABASE_URL": self.url}
+        token = secrets.token_urlsafe(32)
+        prepare_coordinator(env, token)
+        prepare_coordinator(env, token)
+        queue = Queue(self.db)
+        self.assertTrue(queue.authenticate(WORKER, token))
+        with self.db.transaction() as connection:
+            self.assertEqual(connection.execute("SELECT kinds FROM workers WHERE id=%s", (WORKER,)).fetchone(),
+                             {"kinds": ["learning"]})
+            self.assertEqual(connection.execute("SELECT project FROM memberships WHERE worker_id=%s",
+                                                (WORKER,)).fetchall(), [{"project": PROJECT}])
+        with self.assertRaisesRegex(RuntimeError, "does not match"):
+            prepare_coordinator(env, secrets.token_urlsafe(32))
+        self.assertTrue(queue.authenticate(WORKER, token))
 
     def enroll(self, name, *, model=MODEL, host=HOST):
         self.tokens[name] = self.queue.enroll(name, ["lab"], ["learning", "fixture"], max_tokens=TOKENS)["token"]

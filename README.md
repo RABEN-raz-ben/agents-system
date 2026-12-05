@@ -6,7 +6,7 @@ Relay היא סביבת AI אישית ומבוזרת לעבודה בעברית �
 
 [![Relay validation on main](https://github.com/razmazlih/agents-system/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/razmazlih/agents-system/actions/workflows/checks.yml)
 
-[התחלה מהירה](#run-locally) · [יכולות ואימות](#what-you-can-do) · [ארכיטקטורה](#architecture) · [מנוע השיפור](#continuous-learning) · [חיבור מחשבים](#distributed-workers) · [דוגמאות](#examples) · [פיתוח ומפת קוד](#repository-map) · [מגבלות ומפת דרך](#roadmap)
+[התחלה מהירה](#run-locally) · [למידה ממחשב חדש](#local-learning-setup) · [יכולות ואימות](#what-you-can-do) · [ארכיטקטורה](#architecture) · [מנוע השיפור](#continuous-learning) · [חיבור מחשבים](#distributed-workers) · [דוגמאות](#examples) · [פיתוח ומפת קוד](#repository-map) · [מגבלות ומפת דרך](#roadmap)
 
 ![שיחה חדשה בממשק Relay בעברית, עם בורר פרויקטים בשדה הכתיבה וקיצור דרך לכלי העבודה](docs/screenshots/new-conversation-he.png)
 
@@ -34,6 +34,119 @@ cd agents-system
 <a id="server"></a><a id="install-on-a-private-server"></a>
 
 שרת פרטי יכול להריץ את המופע ב־Docker Compose. לפריסה מבוזרת אפשר להפעיל Coordinator נפרד עם PostgreSQL, כולל ב־Vercel, ולצרף מחשבים שמריצים את המודלים. [התקנה בשרת פרטי](SERVER_SETUP.md) · [Vercel ומחשבים מקומיים](docs/VERCEL_CONTROL_PLANE.md)
+
+<a id="local-learning-setup"></a>
+
+## למידה מקומית ממחשב חדש
+
+Relay, מסד הנתונים והמודל רצים על המחשב שלך, בלי Codex ובלי חשבון אצל ספק AI. אחרי התקנה חד־פעמית, `./scripts/learning` מפעילה את סביבת הלמידה ו־**Ctrl+C** מכבה אותה. הפרויקט וההיסטוריה של ההתקנה הזאת נשמרים ב־`.data/learning/` בתיקייה ששכפלת. זהו פרויקט מקומי חדש. לצירוף המחשב לפרויקט שכבר קיים ב־Relay משותפת, השתמשו ב[מדריך לצירוף מחשב](docs/DISTRIBUTED_RELAY.md#add-a-computer).
+
+### 1. מתקינים את הכלים פעם אחת
+
+<details>
+<summary><strong>Mac עם Apple Silicon ‏(M1 ומעלה)</strong></summary>
+
+1. בתפריט  → **About This Mac**, בדקו שמותקן macOS 14 ומעלה. פתחו **Terminal** דרך Spotlight.
+2. התקינו [Homebrew](https://brew.sh/) והדביקו גם את הפקודות שמופיעות אצלכם תחת **Next steps** בסוף ההתקנה.
+3. ב־Terminal הריצו:
+
+   ```sh
+   brew install git python@3.12 postgresql@17
+   ```
+
+4. התקינו ופתחו את [Ollama ל־Mac](https://ollama.com/download/mac). אם Ollama מציעה להוסיף את הפקודה `ollama` לטרמינל, אשרו. Ollama יכולה להשתמש ב־GPU של שבבי M. [דרישות Ollama ל־macOS](https://docs.ollama.com/macos)
+
+</details>
+
+<details>
+<summary><strong>Mac עם Intel</strong></summary>
+
+1. בתפריט  → **About This Mac**, בדקו שמופיע מעבד Intel ושמותקן macOS 14 ומעלה. פתחו **Terminal** דרך Spotlight.
+2. הריצו `git --version`. אם macOS מציעה להתקין את כלי שורת הפקודה של Apple, התקינו אותם והריצו שוב.
+3. התקינו **Python 3.12** באמצעות מתקין **macOS 64-bit universal2**. פתחו חלון Terminal חדש ובדקו ש־`python3.12 --version` מציג 3.12. [מתקיני Python ל־Mac](https://www.python.org/downloads/macos/)
+4. התקינו **PostgreSQL 17** באמצעות מתקין EDB ל־**macOS x86-64**. השאירו את תיקיית ההתקנה `/Library/PostgreSQL/17` ואת רכיב השרת. אם המתקין מבקש ליצור סיסמת PostgreSQL, בחרו סיסמה משלכם. Relay תיצור מסד לימוד נפרד עם מפתח משלה. [מתקיני PostgreSQL ל־Mac](https://www.postgresql.org/download/macosx/)
+5. התקינו ופתחו את [Ollama ל־Mac](https://ollama.com/download/mac). אשרו הוספה של הפקודה `ollama` אם תתבקשו. ב־Intel ההיסק רץ על ה־CPU, ולכן כדאי להתחיל עם מודל קטן ורמת **חסכוני**. [דרישות Ollama ל־macOS](https://docs.ollama.com/macos)
+
+</details>
+
+<details>
+<summary><strong>Windows עם Ubuntu ב־WSL2</strong></summary>
+
+1. פתחו **PowerShell** מתפריט התחל עם **Run as administrator** והריצו:
+
+   ```powershell
+   wsl --install -d Ubuntu-24.04
+   ```
+
+2. הפעילו מחדש את Windows אם תתבקשו. פתחו **Ubuntu 24.04** מתפריט התחל וצרו שם משתמש וסיסמה ל־Linux. אפשר לבדוק ב־PowerShell שהעמודה `VERSION` עבור Ubuntu מציגה `2` בעזרת `wsl -l -v`. [התקנת WSL](https://learn.microsoft.com/en-us/windows/wsl/install)
+3. מעכשיו מדביקים את הפקודות בחלון **Ubuntu**:
+
+   ```sh
+   sudo apt update
+   sudo apt install git curl zstd python3.12 python3.12-venv postgresql libpq-dev
+   curl -fsSL https://ollama.com/install.sh | sh
+   ollama list
+   ```
+
+4. אם `ollama list` לא מצליחה להתחבר, הריצו `OLLAMA_NO_CLOUD=1 ollama serve` בחלון Ubuntu נפרד והשאירו אותו פתוח. הריצו את שאר הפקודות בחלון Ubuntu נוסף. [התקנת Ollama ל־Linux](https://docs.ollama.com/linux)
+
+</details>
+
+### 2. מורידים את Relay ומכינים מודל פעם אחת
+
+ב־Mac השתמשו ב־Terminal. ב־Windows השתמשו ב־Ubuntu. העתיקו כל שורה, לחצו Enter והמתינו לסיומה. `cd ~` מעבירה אתכם לתיקיית הבית, וב־Windows שומרת את הפרויקט בתוך מערכת הקבצים של Ubuntu.
+
+```sh
+cd ~
+git clone --branch codex/local-learning-setup https://github.com/razmazlih/agents-system.git relay-learning
+cd relay-learning
+python3.12 -m venv .data/learning-venv
+.data/learning-venv/bin/python -m pip install -r requirements-cluster.txt
+ollama pull qwen2.5:3b
+```
+
+הפקודה האחרונה מורידה את משקלי המודל כדי שאפשר יהיה להריץ אותו מקומית. אפשר לוודא שההורדה הסתיימה עם `ollama list` ולחפש שם את `qwen2.5:3b`. אם GitHub דורש התחברות, צריך חשבון עם גישה למאגר.
+
+### 3. מפעילים ומתחילים ללמוד
+
+בכל פעם שרוצים להפעיל, ודאו ש־Ollama רצה והדביקו שורה אחת:
+
+```sh
+cd ~/relay-learning && ./scripts/learning
+```
+
+1. חכו להודעה `Open Relay` בחלון. פתחו [Relay המקומית](http://127.0.0.1:8790/) בדפדפן. ב־Windows אפשר להשתמש ב־Chrome או Edge של Windows. [גישה מ־Windows לשרת ב־WSL](https://learn.microsoft.com/en-us/windows/wsl/networking)
+2. העתיקו מהטרמינל רק את הערך שאחרי `Access key` והדביקו בשדה **מפתח גישה**. שמרו את המפתח אצלכם.
+3. פתחו **Relay משותפת**, בחרו את הפרויקט **learning-local** וחכו שהמחשב **local-computer** יופיע. בכרטיס **למידה רציפה** בחרו **חסכוני** ולחצו **התחלת למידה**. להתחלה נוחה, השאירו את **רק כשהמחשב לא בשימוש** כבוי, במיוחד ב־WSL.
+4. אפשר לסגור את הדפדפן אחרי שהמחזור הופיע. כל עוד Ollama והפקודה בטרמינל פועלות והמחשב ער, Relay ממשיכה לעבוד. בכרטיס מוצגים זמן עבודה, תוצאות וסיבת המתנה, אם יש.
+
+אם רוצים שהפקודה **תתחיל גם את הלמידה בעצמה**, מוסיפים `--start`:
+
+```sh
+cd ~/relay-learning && ./scripts/learning --start
+```
+
+הפקודה פותחת מחזור של 15 דקות עבודה ברמת **חסכוני**. אם יש מחזור פעיל היא ממשיכה להפעיל את הסביבה עבורו. מחזור שהושהה מחדשים מהמסך. להפעלה בלי לפתוח דפדפן אפשר להוסיף `--no-browser`.
+
+### 4. עוצרים וממשיכים
+
+- **להשהות למידה** לחצו **השהיה** בכרטיס. **חידוש** ממשיך את המחזור שעדיין בתוקף.
+- **לסיים מחזור** לחצו **סיום** בכרטיס.
+- **לכבות את הסביבה המקומית** לחצו **Ctrl+C** בחלון שבו הרצתם `./scripts/learning` וחכו להודעת הכיבוי. זה מכבה את ה־Worker, ה־Coordinator ומסד הנתונים המקומי. אפשר לסגור את Ollama בנפרד.
+- **להפעיל מחדש** הריצו שוב את אותה פקודה באותה תיקייה. Relay טוענת את ההיסטוריה מהדיסק. מחזור שעדיין בתוקף יכול להמשיך לפי המדיניות שלו. אם המחזור הסתיים, אפשר להתחיל מחזור חדש.
+
+### אם משהו לא עולה
+
+| מה מופיע | מה לבדוק |
+| --- | --- |
+| `command not found: ollama`, או שאין חיבור ל־Ollama | פתחו את Ollama והקלידו `ollama list`. ב־WSL הריצו את Ollama בתוך Ubuntu. |
+| `Model missing` | הריצו `ollama pull qwen2.5:3b` והפעילו שוב. אפשר גם לבחור מודל מקומי שכבר מותקן עם `./scripts/learning --model qwen2.5:7b --profile balanced`, אם יש מספיק זיכרון. |
+| אין מחשב כשיר או שמופיעה סיבת המתנה | בחרו **חסכוני**, השאירו את מצב הפעילות הרגיל, חברו לחשמל ופנו זיכרון. זיהוי עומס, זיכרון וסוללה נשאר פעיל. |
+| כתובת תפוסה | ודאו שסגרתם הפעלה קודמת ושפורטים `8790` ו־`55480` פנויים. |
+| `clean Git checkout` | השתמשו בעותק נקי של המאגר. אפשר לשמור שינויים מקומיים בעותק הקיים ולשכפל מחדש לתיקייה אחרת. |
+| `driver_unavailable` | התקינו את PostgreSQL לפי השלבים למערכת שלכם והפעילו דרך `./scripts/learning`, שמגדירה את נתיב הספרייה ב־Mac. |
+
+פירוט על מכסות, מחזורים ושמירת ההתקדמות נמצא ב[מדריך הלמידה הרציפה](docs/CONTINUOUS_LEARNING.md).
 
 <a id="what-you-can-do"></a>
 
@@ -262,6 +375,7 @@ flowchart TD
 | ביצוע תוכנה והרשאות | [`execution/`](execution), [`security/`](security), [`integrations/`](integrations) |
 | תזמון, זיכרון ולמידה מקומית | [`automation/`](automation), [`memory/`](memory), [`lab/`](lab) |
 | תור מבוזר ו־Workers | [`relay_cluster/`](relay_cluster), [`backend/control_plane.py`](backend/control_plane.py) |
+| התקנה והפעלה מקומית של הלמידה | [פקודת הפעלה](scripts/learning), [ניהול תהליכים ומסד מקומי](scripts/local_learning.py) |
 | מחזורי למידה, סינון ומדיניות ביצוע | [מחזורים](relay_cluster/learning_sessions.py), [פרוטוקול ניסויים](relay_cluster/learning_protocol.py), [בקרת Worker](relay_cluster/learning_governor.py), [מדיניות ביצוע](relay_cluster/runtime_policy.py), [מסך הלמידה](frontend/cluster-learning.js) |
 | בדיקות, CI וראיות | [`tests/`](tests), [בדיקות ב־GitHub](.github/workflows/checks.yml), [`docs/validation/`](docs/validation) |
 

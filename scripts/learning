@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+
+if [ "$(uname -s)" = Darwin ]; then
+    if [ -x /Library/PostgreSQL/17/bin/pg_config ]; then
+        relay_pg=/Library/PostgreSQL/17
+    elif command -v brew >/dev/null 2>&1; then
+        relay_pg="$(brew --prefix postgresql@17)"
+    else
+        relay_pg=
+    fi
+    if [ -n "$relay_pg" ] && [ -x "$relay_pg/bin/pg_config" ]; then
+        export PATH="$relay_pg/bin:$PATH"
+        if [ -x /Library/PostgreSQL/17/bin/pg_config ]; then
+            relay_pq="$relay_pg/lib"
+        else
+            relay_pq="$(brew --prefix libpq)/lib"
+        fi
+        export DYLD_LIBRARY_PATH="$relay_pq${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+    fi
+fi
+
+if [ ! -x .data/learning-venv/bin/python ]; then
+    printf '%s\n' 'Install the learning environment first. See README.md, Local learning on a new computer.' >&2
+    exit 1
+fi
+
+exec .data/learning-venv/bin/python -m scripts.local_learning "$@"
