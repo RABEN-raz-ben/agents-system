@@ -33,7 +33,12 @@ cd agents-system
 
 בדקו מוכנות מהטרמינל השני בעזרת `.venv/bin/python -m scripts.check_server`. למענה ממודל אמיתי חברו שרת היסק עם מודל מותקן. `ollama list` מציגה את המלאי הקיים. [חיבור Ollama ובדיקת היסק](docs/OPERATOR_GUIDE_HE.md#models) · [התקנה ללא אינטרנט](DEPLOYMENT.md#choose-an-installation)
 
-להפעלה וכיבוי בשתי פקודות בלי להפעיל כל רכיב ידנית: [Docker Compose מקומי](docs/LOCAL_COMPOSE.md).
+### הפעלה וכיבוי עם Docker
+
+בפעם הראשונה בלבד, [בוחרים מודל ומגדירים את ההתקנה המקומית](docs/LOCAL_COMPOSE.md#one-time-setup), כולל פרויקט משותף אם צריך. מהתיקייה של Relay:
+
+1. **הפעלת Relay:** `docker compose up -d`
+2. **כיבוי Relay:** `docker compose down`
 
 ### למידה מקומית על מחשב אחד
 

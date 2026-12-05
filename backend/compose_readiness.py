@@ -33,3 +33,18 @@ async def model_status(settings, transport=None):
     aliases = {model, model.removesuffix(":latest") if model.endswith(":latest") else model + ":latest"}
     return {"status": "listed" if any(row.get("id") in aliases for row in rows
                                       if isinstance(row.get("id"), str)) else "missing", "name": model}
+
+
+async def shared_status(peer, role):
+    """Keep membership details in the existing admin-only Shared Relay panel."""
+    if peer is None:
+        return "not_configured"
+    if role != "admin":
+        return "see_admin"
+    from starlette.concurrency import run_in_threadpool
+    from relay_cluster.peer import PeerError
+    try:
+        state = await run_in_threadpool(peer.state)
+    except (PeerError, OSError, ValueError):
+        return "not_connected"
+    return "connected" if state["status"] == "connected" else "not_connected"

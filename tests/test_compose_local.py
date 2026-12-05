@@ -4,7 +4,7 @@ import unittest
 
 import httpx
 
-from backend.compose_readiness import model_status
+from backend.compose_readiness import model_status, shared_status
 from models.settings import Settings
 from scripts.compose_setup import configure
 from scripts.config import ROOT, ROLES, read_env
@@ -68,3 +68,19 @@ class ComposeReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await model_status(settings, httpx.MockTransport(respond)))["status"], "unreachable")
         config = Settings.from_env({"MODEL_PROVIDER": "local", "MODEL_FALLBACK": "mock"})
         self.assertEqual((await model_status(config, httpx.MockTransport(respond)))["status"], "invalid_routing")
+
+
+    async def test_shared_health_distinguishes_down_from_local_and_does_not_probe_for_viewers(self):
+        from unittest.mock import Mock
+        from relay_cluster.peer import PeerError
+
+        peer = Mock()
+        self.assertEqual(await shared_status(None, "admin"), "not_configured")
+        self.assertEqual(await shared_status(peer, "viewer"), "see_admin")
+        peer.state.assert_not_called()
+        for state, expected in (("unpaired", "not_connected"), ("offline", "not_connected"),
+                                ("connected", "connected")):
+            peer.state.return_value = {"status": state}
+            self.assertEqual(await shared_status(peer, "admin"), expected)
+        peer.state.side_effect = PeerError("synthetic", 503)
+        self.assertEqual(await shared_status(peer, "admin"), "not_connected")

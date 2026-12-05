@@ -395,7 +395,7 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         return {"id": task_id, "status": "cancelled"}
 
     @app.get("/api/readiness")
-    async def readiness(components: bool = False):
+    async def readiness(request: Request, components: bool = False):
         queue = await app.state.engine.queue_status()
         runs = await app.state.conversation_runs.queue_status()
         if not queue["ready"] or not runs["ready"]:
@@ -404,13 +404,13 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
             queue[state] += runs[state]
         result = {"database": "readable", "scheduler": queue}
         if components and env.get("RELAY_COMPOSE") == "1":
-            from backend.compose_readiness import model_status
+            from backend.compose_readiness import model_status, shared_status
 
             result["compose"] = {
                 "model": await model_status(gateway.settings),
                 "isolated_execution": "not_started",
                 "learning": "not_started",
-                "shared": "see_shared_panel" if shared_config else "not_configured",
+                "shared": await shared_status(getattr(app.state, "cluster_peer", None), request.state.role),
             }
         return result
 
