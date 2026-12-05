@@ -45,7 +45,7 @@ def normalize_seed(seed=None):
     return seed
 
 
-def _priority(family, paths, failures):
+def family_priority(family, paths, failures):
     changed = any(path == component or path.startswith(component.rstrip("/") + "/")
                   for path in paths for component in family.components)
     high_impact = family.number in {14, 15, 23, 26, 27, 29}
@@ -59,7 +59,7 @@ def _selection(pool, count, rng, paths, failures, targeted):
     bag = list(pool)
     rng.shuffle(bag)
     if targeted:
-        bag.sort(key=lambda family: -_priority(family, paths, failures))
+        bag.sort(key=lambda family: -family_priority(family, paths, failures))
     for index in range(count):
         if not bag:
             bag = list(pool)
@@ -127,6 +127,15 @@ def generate(profile, seed, *, family_ids=(), changed_paths=(), failures=None, s
     rng.shuffle(difficulties)
     return tuple(_case(family, seed, slot, difficulties[slot % 3], languages[slot % 2], seen)
                  for slot, family in enumerate(selected))
+
+
+def generate_case(family_id, seed, slot, difficulty, language):
+    """Rebuild one registered slot without running a cohort selection policy."""
+    catalog = {family.number: family for family in families()}
+    if (type(family_id) is not int or family_id not in catalog or type(slot) is not int or slot < 0
+            or difficulty not in DIFFICULTIES or language not in LANGUAGES or seed is None):
+        raise ValueError("Invalid frozen case slot")
+    return _case(catalog[family_id], normalize_seed(seed), slot, difficulty, language, set())
 
 
 def coverage(cases):

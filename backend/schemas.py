@@ -72,3 +72,5 @@ class ConversationMessage(Input):
     mode: Literal["auto", "direct", "specialist", "multi_agent", "workflow", "dynamic", "engineering", "repository", "application", "skill"] = "auto"
     editable_paths: list[Annotated[str, Field(min_length=1, max_length=180)]] | None = Field(
         default=None, min_length=1, max_length=24)
+    runtime_family: Annotated[int, Field(strict=True, ge=1, le=10)] | None = None
+    runtime_language: Literal["he", "en"] | None = None

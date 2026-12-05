@@ -1,5 +1,9 @@
 # Status
 
+## Adaptive Learning Engine · 2026-12-05
+
+The review branch adds project opt-in, replayable diagnostic selection, sanitized paired receipts, approved case proposals and scoped Runtime review. A disposable PostgreSQL study completed its full synthetic path. Chromium verified the existing dashboard, and the repair lane's scripted sandbox transport verified the receipt and lease fences. Enforcing OCI and installed-model quality remain open. [Cloud validation](docs/validation/adaptive-learning-2026-12-05.md) · [Operator guide](docs/CONTINUOUS_LEARNING.md)
+
 ## Continuous Learning · 2026-12-03
 
 The feature branch adds an opt-in PostgreSQL research lane with Coordinator grading, lease recovery, paired comparisons, policy-controlled promotion and rollback of the project's research champion. The Compute Cluster dashboard shows progress and policy in Hebrew and English. The disposable synthetic workflow exercised promotion and a regression veto. A clean `qwen2.5:7b` smoke returned 0/1 in both arms, with no research promotion. Full real-model and two-physical-host qualification remain open. [Configuration](docs/CONTINUOUS_LEARNING.md) · [Validation](docs/validation/continuous-learning-2026-12-03.md)

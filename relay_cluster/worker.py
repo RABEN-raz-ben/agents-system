@@ -19,7 +19,7 @@ from models.hardware import NativeHardwareProbe
 from .client import CoordinatorClient, CoordinatorDenied, CoordinatorUnavailable, LeaseLost, WORKER_ID
 from .contracts import WORKFLOW_MODES
 from .learning_worker import PROFILES as LEARNING_PROFILES, learning_status
-from .worker_tasks import TaskRefused, eligible_model_name, execute_task, hardware_summary, local_inventory
+from .worker_tasks import TaskRefused, eligible_model_name, execute_task, hardware_summary, local_inventory, runtime_device_digest
 
 BASE = "/api/cluster/worker/"
 _SHA = re.compile(r"[a-f0-9]{40}\Z")
@@ -86,11 +86,13 @@ class Settings:
         )
 
 
-def _checkout_revision():
-    root = Path(__file__).resolve().parents[1]
+def _checkout_revision(root=None):
+    root = Path(__file__).resolve().parents[1] if root is None else root
+    if not (root / ".git").exists():
+        raise ValueError("The worker requires an identifiable Relay checkout")
 
     def git(*args):
-        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
+        return subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(root), *args], capture_output=True, text=True,
                               check=True, timeout=4).stdout.strip()
 
     try:
@@ -116,14 +118,17 @@ class Worker:
         self.execute = executor
         self.revision_probe = revision_probe
         self._inventory_stamp = None
+        self._runtime_coordinator = False
+        self._receipt_coordinator = False
+        self._runtime_device = None
         self._announcement = None
         self._clean_learning_revision = revision.get("dirty") is False
 
-    async def _call(self, action, body=None):
-        return await self.client.call("POST", BASE + action, {} if body is None else body)
+    async def _call(self, action, body=None, **options):
+        return await self.client.call("POST", BASE + action, {} if body is None else body, **options)
 
-    async def _acknowledge(self, action, body):
-        receipt = await self._call(action, body)
+    async def _acknowledge(self, action, body, **options):
+        receipt = await self._call(action, body, **options)
         if type(receipt) is not dict or receipt.get("ok") is not True:
             raise CoordinatorUnavailable("Coordinator did not confirm the worker transition")
 
@@ -136,7 +141,7 @@ class Worker:
         except ValueError:
             return False
 
-    async def _heartbeat(self, *, refresh=True):
+    async def _heartbeat(self, *, refresh=True, negotiate=True):
         refresh_inventory = self._announcement is None or (refresh and monotonic() - self._inventory_stamp >= 30)
         learning = self.settings.learning_profile in LEARNING_PROFILES
         if refresh_inventory:
@@ -156,16 +161,35 @@ class Worker:
             hardware = hardware_summary(observed)
             if self.settings.workflow:
                 hardware["workflow_modes"] = list(WORKFLOW_MODES)
+            if self.settings.workflow or learning:
+                self._runtime_device = runtime_device_digest(observed)
             if self.settings.evaluator:
                 hardware["strategy_evaluation"] = True
             if learning:
                 revision = self.revision if self._clean_learning_revision else {**self.revision, "dirty": True}
                 hardware["learning"] = learning_status(self.settings, revision, observed, hardware, models)
             self._announcement = {"revision": self.revision["sha"], "hardware": hardware, "models": models}
-        value = await self._call("heartbeat", self._announcement)
+        hardware = dict(self._announcement["hardware"])
+        if learning and not self._receipt_coordinator:
+            hardware["learning"] = {key: value for key, value in hardware["learning"].items()
+                                    if key != "receipt_protocol"}
+        if self._runtime_coordinator and self._runtime_device:
+            hardware["device_digest"] = self._runtime_device
+            if self.settings.workflow and self.settings.context_tokens is not None:
+                hardware["runtime_context_tokens"] = self.settings.context_tokens
+        announcement = {**self._announcement, "hardware": hardware}
+        value = await self._call("heartbeat", announcement)
         if (type(value) is not dict or type(value.get("active")) is not bool
                 or type(value.get("lease_seconds")) is not int or not 3 <= value["lease_seconds"] <= 900):
             raise CoordinatorUnavailable("Coordinator heartbeat response is incompatible")
+        runtime = value.get("runtime_policy_protocol") == 1
+        receipts = value.get("learning_receipt_protocol") == 2
+        new_fields = ((runtime and not self._runtime_coordinator and self._runtime_device)
+                      or (learning and receipts and not self._receipt_coordinator))
+        self._runtime_coordinator, self._receipt_coordinator = runtime, receipts
+        if negotiate and new_fields:
+            # Register the complete scope before the Coordinator can schedule its first study.
+            return await self._heartbeat(refresh=False, negotiate=False)
         return value
 
     @staticmethod
@@ -213,8 +237,14 @@ class Worker:
                 learning = task["kind"] == "learning"
                 if learning and not await self._learning_revision_current():
                     raise TaskRefused("learning_revision_changed")
-                output = await self.execute(task, settings=self.settings, revision=self.revision,
+                revision = self.revision
+                if task.get("runtime_policy") and not await self._learning_revision_current():
+                    revision = {**revision, "dirty": True}
+                output = await self.execute(task, settings=self.settings, revision=revision,
                                             timeout=timeout, max_tokens=max_tokens, **options)
+                if (task.get("runtime_policy") and output.get("execution", {}).get("runtime_policy", {}).get("applied")
+                        and not await self._learning_revision_current()):
+                    raise TaskRefused("runtime_revision_changed")
                 if learning and not await self._learning_revision_current():
                     raise TaskRefused("learning_revision_changed")
             return {"success": True, "result": output}
@@ -231,12 +261,12 @@ class Worker:
             error = "worker_task_error"
         return {"success": False, "result": {}, "error": error}
 
-    async def _finish(self, lease, result):
+    async def _finish(self, lease, result, **options):
         completion = {**lease, **result}
         for retry in range(3):
             try:
                 # Same immutable payload and lease on every retry. Never execute again on ambiguity.
-                await self._acknowledge("finish", completion)
+                await self._acknowledge("finish", completion, **options)
                 return True
             except LeaseLost:
                 return False
@@ -263,7 +293,12 @@ class Worker:
             return False
         # Leave time for the terminal receipt to cross the network before the
         # PostgreSQL attempt deadline. No synchronized worker wall clock needed.
+        from .learning_artifacts import FINISH_RESERVE_SECONDS, repair_task
+
+        repair = repair_task(task)
         remaining = task["timeout_seconds"] - (monotonic() - requested_at) - .5
+        if repair:
+            remaining -= FINISH_RESERVE_SECONDS
         if remaining <= 0:
             return await self._finish(lease, {"success": False, "result": {}, "error": "task_timeout"})
         timeout = min(self.settings.case_seconds, remaining)
@@ -273,7 +308,7 @@ class Worker:
             await self._acknowledge("checkpoint", {**lease, "checkpoint": checkpoint})
 
         options = {"progress": progress} if task["kind"] in {"workflow", "learning"} else {}
-        if task["kind"] == "learning":
+        if task["kind"] == "learning" or task.get("runtime_policy"):
             options["probe"] = self.hardware_probe
         work = asyncio.create_task(self._execute_task(task, timeout, max_tokens, **options))
         renewal = asyncio.create_task(self._keepalive(lease, heartbeat["lease_seconds"],
@@ -284,6 +319,9 @@ class Worker:
                 # Keepalive ends when renewal is no longer confirmed within the lease.
                 renewal.result()
                 raise LeaseLost("Lease could not be renewed")
+            if repair and work.result().get("success"):
+                # Keep renewing while the Coordinator evaluates the submitted files.
+                return await self._finish(lease, work.result(), repair_finish=True)
             renewal.cancel()
             await asyncio.gather(renewal, return_exceptions=True)
             return await self._finish(lease, work.result())

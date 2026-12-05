@@ -1,5 +1,6 @@
 """Transactional lease and dependency queue for safe, explicitly enrolled workloads."""
 
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from hashlib import sha256
 import hmac
@@ -17,6 +18,7 @@ PROJECT_CAPACITY = 240
 WORKER_CAPACITY = 64
 _TASK_ID = r"[0-9a-f]{32}"
 _SECRET = r"[A-Za-z0-9_-]{43}"
+_NEED_REPAIR_PROBE = object()
 _REQUEST_KEY = r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}"
 
 
@@ -232,6 +234,12 @@ def _check_prompt_result(task, result):
             raise ClusterError("invalid_input")
         fields = {"requested_mode", "mode", "nodes"}
         dynamic = execution.get("mode") == "dynamic"
+        runtime_policy = task.get("runtime_policy")
+        if runtime_policy is not None:
+            from .runtime_policy import check_trace
+
+            check_trace(runtime_policy, execution.get("runtime_policy"))
+            fields.add("runtime_policy")
         if dynamic:
             fields.update({"revision", "agents", "failed_nodes", "skipped_nodes"})
         if set(execution) != fields or execution["requested_mode"] != requested or result["truncated"]:
@@ -241,6 +249,11 @@ def _check_prompt_result(task, result):
             bounded(execution["revision"], 0, DYNAMIC_WORKFLOW_REVISIONS)
             agents = max(1, nodes - 1)
             bounded(execution["agents"], agents, agents)
+            if runtime_policy and execution["runtime_policy"]["applied"]:
+                settings = runtime_policy["settings"]
+                if (execution["revision"] > settings["max_replans"]
+                        or agents - execution["revision"] > settings["max_agents"]):
+                    raise ClusterError("invalid_input")
             for key in ("failed_nodes", "skipped_nodes"):
                 bounded(execution[key], 0, agents)
             checkpoint = task.get("checkpoint") or {}
@@ -377,7 +390,8 @@ class Queue:
             ).fetchone()
             if not row:
                 row = _worker(conn, worker_id)
-        return {"active": row["active"], "lease_seconds": LEASE_SECONDS}
+        return {"active": row["active"], "lease_seconds": LEASE_SECONDS,
+                "runtime_policy_protocol": 1, "learning_receipt_protocol": 2}
 
     def enqueue(self, project, request_key, kind, payload, requirements=None, dependencies=(), max_tokens=4000,
                 timeout_seconds=60, max_attempts=2):
@@ -447,6 +461,16 @@ class Queue:
         return payload
 
     def claim(self, worker_id):
+        from .learning_artifacts import configured_image, repair_image
+
+        available = _NEED_REPAIR_PROBE if configured_image() else None
+        result = self._claim(worker_id, available)
+        if result is _NEED_REPAIR_PROBE:
+            # No row lock, budget reservation or foreground task waits on the engine.
+            return self._claim(worker_id, repair_image())
+        return result
+
+    def _claim(self, worker_id, available_repair_image):
         with self.db.transaction() as conn:
             worker = _worker(conn, worker_id, lock=True)
             if not worker["active"] or not worker["fresh"]:
@@ -504,35 +528,64 @@ class Queue:
                 if background:
                     # Recheck the project policy at the lease transition. A pause
                     # and a new background lease cannot cross one another.
-                    policy = conn.execute("SELECT enabled FROM learning_policies WHERE project=%s FOR SHARE",
+                    policy = conn.execute("SELECT * FROM learning_policies WHERE project=%s FOR SHARE SKIP LOCKED",
                                           (row["project"],)).fetchone()
                     if not policy or not policy["enabled"]:
                         continue
+                    if row["request_key"].startswith("proposal:"):
+                        from .case_proposals import fit_advice
+
+                        if not fit_advice(conn, row, worker, policy):
+                            continue
+                    elif row["payload"].get("protocol") == 2:
+                        from .learning import fit_batch
+
+                        if (available_repair_image is _NEED_REPAIR_PROBE
+                                and row["payload"]["cases"][0]["lane"] == "artifact"):
+                            return _NEED_REPAIR_PROBE
+                        if not fit_batch(row, worker, policy, available_repair_image):
+                            continue
                 options = model_options(row, worker)
                 if not options or not _reserve(conn, row["project"], row["max_tokens"], background=background):
                     continue
                 model = select_model(conn, worker, row, options)
+                runtime_policy = None
+                if row["kind"] == "workflow" and worker["hardware"].get("runtime_context_tokens"):
+                    from .runtime_policy import worker_assignment
+
+                    runtime_policy = worker_assignment(conn, row, worker, model)
                 payload = self._context(conn, row)
                 token = secrets.token_urlsafe(32)
                 previous_worker = row["worker_id"]
                 # Treat checkpoints from a different node as untrusted and only surface
                 # portable application-level metadata. No state/ownership transfers offline.
-                checkpoint = row["checkpoint"] if previous_worker else None
+                reset_checkpoint = row.get("runtime_policy") != runtime_policy
+                checkpoint = row["checkpoint"] if previous_worker and not reset_checkpoint else None
                 lease = conn.execute(
                     """UPDATE tasks SET status='leased',attempt=attempt+1,worker_id=%s,lease_hash=%s,selected_model=%s,
                        lease_until=clock_timestamp() + make_interval(secs => least(%s,timeout_seconds)),
                        attempt_deadline=clock_timestamp() + make_interval(secs => timeout_seconds),
+                       runtime_policy=%s,checkpoint=CASE WHEN %s THEN NULL ELSE checkpoint END,
+                       learning_attempt_started_at=CASE WHEN kind='learning' THEN clock_timestamp() END,learning_grading=false,
                        updated_at=clock_timestamp(),error=NULL,terminal_hash=NULL,result=NULL WHERE id=%s RETURNING attempt""",
-                    (worker_id, _hash(token), as_json(model) if model else None, LEASE_SECONDS, row["id"]),
+                    (worker_id, _hash(token), as_json(model) if model else None, LEASE_SECONDS,
+                     as_json(runtime_policy) if runtime_policy else None, reset_checkpoint, row["id"]),
                 ).fetchone()
                 _event(conn, "task_leased", worker=worker_id, project=row["project"], task=row["id"])
                 return {**{key: row[key] for key in ("id", "project", "kind", "timeout_seconds", "max_tokens")},
                         "payload": payload, "model": model, "lease_token": token, "attempt": lease["attempt"],
-                        "checkpoint": checkpoint}
+                        "checkpoint": checkpoint, **({"runtime_policy": runtime_policy} if runtime_policy else {})}
             if "learning" in worker["kinds"]:
                 from .learning import advance
 
-                advance(conn, self.db, worker)
+                if available_repair_image is _NEED_REPAIR_PROBE:
+                    if (worker["hardware"].get("learning", {}).get("receipt_protocol") == 2
+                            and conn.execute("""SELECT 1 FROM memberships m JOIN learning_policies p USING (project)
+                                                WHERE m.worker_id=%s AND p.enabled AND p.adaptive_enabled LIMIT 1""",
+                                             (worker_id,)).fetchone()):
+                        return _NEED_REPAIR_PROBE
+                    available_repair_image = None
+                advance(conn, self.db, worker, repair_image=available_repair_image)
         return None
 
     @staticmethod
@@ -575,6 +628,28 @@ class Queue:
                 raise ClusterError("stale_lease")
         return {"ok": True}
 
+    @staticmethod
+    def _learning_identity(conn, row, *, repair=False):
+        current = _worker(conn, row["worker_id"])
+        if current["revision"] != row["requirements"]["revision"] or not any(
+            (pin["name"], pin["digest"]) == (row["requirements"]["model_name"], row["requirements"]["model_digest"])
+            for pin in current["models"]
+        ):
+            raise ClusterError("invalid_input")
+        if repair and (not current["active"] or not current["fresh"] or "learning" not in current["kinds"]
+                       or not conn.execute("SELECT 1 FROM memberships WHERE project=%s AND worker_id=%s",
+                                           (row["project"], row["worker_id"])).fetchone()):
+            raise ClusterError("stale_lease")
+        return current
+
+    def _finish_row(self, conn, worker_id, task_id, lease_token, signature):
+        row = self._fenced(conn, worker_id, task_id, lease_token)
+        if row["status"] in {"queued", "succeeded", "failed"} and row["terminal_hash"] == signature:
+            return row
+        if row["status"] != "leased" or not row["current_lease"]:
+            raise ClusterError("stale_lease")
+        return row
+
     def finish(self, worker_id, task_id, lease_token, success, result, error=None):
         json_object(result)
         if type(success) is not bool or success and error is not None or not success and result:
@@ -583,12 +658,11 @@ class Queue:
             matching(error, r"[a-z][a-z0-9_]{0,39}")
         error = error or (None if success else "worker_failed")
         signature = identity({"success": success, "result": result, "error": error})
-        with self.db.transaction() as conn:
-            row = self._fenced(conn, worker_id, task_id, lease_token)
-            if row["status"] in {"queued", "succeeded", "failed"} and row["terminal_hash"] == signature:
+        with ExitStack() as transaction:
+            conn = transaction.enter_context(self.db.transaction())
+            row = self._finish_row(conn, worker_id, task_id, lease_token, signature)
+            if row["status"] != "leased":
                 return {"ok": True, "status": row["status"]}
-            if row["status"] != "leased" or not row["current_lease"]:
-                raise ClusterError("stale_lease")
             if success and row["kind"] == "fixture" and result != row["payload"]:
                 raise ClusterError("invalid_input")
             if success and row["kind"] in {"prompt", "workflow"}:
@@ -596,13 +670,34 @@ class Queue:
             if success and row["kind"] == "learning":
                 from .learning import grade_finish
 
-                current = _worker(conn, worker_id)
-                if current["revision"] != row["requirements"]["revision"] or not any(
-                    (pin["name"], pin["digest"]) == (row["requirements"]["model_name"], row["requirements"]["model_digest"])
-                    for pin in current["models"]
-                ):
-                    raise ClusterError("invalid_input")
-                result = grade_finish(conn, row, result)
+                from .learning_artifacts import repair_task
+
+                repair = repair_task(row) and isinstance(result.get("cases"), list) and any(
+                    isinstance(case, dict) and case.get("status") == "answered" for case in result["cases"])
+                worker = self._learning_identity(conn, row, repair=repair)
+                if repair:
+                    from .learning import _compatible, finish_context, finish_receipt
+                    from .learning_protocol import grade_batch
+
+                    experiment = finish_context(conn, row)
+                    if not _compatible(experiment, worker):
+                        raise ClusterError("invalid_input")
+                    transaction.close()
+                    result = grade_batch(experiment, experiment["step"], row, result)
+                    conn = transaction.enter_context(self.db.transaction())
+                    latest = self._finish_row(conn, worker_id, task_id, lease_token, signature)
+                    if latest["status"] != "leased":
+                        return {"ok": True, "status": latest["status"]}
+                    worker = self._learning_identity(conn, latest, repair=True)
+                    frozen = ("id", "project", "revision", "model_digest", "baseline", "candidate", "step", "plan")
+                    confirmed = finish_context(conn, latest)
+                    if (not _compatible(confirmed, worker) or any(experiment[key] != confirmed[key] for key in frozen)
+                            or any(row[key] != latest[key] for key in ("attempt", "requirements", "payload", "selected_model"))):
+                        raise ClusterError("stale_lease")
+                    row = latest
+                    result = finish_receipt(conn, row, result)
+                else:
+                    result = grade_finish(conn, row, result)
             if success and row["kind"] == "evaluation":
                 from .shared import validate_receipt
                 try:
@@ -620,11 +715,15 @@ class Queue:
                         (result["model"] != model["name"] or result["model_digest"] != model["digest"]))
                         or (not model and result["evidence"] != "evaluator_controls")):
                     raise ClusterError("invalid_input")
+            if not success and row["kind"] == "learning" and row["payload"].get("protocol") == 2:
+                from .learning_receipts import safe_task_error
+
+                error = safe_task_error(error)
             retryable = error == "model_unavailable" or row["kind"] == "learning" and error == "learning_not_ready"
             retry = retryable and row["attempt"] < row["max_attempts"]
             status = "queued" if retry else "succeeded" if success else "failed"
             updated = conn.execute(
-                """UPDATE tasks SET status=%s,result=%s,error=%s,terminal_hash=%s,lease_until=NULL,
+                """UPDATE tasks SET status=%s,result=%s,error=%s,terminal_hash=%s,lease_until=NULL,learning_grading=false,
                    checkpoint=CASE WHEN %s THEN checkpoint ELSE NULL END,
                    available_at=clock_timestamp() + make_interval(secs => (2 ^ attempt)::integer),
                    updated_at=clock_timestamp() WHERE id=%s AND lease_until>clock_timestamp()""",

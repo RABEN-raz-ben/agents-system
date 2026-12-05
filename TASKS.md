@@ -4,7 +4,8 @@
 
 - [x] Drive research from authorized Worker polls, checkpoint it in PostgreSQL and expose the administrative dashboard.
 - [x] Verify paired grading, pause and restart, lease expiry, duplicate submissions, regression rejection and research promotion with synthetic contestants.
-- [ ] Qualify the complete real-model study with a protected cohort and two physical Workers. Verify the hosted migration and steady-state budget after explicit release authorization. [Learning and verification](docs/CONTINUOUS_LEARNING.md)
+- [ ] Run one capped adaptive diagnostic pair on an authorized installed model, then qualify the full study with a protected cohort and two physical Workers.
+- [ ] Qualify the adaptive repair receipt on the immutable image and an enforcing Docker broker. Verify the hosted migration and steady-state budget after explicit release authorization. [Learning and verification](docs/CONTINUOUS_LEARNING.md)
 
 ## Adaptive planning
 

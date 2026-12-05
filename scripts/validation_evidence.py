@@ -333,7 +333,8 @@ def oci_environment(image):
     sandbox = ContainerSandbox(image=image, socket_path=str(socket))
     sandbox.check_available()
     return {"RELAY_TEST_DOCKER_SOCKET": str(socket), "RELAY_TEST_PARSER_IMAGE": image,
-            "RELAY_LAB_TEST_IMAGE": image, "RELAY_DYNAMIC_TEST_IMAGE": image}
+            "RELAY_LAB_TEST_IMAGE": image, "RELAY_DYNAMIC_TEST_IMAGE": image,
+            "RELAY_LEARNING_ARTIFACT_IMAGE": image, "RELAY_LEARNING_ARTIFACT_SOCKET": str(socket)}
 
 
 def measure(tier, run_local_model=False, image=None):

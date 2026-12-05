@@ -658,6 +658,17 @@ textarea {
 .learning-cohort h4 {
   margin: 0;
 }
+.learning-selection {
+  display: grid;
+  gap: .65rem;
+  padding-inline-start: 1.25rem;
+  margin: 0;
+}
+.learning-selection li span {
+  display: block;
+  font-size: .88rem;
+  color: var(--muted);
+}
 .learning-phases {
   margin: 0;
   padding: 0;

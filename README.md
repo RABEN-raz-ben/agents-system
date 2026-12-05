@@ -48,7 +48,7 @@ cd agents-system
 | Skills, זיכרון ותזמונים | מיומנויות וגרסאות לפי פרויקט, אחזור טקסטואלי או היברידי ועבודה מתוזמנת שניתנת לחידוש. תרחישי הרשאות, שימור וביצוע סינתטי נבדקו בנפרד. [מיומנויות](docs/PROJECT_SKILLS.md) · [ידע](docs/KNOWLEDGE.md) · [תזמון](docs/AUTOMATIONS.md) |
 | ניתוב מודלים | בחירה מתוך מלאי והרשאות לפי משימה, זהות וגרסת מודל, חלון הקשר, חומרה ותקציב. Provider מקומי נבדק עם מודל מותקן. [התאמה לחומרה](docs/ADAPTIVE_HARDWARE.md) · [תאימות](MODEL_COMPATIBILITY.md) |
 | Coordinator ו־Workers | שני תהליכי Worker נבדקו מול PostgreSQL עם מודלים מתוסרטים. במסלול המארח, Mac אחד השלים משימות Direct עם Ollama. ריצה אחת החזירה תשובה שגויה, וריצה נפרדת החזירה נכון `19 + 8 = 27`. [ראיות תעבורה ו־Worker פיזי](docs/validation/hosted-relay-release-2026-12-03.md) |
-| למידה רציפה | פרויקט ו־Worker שהורשו ללמידה יכולים לנהל ניסוי אוטומטי כשהדפדפן סגור. מחזור סינתטי מלא נבדק. במקרה אחד עם `qwen2.5:7b` שני המסלולים לא עברו את הבדיקה. [הפעלה ומגבלות](docs/CONTINUOUS_LEARNING.md) · [אימות והשוואה](docs/validation/continuous-learning-2026-12-03.md) |
+| למידה רציפה | פרויקט ו־Worker מורשים יכולים לבצע מחקר אדפטיבי עם קבלות אבחון, השוואה קפואה והצעות למבחנים בביקורת מפעיל. מחזור מלא נבדק עם תשובות סינתטיות. איכות עם מודל אמיתי עדיין פתוחה. [הפעלה ומגבלות](docs/CONTINUOUS_LEARNING.md) · [מדיניות Runtime](docs/RUNTIME_POLICY.md) |
 | הערכה ושיפור | מעבדה מובנית להשוואה זוגית, קבוצות פיתוח והערכה, ונתיב שמירת לקחים, גרסאות וביטול. המחקרים ההיסטוריים כוללים שיפור נקודתי שנעצר בעקבות רגרסיה. [הערכה דינמית](docs/DYNAMIC_EVALUATION.md) · [ניסויים מבוקרים](docs/GENERAL_IMPROVEMENT.md) |
 
 <a id="architecture"></a>
@@ -184,7 +184,7 @@ flowchart TD
 
 ![לוח הלמידה במצב מושהה, עם מדיניות בחירה, ניסויים פעילים, מחשבים והיסטוריה](docs/screenshots/continuous-learning-mobile-he.png)
 
-צילום מהדפדפן מול Coordinator עם PostgreSQL זמני ופרויקט בדיקה ריק. [שחזור הצילום והבדיקה](docs/CONTINUOUS_LEARNING.md#verification)
+צילום מהדפדפן מול Coordinator עם PostgreSQL זמני ופרויקט בדיקה מושהה. [שחזור הצילום והבדיקה](docs/CONTINUOUS_LEARNING.md#verification)
 
 </details>
 
@@ -262,6 +262,7 @@ flowchart TD
 | ביצוע תוכנה והרשאות | [`execution/`](execution), [`security/`](security), [`integrations/`](integrations) |
 | תזמון, זיכרון ולמידה מקומית | [`automation/`](automation), [`memory/`](memory), [`lab/`](lab) |
 | תור מבוזר ו־Workers | [`relay_cluster/`](relay_cluster), [`backend/control_plane.py`](backend/control_plane.py) |
+| מחקר אדפטיבי | [תור ומצב מחקר](relay_cluster/learning.py), [בחירת מקרים](relay_cluster/learning_cohorts.py), [קבלות](relay_cluster/learning_receipts.py), [תצוגה](frontend/cluster-adaptive.js), [Runtime](relay_cluster/runtime_policy.py) |
 | בדיקות, CI וראיות | [`tests/`](tests), [בדיקות ב־GitHub](.github/workflows/checks.yml), [`docs/validation/`](docs/validation) |
 
 כדי לתרום, צרו ענף ממוקד, שמרו על תאימות הנתונים ובדקו את השינוי בנקודת הכניסה הרגילה. בדקו מיגרציות על מצב זמני. גרסאות של משקלים, מפתחות, ראיות פרטיות ומבחנים מוגנים נשארים מחוץ ל־Git. [הנחיות למפתחים](AGENTS.md) · [הרחבת המערכת](docs/EXTENDING.md)

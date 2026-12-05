@@ -78,16 +78,23 @@ class CoordinatorClient:
     async def __aexit__(self, *_):
         await self._client.aclose()
 
-    async def call(self, method, path, payload=None):
+    async def call(self, method, path, payload=None, *, repair_finish=False):
         # Prevent a job payload from becoming a destination or request path.
         if not isinstance(path, str) or not re.fullmatch(r"/api/cluster/[A-Za-z0-9_/-]{1,180}", path):
             raise ValueError("Invalid coordinator API path")
         body = None if payload is None else json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
         if body is not None and len(body) > MAX_DOCUMENT:
             raise ValueError("Worker request exceeds its byte limit")
+        timeout = self.timeout
+        if repair_finish:
+            if method != "POST" or path != "/api/cluster/worker/finish":
+                raise ValueError("Repair grading time is reserved for the finish endpoint")
+            from .learning_artifacts import FINISH_RESERVE_SECONDS
+
+            timeout = FINISH_RESERVE_SECONDS
         try:
-            async with asyncio.timeout(self.timeout):
-                async with self._client.stream(method, path, content=body,
+            async with asyncio.timeout(timeout):
+                async with self._client.stream(method, path, content=body, timeout=timeout,
                                                headers={"Content-Type": "application/json"} if body else None) as response:
                     if response.status_code in {401, 403}:
                         raise CoordinatorDenied("Worker access denied")

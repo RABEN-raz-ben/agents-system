@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Adaptive Learning Engine · 2026-12-05
+
+Codex authored and tested the opt-in adaptive lane on the Cloud checkout based on `58598bef9637b50f8f3a8fa286b52098d70884c2`. Receipt v2 and schema 9 preserve legacy experiment registration and scoped review. The next separate gates are one installed-model diagnostic pair and the enforcing Docker repair check. [Validation and ownership](validation/adaptive-learning-2026-12-05.md)
+
 ## Continuous Learning · 2026-12-03
 
 Started from `cdfa29c6d8745613212e36e11e0cf872de22b822` on the verified `main` tree. Codex authored and exercised the scheduler, reserved research lane, Coordinator grading, Worker admission and the operator interface on disposable state. Implementation `b726bf0d92996a0ab2a46bdd9f47fceed74a9d19` completed the synthetic study and scored 0/1 in both arms of a clean installed-model pair. The next quality gate is one complete study with installed models on two physical Workers and a privately held evaluation cohort. The hosted migration and role update await separate release authorization. [Validation receipt](validation/continuous-learning-2026-12-03.md) · [Restart and limits](CONTINUOUS_LEARNING.md)

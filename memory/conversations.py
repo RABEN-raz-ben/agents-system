@@ -440,7 +440,7 @@ class ConversationStore:
                 raise RuntimeError("Run did not enter the running state")
             self._event(run_id, "run.status", {"status": "running"})
 
-    def set_plan(self, run_id, plan):
+    def set_plan(self, run_id, plan, *, runtime_policy=None):
         with self._store._write():
             update = self._db.execute("""
                 UPDATE conversation_runs SET plan=?, updated_at=? WHERE id=? AND status='running' AND plan IS NULL
@@ -448,6 +448,14 @@ class ConversationStore:
             if not update.rowcount:
                 raise RuntimeError("Run plan could not be published")
             self._event(run_id, "run.planned", {"mode": plan["mode"], "nodes": len(plan["nodes"])})
+            if runtime_policy is not None:
+                self._event(run_id, "runtime.policy", runtime_policy)
+
+    def planned_runtime_policy(self, run_id):
+        with self._store._lock:
+            row = self._db.execute("""SELECT detail FROM conversation_run_events
+                WHERE run_id=? AND kind='runtime.policy' ORDER BY id LIMIT 1""", (run_id,)).fetchone()
+            return json.loads(row["detail"]) if row else None
 
     def claim_replan(self, run_id, node_id):
         with self._store._write():

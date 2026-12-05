@@ -4,6 +4,8 @@
 
 The execution engine handles user conversations and project work. Continuous Learning uses the same Coordinator queue and Worker inference runtime for its own typed `learning` jobs. After the foreground queue offers no eligible lease, an opted-in Worker's poll can advance one registered study in PostgreSQL. Each paired cohort keeps one Worker identity and the same model digest, checkout revision and resource ceiling for both arms. Coordinator-owned grading checks public synthetic task answers against private preregistered oracles. Accepted answers become sanitized scores. A qualifying research champion changes the incumbent for compatible future studies. [Learning protocol and limits](docs/CONTINUOUS_LEARNING.md)
 
+The adaptive study binds baseline, candidate, workload manifest, scoring contract and decision rule at registration. Prior compatible receipts influence diagnostic slots and hypotheses. A bounded proposal ledger and the isolated repair grader feed diagnostic cohorts. Separate operator approval binds protected aggregate evidence to a Runtime policy with exact revision, model, budget and hardware matching. [Research and replay](docs/CONTINUOUS_LEARNING.md#adaptive-study) · [Operational scope](docs/RUNTIME_POLICY.md)
+
 ## Adaptive conversation execution
 
 The existing conversation orchestrator compiles model suggestions into a versioned, bounded DAG. Its scheduler persists each contribution and can apply one validated repair revision to the pending graph. The same detached conversation service runs this mode on enrolled Workers. The Laboratory scores preregistered variants through the existing grader and the Coordinator stores reviewed, project-scoped evidence. [Execution, contracts and file map](docs/ADAPTIVE_WORKFLOW.md)

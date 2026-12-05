@@ -125,7 +125,7 @@ class AdaptiveRun:
         self.strategy = strategy or DynamicStrategy()
 
     async def prepare(self, goal: str, context: list[dict], mode: str, budget, emit, *,
-                      strength: Strength | None = None, planning_config=None) -> GoalPlan:
+                      strength: Strength | None = None, planning_config=None, strategy=None) -> GoalPlan:
         if not _valid_text(goal, self.limits.max_prompt_chars) or mode not in MODES:
             raise InvalidTask("Invalid goal or execution mode")
         if strength is not None and strength not in STRENGTH_CAPS:
@@ -151,10 +151,11 @@ class AdaptiveRun:
                                                 and strength in {"deep", "strong"})
         if requested_graph:
             budget.limit_calls(DYNAMIC_MODEL_CALLS)
-            graph = await self._prepare_graph(goal, history, budget, emit, candidates, worker_cap, strength)
+            strategy = self.strategy if strategy is None else strategy
+            graph = await self._prepare_graph(goal, history, budget, emit, candidates, worker_cap, strength, strategy)
             if graph is not None:
                 return graph
-            worker_cap = min(worker_cap, self.strategy.max_agents)
+            worker_cap = min(worker_cap, strategy.max_agents)
             fallback_mode = "direct" if strength == "instant" else "specialist" if worker_cap == 1 else "workflow"
             emit("plan.fallback", {"reason": "Adaptive planning could not construct an admissible graph.",
                                    "mode": fallback_mode})
@@ -193,13 +194,12 @@ class AdaptiveRun:
                           use_policy_ranking=planning_config is not None)
         return GoalPlan.from_data(plan.as_data(), self.registry, self.limits, strength=strength)
 
-    async def _prepare_graph(self, goal, history, budget, emit, candidates, worker_cap, strength):
+    async def _prepare_graph(self, goal, history, budget, emit, candidates, worker_cap, strength, strategy):
         manager = self.registry["manager"]
         settings = self.gateway.settings
         if not candidates or settings.routes.get(manager.model, settings.provider) == "mock":
             return None
         resources = self.gateway.resources
-        strategy = self.strategy
         if resources is not None:
             strategy = replace(strategy, max_parallel=min(strategy.max_parallel, max(1, resources.parallelism)))
         if strength == "instant":

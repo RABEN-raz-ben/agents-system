@@ -13,6 +13,8 @@ flowchart LR
     ledger --> diagnosis["Replay, paired comparison, review proposals"]
 ```
 
+Continuous Learning uses the same public generator and strict structured evaluator, with a Coordinator-only adaptive manifest for diagnostics. An easier stratum informs diagnosis. A fixed reference cohort measures drift, and the frozen development, fresh and control cohorts supply the research decision. Fresh public draws reuse existing problem structures. A protected evaluator retains independent task content and provides only aggregate, scope-bound evidence to Runtime review. [Adaptive registration and paired decision](CONTINUOUS_LEARNING.md#adaptive-study) · [Bounded practical diagnosis](LEARNING_REPAIR.md)
+
 ## Run locally
 
 Use a separate owner-only lab directory. Start from the repository root with the project's Python environment.

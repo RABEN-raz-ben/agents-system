@@ -1,5 +1,6 @@
 import { api, t } from "./app.js";
 import { actions, button, el, facts, field, panel } from "./dom.js";
+import { adaptiveLabel, proposalPanel, researchDetails, runtimePanel } from "./cluster-adaptive.js";
 
 const stateLabels = {
   paused: ["Paused", "מושהית"], waiting: ["Waiting", "ממתינה"], running: ["Running", "פעילה"],
@@ -11,6 +12,7 @@ const stateLabels = {
   cancelled: ["Cancelled", "בוטל"], pending: ["Pending", "ממתין"],
 };
 const stages = {
+  diagnostic: ["Adaptive diagnostic", "אבחון מסתגל"], reference: ["Fixed reference", "קבוצת ייחוס קבועה"],
   development: ["Development", "פיתוח"], fresh: ["Fresh evaluation", "הערכה חדשה"],
   regressions: ["Regression checks", "בדיקות רגרסיה"],
 };
@@ -19,6 +21,7 @@ const profiles = { light: ["Light", "קל"], balanced: ["Balanced", "מאוזן"
 const areas = {
   reasoning_planning: ["Reasoning and planning", "חשיבה ותכנון"], dynamic_agents: ["Dynamic agents", "סוכנים דינמיים"],
   model_routing: ["Model routing", "בחירת מודלים"],
+  strategy: ["Execution strategy", "אסטרטגיית ביצוע"],
 };
 const readiness = {
   dirty_checkout: ["Uncommitted worker revision", "גרסת מחשב עם שינויים שלא נשמרו ב־Git"],
@@ -40,6 +43,10 @@ const reasons = {
   champion_rolled_back: ["The research selection was reverted", "גרסת המחקר הוחזרה לאחור"],
   operator_rollback: ["Restored by the operator", "שוחזר על ידי המפעיל"],
   operator_retired: ["Closed by the operator", "הופסק על ידי המפעיל"],
+  screen_security_loss: ["Security loss in the preliminary comparison", "נסיגה באבטחה בהשוואה המקדימה"],
+  screen_regression: ["Regression in the preliminary comparison", "נסיגה בהשוואה המקדימה"],
+  screen_incomplete: ["Incomplete preliminary comparison", "ההשוואה המקדימה לא הושלמה"],
+  screen_no_signal: ["No gain in the preliminary comparison", "לא נמצא שיפור בהשוואה המקדימה"],
 };
 const evidence = {coordinator_graded_worker:["Worker responses graded by the coordinator", "תשובות המחשבים נבדקו במתאם"]};
 const variants = {
@@ -67,6 +74,7 @@ function strategyFacts(en, he, strategy) {
 }
 
 function hypothesis(row) {
+  if (row.research) return adaptiveLabel(row.hypothesis);
   if (row.area === "model_routing" && row.candidate?.mode === "model") {
     return t(row.hypothesis, "קריאה ישירה למודל עשויה לשמור על הדיוק ולחסוך תיאום בין סוכנים.");
   }
@@ -116,7 +124,7 @@ function learningHistoryChart(history) {
     }));
 }
 
-function measuredCohort(stage, result) {
+function measuredCohort(stage, result, experimentId) {
   const {paired, baseline_passed, candidate_passed} = result;
   const pairedScores = paired > 0 && Number.isFinite(baseline_passed) && Number.isFinite(candidate_passed);
   return el("section", {class:"learning-cohort"}, el("h4",{}, label(stages, stage)),
@@ -131,7 +139,12 @@ function measuredCohort(stage, result) {
       pair("Candidate tokens", "טוקנים למועמד", quantitative(result.candidate_tokens)),
       pair("Baseline time", "זמן גרסת הבסיס", quantitative(result.baseline_ms, t("ms", "מ״ש"))),
       pair("Candidate time", "זמן המועמד", quantitative(result.candidate_ms, t("ms", "מ״ש"))),
-    ]));
+    ]),
+    result.strata?.length ? el("details", {class:"note", "data-learning-detail":experimentId+"-strata-"+stage},
+      el("summary",{},t("Pairs by difficulty and language","זוגות לפי רמת קושי ושפה")),
+      result.strata.map(row => el("div",{class:"learning-stratum"},
+        el("strong",{},t("Family ","משפחה ")+format(row.family)+" · "+adaptiveLabel(row.difficulty)+" · "+adaptiveLabel(row.language)),
+        score("baseline",row.baseline_passed,row.paired), score("candidate",row.candidate_passed,row.paired)))) : null);
 }
 
 function experimentCard(row, opened, controls) {
@@ -149,6 +162,7 @@ function experimentCard(row, opened, controls) {
         ...(cohorts.length && row.evidence ? [pair("Evidence", "מקור הנתונים", label(evidence, row.evidence))] : []),
         ...(row.reason ? [pair("Decision reason", "סיבת ההחלטה", label(reasons, row.reason))] : []),
       ]),
+      researchDetails(row),
       el("div", {class:"learning-comparisons"},
         el("div", {class:"learning-cohort"}, facts(strategyFacts("Baseline", "גרסת בסיס", row.baseline))),
         el("div", {class:"learning-cohort"}, facts(strategyFacts("Candidate", "מועמד", row.candidate)))),
@@ -157,7 +171,7 @@ function experimentCard(row, opened, controls) {
           Number.isFinite(phase.total) && Number.isFinite(phase.completed) ?
             el("bdi", {dir:"ltr", class:"muted"}, format(phase.completed) + " / " + format(phase.total)) : null,
           statusTag(phase.status))))) : null,
-      cohorts.length ? el("div", {class:"learning-comparisons"}, cohorts.map(stage => measuredCohort(stage, row.metrics[stage]))) : null,
+      cohorts.length ? el("div", {class:"learning-comparisons"}, cohorts.map(stage => measuredCohort(stage, row.metrics[stage], row.id))) : null,
       controls));
 }
 
@@ -224,7 +238,13 @@ export function clusterLearning(projectPath, signal) {
       return;
     }
     if (request || mutating || signal.aborted) return request;
-    request = api(path, "GET", undefined, signal, {allowMissing:true, localErrors:true})
+    const read = suffix => api(path + suffix, "GET", undefined, signal, {allowMissing:true, localErrors:true});
+    request = read("").then(async data => {
+      if (typeof data.policy.adaptive_enabled !== "boolean") return data;
+      const [proposals, runtime] = await Promise.all([read("/proposals").catch(() => null),
+        read("/runtime-policies").catch(() => null)]);
+      return {...data, proposals:proposals?.proposals, runtimePolicies:runtime?.policies};
+    })
       .then(data => {
         if (signal.aborted || !available || mutating) return;
         const current = JSON.stringify(data);
@@ -284,6 +304,11 @@ export function clusterLearning(projectPath, signal) {
     const active = experiments.filter(row => row.state === "running");
     const history = experiments.filter(row => row.state !== "running");
     const ready = history.filter(row => row.state === "reviewable").length;
+    const hasAdaptive = typeof policy.adaptive_enabled === "boolean";
+    const scheduling = data.adaptive_wait ? adaptiveLabel(data.adaptive_wait) : policy.adaptive_enabled &&
+      (!policy.enabled ? t("Resume learning to schedule a study.","יש לחדש את הלמידה כדי לתזמן מחקר.") :
+        !active.length && !workers.some(worker => worker.eligible) ? t("Waiting for an eligible worker.","בהמתנה למחשב שעומד בדרישות.") : null);
+    const openDetails = new Set([...content.querySelectorAll("[data-learning-detail][open]")].map(row => row.dataset.learningDetail));
     const opened = new Set([...content.querySelectorAll("details[open][data-experiment]")].map(row => row.dataset.experiment));
     const openWorkers = new Set([...content.querySelectorAll("details[open][data-learning-worker]")].map(row => row.dataset.learningWorker));
     const openRetire = new Set([...content.querySelectorAll("details[open][data-learning-retire]")].map(row => row.dataset.learningRetire));
@@ -293,6 +318,10 @@ export function clusterLearning(projectPath, signal) {
     const selection = button(policy.auto_promote ? t("Require review", "דרישת אישור") : t("Enable automatic selection", "הפעלת בחירה אוטומטית"),
       event => update(event.currentTarget,"PATCH", {enabled:policy.enabled, generation:policy.generation, auto_promote:!policy.auto_promote}));
     selection.dataset.learningAction = "policy";
+    const adaptive = hasAdaptive && button(policy.adaptive_enabled ? t("Turn off adaptive research","כיבוי מחקר מסתגל") :
+      t("Enable adaptive research","הפעלת מחקר מסתגל"), event => update(event.currentTarget,"PATCH",
+      {enabled:policy.enabled, generation:policy.generation, adaptive_enabled:!policy.adaptive_enabled}));
+    if (adaptive) adaptive.dataset.learningAction = "adaptive";
     function experiment(row) {
       const body = {generation:policy.generation, experiment_id:row.id};
       const promote = row.state === "reviewable" && confirmAction(
@@ -324,18 +353,25 @@ export function clusterLearning(projectPath, signal) {
             pair("Selection revision", "גרסת הבחירה", short(champion.revision))] : []),
           pair("Research selection policy", "מדיניות בחירה למחקר", policy.auto_promote ? t("Automatic after evaluation", "אוטומטית לאחר הערכה") : t("Review required", "נדרש אישור")),
           pair("Results awaiting review", "תוצאות הממתינות לאישור", format(ready)),
+          ...(hasAdaptive ? [pair("Adaptive research","מחקר מסתגל", policy.adaptive_enabled ? t("On","פעיל") : t("Off","כבוי"))] : []),
+          ...(hasAdaptive && scheduling ? [pair("Scheduling status","מצב התזמון",scheduling)] : []),
           ...(budget?.project ? [pair("Daily project tokens reserved (UTC)", "טוקנים ששוריינו היום לפרויקט (UTC)",
-            `${format(budget.project.reserved)} / ${format(budget.project.limit)}`)] : []),
-        ]), actions(pause, selection), rollback),
+            `\u2066${format(budget.project.reserved)} / ${format(budget.project.limit)}\u2069`)] : []),
+        ]), actions(pause, selection, adaptive), rollback),
       el("div", {class:"schedule-dashboard"},
         el("section", {class:"learning-section"}, el("h3", {}, t("Active experiments", "ניסויים פעילים")),
           active.length ? active.map(experiment) : empty("No active experiments.", "אין ניסויים פעילים.")),
         el("section", {class:"learning-section"}, el("h3", {}, t("Learning workers", "מחשבים ללמידה")),
           workerRows.length ? workerRows : empty("No workers assigned to this project.", "אין מחשבים המשויכים לפרויקט הזה."))),
+      hasAdaptive && el("div", {class:"schedule-dashboard"},
+        proposalPanel(data.proposals, confirmAction, policy.enabled && policy.adaptive_enabled), runtimePanel(data.runtimePolicies)),
       el("section", {class:"learning-section"}, el("h3", {}, t("Learning history", "היסטוריית למידה")),
         learningHistoryChart(history),
         history.length ? history.map(experiment) :
           empty("No experiment decisions yet.", "טרם נרשמו החלטות על ניסויים.")));
+    content.querySelectorAll("[data-learning-detail]").forEach(detail => {
+      detail.open = openDetails.has(detail.dataset.learningDetail);
+    });
   }
 
   return {section, refresh, unavailable};
