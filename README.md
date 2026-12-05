@@ -37,7 +37,7 @@ cd agents-system
 
 בפעם הראשונה בלבד, [בוחרים מודל ומגדירים את ההתקנה המקומית](docs/LOCAL_COMPOSE.md#one-time-setup), כולל פרויקט משותף אם צריך. מהתיקייה של Relay:
 
-1. **הפעלת Relay:** `docker compose up -d`
+1. **הפעלת Relay:** `docker compose up -d`, ואז פותחים את [Relay המקומית](http://127.0.0.1:8780/).
 2. **כיבוי Relay:** `docker compose down`
 
 ### למידה מקומית על מחשב אחד

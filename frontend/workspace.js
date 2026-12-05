@@ -37,9 +37,9 @@ function composeStatus(components) {
   };
   const off = t("Not started by Compose", "לא הופעל");
   const shared = {
-    connected: t("Connected to Shared Relay", "מחובר לפרויקט המשותף"),
+    connected: t("Connected to Shared Relay", "מחובר ל־Relay המשותף"),
     not_connected: t("Not connected. Open Shared Relay to check access.",
-      "לא מחובר לפרויקט המשותף. פתחו את ״ריליי משותף״ כדי לבדוק גישה."),
+      "לא מחובר ל־Relay המשותף. פתחו את ״ריליי משותף״ כדי לבדוק גישה."),
     not_configured: t("Shared Relay not configured", "לא הוגדר פרויקט משותף"),
     see_admin: t("Ask an administrator to check the connection", "בקשו ממנהל המערכת לבדוק את החיבור"),
   };
