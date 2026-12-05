@@ -33,6 +33,8 @@ cd agents-system
 
 בדקו מוכנות מהטרמינל השני בעזרת `.venv/bin/python -m scripts.check_server`. למענה ממודל אמיתי חברו שרת היסק עם מודל מותקן. `ollama list` מציגה את המלאי הקיים. [חיבור Ollama ובדיקת היסק](docs/OPERATOR_GUIDE_HE.md#models) · [התקנה ללא אינטרנט](DEPLOYMENT.md#choose-an-installation)
 
+להפעלה וכיבוי בשתי פקודות בלי להפעיל כל רכיב ידנית: [Docker Compose מקומי](docs/LOCAL_COMPOSE.md).
+
 ### למידה מקומית על מחשב אחד
 
 ל-Coordinator, מסד הנתונים ומודל Ollama על אותו מחשב, השתמשו ב[מדריך למידה מקומית מ-main](docs/CONTINUOUS_LEARNING.md#standalone-local-learning). לחיבור לפרויקט משותף קיים, השתמשו במקום זאת ב[מדריך ה-Worker](docs/DISTRIBUTED_RELAY.md#add-a-computer). אלה מסלולי הפעלה של אותו קוד, לא ענפים שונים.

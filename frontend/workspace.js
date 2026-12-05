@@ -25,6 +25,28 @@ function datedEntry({ title, created, status, open }) {
     el("span", { class: "workspace-entry-meta" }, status, timestamp(created))));
 }
 
+function composeStatus(components) {
+  if (!components) return null;
+  const statuses = {
+    listed: t("Installed; inference not checked", "מותקן; ההיסק לא נבדק"),
+    missing: t("Selected model not found; choose an installed model", "המודל הנבחר חסר; בחרו מודל מותקן"),
+    unreachable: t("Model service unavailable; check its connection", "שירות המודל לא זמין; בדקו את החיבור"),
+    simulated: t("Explicit simulation", "מצב הדמיה"),
+    invalid_routing: t("Check routes and fallback; this profile expects a local model", "בדקו ניתוב וחלופה; הפרופיל דורש מודל מקומי"),
+    not_local: t("No local model configured", "לא הוגדר מודל מקומי"),
+  };
+  const off = t("Not started by Compose", "לא מופעל על ידי Compose");
+  return facts([
+    [t("Selected model", "מודל נבחר"), components.model.name || "—"],
+    [t("Model service", "שירות מודל"), statuses[components.model.status] || "—"],
+    [t("Isolated execution", "ביצוע מבודד"), off],
+    [t("Learning / Worker", "למידה / וורקר"), off],
+    [t("Shared Relay", "ריליי משותף"), components.shared === "see_shared_panel"
+      ? t("See the Shared Relay panel for connection status", "בדקו את מצב החיבור בלוח ריליי משותף")
+      : t("Not configured", "לא הוגדר")],
+  ]);
+}
+
 function healthBox(readiness, metrics, session) {
   const queue = readiness?.scheduler;
   const ready = queue?.ready === true;
@@ -42,6 +64,7 @@ function healthBox(readiness, metrics, session) {
       [t("Process peak memory", "שיא זיכרון התהליך"),
         metrics?.process_peak_rss_mib == null ? "—" : `${number(metrics.process_peak_rss_mib)} MiB`],
     ]),
+    composeStatus(readiness?.compose),
     ready && !metrics ? mute("Process metrics are unavailable.", "מדדי התהליך אינם זמינים.") : null,
   ];
 }
@@ -187,7 +210,7 @@ export function workspacePage(view, { session, project, choose, chooseProject, d
           : unavailable()]);
       });
       const scoped = (path) => selectedProject.then(({ known }) => known ? get(base + path) : null);
-      const healthData = Promise.all([get("readiness"), get("metrics")]);
+      const healthData = Promise.all([get("readiness?components=true"), get("metrics")]);
       const conversationsData = canConverse ? selectedProject.then(({ known }) => {
         if (known === false) return [];
         return known ? get(base + "/conversations?limit=4") : null;

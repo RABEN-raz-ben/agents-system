@@ -502,6 +502,27 @@ class APITests(unittest.IsolatedAsyncioTestCase):
             await c.post("/api/tasks/" + key + "/cancel", headers=self.auth())
             self.assertEqual((await c.get(route, headers=self.auth())).json()["scheduler"], idle["scheduler"])
 
+    async def test_compose_components_are_opt_in_and_authenticated(self):
+        self.env["RELAY_COMPOSE"] = "1"
+        async with self.server() as client:
+            path = "/api/readiness"
+            query = path + "?components=true"
+            self.assertEqual((await client.get(query)).status_code, 401)
+            viewer = self.auth("viewer")
+            self.assertNotIn("compose", (await client.get(path, headers=viewer)).json())
+            response = await client.get(query, headers=viewer)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["compose"], {
+                "model": {"status": "simulated"}, "isolated_execution": "not_started",
+                "learning": "not_started", "shared": "not_configured",
+            })
+
+    async def test_compose_local_profile_rejects_inherited_mock_fallback(self):
+        self.env.update(RELAY_COMPOSE="1", RELAY_COMPOSE_LOCAL_ONLY="1",
+                        MODEL_PROVIDER="local", MODEL_FALLBACK="mock")
+        with self.assertRaisesRegex(ValueError, "local-only model routing"):
+            create_app(self.env)
+
     async def test_terminal_write_failure_closes_admission_until_restart(self):
         write = Store.set_task
 
