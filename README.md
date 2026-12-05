@@ -33,6 +33,10 @@ cd agents-system
 
 בדקו מוכנות מהטרמינל השני בעזרת `.venv/bin/python -m scripts.check_server`. למענה ממודל אמיתי חברו שרת היסק עם מודל מותקן. `ollama list` מציגה את המלאי הקיים. [חיבור Ollama ובדיקת היסק](docs/OPERATOR_GUIDE_HE.md#models) · [התקנה ללא אינטרנט](DEPLOYMENT.md#choose-an-installation)
 
+### למידה מקומית על מחשב אחד
+
+ל-Coordinator, מסד הנתונים ומודל Ollama על אותו מחשב, השתמשו ב[מדריך למידה מקומית מ-main](docs/CONTINUOUS_LEARNING.md#standalone-local-learning). לחיבור לפרויקט משותף קיים, השתמשו במקום זאת ב[מדריך ה-Worker](docs/DISTRIBUTED_RELAY.md#add-a-computer). אלה מסלולי הפעלה של אותו קוד, לא ענפים שונים.
+
 <a id="server"></a><a id="install-on-a-private-server"></a>
 
 שרת פרטי יכול להריץ את המופע ב־Docker Compose. לפריסה מבוזרת אפשר להפעיל Coordinator נפרד עם PostgreSQL, כולל ב־Vercel, ולצרף מחשבים שמריצים את המודלים. [התקנה בשרת פרטי](SERVER_SETUP.md) · [Vercel ומחשבים מקומיים](docs/VERCEL_CONTROL_PLANE.md)
