@@ -13,6 +13,20 @@ _MANAGED = re.compile(_BUILD + _ARTICLE + r"(?:crm|inventory (?:app|tracker)|man
                       r"מערכת (?:crm|ל?ניהול (?:לקוחות|מלאי))|אפליקצי[הת] (?:ל?מלאי|ל?ניהול (?:לקוחות|מלאי)))\b", re.I)
 _SOURCE_APP = re.compile(_BUILD + _ARTICLE + r"(?:(?:web|python|node|static|full[- ]stack|flask|javascript)\s+){0,2}"
                          r"(?:app(?:lication)?|website|webpage|אתר|אפליקציה|יישום)\b", re.I)
+# A local demo can name its deliverable in the following sentence rather
+# than use the word “website”. Do not infer permission from filenames alone.
+_ENTRY_FILE = (r"(?:`index\.html`|index\.html)(?=$|[\s,;:!?]|\.(?![\w./]))")
+_CREATE_ENTRY = (r"(?:create|make|צור|צרי|תיצור)\s+"
+                 r"(?:(?:a|an|the|file|קובץ)\s+){0,3}" + _ENTRY_FILE)
+_ENTRY_REQUEST = re.compile(_REQUEST + _CREATE_ENTRY, re.I)
+_DEMO_ENTRY_REQUEST = re.compile(
+    _BUILD + _ARTICLE + r"(?:(?:local |small )?demo|דמו)\b[^.!?:;\n`\"]{0,140}(?:[.!?:;]\s+|\n\s*)"
+    r"(?:(?:אל תכתוב לי תוכנית בלבד|do not (?:just )?give me (?:a )?plan):\s+)?" + _CREATE_ENTRY,
+    re.I,
+)
+_NO_FILE_WRITE = re.compile(
+    r"\b(?:(?:do not|don't) (?:create|write|edit|modify) (?:any |the |a )?(?:files?|index\.html)|"
+    r"(?:אל|לא) (?:תיצור|תצרי|תכתוב|תכתבי|תשנה) (?:שום |את )?(?:ה?קובץ|ה?קבצים|index\.html))\b", re.I)
 _REPOSITORY = re.compile(_REQUEST + r"(?:fix|repair|refactor|update|implement|modify|תקן|תתקן|תקני|עדכן|שנה|ממש)\s+"
                          r"[^\n.:;!?]{0,120}\b(?:in (?:this|the|my|our) (?:repository|repo|codebase)|"
                          r"במאגר(?: הקוד)? (?:הזה|שלי|שלנו)|בקוד הפרויקט)\b", re.I)
@@ -33,6 +47,10 @@ def broker_strategy(prompt):
     explicit = delivery_mode("auto", prompt)
     if explicit != "auto":
         return explicit
+    if not _NO_FILE_WRITE.search(prompt) and (
+            _ENTRY_REQUEST.match(prompt) or
+            _DEMO_ENTRY_REQUEST.match(prompt)):
+        return "engineering"
     if _SOURCE_APP.match(prompt):
         return "engineering"
     if _REPOSITORY.match(prompt):

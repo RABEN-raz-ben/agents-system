@@ -320,11 +320,13 @@ class ConversationRuns:
                     if remaining <= 0:
                         raise BudgetExceeded("The adaptive workflow used its cumulative execution time")
                     timeout = min(timeout, remaining)
-                budget = DurableBudget(record, self.limits, lambda usage: self.store.set_usage(run_id, usage),
-                                       token_ceiling=job.token_ceiling, timeout_seconds=timeout)
-                if record["mode"] == "dynamic":
-                    budget.limit_calls(DYNAMIC_MODEL_CALLS)
+                # Give the scheduler priority when the shared time limit expires,
+                # even if a provider call also uses the remaining budget as its timeout.
                 async with asyncio.timeout(timeout):
+                    budget = DurableBudget(record, self.limits, lambda usage: self.store.set_usage(run_id, usage),
+                                           token_ceiling=job.token_ceiling, timeout_seconds=timeout)
+                    if record["mode"] == "dynamic":
+                        budget.limit_calls(DYNAMIC_MODEL_CALLS)
                     result = await self._execute(record, budget, retrieve_memory=job.token_ceiling is None)
                 self.store.finish(run_id, "completed", result=result, usage=budget.snapshot())
                 self._learn(record, result=result)

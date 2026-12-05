@@ -92,6 +92,16 @@ class ApplicationWorkflowTests(unittest.IsolatedAsyncioTestCase):
                                  ("תקן את הבדיקה במאגר הקוד הזה", "repository"),
                                  ("Explain how to create a website", None),
                                  ("Create a website plan", None),
+                                 ("Build a local demo. Create an index.html file for it.", "engineering"),
+                                 ("צור קובץ `index.html` לחנות מקומית.", "engineering"),
+                                 ("בנה דמו קטן של חנות חשמל בעברית. צור קובץ index.html", "engineering"),
+                                 ("Create index.html but don't create a file.", None),
+                                 ("צור קובץ index.html, אבל אל תיצור את הקובץ.", None),
+                                 ("בנה דמו חנות בעברית. כתוב דוגמה ל-index.html.", None),
+                                 ("Build a local demo. Do not create any files. Create index.html as an example.", None),
+                                 ("Give me advice. Create index.html is the request I received.", None),
+                                 ('Build a local demo. The note says "Create index.html".', None),
+                                 ("Build a local demo. Create ../../index.html.", None),
                                  ("Please summarize: Build a static website", None),
                                  ("Fix the bug in this repo, but do not edit any files", None)):
             self.assertEqual(broker_strategy(prompt), expected, prompt)
