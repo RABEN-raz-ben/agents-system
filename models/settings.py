@@ -40,7 +40,10 @@ def _endpoint(raw: str, *, local: bool, service: str = "") -> str:
             loopback = ipaddress.ip_address(url.host).is_loopback
         except ValueError:
             loopback = False
-        if not loopback and not (service in {"ollama", "vllm"} and url.host == service):
+        compose_service = service in {"ollama", "vllm"} and url.host == service
+        desktop_ollama = (service == "docker-desktop"
+                          and str(url).rstrip("/") == "http://host.docker.internal:11434/v1")
+        if not (loopback or compose_service or desktop_ollama):
             raise ValueError("Local provider requires loopback or an explicitly trusted Compose service")
     return str(url).rstrip("/")
 

@@ -74,6 +74,11 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
     cluster_database = Database.from_env(env)
     data = Path(env.get("DATA_DIR", ".data")).resolve()
     gateway = Gateway.from_env(env)
+    if env.get("RELAY_COMPOSE") == "1" and env.get("RELAY_COMPOSE_LOCAL_ONLY") == "1":
+        model_settings = gateway.settings
+        if (model_settings.provider != "local" or model_settings.fallback
+                or any(provider != "local" for provider in model_settings.routes.values())):
+            raise ValueError("Local Compose profile requires local-only model routing without fallback")
     socket_path = env.get("RELAY_EXECUTION_SOCKET")
     broker = BrokerClient(socket_path) if socket_path else None
     automation_setting = env.get("RELAY_AUTOMATIONS_DISABLED", "0")
@@ -390,14 +395,24 @@ def create_app(env=None, *, integration_transport=None, integration_providers=No
         return {"id": task_id, "status": "cancelled"}
 
     @app.get("/api/readiness")
-    async def readiness():
+    async def readiness(request: Request, components: bool = False):
         queue = await app.state.engine.queue_status()
         runs = await app.state.conversation_runs.queue_status()
         if not queue["ready"] or not runs["ready"]:
             raise HTTPException(503, "Scheduler unavailable")
         for state in ("queued", "running"):
             queue[state] += runs[state]
-        return {"database": "readable", "scheduler": queue}
+        result = {"database": "readable", "scheduler": queue}
+        if components and env.get("RELAY_COMPOSE") == "1":
+            from backend.compose_readiness import model_status, shared_status
+
+            result["compose"] = {
+                "model": await model_status(gateway.settings),
+                "isolated_execution": "not_started",
+                "learning": "not_started",
+                "shared": await shared_status(getattr(app.state, "cluster_peer", None), request.state.role),
+            }
+        return result
 
     @app.get("/api/metrics")
     def metrics():

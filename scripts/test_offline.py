@@ -18,7 +18,7 @@ SELECTORS = {
         "test_cluster_learning.LearningProtocolTests",
         "test_learning_cohorts", "test_learning_artifacts.RepairTests", "test_case_proposals.ProposalControlTests",
         "test_runtime_policy.RuntimeEligibilityTests", "test_adaptive_learning.AdaptivePlanTests",
-        "test_cluster_peer", "test_cluster_shared.SharedProjectionTests",
+        "test_cluster_peer", "test_compose_local", "test_cluster_shared.SharedProjectionTests",
         "test_cluster_postgres.ClusterConfigTests",
         "test_dynamic_workflow", "test_dynamic_families", "test_dynamic_system_cases", "test_dynamic_evaluation.GeneratorTests",
         "test_dynamic_evaluation.GradeTests", "test_dynamic_artifacts",

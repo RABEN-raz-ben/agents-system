@@ -34,6 +34,12 @@ services:
       OPERATOR_TOKEN: ${OPERATOR_TOKEN:?Run scripts/setup first}
       VIEWER_TOKEN: ${VIEWER_TOKEN:?Run scripts/setup first}
       DATA_DIR: /data
+      RELAY_COMPOSE: "1"
+      RELAY_COMPOSE_LOCAL_ONLY: ${RELAY_COMPOSE_LOCAL_ONLY:-0}
+      # This client uses the existing membership API. No DSN, Coordinator, or execution socket.
+      RELAY_SHARED_URL: ${RELAY_SHARED_URL:-}
+      RELAY_SHARED_CLUSTER_ID: ${RELAY_SHARED_CLUSTER_ID:-}
+      RELAY_SHARED_WORKER: "0"
       MODEL_PROVIDER: ${MODEL_PROVIDER:-mock}
       MODEL_LOCAL_URL: ${COMPOSE_MODEL_URL:-http://ollama:11434/v1}
       MODEL_LOCAL_SERVICE: ${COMPOSE_MODEL_SERVICE:-ollama}
