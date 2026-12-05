@@ -5,6 +5,7 @@ from pathlib import Path
 import secrets
 import sqlite3
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +13,7 @@ import httpx
 
 from backend.app import create_app
 from backend.build_info import source_checkout
+from backend.conversation_runs import DurableBudget
 from backend.runtime import InstanceLock
 from memory.store import Store
 from models import Gateway
@@ -84,6 +86,31 @@ class APITests(unittest.IsolatedAsyncioTestCase):
         response = await client.post(prefix, json={"title": "סיכום שבועי"}, headers=self.auth())
         self.assertEqual(response.status_code, 201, response.text)
         return prefix + "/" + response.json()["id"]
+
+    async def test_static_demo_creation_cannot_fall_back_to_text_without_broker(self):
+        prompt = ("בנה דמו מקומי בעברית לחנות מוצרי חשמל. אל תכתוב לי תוכנית בלבד: "
+                  "צור קובץ index.html בתיקייה חדשה ומבודדת בשם relay-store-demo. "
+                  "בדוק שבקשה למקרר עד 60 ס״מ מחזירה מוצר אחד.")
+        async with self.server() as client:
+            path = await self.new_conversation(client)
+            rejected = await client.post(path + "/messages", headers=self.auth(),
+                                         json={"prompt": prompt, "mode": "auto", "strength": "medium"})
+            self.assertEqual(rejected.status_code, 503, rejected.text)
+            self.assertEqual(rejected.json()["code"], "broker_unavailable")
+            original = (await client.get(path, headers=self.auth())).raise_for_status().json()
+            self.assertEqual(original["messages"], [])
+            self.assertEqual(original["runs"], [])
+
+            advice = await client.post(path + "/messages", headers=self.auth(),
+                                       json={"prompt": "הסבר איך ליצור קובץ index.html לחנות בלי ליצור קבצים.",
+                                             "mode": "auto", "strength": "medium"})
+            self.assertEqual(advice.status_code, 202, advice.text)
+            run_path = path + "/runs/" + advice.json()["id"]
+            async with asyncio.timeout(5):
+                (await client.get(run_path + "/stream", headers=self.auth())).raise_for_status()
+            result = (await client.get(run_path, headers=self.auth())).raise_for_status().json()
+            self.assertEqual(result["status"], "completed", result["error"])
+            self.assertIsNone(result.get("strategy"))
 
     async def test_conversation_stream_with_project_scope_followup_and_restart(self):
         async with self.server() as client:
@@ -216,6 +243,66 @@ class APITests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("".join(event["detail"]["text"] for event in events if event["kind"] == "answer_delta"), last)
                 messages = (await get(path))["messages"]
                 self.assertEqual([(m["role"], m["content"]) for m in messages[1:]], [("assistant", first + last)])
+
+    async def test_chat_run_deadline_remains_resumable_when_local_provider_stalls(self):
+        self.env.update(MODEL_PROVIDER="local", TASK_TIMEOUT_SECONDS=".2", MODEL_TIMEOUT_SECONDS="2")
+        calls = 0
+        first_dispatch = True
+
+        class Reply(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                part = {"choices": [{"index": 0, "delta": {"content": "שלום"}, "finish_reason": None}]}
+                yield ("data: " + json.dumps(part) + "\n\n").encode()
+                if first_dispatch:
+                    await asyncio.Event().wait()
+                yield b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+
+        def answer(request):
+            nonlocal calls
+            calls += 1
+            self.assertTrue(json.loads(request.content)["stream"])
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Reply())
+
+        def budget_with_setup_delay(*args, **kwargs):
+            budget = DurableBudget(*args, **kwargs)
+            # A scheduler pause between starting the model budget and entering the run timeout
+            # exposes the competing timers without relying on sub-millisecond scheduling.
+            time.sleep(.05)
+            return budget
+
+        gateway = Gateway.from_env(self.env, transport=httpx.MockTransport(answer))
+        with (patch("backend.app.Gateway.from_env", return_value=gateway),
+              patch("backend.conversation_runs.DurableBudget", side_effect=budget_with_setup_delay)):
+            async with self.server() as client:
+                path = await self.new_conversation(client)
+                headers = self.auth()
+                sent = await client.post(path + "/messages", headers=headers,
+                                         json={"prompt": "כתוב ברכה קצרה", "mode": "auto", "strength": "medium"})
+                self.assertEqual(sent.status_code, 202, sent.text)
+                run_id = sent.json()["id"]
+                run_path = path + "/runs/" + run_id
+                async with asyncio.timeout(4):
+                    stream = (await client.get(run_path + "/stream", headers=headers)).raise_for_status()
+                self.assertIn('"kind":"answer_delta"', stream.text)
+                failed = (await client.get(run_path, headers=headers)).raise_for_status().json()
+                self.assertEqual((failed["status"], failed["error"]["code"], failed["resumable"]),
+                                 ("failed", "deadline", True))
+                self.assertEqual(failed["partial_answer"], "שלום")
+                self.assertEqual((calls, failed["dispatches"], failed["usage"]["uncertain_calls"]), (1, 1, 1))
+                self.assertEqual(failed["usage"]["reserved_tokens"], 0)
+
+                first_dispatch = False
+                resumed = await client.post(run_path + "/resume", headers=headers)
+                self.assertEqual(resumed.status_code, 202, resumed.text)
+                self.assertEqual(resumed.json()["id"], run_id)
+                async with asyncio.timeout(4):
+                    (await client.get(run_path + "/stream", headers=headers)).raise_for_status()
+                run = (await client.get(run_path, headers=headers)).raise_for_status().json()
+                self.assertEqual((run["status"], run["dispatches"], calls), ("completed", 2, 2))
+                self.assertEqual((await client.post(run_path + "/resume", headers=headers)).status_code, 409)
+                messages = (await client.get(path, headers=headers)).raise_for_status().json()["messages"]
+                self.assertEqual([(item["role"], item["content"]) for item in messages],
+                                 [("user", "כתוב ברכה קצרה"), ("assistant", "שלום")])
 
     async def test_strength_persists_through_restart_and_bounds_dispatched_team(self):
         async with self.server() as client:
