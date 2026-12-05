@@ -69,7 +69,7 @@ class Windows:
 
 
 _WORKER_PATHS = frozenset(
-    "/api/cluster/worker/" + action for action in ("heartbeat", "claim", "renew", "checkpoint", "finish")
+    "/api/cluster/worker/" + action for action in ("heartbeat", "claim", "renew", "checkpoint", "finish", "personal-learning-control")
 )
 _JOIN_ENDPOINTS = {("GET", "/api/cluster/join/state"), ("POST", "/api/cluster/join/exchange")}
 _MEMBER_PATH = re.compile(r"/api/cluster/member/(?:state|projects/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){1,3})")

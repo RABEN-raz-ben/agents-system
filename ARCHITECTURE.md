@@ -1,5 +1,7 @@
 # Architecture
 
+The personal learning LaunchAgent polls an authenticated Coordinator instruction and supervises one local Worker. The Coordinator owns project power and quota accounting, and PostgreSQL persists the reset boundary separately from usage. [Personal learning controls](docs/CONTINUOUS_LEARNING.md#personal-learning-controls-on-mac)
+
 ## Background research
 
 The execution engine handles user conversations and project work. Continuous Learning uses the same Coordinator queue and Worker inference runtime for its own typed `learning` jobs. After the foreground queue offers no eligible lease, an opted-in Worker's poll can advance one registered study in PostgreSQL. Each paired cohort keeps one Worker identity and the same model digest, checkout revision and resource ceiling for both arms. Coordinator-owned grading checks public synthetic task answers against private preregistered oracles. Accepted answers become sanitized scores. A qualifying research champion changes the incumbent for compatible future studies. [Learning protocol and limits](docs/CONTINUOUS_LEARNING.md)

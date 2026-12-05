@@ -14,6 +14,7 @@ from .learning_protocol import (ARMS, CONTEXT_TOKENS, DEFAULT, EXPERIMENT_LIMIT,
                                 batch, check_registration, compare, experiment_steps, grade_batch, new_plan, proposals,
                                 stage_names, stages)
 from .learning_receipts import safe_task_error
+from . import personal_learning
 from .routing import ONLINE_SECONDS, model_context
 
 
@@ -43,10 +44,13 @@ def _budget(conn, project):
     rows = conn.execute("""WITH caps AS (
         SELECT 'project' AS scope,id AS key,daily_tokens FROM projects WHERE id=%s
         UNION ALL SELECT 'cluster','*',daily_tokens FROM cluster_policy)
-        SELECT c.scope,c.daily_tokens/4 AS limit,coalesce(u.reserved_tokens,0) AS reserved
+        SELECT c.scope,c.daily_tokens/4 AS limit,coalesce(u.reserved_tokens,0) AS lifetime_reserved,
+            greatest(0,coalesce(u.reserved_tokens,0)-coalesce(r.reservation_offset,0)) AS reserved
         FROM caps c LEFT JOIN daily_usage u ON u.scope='learning:'||c.key
-            AND u.day=(transaction_timestamp() AT TIME ZONE 'UTC')::date""", (project,)).fetchall()
-    return {row["scope"]: {"limit": row["limit"], "reserved": row["reserved"]} for row in rows}
+            AND u.day=(transaction_timestamp() AT TIME ZONE 'UTC')::date
+        LEFT JOIN learning_quota_resets r ON c.scope='project' AND r.project=c.key AND r.day=u.day""",
+                        (project,)).fetchall()
+    return {row["scope"]: {key: row[key] for key in ("limit", "reserved", "lifetime_reserved")} for row in rows}
 
 
 def _fits_budget(budget, tokens):
@@ -300,6 +304,9 @@ def advance(conn, db, worker, *, repair_image=None):
             FOR NO KEY UPDATE SKIP LOCKED""", (project,)).fetchone()
         if not policy or not policy["enabled"]:
             continue
+        scope = personal_learning.scope_for(db, project)
+        if scope and (not policy["adaptive_enabled"] or worker["id"] != scope.worker_id):
+            continue
         experiment = _experiment(conn, project)
         if experiment:
             adaptive = experiment["plan"].get("adaptive") == 2
@@ -427,6 +434,7 @@ class Learning:
 
     def view(self, project):
         project = matching(project, KEY)
+        scope = personal_learning.scope_for(self.db, project)
         with self.db.transaction() as conn:
             if not conn.execute("SELECT 1 FROM projects WHERE id=%s", (project,)).fetchone():
                 raise ClusterError("not_found")
@@ -443,11 +451,20 @@ class Learning:
             experiments = [_public(row, _batches(conn, row["id"], scored=index < 2))
                            for index, row in enumerate(records)]
             budget = _budget(conn, project)
+            worker_views = [{**worker, "eligible": worker["online"] and _worker_ready(worker)} for worker in workers]
+            if scope:
+                budget["project"]["epoch"], budget["reset_at"] = personal_learning.budget_epoch(conn, project)
+                control = personal_learning.status(conn, scope, policy, worker_views, budget)
+            else:
+                control = None
+            for name in ("project", "cluster"):
+                if scope is None or name == "cluster":
+                    budget[name].pop("lifetime_reserved")
         state = "paused" if not policy["enabled"] else "running" if any(
             row["state"] == "running" for row in experiments) else "waiting"
         return {"policy": {key: policy[key] for key in ("enabled", "generation", "auto_promote", "adaptive_enabled", "changed_paths")},
-                "adaptive_wait": policy["adaptive_wait"], "status": state, "budget": budget, "workers": [{**worker, "eligible": worker["online"] and _worker_ready(worker)}
-                                             for worker in workers], "experiments": experiments,
+                "adaptive_wait": policy["adaptive_wait"], "status": state, "budget": budget, "workers": worker_views,
+                **({"personal_control": control} if control is not None else {}), "experiments": experiments,
                 "champion": {"experiment_id": champion["id"], "variant": champion["candidate"],
                              "model": champion["model"], "revision": champion["revision"]} if champion else None}
 
@@ -537,7 +554,8 @@ def _public(experiment, rows):
               "created_at", "updated_at", "reason", "metrics")
     phases = {(stage, arm): [] for stage in stage_names(experiment) for arm in ARMS}
     status = {row["step"]: row["status"] for row in rows}
-    for index, (stage, arm, _) in enumerate(experiment_steps(experiment)):
+    steps = experiment_steps(experiment)
+    for index, (stage, arm, _) in enumerate(steps):
         phases[stage, arm].append(status.get(index, "pending"))
     plan = experiment["plan"]
     adaptive = plan.get("adaptive") == 2
@@ -548,6 +566,7 @@ def _public(experiment, rows):
               "observations": _observations(experiment, rows),
               "evaluation": _evaluation(experiment, adaptive)}
     if adaptive:
+        public["paired_progress"] = _paired_progress(experiment, rows, steps)
         selection = [{key: slot[key] for key in
                       ("family", "language", "difficulty", "selection_reason", "adjustment_reason", "evidence_ids")}
                      for slot in plan["diagnostic"]["slots"]]
@@ -555,6 +574,22 @@ def _public(experiment, rows):
                               "decision_rule": plan["rule"], "protocol": plan["versions"]}
     return public
 
+
+
+def _paired_progress(experiment, rows, steps):
+    scores = {}
+    for row in rows:
+        if row["status"] != "succeeded" or not (row.get("result") or {}).get("scores"):
+            continue
+        stage, arm, offset = steps[row["step"]]
+        scores.setdefault((stage, offset), {})[arm] = row["result"]["scores"][0]
+    progress = []
+    for stage in stage_names(experiment):
+        pairs = [value for (phase, _), value in scores.items() if phase == stage and len(value) == len(ARMS)
+                 and value["baseline"]["id"] == value["candidate"]["id"]]
+        progress.append({"stage": stage, "paired": len(pairs), "total": SIZES[stage],
+                         **{f"{arm}_passed": sum(pair[arm]["passed"] for pair in pairs) for arm in ARMS}})
+    return progress
 
 def _evaluation(experiment, adaptive):
     from .runtime_policy import research_eligibility

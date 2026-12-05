@@ -215,6 +215,59 @@ async page => {
   await applied.getByText("scoped-test-model · Active",{exact:true}).click();
   await applied.getByText("Family 2",{exact:true}).waitFor();
   await page.unroute(runtimeUrl);
+
+  // Transport projection for the Mac control and quota actions.
+  projection.personal_control={worker_id:"personal-fixture",model:"qwen2.5:7b",enabled:true,
+    status:"waiting_quota",batch_tokens:12000,can_reset:true};
+  projection.budget={project:{limit:25000,reserved:24000,lifetime_reserved:24000,epoch:1},
+    cluster:{limit:100000,reserved:24000},reset_at:"2026-01-02T00:00:00Z"};
+  const personalExperiment={...inFlight,phases:[
+    {stage:"diagnostic",arm:"baseline",status:"pending",completed:2,total:6},
+    {stage:"diagnostic",arm:"candidate",status:"pending",completed:2,total:6}],
+    paired_progress:[{stage:"diagnostic",paired:2,total:6,baseline_passed:1,candidate_passed:2}]};
+  projection.experiments[0]=personalExperiment;
+  const personalMobileProjection=structuredClone(projection);
+  let quotaBody;
+  await page.route(learningUrl+"/reset-quota",route=>{
+    quotaBody=route.request().postDataJSON();
+    projection.budget.project.reserved=0;
+    projection.budget.project.epoch++;
+    projection.personal_control.can_reset=false;
+    return route.fulfill({json:projection});
+  });
+  let personalBody;
+  await page.route(learningUrl+"/personal-control",route=>{
+    personalBody=route.request().postDataJSON();
+    projection.personal_control.enabled=personalBody.enabled;
+    projection.personal_control.status=personalBody.enabled?"starting":"stopping";
+    return route.fulfill({json:projection});
+  });
+  await button("Refresh").click();
+  const personal=learning.locator("[data-personal-learning]");
+  await personal.getByText("Waiting for quota",{exact:true}).waitFor();
+  const meter=personal.getByLabel("Daily learning quota",{exact:true});
+  check(await meter.evaluate(node=>node.value)===24000,"The personal budget was not rendered");
+  await personal.getByText("2 / 6",{exact:true}).waitFor();
+  await personal.getByText("1 / 2",{exact:true}).waitFor();
+  await personal.getByText("Reset project quota",{exact:true}).click();
+  const reset=personal.getByRole("button",{name:"Confirm quota reset",exact:true});
+  await reset.click();
+  check(quotaBody===undefined,"Quota reset bypassed confirmation");
+  await personal.getByRole("checkbox").check();
+  await reset.click();
+  await personal.getByText("The project already has all the quota currently available to it.",{exact:true}).waitFor();
+  check(quotaBody?.epoch===1 && quotaBody.reserved===24000 && await meter.evaluate(node=>node.value)===0,
+    "Quota reset did not send the displayed snapshot or update the meter");
+  await personal.getByRole("button",{name:"Turn learning off",exact:true}).click();
+  await personal.getByText("Finishing the current task",{exact:true}).waitFor();
+  check(personalBody?.enabled===false && personalBody.generation===projection.policy.generation,
+    "The power action did not send a generation-checked policy update");
+  await personal.getByRole("button",{name:"Turn learning on",exact:true}).click();
+  await personal.getByText("Starting",{exact:true}).waitFor();
+  check(personalBody?.enabled===true,"The personal learning panel failed to start the Mac worker");
+  await page.unroute(learningUrl+"/personal-control");
+  await page.unroute(learningUrl+"/reset-quota");
+  delete projection.personal_control;
   delete projection.policy.adaptive_enabled;
   projection.status="paused";
   projection.policy.enabled=false;
@@ -236,11 +289,20 @@ async page => {
     "The learning dashboard did not use the RABEN dark surface");
   check(await page.evaluate(()=>document.documentElement.dir==="rtl" && document.documentElement.scrollWidth<=innerWidth),
     "The learning dashboard overflows Hebrew mobile width");
+  await page.route(learningUrl,route=>route.fulfill({json:personalMobileProjection}));
+  await button("רענון").click();
+  const personalHebrew=learningHebrew.locator("[data-personal-learning]");
+  await personalHebrew.getByRole("heading",{name:"הלמידה שלי",exact:true}).waitFor();
+  check(await personalHebrew.locator("[data-personal-quota]").evaluate(node=>getComputedStyle(node).backgroundColor)==="rgb(18, 33, 61)",
+    "The personal learning quota did not use the RABEN dark surface");
+  check(await page.evaluate(()=>document.documentElement.dir==="rtl" && document.documentElement.scrollWidth<=innerWidth),
+    "The personal learning dashboard overflows Hebrew mobile width");
   await page.emulateMedia({colorScheme:"light"});
   await page.waitForFunction(()=>document.documentElement.dataset.theme==="light");
   if (FIXTURE_LEARNING_SCREENSHOT) {
-    await learningHebrew.screenshot({path:FIXTURE_LEARNING_SCREENSHOT,animations:"disabled"});
+    await personalHebrew.screenshot({path:FIXTURE_LEARNING_SCREENSHOT,animations:"disabled"});
   }
+  await page.unroute(learningUrl);
   await shell.account("English");
   await heading("Continuous learning").waitFor();
   await page.setViewportSize({width:1280,height:720});

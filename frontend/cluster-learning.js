@@ -1,5 +1,6 @@
 import { api, t } from "./app.js";
 import { actions, button, el, facts, field, panel } from "./dom.js";
+import { personalLearning } from "./cluster-personal-learning.js";
 import { adaptiveLabel, proposalPanel, researchDetails, runtimePanel } from "./cluster-adaptive.js";
 
 const stateLabels = {
@@ -308,6 +309,8 @@ export function clusterLearning(projectPath, signal) {
     const scheduling = data.adaptive_wait ? adaptiveLabel(data.adaptive_wait) : policy.adaptive_enabled &&
       (!policy.enabled ? t("Resume learning to schedule a study.","יש לחדש את הלמידה כדי לתזמן מחקר.") :
         !active.length && !workers.some(worker => worker.eligible) ? t("Waiting for an eligible worker.","בהמתנה למחשב שעומד בדרישות.") : null);
+    const managed = Boolean(data.personal_control);
+    const quotaOpen = Boolean(content.querySelector("[data-personal-quota-reset][open]"));
     const openDetails = new Set([...content.querySelectorAll("[data-learning-detail][open]")].map(row => row.dataset.learningDetail));
     const opened = new Set([...content.querySelectorAll("details[open][data-experiment]")].map(row => row.dataset.experiment));
     const openWorkers = new Set([...content.querySelectorAll("details[open][data-learning-worker]")].map(row => row.dataset.learningWorker));
@@ -345,7 +348,9 @@ export function clusterLearning(projectPath, signal) {
       return row;
     });
     content.replaceChildren(
-      el("div", {class:"learning-overview"},
+      managed && personalLearning(data, update, confirmAction, quotaOpen),
+      managed && rollback,
+      !managed && el("div", {class:"learning-overview"},
         el("div", {class:"learning-heading"}, statusTag(status), el("bdi", {}, projectPath.split("/").at(-1))),
         facts([
           pair("Research selection", "אסטרטגיית המחקר שנבחרה", champion ? label(variants, named(champion.variant)) : t("Default baseline", "גרסת בסיס כברירת מחדל")),

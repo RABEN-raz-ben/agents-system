@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from backend.control_plane import create_control_plane
 from lab.dynamic.cohort import canonical, digest
 from relay_cluster import learning_research as research
-from relay_cluster.db import ClusterError, Database
+from relay_cluster.db import SCHEMA, ClusterError, Database
 from relay_cluster.learning import Learning
 from relay_cluster.learning_protocol import DEFAULT, TOKENS, batch, compare, experiment_steps, new_plan, stages, variant
 from relay_cluster.queue import Queue
@@ -107,6 +107,95 @@ class AdaptiveQueueTests(unittest.TestCase):
 
     def finish(self, worker, job, result):
         return self.queue.finish(worker, job["id"], job["lease_token"], True, result)
+
+    def test_personal_controls_fence_new_claims_and_reset_only_the_personal_allowance(self):
+        from relay_cluster.personal_learning import PersonalLearningScope
+
+        config = {**ENV, "RELAY_CONTROL_ADMIN_TOKEN": secrets.token_urlsafe(32), "DATABASE_URL": self.url,
+                  "RELAY_PERSONAL_LEARNING_PROJECT": "lab", "RELAY_PERSONAL_LEARNING_WORKER_ID": "personal",
+                  "RELAY_PERSONAL_LEARNING_MODEL_DIGEST": MODEL["digest"]}
+        self.db.personal_learning = PersonalLearningScope.from_env(config)
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE projects SET daily_tokens=100000 WHERE id='lab'")
+        self.queue.register_project("other", daily_tokens=100_000)
+        other_token = self.queue.enroll("other", ["other", "lab"], ["learning"], max_tokens=TOKENS)["token"]
+        personal_token = self.queue.enroll("personal", ["lab"], ["learning"], max_tokens=TOKENS)["token"]
+        pinned = {**MODEL, "name": "qwen2.5:7b"}
+        self.queue.heartbeat("personal", READY, [MODEL, pinned], REVISION)
+        self.queue.heartbeat("other", READY, [pinned], REVISION)
+        admin = {"Authorization": "Bearer " + config["RELAY_CONTROL_ADMIN_TOKEN"]}
+        worker = {"Authorization": "Bearer " + personal_token, "X-Relay-Worker": "personal"}
+        outsider = {"Authorization": "Bearer " + other_token, "X-Relay-Worker": "other"}
+        route = "/api/cluster/projects/lab/learning"
+        poll = "/api/cluster/worker/personal-learning-control"
+        claim = "/api/cluster/worker/claim"
+        reset = route + "/reset-quota"
+        control = route + "/personal-control"
+        with TestClient(create_control_plane(config), base_url="https://relay.test") as client:
+            self.assertEqual(client.post(poll, headers=admin, json={"running": False}).status_code, 401)
+            self.assertEqual(client.post(poll, headers=outsider, json={"running": False}).status_code, 403)
+            self.assertEqual(client.post(poll, headers=worker, json={"running": False}).json(), {"enabled": False})
+            self.assertEqual(client.patch(control, json={"generation": 0, "enabled": True}).status_code, 401)
+            self.assertEqual(client.post(reset, headers=worker, json={"epoch": "2026-01-01:0", "reserved": 0}).status_code, 401)
+            other = client.get(route.replace("/lab/", "/other/"), headers=admin).json()
+            self.assertNotIn("personal_control", other)
+            self.assertEqual(client.patch(control.replace("/lab/", "/other/"), headers=admin,
+                                          json={"generation": 0, "enabled": True}).status_code, 404)
+            started = client.patch(control, headers=admin, json={"generation": 0, "enabled": True}).json()
+            self.assertEqual(started["personal_control"]["status"], "starting")
+            self.assertTrue(started["policy"]["adaptive_enabled"])
+            self.assertEqual(client.post(poll, headers=worker, json={"running": True}).json(), {"enabled": True})
+            self.assertEqual(client.post(claim, headers=outsider, json={}).json(), {"task": None})
+            self.assertEqual(client.post(claim, headers=worker, json={}).json(), {"task": None})
+            baseline = client.post(claim, headers=worker, json={}).json()["task"]
+            self.assertEqual(baseline["model"]["name"], pinned["name"])
+            paused = client.patch(control, headers=admin, json={"generation": 1, "enabled": False}).json()
+            self.assertEqual(paused["personal_control"]["status"], "stopping")
+            self.assertEqual(client.post(poll, headers=worker, json={"running": True}).json(), {"enabled": False})
+            self.assertEqual(self.finish("personal", baseline, self.receipt(baseline))["status"], "succeeded")
+            self.assertEqual(client.post(claim, headers=worker, json={}).json(), {"task": None})
+            client.post(poll, headers=worker, json={"running": False}).raise_for_status()
+            before = client.get(route, headers=admin).json()
+            self.assertEqual(before["personal_control"]["status"], "off")
+            self.assertEqual(before["experiments"][0]["observations"][0]["baseline"]["attempt"], 1)
+            data = {k: before["budget"]["project"][k] for k in ("epoch", "reserved")}
+            self.assertEqual(data["reserved"], TOKENS)
+            self.assertTrue(before["personal_control"]["can_reset"])
+            with ThreadPoolExecutor(max_workers=2) as calls:
+                results = list(calls.map(lambda _: client.post(reset, headers=admin, json=data), range(2)))
+            self.assertEqual(sorted(response.status_code for response in results), [200, 409])
+            reset_view = next(response.json() for response in results if response.status_code == 200)
+            self.assertEqual(reset_view["budget"]["project"]["reserved"], 0)
+            self.assertEqual(reset_view["budget"]["project"]["lifetime_reserved"], TOKENS)
+            self.assertEqual(reset_view["budget"]["cluster"]["reserved"], TOKENS)
+            self.assertEqual(reset_view["experiments"], before["experiments"])
+            self.assertEqual(client.post(reset, headers=admin, json=data).status_code, 409)
+            with self.db.transaction() as conn:
+                ordinary = conn.execute("SELECT reserved_tokens FROM daily_usage WHERE scope='lab'").fetchone()
+                self.assertEqual(ordinary["reserved_tokens"], TOKENS)
+            client.patch(control, headers=admin, json={"generation": 2, "enabled": True}).raise_for_status()
+            client.post(poll, headers=worker, json={"running": True}).raise_for_status()
+            self.assertEqual(client.post(claim, headers=worker, json={}).json(), {"task": None})
+            candidate = client.post(claim, headers=worker, json={}).json()["task"]
+            self.assertEqual(self.finish("personal", candidate, self.receipt(candidate, wrong=True))["status"], "succeeded")
+            pair_view = client.get(route, headers=admin).json()
+            diagnostic = pair_view["experiments"][0]["paired_progress"][0]
+            self.assertEqual(diagnostic, {"stage": "diagnostic", "paired": 1, "total": 6,
+                                          "baseline_passed": 1, "candidate_passed": 0})
+            with self.db.transaction() as conn:
+                conn.execute("UPDATE daily_usage SET reserved_tokens=2000000 WHERE scope='learning:*'")
+            exhausted = client.get(route, headers=admin).json()
+            self.assertEqual(exhausted["personal_control"]["available_after_reset"], 0)
+            data = {k: exhausted["budget"]["project"][k] for k in ("epoch", "reserved")}
+            self.assertEqual(client.post(reset, headers=admin, json=data).status_code, 429)
+            with self.db.transaction() as conn:
+                conn.execute("UPDATE daily_usage SET day=day-1")
+                conn.execute("UPDATE learning_quota_resets SET day=day-1")
+            tomorrow = client.get(route, headers=admin).json()
+            self.assertEqual(tomorrow["budget"]["project"]["lifetime_reserved"], 0)
+            self.assertEqual(tomorrow["budget"]["project"]["reserved"], 0)
+            self.assertEqual(tomorrow["budget"]["cluster"]["reserved"], 0)
+            self.assertNotEqual(tomorrow["budget"]["project"]["epoch"], reset_view["budget"]["project"]["epoch"])
 
     def test_api_diagnosis_frozen_replay_and_qualification_survive_restart(self):
         token = self.enroll("one")
@@ -219,7 +308,7 @@ class AdaptiveQueueTests(unittest.TestCase):
                 VALUES (%s,'legacy',%s,%s,%s,%s,%s,%s,'test','synthetic migration fixture',%s)""",
                 (experiment, digest("legacy-study"), MODEL["name"], MODEL["digest"], REVISION,
                  as_json(DEFAULT), as_json(variant("model")), as_json(plan)))
-        self.assertEqual(db.migrate()["schema"], 9)
+        self.assertEqual(db.migrate()["schema"], SCHEMA)
         learning = Learning(db)
         saved = learning.view("legacy")
         self.assertTrue(saved["policy"]["enabled"])
